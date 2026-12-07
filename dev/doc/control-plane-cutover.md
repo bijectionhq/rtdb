@@ -634,7 +634,7 @@ The control plane calls storage only through these names.
 Those marked *new* do not exist yet.
 
 ```rust
-// rtdb_writer::MultiDatabase
+// rtdb_writer::WriterHandle
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-writer-cutover.md §6
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])>;   // landed: held 15 min, else rtdb/basis-retired

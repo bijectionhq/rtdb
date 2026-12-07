@@ -31,7 +31,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{MultiDatabase, Role};
+use super::{WriterCore, Role};
 
 /// Input to bind or rebind a database's external source via `Request::Source(SourceStep::Bind)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,10 +81,10 @@ impl LineageErase {
 }
 
 pub(super) struct SourceIngest<'a> {
-    database: &'a mut MultiDatabase,
+    database: &'a mut WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub(super) fn source_ingest(&mut self) -> SourceIngest<'_> {
         SourceIngest { database: self }
     }

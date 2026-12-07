@@ -4,23 +4,23 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use uuid::Uuid;
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
-use super::{HeadState, MultiDatabase};
+use super::{HeadState, WriterCore};
 
 pub struct ErasureView<'a> {
-    pub(super) database: &'a MultiDatabase,
+    pub(super) database: &'a WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn erasure(&self) -> ErasureView<'_> {
         ErasureView { database: self }
     }
 }
 
 pub struct ErasureWork<'a> {
-    pub(super) database: &'a mut MultiDatabase,
+    pub(super) database: &'a mut WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn erasure_work(&mut self) -> ErasureWork<'_> {
         ErasureWork { database: self }
     }

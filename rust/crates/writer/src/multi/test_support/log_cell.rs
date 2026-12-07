@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
-use crate::{DomainStorage, multi::MultiDatabase};
+use crate::{DomainStorage, multi::WriterCore};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -169,7 +169,7 @@ impl LogCell {
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
     /// writer's job loop does with no workers to dispatch to.
-    pub async fn compact_all(&self, db_id: Uuid, writer: &mut MultiDatabase) -> Result<()> {
+    pub async fn compact_all(&self, db_id: Uuid, writer: &mut WriterCore) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
         let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
         let worker = self.storage.job_builder();
@@ -200,12 +200,12 @@ impl LogCell {
     /// Node `node`'s writer of `db_id`. A parked database wakes from its root. An awake one is failed over: the keepers
     /// stop hearing from the writer its head names, node `node` seals over that writer's segment and opens from what
     /// the genesis walk finds. Node `node` sealing over its own segment is a restart on the same node.
-    pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<MultiDatabase> {
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<WriterCore> {
         self.writer_on(db_id, node, Arc::new(self.handle(node))).await
     }
 
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
-    pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<MultiDatabase>
+    pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterCore>
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
@@ -250,17 +250,17 @@ impl LogCell {
     /// A reader of `db_id` that never appends. It opens from the root a `Cold` head names; while the database is awake,
     /// from the newest root object and every committed record of the segments above it. Its fresh reads ask the
     /// register.
-    pub async fn reader(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub async fn reader(&self, db_id: Uuid) -> Result<WriterCore> {
         self.reader_opening(db_id, None).await
     }
 
     /// A reader of `db_id` like [`LogCell::reader`] that opens from `root` rather than the root its head names, and
     /// folds every committed record above it: what a replica opening from an older retained root does.
-    pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<MultiDatabase> {
+    pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<WriterCore> {
         self.reader_opening(db_id, Some(root)).await
     }
 
-    async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
+    async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<WriterCore> {
         let log = self.observer(db_id);
         let head = log.head().await.map_err(log_anomaly)?;
         self.storage.reader_state_at_head(log, head, self.store.as_ref(), opening).await

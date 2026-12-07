@@ -123,7 +123,7 @@ fn woken(log: &DatabaseLog, writer: Box<dyn Writer>, version: HeadVersion, cold:
 }
 
 /// Wakes the database from `cold` and returns its seated writer.
-async fn wake(cell: &Cell, handle: &DatabaseLog, cold: Versioned<Head>) -> MultiDatabase {
+async fn wake(cell: &Cell, handle: &DatabaseLog, cold: Versioned<Head>) -> WriterCore {
     let (won, writer) = seal_hot(handle, cold.version).await;
     let mut database = cell.storage.writer_state(handle.database()).await.unwrap();
     database.seat_lifecycle().open_writer(woken(handle, writer, won.version, &cold.value)).await.unwrap();
@@ -158,12 +158,12 @@ impl Opened {
 }
 
 /// Withdraws `writer` and reseals its segment onto fresh members through its capability.
-async fn reseal(cell: &Cell, writer: &mut MultiDatabase) -> Won {
+async fn reseal(cell: &Cell, writer: &mut WriterCore) -> Won {
     let withdrawn = writer.seat_lifecycle().withdraw().await.expect("a seated writer hands back its capability");
     withdrawn.reseal(cell.store.as_ref()).await.unwrap_or_else(|refused| panic!("the reseal is refused: {:?}", refused.anomaly))
 }
 
-async fn writer_database(cell: &Cell) -> MultiDatabase {
+async fn writer_database(cell: &Cell) -> WriterCore {
     cell.storage.writer_state(DATABASE).await.unwrap()
 }
 
@@ -200,7 +200,7 @@ async fn segment(handle: &DatabaseLog) -> SegmentRef {
 }
 
 /// A history-window record encoded at the next position of `segment`, accepted by one keeper only.
-async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &MultiDatabase, micros: u64) {
+async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micros: u64) {
     let segment = segment(handle).await;
     let at = Lsn(handle.segments.query(&segment).await.unwrap().target.0 + 1);
     use rtdb_tx::log_entry::RecordLog;
@@ -881,13 +881,13 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
 }
 
 /// Wakes database `id` from its `Cold` head in `handle`'s log and returns its seated writer.
-async fn wake_db(cell: &Cell, handle: &DatabaseLog, id: Uuid) -> MultiDatabase {
+async fn wake_db(cell: &Cell, handle: &DatabaseLog, id: Uuid) -> WriterCore {
     let log = handle.sibling(id);
     let cold = log.head().await.unwrap();
     wake(cell, &log, cold).await
 }
 
-fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.fork_depth() }
+fn depth_of(database: &WriterCore) -> u32 { database.state().transactions.head().meta.fork_depth() }
 
 #[tokio::test]
 async fn an_unmaterialized_chain_can_fork_past_eight_and_keeps_its_depth_across_park() {
@@ -917,7 +917,7 @@ async fn an_unmaterialized_chain_can_fork_past_eight_and_keeps_its_depth_across_
 
 /// Fails the writer the head names over to node `next` by a `Hot` → `Hot` seal, once the keepers find it silent, and
 /// opens `next`'s writer from the genesis walk.
-async fn fail_over(cell: &Cell, log: &Mem, next: KeyDigest) -> (MultiDatabase, Opened) {
+async fn fail_over(cell: &Cell, log: &Mem, next: KeyDigest) -> (WriterCore, Opened) {
     let handle = log.log(cell, next, DATABASE);
     let current = handle.head().await.unwrap();
     let Head::Hot { writer: failed, .. } = current.value else { panic!("a failover replaces a Hot head") };
@@ -1498,7 +1498,7 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
 
 /// Forks `CHILD` from `DATABASE`'s sealed head while a collection pass of `DATABASE` runs, collects everything once
 /// the grace has passed, and wakes the child.
-async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase {
+async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> WriterCore {
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
     let reclamation = Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE));
     let mut forks = parent.forks();
@@ -1591,7 +1591,7 @@ async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_fo
     assert_eq!(super::visible_docs(&third).await, 3, "the successor's own publication is applied, not skipped");
 }
 
-async fn witnessed_lower(database: &MultiDatabase) -> rtdb_value::timestamp::Timestamp {
+async fn witnessed_lower(database: &WriterCore) -> rtdb_value::timestamp::Timestamp {
     rtdb_value::timestamp::Timestamp(database.seat.witnessed.latest().unwrap().lo)
 }
 
@@ -1852,7 +1852,7 @@ impl HeadReads for Forged {
     }
 }
 
-pub(super) fn count_scope_heads(writer: &mut MultiDatabase) -> Arc<std::sync::atomic::AtomicUsize> {
+pub(super) fn count_scope_heads(writer: &mut WriterCore) -> Arc<std::sync::atomic::AtomicUsize> {
     let mut seat = writer.db_log.seat().unwrap().clone();
     let heads = Arc::default();
     seat.log.head_reads = Arc::new(Forged { inner: Arc::clone(&seat.log.head_reads), forge: std::convert::identity, heads: Arc::clone(&heads) });
@@ -2014,7 +2014,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 }
 
 /// Reseals `writer` onto fresh members, as a roll or a lost member does, and opens the next writer on the `Won`.
-async fn resealed(cell: &Cell, log: &Mem, handle: &DatabaseLog, mut writer: MultiDatabase) -> (MultiDatabase, Opened) {
+async fn resealed(cell: &Cell, log: &Mem, handle: &DatabaseLog, mut writer: WriterCore) -> (WriterCore, Opened) {
     log.lose_member(segment(handle).await.id);
     let won = reseal(cell, &mut writer).await;
     let opened = Opened::of(&won);
@@ -2025,7 +2025,7 @@ async fn resealed(cell: &Cell, log: &Mem, handle: &DatabaseLog, mut writer: Mult
 
 /// A database whose first writer wrote on S1, resealed onto S2, whose writer cut a root that covers E(S1) but whose drop
 /// of S1 the log refused. Returns the log handle, S1 and S2's writer.
-async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &Mem) -> (DatabaseLog, SegmentRef, MultiDatabase) {
+async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &Mem) -> (DatabaseLog, SegmentRef, WriterCore) {
     let (handle, cold) = born(cell, log).await;
     let mut first = wake(cell, &handle, cold).await;
     first.apply_transaction(&put(1, 1, "on S1")).await.unwrap();

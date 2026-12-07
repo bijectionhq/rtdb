@@ -137,13 +137,13 @@ pub(super) enum AfterCutControl {
     AcceptJob { request: JobRequest, reply_job: JobReply, reply: Reply<Option<Decision>> },
 }
 
-fn finish<T>(db: &MultiDatabase, status: &Observations, reply: Reply<T>, result: Result<T>) {
+fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
     status.publish(db);
     let _ = reply.send(result);
 }
 
 impl WriterControl {
-    pub(super) async fn execute(self, db: &mut MultiDatabase, status: &Observations) {
+    pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
             Self::JobRoot(reply) => {
                 let result = Ok(db.flush_read().job_root());
@@ -492,7 +492,7 @@ impl WriterControl {
 }
 
 impl AfterCutControl {
-    pub(super) async fn execute(self, db: &mut MultiDatabase, status: &Observations) {
+    pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
             Self::AdapterHandoff { from_epoch, reply } => {
                 let result = db.seat_lifecycle().adapter_handoff(from_epoch).await;

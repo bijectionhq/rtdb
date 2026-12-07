@@ -17,7 +17,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use uuid::Uuid;
 
 use rtdb_fold_persisted::placed_roots::{ForkCut};
-use crate::{DomainOptions, DomainStorage, multi::MultiDatabase};
+use crate::{DomainOptions, DomainStorage, multi::WriterCore};
 
 type LogCell = crate::log_cell::LogCell;
 
@@ -225,11 +225,11 @@ impl Cell {
     }
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
-    pub async fn writer(&self, db_id: Uuid, node: u8) -> MultiDatabase {
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> WriterCore {
         self.logs.writer(db_id, node).await.unwrap()
     }
 
-    pub async fn reader(&self, db_id: Uuid) -> MultiDatabase {
+    pub async fn reader(&self, db_id: Uuid) -> WriterCore {
         self.logs.reader(db_id).await.unwrap()
     }
 

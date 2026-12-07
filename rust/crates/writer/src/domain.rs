@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use rtdb_log::segment_log::SegmentLog;
 
-use crate::multi::MultiDatabase;
+use crate::multi::WriterCore;
 use crate::{MultiOptions, WriterHandle};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_unit_store::crypt::lineage::{self, LossLinks};
@@ -374,7 +374,7 @@ impl DomainStorage {
 
     pub fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
 
-    async fn open(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
             database: db_id,
@@ -402,7 +402,7 @@ impl DomainStorage {
             keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),
             incidents: Arc::clone(&self.incidents),
         }));
-        MultiDatabase::open(options, db_log)
+        WriterCore::open(options, db_log)
     }
 
     fn log_record_keys(&self, db: Uuid, founder: Uuid) -> rtdb_unit_store::record_payload::RecordKeys {
@@ -415,7 +415,7 @@ impl DomainStorage {
         self.writer_state(db_id).await.map(WriterHandle::new)
     }
 
-    pub(crate) async fn writer_state(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub(crate) async fn writer_state(&self, db_id: Uuid) -> Result<WriterCore> {
         let database = self.open(db_id).await?;
         database.create_keys().await?;
         Ok(database)
@@ -427,7 +427,7 @@ impl DomainStorage {
         self.reader_state(db_id).await.map(WriterHandle::new)
     }
 
-    pub(crate) async fn reader_state(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub(crate) async fn reader_state(&self, db_id: Uuid) -> Result<WriterCore> {
         self.open(db_id).await
     }
 
@@ -480,7 +480,7 @@ impl DomainStorage {
     pub(crate) async fn reader_state_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
         root_store: &dyn ObjectStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
-    ) -> Result<MultiDatabase> {
+    ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::multi::seat::ReadHead::Latest).await?;
@@ -496,7 +496,7 @@ impl DomainStorage {
 
     pub(crate) async fn recorded_reader_state_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-    ) -> Result<MultiDatabase> {
+    ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), None, crate::multi::seat::ReadHead::Recorded).await?;

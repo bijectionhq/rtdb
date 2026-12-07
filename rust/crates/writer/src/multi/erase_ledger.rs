@@ -11,7 +11,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{MultiDatabase, erasure::ErasureView};
+use super::{WriterCore, erasure::ErasureView};
 
 struct ExactMaskWitness {
     store: Arc<dyn ObjectStore>,
@@ -32,7 +32,7 @@ impl ExactMasking for ExactMaskWitness {
     }
 }
 
-impl MultiDatabase {
+impl WriterCore {
     fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Vec<([u8; 16], u64)> {
         let own = *self.options.database.as_bytes();
         let head = self.state().transactions.head();

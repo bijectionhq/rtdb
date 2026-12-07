@@ -210,7 +210,7 @@ pub trait SeatWriter: Send + Sync {
     /// nothing more. `None` when it holds none: an adapter handoff or an earlier withdrawal took it.
     fn withdraw(&self) -> Fut<'_, Option<Withdrawn>>;
 
-    /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
+    /// Every timer the database's fold owes now (storage's `WriterHandle::due`).
     fn owed(&self) -> Fut<'_, Vec<Owed>>;
 
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.

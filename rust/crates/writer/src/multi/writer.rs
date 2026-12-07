@@ -50,7 +50,7 @@ use super::flush::UploadedCut;
 use super::ingest::BindSourceRequest;
 use rtdb_tx::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
-    Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
+    Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
 };
 
@@ -66,7 +66,7 @@ enum Submission {
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(test)]
-    Inspect(Box<dyn FnOnce(&MultiDatabase) + Send>),
+    Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
     Shutdown(Reply<()>),
     FenceForMove(Reply<Lsn>),
     Flush(Reply<Option<LogPosition>>),
@@ -129,7 +129,7 @@ impl<'a> TransactionOrder<'a> {
     }
 }
 
-impl MultiDatabase {
+impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(test)]
     pub(crate) async fn apply_transaction(&mut self, request: &Transact) -> Result<Receipt> {
@@ -275,7 +275,7 @@ pub struct WriterStatus {
 }
 
 impl WriterStatus {
-    fn of(database: &MultiDatabase) -> Self {
+    fn of(database: &WriterCore) -> Self {
         let seat = database.seat_status();
         Self {
             role: database.role(),
@@ -295,7 +295,7 @@ struct Observations {
 }
 
 impl Observations {
-    fn publish(&self, database: &MultiDatabase) {
+    fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         self.status.send_replace(WriterStatus::of(database));
     }
@@ -363,7 +363,7 @@ impl WriterHandle {
         self.request(|reply| Submission::UnbindSource { retry_key, reply }).await
     }
 
-    pub(crate) fn new(database: MultiDatabase) -> Self {
+    pub(crate) fn new(database: WriterCore) -> Self {
         let database_id = database.database_id();
         let monotonic = database.monotonic();
         let wall = database.wall();
@@ -511,7 +511,7 @@ impl WriterHandle {
 
     #[cfg(test)]
     pub(super) async fn inspect<T: Send + 'static>(
-        &self, inspect: impl FnOnce(&MultiDatabase) -> T + Send + 'static,
+        &self, inspect: impl FnOnce(&WriterCore) -> T + Send + 'static,
     ) -> T {
         let (reply, result) = oneshot::channel();
         self.input
@@ -745,7 +745,7 @@ pub(super) enum AttemptError {
 }
 
 struct Writer {
-    database: MultiDatabase,
+    database: WriterCore,
     status: Observations,
     input: mpsc::Receiver<Submission>,
     controls: mpsc::Receiver<Control>,
@@ -941,7 +941,7 @@ impl Writer {
 }
 
 /// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
-async fn start_cut(database: &mut MultiDatabase) -> Option<AbortOnDropHandle<Result<UploadedCut>>> {
+async fn start_cut(database: &mut WriterCore) -> Option<AbortOnDropHandle<Result<UploadedCut>>> {
     let begun = Box::pin(async {
         let Ok(writer_epoch) = database.authority() else { return Ok(None) };
         database.flush_writer().begin_cut(writer_epoch, super::flush::Trigger::Policy).await
@@ -958,7 +958,7 @@ async fn start_cut(database: &mut MultiDatabase) -> Option<AbortOnDropHandle<Res
 /// Appends an uploaded cut's publications and its `RootPublish` between append groups, then admits what waited for it:
 /// erasure rewrites, then a catalog-only root, then the other derived publications.
 async fn finish_cut(
-    database: &mut MultiDatabase,
+    database: &mut WriterCore,
     status: &Observations,
     uploaded: std::result::Result<Result<UploadedCut>, tokio::task::JoinError>,
     waiting: &mut Waiting,
@@ -1076,7 +1076,7 @@ impl Waiting {
 }
 
 async fn burst(
-    database: &mut MultiDatabase,
+    database: &mut WriterCore,
     status: &Observations,
     input: &mut mpsc::Receiver<Submission>,
     barrier: &mut Option<Submission>,
@@ -1195,7 +1195,7 @@ fn fill(
 }
 
 async fn stage_batch(
-    database: &mut MultiDatabase, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
 ) {
     let mut distinct = Vec::new();
     let mut keys = BTreeSet::new();
@@ -1218,7 +1218,7 @@ async fn stage_batch(
 }
 
 async fn stage_distinct_batch(
-    database: &mut MultiDatabase, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
 ) {
     if queued.len() > 1
         && queued
@@ -1244,7 +1244,7 @@ async fn stage_distinct_batch(
 }
 
 async fn stage(
-    database: &MultiDatabase,
+    database: &WriterCore,
     staged: &mut VecDeque<Staged>,
     joined: &mut JoinedRetries,
     work: Work,
@@ -1266,7 +1266,7 @@ struct JoinedRetries(BTreeMap<TxKey, Vec<Work>>);
 impl JoinedRetries {
     fn len(&self) -> usize { self.0.values().map(Vec::len).sum() }
 
-    async fn answer(&mut self, database: &MultiDatabase, work: Work, result: Result<Receipt>) {
+    async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
         let receipt = match result {
             Ok(receipt) => receipt,
             Err(error) => return self.fail(work, error),
@@ -1295,7 +1295,7 @@ impl JoinedRetries {
 }
 
 async fn fail(
-    database: &mut MultiDatabase,
+    database: &mut WriterCore,
     status: &Observations,
     staged: &mut VecDeque<Staged>,
     joined: &mut JoinedRetries,
@@ -1412,20 +1412,20 @@ impl WriteState {
 }
 
 pub struct Writes<'a> {
-    pub(super) database: &'a mut MultiDatabase,
+    pub(super) database: &'a mut WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn writes(&mut self) -> Writes<'_> {
         Writes { database: self }
     }
 }
 
 pub struct WriteView<'a> {
-    pub(super) database: &'a MultiDatabase,
+    pub(super) database: &'a WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn write_view(&self) -> WriteView<'_> {
         WriteView { database: self }
     }

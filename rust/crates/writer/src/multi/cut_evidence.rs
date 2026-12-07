@@ -362,7 +362,7 @@ pub(super) fn archive_range(segment: &SegmentRef, through: Lsn) -> SegmentRange 
     SegmentRange { first: segment.genesis.base.0, last: through.0, segment: segment.id.0 }
 }
 
-impl super::MultiDatabase {
+impl super::WriterCore {
     /// A recovered root can cover a prefix of a still-held segment. Index that prefix on takeover before serving.
     pub(super) async fn recover_archive_prefix(&mut self, opened: Lsn) -> Result<()> {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;

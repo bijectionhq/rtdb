@@ -32,7 +32,7 @@ use {
 };
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
-use super::{AppendAuthority, MultiDatabase};
+use super::{AppendAuthority, WriterCore};
 use rtdb_fold_persisted::placed_roots::RootRef;
 use rtdb_log::segment_log::next;
 
@@ -217,20 +217,20 @@ impl CutUpload {
 }
 
 pub struct FlushWriter<'a> {
-    database: &'a mut MultiDatabase,
+    database: &'a mut WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn flush_writer(&mut self) -> FlushWriter<'_> {
         FlushWriter { database: self }
     }
 }
 
 pub struct FlushRead<'a> {
-    database: &'a MultiDatabase,
+    database: &'a WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn flush_read(&self) -> FlushRead<'_> {
         FlushRead { database: self }
     }

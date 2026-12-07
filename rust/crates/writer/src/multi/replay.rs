@@ -5,9 +5,9 @@ use rtdb_unit_store::{IoClass, IoRegion};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{MultiDatabase, seat::Health};
+use super::{WriterCore, seat::Health};
 
-impl MultiDatabase {
+impl WriterCore {
     pub async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.

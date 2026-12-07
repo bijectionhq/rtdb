@@ -618,7 +618,7 @@ async fn a_fork_childs_read_of_one_table_loads_only_that_tables_files() {
 
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
-    let resident = |child: &MultiDatabase| (child.head().catalog.is_resident(&table()), child.head().catalog.is_resident(&notes));
+    let resident = |child: &WriterCore| (child.head().catalog.is_resident(&table()), child.head().catalog.is_resident(&notes));
     assert_eq!(resident(&child), (false, false), "the child opens with none of the parent's tables loaded");
     assert_eq!(visible_docs(&child).await, 1);
     assert_eq!(resident(&child), (true, false), "reading docs loads docs, and not notes");
@@ -830,7 +830,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let erased = writer.apply_transaction(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let tainted = |writer: &MultiDatabase| {
+    let tainted = |writer: &WriterCore| {
         let catalog = Arc::clone(&writer.state().transactions.head().catalog);
         async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
     };
@@ -925,7 +925,7 @@ async fn a_cut_whose_keyring_fails_to_record_its_objects_appends_nothing() {
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let uploaded = upload.upload().await.unwrap();
     let head = writer.db_log.head().await.unwrap();
-    let newest = |writer: &MultiDatabase| writer.state().root_publishes.clone().map(|(_, newest)| newest.root_publish.root);
+    let newest = |writer: &WriterCore| writer.state().root_publishes.clone().map(|(_, newest)| newest.root_publish.root);
     let root_published = newest(&writer);
 
     failing.store(true, Ordering::SeqCst);
@@ -1040,7 +1040,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     writer.apply_transaction(&put_subject(1, 0)).await.unwrap();
     writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    let sketches = |writer: &MultiDatabase| writer.head().catalog.table_catalog().metadata(&table()).map(|meta| meta.hlls.clone());
+    let sketches = |writer: &WriterCore| writer.head().catalog.table_catalog().metadata(&table()).map(|meta| meta.hlls.clone());
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
 
     writer.apply_transaction(&put(3, 3, "before the erase")).await.unwrap();
@@ -1058,7 +1058,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
 
 
 /// Runs every compaction `writer`'s root offers until no file its fork caps name remains, flushing a write first.
-async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: u8) {
+async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut WriterCore, key: u8) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -1078,7 +1078,7 @@ async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: 
 
 /// A database with one flushed row at `c`, the time this returns, and a second row after it.
 /// It also returns the undone write's cut.
-async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_value::coord::TimedCut) {
+async fn written_past(cell: &Cell) -> (WriterCore, Timestamp, rtdb_value::coord::TimedCut) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "before the restore point")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
@@ -1319,7 +1319,7 @@ fn longest(time: Timestamp) -> Timestamp {
 
 /// A database whose one-microsecond window has passed the first of three flushed writes, a second apart, with a pin
 /// at the first's time taken before the window passed it.
-async fn pinned_past_the_window(cell: &Cell) -> (MultiDatabase, Timestamp) {
+async fn pinned_past_the_window(cell: &Cell) -> (WriterCore, Timestamp) {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
@@ -1910,7 +1910,7 @@ async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() 
     assert_eq!(follower.head().cut(), writer.head().cut());
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap(),
         "the follower folds the definition once, from the root alone");
-    let ttl_at = |database: &MultiDatabase| database.head().meta
+    let ttl_at = |database: &WriterCore| database.head().meta
         .definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
     assert_eq!(ttl_at(&follower), Some(1_000_000));
 
@@ -2319,7 +2319,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
             if_absent: false,
         })
     };
-    async fn assert_recount(database: &MultiDatabase) {
+    async fn assert_recount(database: &WriterCore) {
         use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 
         let head = database.head();
@@ -2540,7 +2540,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
 }
 
 /// Every published object `writer`'s head catalog names.
-async fn current_files(writer: &MultiDatabase) -> Vec<rtdb_blob::key::ObjectKey> {
+async fn current_files(writer: &WriterCore) -> Vec<rtdb_blob::key::ObjectKey> {
     catalog_files(&writer.state().transactions.head().catalog).await
 }
 
@@ -2566,7 +2566,7 @@ async fn table_files(catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, tab
 }
 
 /// A writer whose one flushed root is registered, with the files that root reaches.
-async fn flushed(cell: &Cell) -> (MultiDatabase, rtdb_unit_store::collection::RegisteredRoot, Vec<rtdb_blob::key::ObjectKey>) {
+async fn flushed(cell: &Cell) -> (WriterCore, rtdb_unit_store::collection::RegisteredRoot, Vec<rtdb_blob::key::ObjectKey>) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
@@ -2584,7 +2584,7 @@ async fn present(cell: &Cell, files: &[rtdb_blob::key::ObjectKey]) -> bool {
     true
 }
 
-async fn register(cell: &Cell, writer: &MultiDatabase, roots: Vec<rtdb_unit_store::collection::RegisteredRoot>) {
+async fn register(cell: &Cell, writer: &WriterCore, roots: Vec<rtdb_unit_store::collection::RegisteredRoot>) {
     let epoch = writer.authority().unwrap().epoch;
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
         .write_root_register(DATABASE, epoch.0, roots, []).await.unwrap();
@@ -2622,7 +2622,7 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
 }
 
 /// Puts a row and flushes it, publishing a root through it.
-async fn publish_root(writer: &mut MultiDatabase, key: u8) {
+async fn publish_root(writer: &mut WriterCore, key: u8) {
     writer.apply_transaction(&put(key, i64::from(key), "flushed")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 }
@@ -3053,7 +3053,7 @@ async fn a_dropped_databases_unfinished_disposal_whose_drop_register_is_unreadab
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
-async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_value::coord::TimedCut) {
+async fn a_lost_database_and_its_successor() -> (Cell, WriterCore, rtdb_value::coord::TimedCut) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;
@@ -3234,7 +3234,7 @@ fn ttl(key: u8, micros: u64) -> Transact {
 
 /// A table `docs` placed by `column` (or unplaced, for `None`) with a TTL of one second, and a put of row 1 into it at
 /// system time 1000 microseconds, which the TTL expires a second later.
-async fn ttl_put_to_placed_table(column: Option<&str>) -> (crate::test_support::Cell, MultiDatabase) {
+async fn ttl_put_to_placed_table(column: Option<&str>) -> (crate::test_support::Cell, WriterCore) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3562,7 +3562,7 @@ impl rtdb_keys::lineage::LineageSecrets for Lineages {
 }
 
 /// Whether `database`'s live rows hold `id` of `table()` under the iid `secret` derives.
-fn holds_under(database: &MultiDatabase, secret: [u8; 32], id: i64) -> bool {
+fn holds_under(database: &WriterCore, secret: [u8; 32], id: i64) -> bool {
     let iid = rtdb_keys::lineage::LineageKeys::derive(&secret).unwrap().table(&table()).of(&EntityId::Integer(id));
     !database.head().live().point(&table(), iid, &rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap().is_empty()
 }

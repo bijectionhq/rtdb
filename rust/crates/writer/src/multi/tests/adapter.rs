@@ -10,7 +10,7 @@ use super::*;
 
 crate::multi::test_support::cases::byte_submission_fixture!();
 
-async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
+async fn fork_byte_rows(database: &WriterCore) -> Vec<(Vec<u8>, Vec<u8>)> {
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_fold_persisted::catalog::UnpublishedBudget;
     use rtdb_format::event::StoredOperation;
@@ -49,7 +49,7 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    async fn assert_recount(database: &MultiDatabase) {
+    async fn assert_recount(database: &WriterCore) {
         let rows = fork_byte_rows(database).await;
         let head = database.head();
         let census = head.meta.census_aggregate();
@@ -131,7 +131,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
 
-    let snapshot_state = |writer: &MultiDatabase| {
+    let snapshot_state = |writer: &WriterCore| {
         let head = writer.head();
         let aggregate = head.meta.census_aggregate();
         let rows = aggregate.groups().next().unwrap().1.values();
@@ -140,7 +140,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
         (rows, ungrouped, counter)
     };
     let mut history: Vec<(i64, [u64; 4], [u64; 4], i64)> = Vec::new();
-    let mut push_state = |t: i64, writer: &MultiDatabase| {
+    let mut push_state = |t: i64, writer: &WriterCore| {
         let (rows, ungrouped, counter) = snapshot_state(writer);
         history.push((t, rows, ungrouped, counter));
     };

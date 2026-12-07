@@ -10,7 +10,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 
-use super::{admission::Admission, MultiDatabase, writer::WriteView, seat::SeatLifecycle};
+use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through
 /// `rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
@@ -24,7 +24,7 @@ impl SeatLifecycle<'_> {
     }
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn admission(&self) -> WriterAdmission { self.seat.admission.suspension }
 
     /// Refuses [`rtdb_value::error::SUSPENDED`] any request kind other than [`rtdb_tx::request::RequestKind::Erasure`]
@@ -114,7 +114,7 @@ impl SegmentReading {
     }
 }
 
-impl MultiDatabase {
+impl WriterCore {
     /// The end of the newest segment this writer may drop once a root covers it: under a decided suspension, the head
     /// through which its segments were read ([`WriteView::release_segments`]), and at least the end below its log's floor,
     /// which a park or an earlier reading already read before it dropped it; any end otherwise.
@@ -230,7 +230,7 @@ fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
 }
 
 impl WriteView<'_> {
-    /// The append-time backstop of [`MultiDatabase::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
+    /// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
     /// commits more than an erase while the database is suspended.
     pub(super) fn require_append_admitted(&self, record: &Record) -> Result<()> {
         let admission = self.database.seat.admission.suspension;

@@ -3,9 +3,9 @@ use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineBound, Q
 use rtdb_log::DatabaseLog;
 use rtdb_value::error::{Result, WRITER_QUARANTINED};
 
-use super::{MultiDatabase, admission::Admission, seat::Health};
+use super::{WriterCore, admission::Admission, seat::Health};
 
-impl MultiDatabase {
+impl WriterCore {
     pub(super) fn require_locally_clear(&self) -> Result<()> {
         Admission::require_clear(&self.seat.admission, Db(self.options.database))?;
         match &self.seat.health {

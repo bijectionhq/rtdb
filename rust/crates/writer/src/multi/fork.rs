@@ -26,7 +26,7 @@ use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::RootPublish};
 use uuid::Uuid;
 
-use super::{Lsn, MultiDatabase, AppendAuthority, flush::Trigger};
+use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
 use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 mod census;
@@ -71,20 +71,20 @@ impl ForkOrigin {
 }
 
 pub struct Forks<'a> {
-    pub(super) database: &'a mut MultiDatabase,
+    pub(super) database: &'a mut WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn forks(&mut self) -> Forks<'_> {
         Forks { database: self }
     }
 }
 
 pub struct ForkHistory<'a> {
-    pub(super) database: &'a MultiDatabase,
+    pub(super) database: &'a WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn fork_history(&self) -> ForkHistory<'_> {
         ForkHistory { database: self }
     }

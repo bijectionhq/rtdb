@@ -12,7 +12,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use uuid::Uuid;
 
-use super::{MultiDatabase, MultiOptions, AppendAuthority};
+use super::{WriterCore, MultiOptions, AppendAuthority};
 use super::admission::AdmissionState;
 
 use rtdb_tx::replay::Committed;
@@ -59,7 +59,7 @@ pub(super) struct WriterState {
     /// Equivocation evidence captured for the acting side to record in `Standing` (Pass C T40).
     pub(super) equivocation: Option<super::EquivocationReport>,
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
-    /// drops ([`MultiDatabase::drop_limit`](super::MultiDatabase)).
+    /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
 }
 
@@ -146,20 +146,20 @@ impl Health {
 }
 
 pub struct SeatLifecycle<'a> {
-    pub(super) database: &'a mut MultiDatabase,
+    pub(super) database: &'a mut WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn seat_lifecycle(&mut self) -> SeatLifecycle<'_> {
         SeatLifecycle { database: self }
     }
 }
 
 pub struct SeatStatus<'a> {
-    pub(super) database: &'a MultiDatabase,
+    pub(super) database: &'a WriterCore,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     pub fn seat_status(&self) -> SeatStatus<'_> {
         SeatStatus { database: self }
     }

@@ -55,7 +55,6 @@ pub(crate) mod test_support;
 pub(crate) mod writer;
 pub mod suspension;
 mod quarantine;
-#[path = "replay.rs"]
 mod replay;
 pub use flush::Parked;
 use flush::FlushCut;
@@ -247,7 +246,7 @@ impl Speculation {
 }
 
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
-pub(crate) struct MultiDatabase {
+pub(crate) struct WriterCore {
     options: MultiOptions,
     db_log: SegmentLog,
     /// `options.units`, as an object store.
@@ -269,7 +268,7 @@ pub(crate) struct MultiDatabase {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
 }
 
-impl MultiDatabase {
+impl WriterCore {
     /// A database over `db_log`, through `DomainStorage`. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
