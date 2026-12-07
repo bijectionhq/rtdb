@@ -272,8 +272,6 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.effects().iter().any(effect_masks)
         }
-        // The erase it arms masked when it committed.
-        Record::EraseRecorded { .. } => false,
         // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
         Record::Punctured { .. } => true,
         // Inherited erasures and custody revocations advancing this fold's head and logical census mask older cuts.
@@ -377,7 +375,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
         | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
-        | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
+        | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
@@ -403,7 +401,7 @@ pub fn gates_shard_grants(record: &Record) -> Result<bool> {
         }
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
-        Record::Restored { .. } | Record::CensusRegister { .. } | Record::EraseRecorded { .. } | Record::LineageMask { .. } => true,
+        Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. } => true,
         record => masking(record)?,
     })
 }
@@ -514,7 +512,6 @@ mod tests {
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
 
         for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] },
-            Record::EraseRecorded { at: Version(3), ledger_at: 3, masked_through: 3 },
             Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 }]
         {
             assert!(!masking(&record).unwrap(), "{record:?}");

@@ -1,10 +1,8 @@
 //! Pure erasure dispatch bridge between [`crate::decide`] and [`rtdb_reclaim::erase::decide`].
 
-use rtdb_reclaim::erase::{
-    decide::{EraseForm, ErasureDecision, ErasureRequest, PendingEraseState, decide_erasure as reclaim_decide},
-    receipt::settle_pending,
+use rtdb_reclaim::erase::decide::{
+    EraseForm, ErasureDecision, ErasureRequest, PendingEraseState, decide_erasure as reclaim_decide,
 };
-use rtdb_value::coord::Version;
 
 use crate::request::erasure_fingerprint;
 
@@ -43,7 +41,6 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 pub(crate) fn retry_receipt(
     view: &View<'_>,
     request: &ErasureRequest,
-    pending_erasure: Option<Basis>,
 ) -> Result<Option<Receipt>> {
     validate_key(&request.key)?;
     let Some(stored) = view.receipt(None, &request.key)? else {
@@ -54,20 +51,16 @@ pub(crate) fn retry_receipt(
     if stored.fingerprint != fingerprint {
         return Err(crate::ledger::conflicting_key_with(&stored.receipt));
     }
-    let mut receipt = stored.receipt;
-    let meta = view.meta();
-    receipt.erasure = settle_pending(receipt.erasure, receipt.basis, pending_erasure, |at| meta.erase_by(at));
-    Ok(Some(replay(&receipt)))
+    Ok(Some(replay(&stored.receipt)))
 }
 
 pub(crate) fn decide_erasure(
     view: &View<'_>,
-    pending_erasure: Option<Basis>,
     request: &ErasureRequest,
     frame: Frame,
     now: Timestamp,
 ) -> Result<Decision> {
-    if let Some(receipt) = retry_receipt(view, request, pending_erasure)? {
+    if let Some(receipt) = retry_receipt(view, request)? {
         return Ok(Decision::Answer(receipt));
     }
     let position = frame.position.0;
@@ -90,18 +83,10 @@ pub(crate) fn decide_erasure(
         None => (false, false),
     };
     let state = PendingEraseState {
-        pending_erasure: pending_erasure.map(|basis| Version(basis.position())),
         table_known,
         table_erasable,
     };
     let (outcome, effects) = match reclaim_decide(state, request) {
-        ErasureDecision::PendingErasure { .. } => {
-            return Err(Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb/erasure-pending",
-                "An earlier erase is waiting to arm its receipt",
-            ));
-        }
         ErasureDecision::Refuse(error) => (Outcome::Refused { error }, Vec::new()),
         ErasureDecision::Apply(form) => {
             let op = form_op(&form, request.permit_digest);
@@ -124,7 +109,8 @@ pub(crate) fn decide_erasure(
         system_time: cut.system_time,
         outcome,
         replayed: false,
-        erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
+        erasure: effects.iter().any(Effect::is_erase)
+            .then(|| rtdb_fold_core::erasure::legal_erase_by(cut.system_time)),
         adapter: None,
         not_after: None,
     };

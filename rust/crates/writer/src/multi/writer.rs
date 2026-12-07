@@ -17,7 +17,6 @@ use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
-use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
@@ -53,7 +52,6 @@ use rtdb_tx::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
-    erasure_pending,
 };
 
 const CAPACITY: usize = 64;
@@ -204,21 +202,27 @@ impl MultiDatabase {
             });
         }
         let write = match planned {
-            Planned::Answer(receipt) => return self.erasure_work().complete_erase_receipt(receipt, scope).await,
+            Planned::Answer(receipt) => {
+                if receipt.erasure.is_some() {
+                    self.erasure_work().finish_owed_erasure().await?;
+                }
+                return Ok(receipt);
+            }
             Planned::Append(write) => write,
         };
         let writer_epoch = self.authority()?;
         let original = write.at;
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
+        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
         if request.uses_erasure() {
-            self.erasure().write_owed_ledger_entry(self.state().stream.version(original)?.0).await?;
+            self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
             // the erase is acknowledged.
             self.erasure_work().refresh_ledgers().await?;
             self.publish_exact_mirror();
+            self.erasure().arm_obligations().await;
         }
-        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
-        self.erasure_work().complete_erase_receipt(receipt, scope).await
+        Ok(receipt)
     }
 }
 
@@ -678,7 +682,7 @@ impl Authority {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => LogAppend::Flush,
                 Record::Unpin { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
-                | Record::EraseRecorded { .. } | Record::LineageMask { .. }
+                | Record::LineageMask { .. }
                     => LogAppend::Settlement,
                 _ => LogAppend::Control,
             }
@@ -1529,12 +1533,14 @@ impl Writes<'_> {
     async fn apply_erasure_once(&mut self, request: &ErasureRequest) -> Result<Receipt> {
         self.database.refresh_for_write().await?;
         if let Some(receipt) = self.database.write_view().retry_erasure(request).await? {
-            return self.database.erasure_work().complete_erase_receipt(receipt, None).await;
+            if receipt.erasure.is_some() {
+                self.database.erasure_work().finish_owed_erasure().await?;
+            }
+            return Ok(receipt);
         }
-        self.database.erasure_work().finish_pending_erasure().await?;
+        self.database.erasure_work().finish_owed_erasure().await?;
         let mut admission = self.database.write_view().admit_erasure(request)?;
         let authority = self.database.authority()?;
-        self.database.erasure().require_armed_erasure()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.bounded().await?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
@@ -1557,18 +1563,24 @@ impl Writes<'_> {
         writer.took(stream, grant, &decision)?;
         let planned = plan(decision, authority, stream)?.holding(admission);
         match planned {
-            Planned::Answer(receipt) => self.database.erasure_work().complete_erase_receipt(receipt, None).await,
+            Planned::Answer(receipt) => {
+                if receipt.erasure.is_some() {
+                    self.database.erasure_work().finish_owed_erasure().await?;
+                }
+                Ok(receipt)
+            }
             Planned::Append(write) => {
                 let original = write.at;
                 let (_, receipts) = self.commit_one(authority, write).await?;
                 let version = self.database.state().stream.version(original)?.0;
                 let receipt = receipt_for(receipts, version, &request.key)?;
                 if receipt.erasure.is_some() {
-                    self.database.erasure().write_owed_ledger_entry(version).await?;
+                    self.database.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
                     self.database.erasure_work().refresh_ledgers().await?;
                     self.database.publish_exact_mirror();
+                    self.database.erasure().arm_obligations().await;
                 }
-                self.database.erasure_work().complete_erase_receipt(receipt, None).await
+                Ok(receipt)
             }
         }
     }
@@ -1579,7 +1591,6 @@ impl Writes<'_> {
         }
         let mut admission = self.database.write_view().admit_source(step)?;
         let authority = self.database.authority()?;
-        self.database.erasure().require_armed_erasure()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.bounded().await?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
@@ -1621,7 +1632,7 @@ impl Writes<'_> {
             return Ok(Planned::Answer(receipt));
         }
         if request.uses_erasure() {
-            self.database.erasure_work().finish_pending_erasure().await?;
+            self.database.erasure_work().finish_owed_erasure().await?;
         }
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);
@@ -1663,7 +1674,6 @@ impl Writes<'_> {
         let witnessed = witnessed.ok_or_else(no_writer)?;
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
-        self.database.erasure().require_armed_erasure()?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
@@ -1698,7 +1708,6 @@ impl Writes<'_> {
                 }
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
-                self.database.erasure().require_armed_erasure()?;
                 let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
                 let commit_ts = match group_commit_time {
                     Some(time) => time,
@@ -2137,9 +2146,6 @@ impl Writes<'_> {
         self.database.refresh().await?;
         let receipt = self.database.write_view()
             .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor)).await?.0;
-        if receipt.erasure == Some(Erasure::Pending) {
-            return Err(erasure_pending());
-        }
         Ok(receipt)
     }
 
@@ -2158,9 +2164,6 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?;
-        if receipt.erasure == Some(Erasure::Pending) {
-            return Err(erasure_pending());
-        }
         self.database.write_view().project_receipt(receipt, scope).await
     }
 
@@ -2185,7 +2188,7 @@ impl Writes<'_> {
 
     pub(super) async fn settle_on_exit(&mut self) -> Result<()> {
         if self.database.authority().is_err() { return Ok(()); }
-        self.database.erasure_work().finish_pending_erasure().await
+        self.database.erasure_work().finish_owed_erasure().await
     }
 
     /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action
@@ -2394,7 +2397,7 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
-    matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. })
+    matches!(record, Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. })
 }
 
 pub(super) fn log_record(payload: Bytes) -> Result<Record> {

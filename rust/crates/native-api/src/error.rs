@@ -218,7 +218,7 @@ mod tests {
     fn retry_after_is_present_only_when_diagnosed_with_no_fabricated_default() {
         let undiagnosed = detail(Anomaly::new(
             Native::Busy,
-            "rtdb/erasure-pending",
+            "rtdb/erased-since-basis",
             "Rewrite pending",
         ));
         assert!(undiagnosed.diagnostics.as_ref().unwrap().retry_after.is_none());

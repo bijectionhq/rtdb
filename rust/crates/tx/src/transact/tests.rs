@@ -6,14 +6,14 @@ use super::*;
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: Some(Erasure::Pending), adapter: None, not_after: None,
+        replayed: false, erasure: Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(30))), adapter: None, not_after: None,
     }
 }
 
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
         receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]),
-        installed: None, anchor: Default::default(),
+        anchor: Default::default(),
     }
 }
 

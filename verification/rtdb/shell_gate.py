@@ -955,21 +955,18 @@ class ShellTests(unittest.TestCase):
 
     def test_placed_erase_receipts_require_the_ordered_position_and_ledger_notice(self):
         for law, original, replacement in (
-            ("a timed erase checks the receipt and immediately preceding positions", "[position, position.saturating_sub(1)]", "[position, position]"),
-            ("a ledger decision needs a matching written entry or owed notice", "owed.filter(|at| positions.contains(at))", "owed"),
-            ("erase record admission requires the exact pending position",
-             "Some((position, Some(Erasure::Pending))) if position == at => {",
-             "Some((_, Some(Erasure::Pending))) => {"),
-            ("the writer checks the ledger before appending at the pending receipt position",
-             "append_control(writer_epoch, Record::EraseRecorded { at: rtdb_value::coord::Version(at), ledger_at, masked_through })",
-             "append_control(writer_epoch, Record::EraseRecorded { at: rtdb_value::coord::Version(at.saturating_sub(1)), ledger_at, masked_through })"),
+            ("retirement uses the minimum timestamp for an elapsed deadline only",
+             "EraseBy::Due(deadline) => Some(deadline),\n        EraseBy::Unknown => None,",
+             "EraseBy::Due(deadline) => Some(deadline),\n        EraseBy::Unknown => Some(Timestamp::MIN),"),
+            ("recovery finishes any owed erase entry and refreshes ledgers before opening",
+             "self.refresh_ledgers_now().await?;", ""),
             ("new ledger entries are written before publishing and marking",
              "self.write_ledger_entry(position).await?;\n            self.publish_and_mark_ledger_entry(position).await?;",
              "self.publish_and_mark_ledger_entry(position).await?;\n            self.write_ledger_entry(position).await?;"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
              "erase_ledger::publish_entry_keys(self.database.options.units.units(), &self.database.options.domain, database, position).await?;", ""),
             ("a new ledger entry over the unrooted mark requires a pass",
-             "rtdb_reclaim::erase::inherit::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
+             "rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
@@ -1253,12 +1250,12 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
-        law = "the writer refuses an erase without a matching ledger entry or notice"
+        law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (
-            ("LedgerEntry::Recorded(ledger_at) => ledger_at,",
-             "LedgerEntry::Recorded(ledger_at) => return Ok((ledger_at, ledger_at)),"),
-            ("let masked_through = self.publish_and_mark_ledger_entry(ledger_at).await?;",
-             "let masked_through = ledger_at;"),
+            ("if !written.contains(&position) {\n            self.write_ledger_entry(position).await?;\n        }",
+             "if written.contains(&position) { return Ok(()); }"),
+            ("}\n        self.publish_and_mark_ledger_entry(position).await?;",
+             "}"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 

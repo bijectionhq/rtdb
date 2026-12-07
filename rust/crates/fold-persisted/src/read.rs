@@ -85,7 +85,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
 }
 
-/// Refuses `rtdb/erasure-pending` where any table in `tables` was erased after `cut` by an erase the read's
+/// Refuses `rtdb/erased-since-basis` where any table in `tables` was erased after `cut` by an erase the read's
 /// masks do not yet hold, while a file or the live index may still hold the erased rows.
 pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<()> {
     let masks = head.snapshot.lineage_erasures();
@@ -102,7 +102,7 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
         {
             return Err(Anomaly::new(
                 rtdb_value::error::AnomalyCategory::Busy,
-                "rtdb/erasure-pending",
+                rtdb_fold_core::erasure::ERASED_SINCE_BASIS,
                 format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet"),
             ));
         }
@@ -110,7 +110,7 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
     Ok(())
 }
 
-/// Opens `head` at `cut` with `tables` resident under the read law, refusing `rtdb/erasure-pending` before
+/// Opens `head` at `cut` with `tables` resident under the read law, refusing `rtdb/erased-since-basis` before
 /// exposing any table whose post-cut erase is not yet carried by the head's masks.
 pub async fn open(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Read> {
     check_erasure_pending(head, cut, tables).await?;

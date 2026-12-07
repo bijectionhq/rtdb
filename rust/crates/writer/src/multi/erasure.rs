@@ -1,7 +1,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
@@ -57,7 +57,7 @@ impl ErasureWork<'_> {
         for issuer in chain {
             let ran = async {
                 let newest = rtdb_fold_persisted::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
-                if rtdb_reclaim::erase::inherit::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
+                if rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
                     let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
                     self.database.options.domain_storage.run_erasures(&time, issuer).await?;
                 }
@@ -106,6 +106,59 @@ impl ErasureWork<'_> {
         self.database.publish_exact_mirror();
         Ok(())
     }
+
+    /// One reclaim pass: settles fork caps, releases the forks that no longer need a pin, publishes the catalog, and
+    /// applies pending lineage masks.
+    pub async fn reclaim_keys(&mut self) -> Result<()> {
+        Box::pin(async move {
+            let reclaimed = async {
+                self.database.forks().settle_fork_caps().await?;
+                let writer_epoch = self.database.authority()?;
+                self.database.forks().release_forks(writer_epoch).await?;
+                // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
+                self.database.flush_writer().publish_catalog(writer_epoch).await?;
+                self.database.apply_lineage_masks().await?;
+                Ok(())
+            }.await;
+            self.database.erasure().arm_obligations().await;
+            reclaimed
+        }).await
+    }
+
+    /// Writes any owed erase ledger entry, publishes its keys, advances the masking mark, and refreshes the ledgers
+    /// before acknowledging or opening writes; repeatable.
+    pub(super) async fn finish_owed_erasure(&mut self) -> Result<()> {
+        Box::pin(async move {
+            let Some(position) = self.database.state().transactions.owed_notice().map(|owed| owed.at().0) else {
+                return Ok(());
+            };
+            if let Some(marks) = self.database.options.domain_storage.masking_marks()
+                && marks.read(self.database.options.database).await?.erase.is_some_and(|at| at >= position)
+            {
+                return Ok(());
+            }
+            let finished = async {
+                self.database.erasure().ensure_owed_ledger_entry(position).await?;
+                self.refresh_ledgers_now().await?;
+                self.database.publish_exact_mirror();
+                Ok(())
+            }.await;
+            self.database.erasure().arm_obligations().await;
+            finished
+        }).await
+    }
+
+    /// Restarts this writer's reads over the files' successors: an erase pass punctured a file its view still names,
+    /// which a reader whose view follows its successors from now on reads through the replacement.
+    pub(super) async fn follow_successors(&mut self) -> Result<()> {
+        let head = self.database.catalogs.following(self.database.state().transactions.head().clone());
+        let resident: Vec<_> = head.catalog.tables().filter(|table| head.catalog.is_resident(table)).cloned().collect();
+        let followed = head.make_resident(&resident).await?;
+        self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
+        let pipeline = self.database.write_view().new_pipeline()?;
+        self.database.write_state.writer.as_mut().ok_or_else(rtdb_log::no_writer)?.pipeline = pipeline;
+        Ok(())
+    }
 }
 
 impl ErasureView<'_> {
@@ -139,6 +192,15 @@ impl ErasureView<'_> {
             store: Arc::clone(&self.database.store), marks, own: self.database.options.database, ledgers,
             limit: self.database.options.erase_ledger_bytes,
         }))
+    }
+
+    /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses
+    /// where the fold holds none, as for an erase inherited through a fork.
+    pub(super) fn erasure_deadline(&self, erase: Version) -> Result<Timestamp> {
+        let deadline = self.database.state().transactions.head().meta.erase_by(erase.0);
+        rtdb_reclaim::retirement_deadline(deadline).ok_or_else(|| rtdb_value::error::Anomaly::fault(
+            "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0),
+        ))
     }
 
     /// Arms an Erasure due item for `issuer`, due now: its erase job runs on the pool's next timer pass. Answers

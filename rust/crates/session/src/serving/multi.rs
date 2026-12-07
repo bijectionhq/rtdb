@@ -1555,8 +1555,19 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         cut::read(&head, below, &reads, &memory).await.unwrap();
         let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none());
-        assert_eq!(cut::read(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, "rtdb/erasure-pending");
+        assert_eq!(cut::read(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, rtdb_fold_core::erasure::ERASED_SINCE_BASIS);
         cut::read(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
+    }
+
+    /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.
+    struct MovingWitnesses(Arc<AtomicI64>);
+
+    #[async_trait]
+    impl rtdb_log::WitnessSource for MovingWitnesses {
+        async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
+            let lower = Timestamp(self.0.load(Ordering::Relaxed));
+            Ok(rtdb_log::SignedTime { challenge, lower, upper: Timestamp(lower.0 + 1) })
+        }
     }
 
     #[tokio::test]

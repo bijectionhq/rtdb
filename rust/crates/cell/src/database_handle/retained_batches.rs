@@ -70,7 +70,7 @@ impl<'a> FeedHistory<'a> {
 
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
 /// ascending by position, under the read law: no version an erase or a revocation of the lineage hides is read, and a
-/// read from before an erase whose ledger entry its masks do not hold yet refuses `rtdb/erasure-pending`. A read resuming after a batch a
+/// read from before an erase whose ledger entry its masks do not hold yet refuses `rtdb/erased-since-basis`. A read resuming after a batch a
 /// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
 /// `Lineage::feed_bound` before it reads.
 pub async fn read_applied_batches(

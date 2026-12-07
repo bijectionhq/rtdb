@@ -42,9 +42,6 @@ pub(crate) struct StoredReceipt {
     pub(super) fingerprint: ReceiptFingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) receipt_namespace: Option<[u8; 32]>,
-    /// Set only on the pending erase receipt, once replication installs it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) installed: Option<InstalledReceipt>,
     /// The place its row is anchored at, which the row's `_id` carries rather than its body (SHARD-v1 §11 F8).
     #[serde(skip)]
     pub(super) anchor: Place,
@@ -54,7 +51,6 @@ impl StoredReceipt {
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Self {
         Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
-            installed: None,
             anchor: tx.anchor(),
         }
     }
@@ -83,14 +79,7 @@ impl StoredReceipt {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InstalledReceipt {
-    pub source: rtdb_budget::position::SourcePosition,
-    pub replica: rtdb_budget::position::ReplicaPosition,
-    pub term: rtdb_format::term::Term,
-}
-
-/// The committed receipt under `(namespace, key)`; a booked funding offer is still pending.
+/// The committed receipt under `(namespace, key)`.
 pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
     find_receipt_at(reads, Place::Home, key, namespace)
 }
@@ -158,7 +147,7 @@ impl TransactState {
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), |reads| {
             let stored = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
-            Ok(replay(&self.settle_erasure(stored.receipt)))
+            Ok(replay(&stored.receipt))
         })
     }
 
@@ -172,7 +161,7 @@ impl TransactState {
             if stored.fingerprint != fingerprint {
                 return Err(conflicting_key());
             }
-            Ok(replay(&self.settle_erasure(stored.receipt)))
+            Ok(replay(&stored.receipt))
         })
     }
 
@@ -180,15 +169,14 @@ impl TransactState {
         lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
     }
 
-    /// Reads the durable receipt for an erasure request before admission, settling its armed deadline.
+    /// Reads the durable receipt for an erasure request before admission.
     pub fn erasure_retry(
         &self,
         set: &ReadSet,
         request: &crate::request::ErasureRequest,
     ) -> Result<Lookup<Option<Receipt>>> {
-        let pending = self.pending_erasure();
         lookup_view(set, self.head(), |view| {
-            super::decide::erasure::retry_receipt(view, request, pending)
+            super::decide::erasure::retry_receipt(view, request)
         })
     }
 
@@ -243,22 +231,8 @@ impl TransactState {
             if stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?) {
                 return Err(conflicting_key());
             }
-            Ok(Some(replay(&self.settle_erasure(stored.receipt))))
+            Ok(Some(replay(&stored.receipt)))
         })
-    }
-
-    /// Records replication's installation of the pending erase receipt.
-    pub fn install_receipt_position(
-        &mut self, namespace: Option<[u8; 32]>, receipt: &Receipt, position: InstalledReceipt,
-    ) -> Result<()> {
-        let pending = self.pending_erasure.as_mut()
-            .filter(|pending| pending.key.namespace == namespace && pending.key.key == receipt.key)
-            .ok_or_else(invalid_record)?;
-        if pending.receipt.receipt != *receipt || pending.receipt.installed.is_some() {
-            return Err(invalid_record());
-        }
-        pending.receipt.installed = Some(position);
-        Ok(())
     }
 }
 

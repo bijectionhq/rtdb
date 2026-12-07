@@ -17,7 +17,6 @@ use rtdb_fold_persisted::{
     persisted::{ReadKey, ReadSet},
 };
 use rtdb_keys::claims::ClaimVerifier;
-use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
@@ -242,16 +241,6 @@ impl SpeculativeHead {
         self.durable.tx_status(reads, key, namespace)
     }
 
-    /// Any pending erase position in the durable state or the speculative in-flight suffix.
-    pub(crate) fn pending_erasure(&self) -> Option<Basis> {
-        if let Some(basis) = self.durable.pending_erasure() {
-            return Some(basis);
-        }
-        self.in_flight.iter().find_map(|entry| {
-            (entry.tx.receipt().erasure == Some(Erasure::Pending)).then_some(entry.tx.receipt().basis)
-        })
-    }
-
     /// The head and first-round read keys for any closed [`Request`].
     pub(crate) fn read_keys_for(
         &self,
@@ -275,7 +264,6 @@ impl SpeculativeHead {
         reads: &ReadSet,
         mut context: DecisionContext<'_>,
     ) -> Result<SpeculationDecision> {
-        context.pending_erasure = self.pending_erasure();
         context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
 
         if let Request::Publication(_) = request {

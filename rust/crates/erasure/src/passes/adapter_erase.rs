@@ -37,7 +37,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
-use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
+use rtdb_reclaim::open_deadline;
 use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_tx::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows, ExpectedHead};
 use rtdb_tx::request::{ErasureRequest, PlacedEraseRow};
@@ -428,7 +428,7 @@ impl<T: EraseTarget> AdapterErase<T> {
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "An erase recorded an outcome other than its effect")),
         }
         let erase_by = open_deadline(self.target.head().await?.meta.erase_by(receipt.basis.position()))
-            .or_else(|| armed_deadline(receipt.erasure))
+            .or(receipt.erasure)
             .ok_or_else(|| Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline"))?;
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
         let seal = self.erase_seal(key, receipt.basis.position()).await?;

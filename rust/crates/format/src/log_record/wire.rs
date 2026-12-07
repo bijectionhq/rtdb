@@ -12,8 +12,8 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    // Tags 7 and 8 retired with two-record timed-write Settle/Refuse (Pass E §3.2); tag 26 retired with FormatFloor.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 15, 16, 21, 22, 23, 24, 28, 29, 31, 32, 33, 34, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    // Tags 7 and 8 retired with two-record timed-write Settle/Refuse (Pass E §3.2); tag 26 retired with FormatFloor; tag 37 retired with EraseRecorded (Pass D §6).
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 15, 16, 21, 22, 23, 24, 28, 29, 31, 32, 33, 34, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -47,8 +47,6 @@ enum Kind {
     HistoryPinReleased(HistoryPinReleased),
     #[prost(message, tag = "55")]
     Restored(Restored),
-    #[prost(message, tag = "37")]
-    EraseRecorded(EraseRecorded),
     #[prost(message, tag = "38")]
     SketchesDropped(SketchesDropped),
     #[prost(message, tag = "39")]
@@ -160,16 +158,6 @@ struct DroppedSketches {
     oid: u32,
     #[prost(int64, tag = "2")]
     through: i64,
-}
-
-#[derive(Message)]
-struct EraseRecorded {
-    #[prost(uint64, tag = "1")]
-    at: u64,
-    #[prost(uint64, optional, tag = "2")]
-    ledger_at: Option<u64>,
-    #[prost(uint64, optional, tag = "3")]
-    masked_through: Option<u64>,
 }
 
 #[derive(Message)]
@@ -434,9 +422,6 @@ impl Record {
             }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => return Ok(None),
-            EraseRecorded { at, ledger_at, masked_through } => Kind::EraseRecorded(self::EraseRecorded {
-                at: at.0, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
-            }),
             Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: erase.0 }),
             LineageMask { erases, revocations, census } => Kind::LineageMask(self::LineageMask {
                 erases: erases.iter().map(|(database_id, position)| LineageMaskEntry {
@@ -532,11 +517,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::FlushCut(cut) => Self::FlushCut {
                     through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
-                },
-                Kind::EraseRecorded(recorded) => Self::EraseRecorded {
-                    at: Version(recorded.at),
-                    ledger_at: recorded.ledger_at.ok_or_else(|| invalid("An erase acknowledgement names its ledger entry"))?,
-                    masked_through: recorded.masked_through.ok_or_else(|| invalid("An erase acknowledgement carries its observed masking mark"))?,
                 },
                 Kind::Punctured(punctured) => Self::Punctured {
                     issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,

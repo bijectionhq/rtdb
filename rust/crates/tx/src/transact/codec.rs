@@ -85,7 +85,7 @@ pub(super) mod record_receipt {
         Timestamp,
         Outcome,
         bool,
-        Option<Erasure>,
+        Option<Timestamp>,
         Option<Timestamp>,
     );
 

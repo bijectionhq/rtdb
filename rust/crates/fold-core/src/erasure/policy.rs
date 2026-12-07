@@ -10,6 +10,15 @@ use super::LineageErasures;
 /// The legal deadline bound from an erase's admission to physical unreadability (30 days).
 pub const LEGAL_ERASURE_BOUND: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
+/// Computes an erase's legal physical-unreadability deadline from its committed system time.
+pub fn legal_erase_by(system_time: Timestamp) -> Timestamp {
+    Timestamp(
+        system_time
+            .0
+            .saturating_add(i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX)),
+    )
+}
+
 /// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
 pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
 

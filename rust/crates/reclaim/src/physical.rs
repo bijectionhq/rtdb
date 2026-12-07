@@ -111,6 +111,25 @@ pub fn needs_masking(newest_entry: Option<u64>, masked_through: Option<u64>) -> 
     newest_entry > masked_through
 }
 
+/// The open legal deadline for an erase whose deadline has not elapsed yet.
+pub fn open_deadline(deadline: rtdb_budget::kernel::EraseBy) -> Option<Timestamp> {
+    match deadline {
+        rtdb_budget::kernel::EraseBy::Due(deadline) => Some(deadline),
+        rtdb_budget::kernel::EraseBy::Passed | rtdb_budget::kernel::EraseBy::Unknown => None,
+    }
+}
+
+/// The retirement deadline for a folded erase: `Timestamp::MIN` if its legal deadline has elapsed,
+/// its open deadline if still due, or `None` when unknown.
+pub fn retirement_deadline(deadline: rtdb_budget::kernel::EraseBy) -> Option<Timestamp> {
+    use rtdb_budget::kernel::EraseBy;
+    match deadline {
+        EraseBy::Passed => Some(Timestamp::MIN),
+        EraseBy::Due(deadline) => Some(deadline),
+        EraseBy::Unknown => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

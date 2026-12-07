@@ -106,13 +106,6 @@ pub enum Record {
         previous_marker: Option<Version>,
         census: Vec<PersistedCensus>,
     },
-    /// The pending receipt at `at` is armed by the entry at `ledger_at` and the masking mark observed after publishing it.
-    /// `at` is the erase transaction's version (engine audit A12).
-    EraseRecorded {
-        at: Version,
-        ledger_at: u64,
-        masked_through: u64,
-    },
     /// An erase job's keyring swap punctured objects for the erase at version `erase` in the line of `issuer`, this
     /// database or an ancestor of it: a cut below this record may have read a page that no longer opens. Masking.
     Punctured {
@@ -186,7 +179,7 @@ impl Record {
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
             | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
             | Self::ForkMaterialized { .. } | Self::Restored { .. }
-            | Self::EraseRecorded { .. } | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
+            | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
     }

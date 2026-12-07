@@ -5,7 +5,7 @@ pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{Guard, Op, Receipt, Transact, Window};
 use rtdb_tx::transaction_api::request::Anchor;
-use {rtdb_reclaim::erase::settlement::Erasure, rtdb_tx::transaction_api::settlement::Outcome};
+use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
@@ -22,7 +22,7 @@ pub struct OrderedReceipt {
     pub system_time: Timestamp,
     pub outcome: Outcome,
     pub replayed: bool,
-    pub erasure: Option<Erasure>,
+    pub erasure: Option<Timestamp>,
     pub adapter: Option<Evidence>,
     pub not_after: Option<Timestamp>,
 }
@@ -53,10 +53,7 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
         system_time: receipt.system_time,
         outcome,
         replayed: receipt.replayed,
-        unreadable_by: match receipt.erasure {
-            Some(Erasure::Armed { unreadable_by }) => Some(unreadable_by),
-            _ => None,
-        },
+        unreadable_by: receipt.erasure,
     }
 }
 
@@ -159,7 +156,7 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
         system_time: time,
         outcome: Outcome::Then,
         replayed: true,
-        erasure: Some(Erasure::Armed { unreadable_by: rtdb_value::timestamp::Timestamp(60) }),
+        erasure: Some(rtdb_value::timestamp::Timestamp(60)),
         adapter: None,
         not_after: None,
     }.into());

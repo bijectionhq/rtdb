@@ -53,7 +53,7 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.begin_parking()?;
         let parked = async {
-            self.database.erasure_work().finish_pending_erasure().await?;
+            self.database.erasure_work().finish_owed_erasure().await?;
             while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.database.refresh().await?;
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {

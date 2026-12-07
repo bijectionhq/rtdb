@@ -336,6 +336,7 @@ impl FlushWriter<'_> {
 
     /// The upload of the open cut's frozen rows, masked under the lineage chain's ledgers as they stand now.
     async fn cut_upload(&mut self) -> Result<CutUpload> {
+        self.database.erasure_work().finish_owed_erasure().await?;
         // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
         self.database.erasure_work().refresh_ledgers_now().await?;
         let erased = self.database.ledger_reads.current();
@@ -906,11 +907,10 @@ impl FlushRead<'_> {
         Publications { units: self.database.options.units.clone(), tag }
     }
 
-    /// A cut freezes the applied head after pending transactions and erase receipts have settled.
+    /// A cut freezes the applied head after pending transactions have settled.
     pub(super) fn settled_for_flush(&self, writer_epoch: AppendAuthority) -> Result<bool> {
         let state = self.database.state();
         let writer = self.database.write_state.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
-        if state.transactions.pending_erasure().is_some() { return Ok(false); }
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0)
     }
 

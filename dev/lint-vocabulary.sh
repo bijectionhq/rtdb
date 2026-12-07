@@ -142,7 +142,7 @@ fi
 clock_files=(
   rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/fold-persisted/src/ledger/erase_ledger.rs
   rust/crates/erasure/src/passes/erase_progress.rs rust/crates/erasure/src/passes/erasure/*.rs
-  rust/crates/writer/src/multi/reclaim.rs rust/crates/writer/src/multi/obligations.rs
+  rust/crates/writer/src/multi/erase_ledger.rs rust/crates/writer/src/multi/obligations.rs
   rust/crates/writer/src/multi/park.rs rust/crates/writer/src/multi/erasure.rs
 )
 clock_reads=(

@@ -1137,7 +1137,7 @@ async fn armed_erase(cell: &Cell) -> (WriterHandle, Receipt) {
     let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(receipt.basis.position()) else {
         panic!("the erase records its deadline")
     };
-    assert_eq!(receipt.erasure, Some(Erasure::Armed { unreadable_by: deadline }));
+    assert_eq!(receipt.erasure, Some(deadline));
     (writer, receipt)
 }
 

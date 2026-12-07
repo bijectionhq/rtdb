@@ -1451,9 +1451,6 @@ impl Committed {
                     });
                 }
             }
-            Record::EraseRecorded { at, ledger_at, masked_through } => {
-                self.transactions.arm_erasure(at.0, *ledger_at, *masked_through)?;
-            }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
         }

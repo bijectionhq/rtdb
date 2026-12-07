@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
-use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
+use crate::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
@@ -21,7 +21,6 @@ mod codec;
 use codec::record_receipt;
 pub(crate) mod decide;
 pub mod encoding;
-mod erase_apply;
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold_core::temporal::time_map::receipts_table;
@@ -33,7 +32,7 @@ mod frame;
 mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
-pub use receipts::{InstalledReceipt, Lookup, read_until};
+pub use receipts::{Lookup, read_until};
 pub(crate) mod state;
 pub use state::{
     Applied, PreparedAppend, Resolved, TransactState, read_keys_for_write,
@@ -389,7 +388,7 @@ pub struct Receipt {
     pub outcome: Outcome,
     pub replayed: bool,
     #[serde(default)]
-    pub erasure: Option<Erasure>,
+    pub erasure: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<crate::adapter_request::Evidence>,

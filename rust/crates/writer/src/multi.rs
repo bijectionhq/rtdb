@@ -30,7 +30,6 @@ mod admission;
 pub(crate) mod flush;
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, SeatGrant};
-mod reclaim;
 mod custody;
 mod erase_ledger;
 pub(crate) mod erasure;
@@ -450,7 +449,7 @@ impl MultiDatabase {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().admit_schemas(writer_epoch).await?;
-            self.erasure_work().finish_pending_erasure().await
+            self.erasure_work().finish_owed_erasure().await
         }.await;
         if started.is_err() {
             self.writes().withdraw_writer();
@@ -636,10 +635,6 @@ fn follower_replay_failure(error: rtdb_tx::replay::ReplayError) -> Anomaly {
 
 fn follower_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
-}
-
-fn erasure_pending() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending", "The erase receipt is waiting for its erase-ledger entry")
 }
 
 fn missing_receipt() -> Anomaly {

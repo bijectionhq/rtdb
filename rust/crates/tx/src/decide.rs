@@ -61,7 +61,6 @@ impl<'a> WriteContext<'a> {
 pub struct DecisionContext<'a> {
     pub frame: Frame,
     pub now: Timestamp,
-    pub pending_erasure: Option<Basis>,
     pub write: WriteContext<'a>,
     pub compaction_horizon: Timestamp,
 }
@@ -71,7 +70,6 @@ impl<'a> DecisionContext<'a> {
         Self {
             frame,
             now,
-            pending_erasure: None,
             write,
             compaction_horizon: Timestamp::MIN,
         }
@@ -81,7 +79,6 @@ impl<'a> DecisionContext<'a> {
         Self {
             frame,
             now,
-            pending_erasure: None,
             write: WriteContext::new(&[], claims, None),
             compaction_horizon,
         }
@@ -198,7 +195,7 @@ pub(crate) fn dispatch(
                 .map(DispatchOutcome::Transaction)
         }
         Request::Erasure(erasure) => {
-            decide_erasure(view, context.pending_erasure, erasure, context.frame, context.now)
+            decide_erasure(view, erasure, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {
@@ -291,7 +288,6 @@ mod tests {
         request: &Request,
         mut context: DecisionContext<'_>,
     ) -> Result<Dispatched> {
-        context.pending_erasure = state.pending_erasure();
         context.write.adapter_receipt_retention = state.adapter_receipt_retention();
         let head = state.head();
         let keys = read_keys(head, request, context.write.authority)?;
@@ -483,9 +479,9 @@ mod tests {
         assert!(TransactionRecord::decode(&prepared.record().encode().unwrap()).is_ok());
         let receipt = state.apply(6, prepared.into_record()).unwrap().unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
-        assert_eq!(receipt.erasure, Some(rtdb_reclaim::erase::settlement::Erasure::Pending));
+        assert_eq!(receipt.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(60))));
 
-        let blocked = Request::Erasure(ErasureRequest::entities(
+        let second = Request::Erasure(ErasureRequest::entities(
             vec![7; 16],
             table,
             vec![EntityId::Integer(43)],
@@ -493,10 +489,17 @@ mod tests {
             true,
         ));
         let frame7 = Frame::at(Version(7)).granted(Ok(Timestamp(70))).with_commit_ts(Timestamp(70));
-        let busy = decide_all(&state, &buffers, &memory, &blocked, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp::MIN, &claims))
-            .await
-            .unwrap_err();
-        assert_eq!(busy.code, "rtdb/erasure-pending");
+        let Dispatched::Decided(prepared7, _) =
+            decide_all(&state, &buffers, &memory, &second, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp::MIN, &claims))
+                .await
+                .unwrap()
+        else {
+            panic!("a second erase commits without pending-receipt arming");
+        };
+        assert_eq!(prepared7.position(), 7);
+        let receipt7 = state.apply(7, prepared7.into_record()).unwrap().unwrap();
+        assert_eq!(receipt7.outcome, Outcome::Then);
+        assert_eq!(receipt7.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(70))));
 
         // 4. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
         let input = ObjectName { database_id: DatabaseId([3; 32]), seq: 0 };
@@ -516,7 +519,8 @@ mod tests {
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
         assert_eq!(pub_req.kind(), RequestKind::Publication);
-        let horizon_err = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp(50), &claims))
+        let frame8 = Frame::at(Version(8)).granted(Ok(Timestamp(80))).with_commit_ts(Timestamp(80));
+        let horizon_err = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame8, Timestamp(80), Timestamp(50), &claims))
             .await
             .unwrap_err();
         assert_eq!(horizon_err.code, "rtdb/horizon-above-holds");

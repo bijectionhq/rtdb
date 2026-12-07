@@ -59,12 +59,11 @@ fn record_kinds_round_trip_with_fixed_tags() {
             previous_marker: Some(Version(6)),
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [15; 32] }],
         },
-        Record::EraseRecorded { at: Version(u64::MAX), ledger_at: u64::MAX - 1, masked_through: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: Version(4) },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 26, 27, 35, 40 and 41 stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 52, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 28, 53, 31, 36, 33, 33, 33, 34, 55, 55, 37, 38, 39];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 26, 27, 35, 37, 40 and 41 stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 52, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 28, 53, 31, 36, 33, 33, 33, 34, 55, 55, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -283,7 +282,7 @@ fn a_beacon_has_no_body() {
 
 #[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
-    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 25, 27, 30, 36, 42, 52] {
+    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 25, 27, 30, 36, 37, 42, 52] {
         let mut retired = RECORD_HEADER.to_vec();
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
         retired.push(0);
@@ -427,7 +426,6 @@ fn a_records_scope_is_derived_from_its_kind() {
             previous_marker: None,
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }, Global),
-        (Record::EraseRecorded { at: Version(1), ledger_at: 1, masked_through: 1 }, Global),
         (Record::Punctured { issuer: Uuid::from_u128(3), erase: Version(1) }, Global),
         (Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)], census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }, Global),
     ];
