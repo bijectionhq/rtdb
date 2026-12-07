@@ -164,11 +164,13 @@ impl Transact {
         self.otherwise.is_empty() && self.ops.is_empty()
     }
 
+    /// An ordinary write, including a session write carrying its pre-resolution intent fingerprint.
     pub fn is_row_or_catalog_write(&self) -> bool {
         !self.validates_only()
-            && self.custody_request_digest.is_none()
             && self.ops.iter().chain(&self.otherwise).all(|op| match op {
-                Op::Put { rows, .. } => rows.iter().all(|row| row.custody_group.is_none()),
+                Op::Put { rows, .. } => rows.iter().all(|row| {
+                    row.custody_group.is_none() && row.protected_columns.is_empty() && row.custody_payload.is_none()
+                }),
                 Op::Delete { .. } | Op::Declare { .. } => true,
                 _ => false,
             })

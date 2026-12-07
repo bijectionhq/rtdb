@@ -373,6 +373,8 @@
 -- An automatic assignment uses the observed time or the successor of the preceding time, whichever is later.
 -- A placed ordinary row or catalog write without a deadline assigns the later of the keeper-witnessed upper bound and the preceding system time's successor.
 -- An ordinary row or catalog write without a deadline returns window-pending without recording a receipt until the witnessed lower bound reaches its not_before.
+-- This includes writes resolved by a session whose retry fingerprint identifies the intent before resolution.
+-- A retry of such a write is matched to its durable receipt before parking or write pressure can refuse admission.
 -- A native explicit system time must advance the preceding time and lie within the configured lead of the observation.
 -- An explicit system time that fails to advance reports the predecessor's recorded system time in microseconds.
 -- The default lead is zero chronons.

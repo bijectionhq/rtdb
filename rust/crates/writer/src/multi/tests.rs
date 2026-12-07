@@ -67,6 +67,39 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
 }
 
 #[tokio::test]
+async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_admission() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(1_000);
+    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    let predecessor = writer.durable_transactions().cut();
+    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
+    let expected = if predecessor.basis.position() == 0 {
+        time.upper()
+    } else {
+        time.upper().max(predecessor.system_time.next().unwrap())
+    };
+
+    let resolved = |body: &str, fingerprint| Transact {
+        custody_request_digest: Some(fingerprint),
+        ..put(1, 1, body)
+    };
+    let receipt = writer.apply_transaction(&resolved("first", [9; 32])).await.unwrap();
+    assert_eq!(receipt.system_time, expected);
+
+    let head = writer.db_log.head().await.unwrap();
+    writer.seat.seating = super::seat::Seating::Parking(writer.seat.seating.held().unwrap());
+    assert_eq!(
+        writer.apply_transaction(&resolved("resolved again", [9; 32])).await.unwrap(),
+        Receipt { replayed: true, ..receipt }
+    );
+    let conflict = writer.apply_transaction(&resolved("another intent", [8; 32])).await.unwrap_err();
+    assert_eq!(conflict.code, "rtdb/idempotency-key");
+    assert_eq!(writer.db_log.head().await.unwrap(), head);
+}
+
+#[tokio::test]
 async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
