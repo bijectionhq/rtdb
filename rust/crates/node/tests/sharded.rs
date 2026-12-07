@@ -165,6 +165,43 @@ async fn a_full_query_at_two_shards_through_the_session() {
     }).await.unwrap();
 }
 
+/// A follower opened from a root taken before the split, the one the database was born on, replays home's log past
+/// it: the split's `Place` and `Adopted`, shard 1's frames and the root of roots home publishes after them, every frame
+/// witnessed by the keepers. It reads the log multiplexed from the split's first frame on, and folds none of the
+/// witnesses there, which the writer of shards does not fold either, so the root of roots names the state it applied
+/// (SHARD-v1 §0, §8). It used to refuse that root, or shard 1's frame where it stayed aligned.
+#[tokio::test]
+async fn a_follower_opened_from_a_pre_split_root_reads_past_the_split() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let node = &placed.node;
+        let orders = TableRef::new("public", "orders");
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
+        let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
+        assert!(declared.committed(), "{:?}", declared.error());
+        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
+        let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
+        let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
+            .expect("a customer placed at home");
+        drop(session);
+
+        placed.split("xtdb", shard_one()).await;
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        for (id, customer, text) in [(1, far, "far"), (2, near, "near")] {
+            let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
+            assert!(written.committed(), "{text}: {:?}", written.error());
+        }
+
+        let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
+            .expect("a follower replays home's log from before the split through every frame after it");
+        assert!(follower.head().catalog.shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
+            "the follower applied the root of roots home published after the split");
+        placed.stop().await;
+    }).await.unwrap();
+}
+
 /// The places home gives away, in turn, to make `shards` shards: `[0x40, 0x80)` to shard 1, `[0x80, 0xc0)` to shard 2
 /// and `[0xc0, ..)` to shard 3, the last shard taking every prefix above its start. Home keeps `[0, 0x40)`.
 fn splits(shards: u32) -> Vec<Vec<PlaceRange>> {

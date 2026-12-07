@@ -1860,3 +1860,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: Every shard folding home's `Restored{position, cap}` at `at` holds the restore mark `(position, cap, at)` in its lineage, whether it restores in place or only its global replica, with the same eviction past `MAX_RESTORES` and kept-fork names as `FoldMeta::restored`; so `check_not_undone(p)` refuses exactly `position < p < at` on every shard as on home, and the shard's next restore chains to `at`. The replica keeps its rows, files, fork caps and pins. N = 1 is untouched: only a shard other than home restores a replica.
 - maps-to: SHARD-v1 V6, §8 "Restore"; claim-basis v2 review counterexample 2.
 - mutation-controls: drop the `restores.push` in `restored_global_replica`; push the shard-clamped position instead of home's; skip the eviction. Test: `meta::fold_meta::tests::an_idle_shard_records_home_s_restore_in_its_lineage`.
+
+## SHARD-v1: a follower's aligned replay turns multiplexed at a split and folds no witness a writer of shards does not
+
+- status: todo
+- files: `rust/crates/tx/src/replay.rs` (`multiplexes`, `Committed::begin_multiplexed`, `Committed::read_multiplexed`, `Committed::open`, `Committed::apply`, the field `multiplexed_from`).
+- obligation: a home-scope replay that opened aligned turns multiplexed at a split's `Place` or `Adopted` too, as at another stream's frame, a cross-shard record or a stage-2 record; and a replay folds a frame's keeper witnesses into its fold metadata only below the first log position it reads multiplexed (`multiplexed_from`), since no writer of shards folds them. So the fold digest of every root a writer of shards publishes equals the one a follower's replay of the log from a pre-split root rebuilds. At N = 1 no frame turns the replay multiplexed, `multiplexed_from` stays `None`, and every witness folds as today.
+- maps-to: SHARD-v1 §0, §8 (split, root of roots), V1; `verification/rtdb/shells/inherited-restore.json` mounts `replay.rs`.
+- mutation-controls: drop `Place` and `Adopted` from `multiplexes`; fold every witness whatever `multiplexed_from` says; set `multiplexed_from` to the replay's start in `begin_multiplexed`; leave it `None` in `read_multiplexed`.
