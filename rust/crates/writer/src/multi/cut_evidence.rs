@@ -126,8 +126,88 @@ impl WriteView<'_> {
         if let Some(edge) = meta.birth_edge() {
             edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)
         } else {
-            meta.succeeds_loss().is_none() && matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+            matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
         }
+    }
+
+    async fn is_forked_genesis_segment(&self, segment: &SegmentRef) -> Result<bool> {
+        match &segment.genesis.predecessor {
+            logkeeper_contract::Predecessor::Root {
+                basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. },
+                ..
+            } => Ok(true),
+            logkeeper_contract::Predecessor::Empty => {
+                if let Some(state) = self.database.seat.health.prefix() {
+                    return Ok(state.transactions.head().meta.succeeds_loss().is_some());
+                }
+                Ok(rtdb_unit_store::crypt::lineage::lineage(
+                    self.database.store.as_ref(), self.database.options.database,
+                ).await?.born_of.is_some())
+            }
+            _ => Ok(false),
+        }
+    }
+
+    async fn ensure_durable_fork_birth(
+        &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
+    ) -> Result<()> {
+        if through < segment.genesis.base || !self.is_forked_genesis_segment(segment).await? {
+            return Ok(());
+        }
+        if let Some(registers) = &log.scoped_heads {
+            if registers.fork_birth(&log.db).await.map_err(log_error)?.is_some() {
+                return Ok(());
+            }
+            let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(log.frame_batch(segment, segment.genesis.base).await?)?;
+            registers.publish_fork_birth(&birth).await.map_err(log_error)?;
+            return Ok(());
+        }
+        let options = &self.database.options;
+        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        if archive.birth().await?.is_some() {
+            return Ok(());
+        }
+        self.archive_birth_batch(epoch, log, segment, &archive).await
+    }
+
+    async fn archive_birth_batch(
+        &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, archive: &Archive<'_>,
+    ) -> Result<()> {
+        let at = segment.genesis.base;
+        let seals = pack_seals(log, segment, Lsn(at.0 - 1), at, at).await?;
+        let last = seals.last().ok_or_else(invalid_evidence)?.last;
+        if last != at { return Err(invalid_evidence()); }
+        let page = log.segments.read(segment, at, 1).await.map_err(log_error)?;
+        let [(position, record)] = <[_; 1]>::try_from(page.records).map_err(|_| invalid_evidence())?;
+        if position != at { return Err(invalid_evidence()); }
+        let opening = StoredFrame::opening(&record.bytes)?;
+        if opening.commitment()? != record.plain_commit || opening.header.birth().is_none() {
+            return Err(invalid_evidence());
+        }
+        let bytes = seal_pack::encode(&segment.genesis, &seals, &[opening])?;
+        let publication = self.database.flush_read().publications_under(epoch).publication();
+        let birth_range = SegmentRange { first: at.0, last: at.0, segment: segment.id.0 };
+        let pack = archive.keep(publication.store.as_ref(), birth_range, bytes).await?;
+        publication.keys.publish().await?;
+        archive.repair_pack_name(&pack, self.database.options.units.keys(), &publication.keys).await?;
+        archive.publish(pack).await
+    }
+
+    async fn require_durable_fork_birth(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<()> {
+        if !self.is_forked_genesis_segment(segment).await? {
+            return Ok(());
+        }
+        let durable = match &log.scoped_heads {
+            Some(registers) => registers.fork_birth(&log.db).await.map_err(log_error)?.is_some(),
+            None => {
+                let options = &self.database.options;
+                Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await?.is_some()
+            }
+        };
+        if !durable {
+            return Err(super::restore::birth_evidence_missing());
+        }
+        Ok(())
     }
 
     pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<()> {
@@ -155,7 +235,8 @@ impl WriteView<'_> {
     pub(super) async fn keep_segment_evidence(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
-        self.keep_evidence(epoch, log, head, segment, through, true).await
+        self.keep_evidence(epoch, log, head, segment, through, true).await?;
+        self.ensure_durable_fork_birth(epoch, log, segment, through).await
     }
 
     async fn keep_evidence(
@@ -219,6 +300,7 @@ impl WriteView<'_> {
         use rtdb_reclaim::collection::placed::uncertified;
 
         if segment.genesis.base > through { return Ok(()); }
+        self.require_durable_fork_birth(log, segment).await?;
         let database = self.database.options.database;
         let image = object_at(self.database.store.as_ref(), database, coverage.through).await?;
         if log.database() != database || logkeeper_contract::root_digest(&image.root) != coverage.root {

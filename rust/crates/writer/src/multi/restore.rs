@@ -676,8 +676,18 @@ fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_log::writer_seal::WriterSe
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
 
+pub const BIRTH_EVIDENCE_MISSING: &str = "rtdb/birth-evidence-missing";
+
+pub(super) fn birth_evidence_missing() -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        BIRTH_EVIDENCE_MISSING,
+        "The forked database's signed birth evidence is missing",
+    )
+}
+
 impl ForkHistory<'_> {
-    async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
+    pub(super) async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
         if floor.position > 0 { return Ok((floor, None)); }
         let meta = &self.database.state().transactions.head().meta;
@@ -687,18 +697,33 @@ impl ForkHistory<'_> {
             return Ok((floor, Some(RestoreCutProof::DeclaredLoss)));
         }
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
-
-        if let Some(birth) = self.fork_birth_proof(log, observed, edge.predecessor.through.0).await? {
-            let fork = birth.forked().ok_or_else(invalid_restore)?;
-            let cut = fork.branch().ok_or_else(invalid_restore)?;
-            if fork.child().0 != log.database().into_bytes() || cut.cut.basis.version.0 > edge.predecessor.through.0 {
-                return Err(invalid_restore());
-            }
-            let floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
-            return Ok((floor, Some(RestoreCutProof::ForkBirth(birth.encode()?))));
+        if log.scoped_heads.is_none() && self.unwoken_birth(observed, edge.predecessor.through.0) {
+            return self.unwoken_fork_floor().await;
         }
-        if log.scoped_heads.is_some() { return Err(missing_restore_evidence()); }
+        let birth = self.fork_birth_proof(log, observed, edge.predecessor.through.0).await?;
+        let fork = birth.forked().ok_or_else(invalid_restore)?;
+        let cut = fork.branch().ok_or_else(invalid_restore)?;
+        if fork.child().0 != log.database().into_bytes() || cut.cut.basis.version.0 > edge.predecessor.through.0 {
+            return Err(invalid_restore());
+        }
+        let floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
+        Ok((floor, Some(RestoreCutProof::ForkBirth(birth.encode()?))))
+    }
 
+    fn unwoken_birth(&self, observed: &HeadObservation, basis: u64) -> bool {
+        let state = self.database.state();
+        matches!(
+            observed.head.value,
+            Head::Cold(logkeeper_contract::ColdImage {
+                basis: logkeeper_contract::RootBasis::Fork { .. }
+                    | logkeeper_contract::RootBasis::Lost { .. }
+                    | logkeeper_contract::RootBasis::Empty,
+                ..
+            })
+        ) && state.stream.lsn(rtdb_value::coord::Version(basis)).is_some_and(|through| through == state.head)
+    }
+
+    async fn unwoken_fork_floor(&self) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         use rtdb_fold_persisted::placed_roots::{ForkCut, birth_object};
         let birth = birth_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(invalid_restore)?;
@@ -714,50 +739,50 @@ impl ForkHistory<'_> {
     }
 
     async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16], basis: u64) -> Result<RestorableFloor> {
-        if let Some(birth) = self.fork_birth_proof(log, observed, basis).await? {
-            let fork = birth.forked().ok_or_else(invalid_restore)?;
-            let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, start } = fork.origin() else {
-                return Err(invalid_restore());
-            };
-            if fork.child().0 != log.database().into_bytes() || lost.0 != predecessor {
-                return Err(invalid_restore());
-            }
-            return Ok(match start {
-                rtdb_history::lineage::LossStart::Empty => RestorableFloor::default(),
-                rtdb_history::lineage::LossStart::At(point) => {
-                    if point.cut.basis.version.0 > basis {
-                        return Err(invalid_restore());
-                    }
-                    RestorableFloor { position: point.cut.basis.version.0, time_micros: point.time_micros() }
-                }
-            });
+        let birth = self.fork_birth_proof(log, observed, basis).await?;
+        let fork = birth.forked().ok_or_else(invalid_restore)?;
+        let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, start } = fork.origin() else {
+            return Err(invalid_restore());
+        };
+        if fork.child().0 != log.database().into_bytes() || lost.0 != predecessor {
+            return Err(invalid_restore());
         }
-        if log.scoped_heads.is_some() { return Err(missing_restore_evidence()); }
-        let database = &self.database;
-        let birth = rtdb_fold_persisted::placed_roots::object_at(database.store.as_ref(), log.database(), Lsn(0)).await?.decode()?;
-        if birth.lost() != Some(Uuid::from_bytes(predecessor)) { return Err(invalid_restore()); }
-        let born = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &birth).await?;
-        let cut = born.transactions.head().cut();
-        let position = cut.basis.position();
-        Ok(RestorableFloor { position, time_micros: (position > 0).then_some(cut.system_time.0) })
+        Ok(match start {
+            rtdb_history::lineage::LossStart::Empty => RestorableFloor::default(),
+            rtdb_history::lineage::LossStart::At(point) => {
+                if point.cut.basis.version.0 > basis {
+                    return Err(invalid_restore());
+                }
+                RestorableFloor { position: point.cut.basis.version.0, time_micros: point.time_micros() }
+            }
+        })
     }
 
-    async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, basis: u64) -> Result<Option<SealedBirth>> {
+    async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, basis: u64) -> Result<SealedBirth> {
         let birth = observed.fork_birth(&log.db).map_err(log_anomaly)?;
-        if birth.is_some() || log.scoped_heads.is_some() { return Ok(birth); }
+        if let Some(birth) = birth {
+            return Ok(birth);
+        }
+        if log.scoped_heads.is_some() {
+            return Err(birth_evidence_missing());
+        }
         use rtdb_unit_store::seal_archive::Archive;
         let options = &self.database.options;
         if let Some((frame, witness)) = Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await? {
             let birth = SealedBirth { witness, frame };
             birth.verify()?;
-            return Ok(Some(birth));
+            return Ok(birth);
         }
         // The child's first record follows the predecessor root's cut on its version line (engine audit A9).
-        let Some(through) = self.database.state().stream.lsn(rtdb_value::coord::Version(basis)) else { return Ok(None) };
+        let through = self.database.state().stream.lsn(rtdb_value::coord::Version(basis))
+            .ok_or_else(birth_evidence_missing)?;
         let at = next(through)?;
-        if at > self.database.state().head { return Ok(None); }
-        let Some(segment) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)? else { return Ok(None); };
-        Ok(Some(SealedBirth::from_batch(log.frame_batch(&segment, at).await?)?))
+        if at > self.database.state().head {
+            return Err(birth_evidence_missing());
+        }
+        let segment = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?
+            .ok_or_else(birth_evidence_missing)?;
+        SealedBirth::from_batch(log.frame_batch(&segment, at).await?)
     }
 
     /// Resolves an administrative TIME to the last surviving batch visible at that time.

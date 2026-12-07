@@ -30,6 +30,6 @@ extern crate self as rtdb_writer;
 use multi::test_support::log_cell;
 pub use multi::cut_evidence::read_kept_cut;
 pub use multi::flush::Publication;
-pub use multi::restore::{RecordedRestore, Restored};
+pub use multi::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored};
 
 mod record_protection;

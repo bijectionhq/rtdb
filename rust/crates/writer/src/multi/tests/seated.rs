@@ -1021,6 +1021,78 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
 }
 
 #[tokio::test]
+async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_refuses_when_missing() {
+    use rtdb_unit_store::seal_archive::Archive;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the loss")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let newest = cell.storage.newest_root(DATABASE).await.unwrap().unwrap();
+    let RootBasis::Checkpoint(durable) = rtdb_fold_persisted::placed_roots::object_at(cell.store.as_ref(), DATABASE, newest.through).await.unwrap().basis
+    else { panic!("a flush root object carries its checkpoint") };
+
+    let successor = Uuid::from_u128(0x3004);
+    let (cold, basis) = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&durable, successor, Timestamp(1_000)).await.unwrap();
+    let successor_log = handle.sibling(successor);
+    successor_log.adopt_fork(cold.root.clone(), basis).await.unwrap();
+    let mut first = wake_db(&cell, &handle, successor).await;
+    first.apply_transaction(&put(2, 2, "on genesis segment")).await.unwrap();
+    let s1 = segment(&successor_log).await;
+
+    log.lose_member(s1.id);
+    let won = reseal(&cell, &mut first).await;
+    let mut second = cell.storage.writer_state(successor).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    second.apply_transaction(&put(3, 3, "after reseal")).await.unwrap();
+    second.flush_writer().flush().await.unwrap();
+
+    assert!(!log.holds_key(s1.id), "the genesis segment prefix was disposed");
+    assert!(dropped(successor_log.segments.read(&s1, s1.genesis.base, 1).await));
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", successor);
+    assert!(archive.birth().await.unwrap().is_some(), "the loss birth was archived before prefix disposal");
+
+    let observed = successor_log.observe_head().await.unwrap();
+    let (floor, proof) = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap();
+    assert_eq!(floor.position, newest.through.0);
+    assert_eq!(proof, Some(rtdb_format::log_record::restore::RestoreCutProof::DeclaredLoss));
+
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_unit_store::receipt_seals::prefix("test", successor))).unwrap();
+    cell.store.delete(&manifest).await.unwrap();
+    assert!(archive.birth().await.unwrap().is_none());
+    let refused = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap_err();
+    assert_eq!(refused.code, crate::BIRTH_EVIDENCE_MISSING);
+}
+
+#[tokio::test]
+async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birth_copy() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    writer.apply_transaction(&put(1, 1, "parent")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let (_, born) = fork_parked(&cell, &parent, DATABASE, CHILD).await;
+    let child = parent.sibling(CHILD);
+    let mut writer = wake(&cell, &child, born).await;
+    let genesis = segment(&child).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_unit_store::receipt_seals::prefix("test", CHILD))).unwrap();
+    cell.store.delete(&manifest).await.unwrap();
+    let refused = writer.write_view()
+        .puncture_parked_records(&child, &genesis, cold.value.checkpoint().unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, crate::BIRTH_EVIDENCE_MISSING);
+}
+
+#[tokio::test]
 async fn unflushed_bytes_count_what_no_flushed_root_holds() {
     let cell = Cell::new();
     let log = Mem::new();
