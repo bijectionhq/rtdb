@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(value): delete OverloadCause and move overload dimensions to admitting owners` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value error`, `cargo test --locked -p rtdb-fold-persisted pressure`, `cargo test --locked -p rtdb-cell agent::admission`, and `cargo test --locked -p rtdb-adapter-server protocol::anomaly`.
+- `fix(cell,iam): restore narrowed registers-iam route-hijack gate and make cell-create class structural` (iam-restore). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell route_and_name_binding_are_structurally_cell_create_only` and `cargo test --locked -p rtdb-cell records`. From repo root, run `python3 -I -B tools/registers-iam/test_check.py`.
 
 - `refactor(terraform,cell): move register IAM to one statement per (role, scope kind, class) and delete tools/registers-iam` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell records` and validate `aws/terraform/rtdb-cluster/multi_registers.tf` syntax in the final pass (never apply terraform).
 

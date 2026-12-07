@@ -27,10 +27,18 @@ use crate::standing::{SuspensionCut, SuspensionId};
 
 const OWNER: Owner = rtdb_store::register_owner!();
 
+/// Scope for control-plane register families whose grant class is structurally create-only for
+/// pool nodes (`cell-create` or `pool-create`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CreateOnlyScope {
+    Cell,
+    Pool,
+}
+
 /// Every control-plane register family owned by `rtdb-cell` (T2, T46).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ControlFamily {
-    /// Cell-scoped name -> pool binding and placement only (no tier, window or access).
+    /// Cell-scoped create-only name -> pool binding and placement only (no tier, window or access).
     Route,
     /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
     Name,
@@ -93,27 +101,43 @@ impl ControlFamily {
         Self::CensusFence,
     ];
 
+    /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
+    /// derived from `scope` (`CellCreateOnly` or `PoolCreateOnly`) so protected families such as
+    /// `route` and `name-binding` cannot be declared mutable by editing one field.
+    pub const fn create_only(
+        scope: CreateOnlyScope,
+        write_discipline: WriteDiscipline,
+        family: &'static str,
+        format: u32,
+    ) -> RegisterFamily {
+        let (scope_kind, grant_class) = match scope {
+            CreateOnlyScope::Cell => (ScopeKind::Cell, GrantClass::CellCreateOnly),
+            CreateOnlyScope::Pool => (ScopeKind::Pool, GrantClass::PoolCreateOnly),
+        };
+        RegisterFamily::new(scope_kind, grant_class, write_discipline, OWNER, family, format)
+    }
+
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     pub const fn declaration(self) -> RegisterFamily {
         match self {
-            Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 1),
+            Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 1),
-            Self::NameBinding => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "name-binding", 1),
+            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 1),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
-            Self::TerminalSealEvidence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "terminal-seal", 1),
-            Self::QuarantineEvidence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "quarantine-evidence", 1),
+            Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
+            Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
             Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 1),
             Self::MembershipSnapshot => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-snapshot", 1),
             Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
             Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
             Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
-            Self::RowDeadlinePages => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "row-deadlines", 1),
+            Self::RowDeadlinePages => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, "row-deadlines", 1),
             Self::SourceWatch => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "source-watch", 1),
             Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 1),
             Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),
-            Self::PoolDomain => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolCreateOnly, WriteDiscipline::CreateOnly, OWNER, "pool-domain", 1),
+            Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
         }
     }
@@ -780,6 +804,31 @@ mod tests {
             let key = family.key("scope-1", &["item"]).unwrap();
             assert!(key.as_str().starts_with("rtdb/"));
         }
+    }
+
+    #[test]
+    fn route_and_name_binding_are_structurally_cell_create_only() {
+        for family in [ControlFamily::Route, ControlFamily::NameBinding] {
+            let decl = family.declaration();
+            assert_eq!(decl.scope_kind(), ScopeKind::Cell);
+            assert_eq!(decl.grant_class(), GrantClass::CellCreateOnly);
+            assert_eq!(decl.grant_class().as_str(), "cell-create");
+            let key = family.key("c1", &["item"]).unwrap();
+            assert!(
+                key.as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell/"),
+                "protected family {:?} emitted unexpected key {}",
+                family,
+                key.as_str(),
+            );
+        }
+
+        let cell_only = ControlFamily::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "probe", 1);
+        assert_eq!(cell_only.scope_kind(), ScopeKind::Cell);
+        assert_eq!(cell_only.grant_class(), GrantClass::CellCreateOnly);
+
+        let pool_only = ControlFamily::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "probe", 1);
+        assert_eq!(pool_only.scope_kind(), ScopeKind::Pool);
+        assert_eq!(pool_only.grant_class(), GrantClass::PoolCreateOnly);
     }
 
     #[test]

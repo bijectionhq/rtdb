@@ -145,7 +145,11 @@ locals {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:ListBucket"]
         Resource = concat(
-          [local.multi_registers_arn, "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*"],
+          [
+            local.multi_registers_arn,
+            "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-create/*",
+            "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*",
+          ],
           [for pool in local.multi_pools : "${local.multi_registers_arn}/rtdb/pool/${pool}/self/*"],
         )
       },
@@ -166,14 +170,14 @@ locals {
       Action   = ["s3:PutObject", "s3:DeleteObject"]
       Resource = "${local.multi_registers_arn}/rtdb/pool/*/self/*/$${aws:PrincipalTag/rtdb_node}"
     },
-    # (control, cell, cell-admin): full conditional admin access (routes, grant roots).
+    # (control, cell, cell-admin): full conditional admin access (grant roots).
     {
       Sid      = "ControlCellAdminAccess"
       Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
       Resource = "${local.multi_registers_arn}/rtdb/cell/${local.multi_cell}/cell-admin/*"
     },
-    # (control, cell, cell-create): read, conditional write and disposal cleanup.
+    # (control, cell, cell-create): read, conditional write and disposal cleanup (routes, name bindings, evidence).
     {
       Sid      = "ControlCellCreateAccess"
       Effect   = "Allow"

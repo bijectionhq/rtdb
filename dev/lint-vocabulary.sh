@@ -232,6 +232,10 @@ fi
 python3 -I -B tools/crate-graph/check.py || failed=1
 python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1
 
+# Route and name-binding registers stay cell-create for nodes in Rust and Terraform (route-hijack invariant).
+python3 -I -B tools/registers-iam/check.py || failed=1
+python3 -I -B tools/registers-iam/check.py --selftest || failed=1
+
 python3 -I -B dev/lint-proto-schema.py || failed=1
 # Parallel lanes can take the same next free field number in different places without a textual conflict.
 python3 -I -B dev/lint-proto-numbers.py || failed=1
