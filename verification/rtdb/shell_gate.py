@@ -593,6 +593,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
+    def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
+        law = "the writer refuses an erase without a matching ledger entry or notice"
+        for original, replacement in (
+            ("LedgerEntry::Recorded(ledger_at) => ledger_at,",
+             "LedgerEntry::Recorded(ledger_at) => return Ok((ledger_at, ledger_at)),"),
+            ("let masked_through = self.publish_and_mark_ledger_entry(ledger_at).await?;",
+             "let masked_through = ledger_at;"),
+        ):
+            self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+
     def test_scoped_birth_proof_survives_archive_collection(self):
         retired = "manifest.packs[..manifest.seek(floor)].iter()"
         for law, original, replacement in (

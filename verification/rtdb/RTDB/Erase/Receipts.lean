@@ -274,4 +274,213 @@ theorem a_new_ledger_entry_requires_masking_an_unrooted_publication {newest mask
   rw [← Option.some.inj same]
   exact fresh
 
+/-! A recovered `EraseRecorded`: `ensure_pending_ledger_entry` re-drives the key publication and the masking mark
+for the entry it finds, so an attempt that stopped after publishing the keys and before advancing the mark is
+acknowledged only with a mark covering the entry. -/
+
+inductive LedgerEntry where
+  | recorded (position : Nat) | write (position : Nat) | missingNotice
+  deriving DecidableEq
+
+/-- `arm::ledger_entry`: the first written receipt position, else an owed notice at a receipt position. -/
+def ledgerEntry (receiptAt : Nat) (written : List Nat) (owed : Option Nat) : LedgerEntry :=
+  if receiptAt ∈ written then .recorded receiptAt
+  else if receiptAt - 1 ∈ written then .recorded (receiptAt - 1)
+  else match owed with
+  | some position => if position ∈ erasePositions receiptAt then .write position else .missingNotice
+  | none => .missingNotice
+
+/-- The durable effects of a ledger attempt: written entries, published entry keys and the database's masking mark. -/
+structure LedgerStore where
+  listed : List Nat
+  published : List Nat
+  mark : Option Nat
+
+/-- The masking mark register's monotone advance. -/
+def raiseMark : Option Nat → Nat → Nat
+  | none, position => position
+  | some masked, position => max masked position
+
+/-- `publish_and_mark_ledger_entry`: publish the entry's keys, then advance the mark. -/
+def publishAndMark (store : LedgerStore) (position : Nat) : LedgerStore :=
+  { store with published := position :: store.published, mark := some (raiseMark store.mark position) }
+
+/-- The fresh mark read after the advance, accepted only when it covers the entry. -/
+def markRead (store : LedgerStore) (position : Nat) : Option Nat :=
+  match store.mark with
+  | some masked => if position ≤ masked then some masked else none
+  | none => none
+
+/-- The entry a pending erase uses: a recorded one as found, or the owed one written now. -/
+def entryToMark (store : LedgerStore) (receiptAt : Nat) (owed : Option Nat) : Option (LedgerStore × Nat) :=
+  match ledgerEntry receiptAt store.listed owed with
+  | .recorded position => some (store, position)
+  | .write position => some ({ store with listed := store.listed ++ [position] }, position)
+  | .missingNotice => none
+
+/-- `ensure_pending_ledger_entry`: both the recorded and the written arm flow through publication and marking. -/
+def ensurePending (store : LedgerStore) (receiptAt : Nat) (owed : Option Nat) :
+    Option (LedgerStore × Nat × Nat) :=
+  match entryToMark store receiptAt owed with
+  | none => none
+  | some (written, position) =>
+    match markRead (publishAndMark written position) position with
+    | none => none
+    | some masked => some (publishAndMark written position, position, masked)
+
+/-- `admit_erase_recorded`: the exact pending receipt, a ledger entry at a receipt position, and a covering mark. -/
+abbrev admitsRecordedErase (receiptAt ledgerAt maskedThrough : Nat) (pending : Option (Nat × Bool)) : Prop :=
+  pending = some (receiptAt, true) ∧ ledgerAt ∈ erasePositions receiptAt ∧ ledgerAt ≤ maskedThrough
+
+/-- A reader masks an entry when the mark it reads covers it. -/
+abbrev masks (mark : Option Nat) (entry : Nat) : Prop :=
+  ∃ masked, mark = some masked ∧ entry ≤ masked
+
+/-- The durable state of an attempt that wrote its entry and published its keys, then stopped before the mark. -/
+def stoppedBeforeMark (store : LedgerStore) (position : Nat) : LedgerStore :=
+  { store with listed := store.listed ++ [position], published := position :: store.published }
+
+theorem raise_mark_covers (mark : Option Nat) (position : Nat) : position ≤ raiseMark mark position := by
+  cases mark with
+  | none => exact Nat.le_refl position
+  | some masked => exact Nat.le_max_right masked position
+
+theorem publish_and_mark_reads_its_mark (store : LedgerStore) (position : Nat) :
+    markRead (publishAndMark store position) position = some (raiseMark store.mark position) := by
+  simp [markRead, publishAndMark, raise_mark_covers]
+
+theorem entry_to_mark_names_a_receipt_position {store written : LedgerStore} {receiptAt position : Nat}
+    {owed : Option Nat} (entry : entryToMark store receiptAt owed = some (written, position)) :
+    position ∈ erasePositions receiptAt ∧ position ∈ written.listed ∧ written.mark = store.mark := by
+  unfold entryToMark ledgerEntry at entry
+  by_cases current : receiptAt ∈ store.listed
+  · simp [current] at entry
+    obtain ⟨rfl, rfl⟩ := entry
+    exact ⟨by simp [erasePositions], current, rfl⟩
+  · by_cases previous : receiptAt - 1 ∈ store.listed
+    · simp [current, previous] at entry
+      obtain ⟨rfl, rfl⟩ := entry
+      exact ⟨by simp [erasePositions], previous, rfl⟩
+    · cases owed with
+      | none => simp [current, previous] at entry
+      | some owed =>
+        by_cases owes : owed ∈ erasePositions receiptAt
+        · simp [current, previous, owes] at entry
+          obtain ⟨rfl, rfl⟩ := entry
+          exact ⟨owes, by simp, rfl⟩
+        · simp [current, previous, owes] at entry
+
+theorem ensure_pending_of_entry {store written : LedgerStore} {receiptAt position : Nat} {owed : Option Nat}
+    (entry : entryToMark store receiptAt owed = some (written, position)) :
+    ensurePending store receiptAt owed =
+      some (publishAndMark written position, position, raiseMark written.mark position) := by
+  simp only [ensurePending, entry, publish_and_mark_reads_its_mark]
+
+theorem a_recovered_erase_carries_a_mark_covering_its_entry {store next : LedgerStore}
+    {receiptAt ledgerAt masked : Nat} {owed : Option Nat}
+    (ensured : ensurePending store receiptAt owed = some (next, ledgerAt, masked)) :
+    ledgerAt ∈ erasePositions receiptAt ∧ ledgerAt ∈ next.listed ∧ ledgerAt ∈ next.published ∧
+      next.mark = some masked ∧ ledgerAt ≤ masked := by
+  cases entry : entryToMark store receiptAt owed with
+  | none => simp [ensurePending, entry] at ensured
+  | some pair =>
+    obtain ⟨written, position⟩ := pair
+    rw [ensure_pending_of_entry entry] at ensured
+    simp only [Option.some.injEq, Prod.mk.injEq] at ensured
+    obtain ⟨rfl, rfl, rfl⟩ := ensured
+    obtain ⟨positioned, listed, _⟩ := entry_to_mark_names_a_receipt_position entry
+    exact ⟨positioned, listed, by simp [publishAndMark], rfl, raise_mark_covers _ _⟩
+
+theorem a_recovered_erase_is_admitted_at_its_pending_receipt {store next : LedgerStore}
+    {receiptAt ledgerAt masked : Nat} {owed : Option Nat}
+    (ensured : ensurePending store receiptAt owed = some (next, ledgerAt, masked)) :
+    admitsRecordedErase receiptAt ledgerAt masked (some (receiptAt, true)) :=
+  let recovered := a_recovered_erase_carries_a_mark_covering_its_entry ensured
+  ⟨rfl, recovered.1, recovered.2.2.2.2⟩
+
+theorem an_acknowledgement_below_its_entry_is_refused {receiptAt ledgerAt maskedThrough : Nat}
+    {pending : Option (Nat × Bool)} (below : maskedThrough < ledgerAt) :
+    ¬ admitsRecordedErase receiptAt ledgerAt maskedThrough pending :=
+  fun admitted => Nat.lt_irrefl ledgerAt (Nat.lt_of_le_of_lt admitted.2.2 below)
+
+theorem a_listed_receipt_entry_is_recorded {receiptAt position : Nat} {written : List Nat} (owed : Option Nat)
+    (receipt : position ∈ erasePositions receiptAt) (listed : position ∈ written) :
+    ∃ ledgerAt, ledgerEntry receiptAt written owed = .recorded ledgerAt := by
+  unfold ledgerEntry
+  by_cases current : receiptAt ∈ written
+  · exact ⟨receiptAt, if_pos current⟩
+  · have previous : receiptAt - 1 ∈ written := by
+      simp [erasePositions] at receipt
+      rcases receipt with same | same
+      · subst same
+        exact absurd listed current
+      · subst same
+        exact listed
+    exact ⟨receiptAt - 1, by rw [if_neg current, if_pos previous]⟩
+
+theorem entry_to_mark_of_recorded {store : LedgerStore} {receiptAt ledgerAt : Nat} {owed : Option Nat}
+    (recorded : ledgerEntry receiptAt store.listed owed = .recorded ledgerAt) :
+    entryToMark store receiptAt owed = some (store, ledgerAt) := by
+  simp only [entryToMark, recorded]
+
+/-- Recovery from a stop after key publication and before the mark advance raises the mark before acknowledging. -/
+theorem recovery_after_a_stop_before_the_mark_raises_it (store : LedgerStore) {receiptAt position : Nat}
+    (owed : Option Nat) (receipt : position ∈ erasePositions receiptAt) :
+    ∃ ledgerAt, ensurePending (stoppedBeforeMark store position) receiptAt owed =
+        some (publishAndMark (stoppedBeforeMark store position) ledgerAt, ledgerAt, raiseMark store.mark ledgerAt) ∧
+      ledgerAt ∈ erasePositions receiptAt ∧ ledgerAt ≤ raiseMark store.mark ledgerAt := by
+  have listed : position ∈ (stoppedBeforeMark store position).listed := by simp [stoppedBeforeMark]
+  obtain ⟨ledgerAt, recorded⟩ := a_listed_receipt_entry_is_recorded owed receipt listed
+  have entry := entry_to_mark_of_recorded recorded
+  exact ⟨ledgerAt, ensure_pending_of_entry entry, (entry_to_mark_names_a_receipt_position entry).1,
+    raise_mark_covers store.mark ledgerAt⟩
+
+theorem raising_a_mark_keeps_its_masks {mark : Option Nat} {entry : Nat} (position : Nat)
+    (masked : masks mark entry) : masks (some (raiseMark mark position)) entry := by
+  obtain ⟨through, rfl, covered⟩ := masked
+  exact ⟨max through position, rfl, Nat.le_trans covered (Nat.le_max_left through position)⟩
+
+/-- Later advances of the monotone mark register. -/
+def raiseAll (mark : Option Nat) : List Nat → Option Nat
+  | [] => mark
+  | position :: later => raiseAll (some (raiseMark mark position)) later
+
+theorem raise_all_keeps_masks {entry : Nat} (later : List Nat) :
+    ∀ {mark : Option Nat}, masks mark entry → masks (raiseAll mark later) entry := by
+  induction later with
+  | nil =>
+    intro mark masked
+    simpa [raiseAll] using masked
+  | cons position later keeps =>
+    intro mark masked
+    simpa [raiseAll] using keeps (raising_a_mark_keeps_its_masks position masked)
+
+/-- A reader of a cut before the erase reads the register fresh, so it masks the acknowledged entry from then on. -/
+theorem a_reader_of_an_earlier_cut_masks_a_recovered_erase {store next : LedgerStore}
+    {receiptAt ledgerAt masked : Nat} {owed : Option Nat}
+    (ensured : ensurePending store receiptAt owed = some (next, ledgerAt, masked)) (later : List Nat) :
+    masks (raiseAll next.mark later) ledgerAt := by
+  obtain ⟨_, _, _, marked, covered⟩ := a_recovered_erase_carries_a_mark_covering_its_entry ensured
+  exact raise_all_keeps_masks later ⟨masked, marked, covered⟩
+
+/-- The rejected recovery arm: return the recorded entry without re-driving publication and the mark. -/
+def bypassRecorded (store : LedgerStore) (receiptAt : Nat) (owed : Option Nat) : Option (LedgerStore × Nat × Nat) :=
+  match entryToMark store receiptAt owed with
+  | some (written, position) => some (written, position, position)
+  | none => none
+
+/-- The control the shell rejects: the bypass passes admission yet leaves a never-marked entry unmasked. -/
+theorem bypassing_recovery_acknowledges_an_unmasked_erase (store : LedgerStore) {receiptAt position : Nat}
+    (owed : Option Nat) (receipt : position ∈ erasePositions receiptAt) (unmarked : store.mark = none) :
+    ∃ next ledgerAt masked, bypassRecorded (stoppedBeforeMark store position) receiptAt owed =
+        some (next, ledgerAt, masked) ∧
+      admitsRecordedErase receiptAt ledgerAt masked (some (receiptAt, true)) ∧ ¬ masks next.mark ledgerAt := by
+  have listed : position ∈ (stoppedBeforeMark store position).listed := by simp [stoppedBeforeMark]
+  obtain ⟨ledgerAt, recorded⟩ := a_listed_receipt_entry_is_recorded owed receipt listed
+  have entry := entry_to_mark_of_recorded recorded
+  refine ⟨stoppedBeforeMark store position, ledgerAt, ledgerAt, by simp only [bypassRecorded, entry],
+    ⟨rfl, (entry_to_mark_names_a_receipt_position entry).1, Nat.le_refl ledgerAt⟩, ?_⟩
+  rintro ⟨through, marked, _⟩
+  simp [stoppedBeforeMark, unmarked] at marked
+
 end RTDB.Erase.Receipts
