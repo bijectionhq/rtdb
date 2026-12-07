@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{JoinKind, Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
@@ -277,4 +277,8 @@ async fn subquery_helper_ids_are_hidden_from_current_and_outer_name_resolution()
         assert_eq!(error.code, "xtdb/column-not-found", "{sql}");
     }
     assert_eq!(query(&format!("SELECT (SELECT 1), {name}, (SELECT t.{name}) FROM (VALUES (42)) AS t({name})"), vec![]).await.unwrap(), vec![vec![Value::I64(1), Value::I64(42), Value::I64(42)]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

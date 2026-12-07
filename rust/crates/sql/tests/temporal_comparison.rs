@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
@@ -43,4 +43,8 @@ async fn short_sql_in_lists_keep_literal_casts_and_larger_lists_keep_row_values(
 async fn greatest_and_least_reject_empty_calls_and_keep_null_short_circuit_results() {
     for source in ["SELECT GREATEST()", "SELECT LEAST()"] { assert!(query(source, "UTC").await.is_err()); }
     assert_eq!(query("SELECT GREATEST(NULL, 1 / 0), LEAST(NULL, 1 / 0)", "UTC").await.unwrap(), [Value::Null, Value::Null]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

@@ -1,5 +1,6 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
@@ -47,10 +48,10 @@ pub enum Reads {
 }
 
 impl Reads {
-    fn tables(&self, head: &CapturedHead) -> Result<Vec<TableRef>> {
+    fn tables(&self, head: &CapturedHead, memory: &Arc<MemoryBudget>) -> Result<Vec<TableRef>> {
         match self {
             Self::Tables(tables) => Ok(tables.clone()),
-            Self::Sql { database, sql } => named_tables(head, database, sql),
+            Self::Sql { database, sql } => named_tables(head, database, sql, memory),
             Self::Unknown => head.all_tables(),
         }
     }
@@ -59,13 +60,13 @@ impl Reads {
 /// The shards a read touches (SHARD-v1 §4), routed against home's `head`: SQL by its scans' `PLACE BY` predicates
 /// ([`read_route`]); named tables to home alone where none is placed by a column, else to `every` shard, since naming a
 /// table bounds none of its places; and a read naming none, or a statement that is not a query, to `every` shard.
-pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>) -> Result<BTreeSet<ShardId>> {
+pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>, memory: &Arc<MemoryBudget>) -> Result<BTreeSet<ShardId>> {
     let placement = head.shard_placement();
     let shards = match reads {
         Reads::Sql { database, sql } => {
             let catalog = Lookups { head, database, named: RefCell::default() };
             let mut shards = BTreeSet::new();
-            for statement in rtdb_sql::parse(sql)? {
+            for statement in rtdb_sql::parse_in(sql, memory)? {
                 let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
                 let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
                 // Planning pushes each `PLACE BY` predicate into its scan, where the route reads it; a statement that
@@ -84,9 +85,9 @@ pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>) -> R
 }
 
 /// The statements of `sql`, bound against `head`'s catalog: what a write's route reads (SHARD-v1 §3).
-pub(crate) fn bound_statements(head: &CapturedHead, database: &str, sql: &str) -> Result<Vec<Statement>> {
+pub(crate) fn bound_statements(head: &CapturedHead, database: &str, sql: &str, memory: &Arc<MemoryBudget>) -> Result<Vec<Statement>> {
     let catalog = Lookups { head, database, named: RefCell::default() };
-    rtdb_sql::parse(sql)?.into_iter()
+    rtdb_sql::parse_in(sql, memory)?.into_iter()
         .map(|statement| Ok(statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?.statement))
         .collect()
 }
@@ -100,16 +101,16 @@ impl IdentityParameters for NoParameters {
 }
 
 /// Every table a read touches, for the erasure check of each shard's part.
-pub fn tables(head: &CapturedHead, reads: &Reads) -> Result<Vec<TableRef>> {
-    reads.tables(head)
+pub fn tables(head: &CapturedHead, reads: &Reads, memory: &Arc<MemoryBudget>) -> Result<Vec<TableRef>> {
+    reads.tables(head, memory)
 }
 
-pub async fn require_erasures_masked(head: &CapturedHead, selected: Cut, reads: &Reads) -> Result<()> {
-    head.require_erasures_masked(selected, reads.tables(head)?).await
+pub async fn require_erasures_masked(head: &CapturedHead, selected: Cut, reads: &Reads, memory: &Arc<MemoryBudget>) -> Result<()> {
+    head.require_erasures_masked(selected, reads.tables(head, memory)?).await
 }
 
-pub async fn read(head: &CapturedHead, cut: Cut, reads: &Reads) -> Result<DatabaseRead> {
-    head.read(cut, &reads.tables(head)?).await
+pub async fn read(head: &CapturedHead, cut: Cut, reads: &Reads, memory: &Arc<MemoryBudget>) -> Result<DatabaseRead> {
+    head.read(cut, &reads.tables(head, memory)?).await
 }
 
 /// The statement residency of a query context that captured only `database`, read against one head.
@@ -138,9 +139,9 @@ impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> {
 }
 
 /// The stored tables binding `sql` looks up; a statement that does not bind fails with its bind error.
-fn named_tables(head: &CapturedHead, database: &str, sql: &str) -> Result<Vec<TableRef>> {
+fn named_tables(head: &CapturedHead, database: &str, sql: &str, memory: &Arc<MemoryBudget>) -> Result<Vec<TableRef>> {
     let catalog = Lookups { head, database, named: RefCell::default() };
-    for statement in rtdb_sql::parse(sql)? {
+    for statement in rtdb_sql::parse_in(sql, memory)? {
         statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
     }
     Ok(catalog.named.into_inner().into_iter().collect())
@@ -192,10 +193,11 @@ mod tests {
     #[tokio::test]
     async fn a_statement_that_does_not_bind_returns_its_bind_error() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let head = HeadState::empty(legacy_database_id(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
-            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys());
+            PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_testkit::keys::lineage_keys());
         let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
         let cut = head.cut();
-        assert!(read(&head.into(), cut, &reads).await.is_err());
+        assert!(read(&head.into(), cut, &reads, &memory).await.is_err());
     }
 }

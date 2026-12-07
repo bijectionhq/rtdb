@@ -59,15 +59,9 @@ impl crate::ParsedStatement<'_> {
     }
 }
 
-/// Returns an expression-only source for literal/parameter INSERT and PATCH statements.
-/// A syntax error remains an error; a data-dependent statement returns `None`.
-pub fn prepare_static(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions) -> Result<Option<StaticMutation>> {
-    prepare_static_with(sql, catalog, options, crate::bind::FormAllocation::Untracked)
-}
-
 /// Preserves static eligibility and error order while admitting reached raw owners in the supplied budget.
 pub fn prepare_static_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Option<StaticMutation>> {
-    prepare_static_with(sql, catalog, options, crate::bind::FormAllocation::Tracked(memory))
+    prepare_static_with(sql, catalog, options, crate::bind::FormAllocation(memory))
 }
 
 fn prepare_static_with(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, forms: crate::bind::FormAllocation<'_>) -> Result<Option<StaticMutation>> {
@@ -101,13 +95,9 @@ fn static_expressions(output: &StaticMutation) -> bool {
     relation(&output.input) && output.valid_time().expressions().into_iter().all(expression)
 }
 
-pub fn prepare_tx(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions) -> Result<Mutation> {
-    prepare_tx_with(sql, catalog, options, crate::bind::FormAllocation::Untracked)
-}
-
 /// Lowers a transaction source with independently retained raw owners charged to the existing caller budget.
 pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Mutation> {
-    prepare_tx_with(sql, catalog, options, crate::bind::FormAllocation::Tracked(memory))
+    prepare_tx_with(sql, catalog, options, crate::bind::FormAllocation(memory))
 }
 
 fn prepare_tx_with(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, forms: crate::bind::FormAllocation<'_>) -> Result<Mutation> {

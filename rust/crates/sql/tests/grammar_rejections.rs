@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 
 use rtdb_plan::*;
-use rtdb_sql::{PrepareOptions, parse, prepare, prepare_in, prepare_static};
+use rtdb_sql::{PrepareOptions, prepare_in};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType}}, rtdb_budget::memory::MemoryBudget};
 
 struct Fixture;
@@ -417,4 +417,16 @@ fn non_grammar_function_and_aggregate_forms_are_rejected() {
     }
     prepare("SELECT CHAR_LENGTH('abc' USING OCTETS)", &Fixture, &PrepareOptions::default()).unwrap();
     prepare("SELECT COUNT(ALL a) FROM docs", &Fixture, &PrepareOptions::default()).unwrap();
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare_static(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_sql::StaticMutation>> {
+    rtdb_sql::prepare_static_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

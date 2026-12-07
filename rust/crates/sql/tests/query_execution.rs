@@ -28,7 +28,7 @@ async fn utf8_concat_supplies_grouping_top_k_and_spilling_sort_keys() {
         small AS (SELECT '' AS label UNION ALL SELECT 'β' UNION ALL SELECT 'β' UNION ALL SELECT NULL) ";
     let query = |sql| {
         let sql = format!("{fixture}{sql}");
-        let prepared = rtdb_sql::prepare(&sql, &context.catalog, &PrepareOptions::default()).unwrap();
+        let prepared = rtdb_sql::prepare_in(&sql, &context.catalog, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
         PreparedQuery::from_prepared(prepared, &context.memory).unwrap()
     };
     let text = |value: &str| Value::Utf8(value.into());
@@ -69,7 +69,7 @@ async fn sql_concat_and_str_keep_empty_null_and_formatted_parts() {
     let context = context(QueryOptions { batch_rows: 1, ..Default::default() });
     let sql = "SELECT CONCAT(s, 'β', NULL), CONCAT(s), STR(s), CONCAT(s, 42), s || 'β' \
         FROM (VALUES (1, '🦀'), (2, NULL), (3, '')) AS t(i, s) ORDER BY i";
-    let prepared = rtdb_sql::prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap();
+    let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let query = PreparedQuery::from_prepared(prepared, &context.memory).unwrap();
     let mut cursor = query.execute_columns(Arc::clone(&context), vec![]).await.unwrap();
     let mut actual = Vec::new();
@@ -119,7 +119,7 @@ async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_
     }
     let context = context(QueryOptions { batch_rows: 1, ..Default::default() });
     let prepare = |sql: &str| PreparedQuery::from_prepared(
-        rtdb_sql::prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap(), &context.memory).unwrap();
+        rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap(), &context.memory).unwrap();
     let rows = "(VALUES (1.5, 1234), (-1.0, 7), (2.5, -5), (149.0, -4)) AS t(f, x)";
     let literal = prepare(&format!("SELECT NULLIF(f, -1), ROUND(f, -2) FROM {rows} WHERE x > -5"));
     let computed = prepare(&format!("SELECT NULLIF(f, 0 - 1), ROUND(f, 0 - 2) FROM {rows} WHERE x > 0 - 5"));

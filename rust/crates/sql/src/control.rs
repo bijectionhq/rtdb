@@ -10,14 +10,10 @@ use crate::{PrepareOptions, parse::{StatementSource, source_span, sql_error}, sp
 
 const CONTROL_EXPRESSION_RECURSION_LIMIT: usize = 50;
 
-pub fn parse_control(source: &str, options: &PrepareOptions) -> Result<Option<ControlStatement>> {
-    parse_control_with(source, options, crate::bind::FormAllocation::Untracked)
-}
-
 /// Binds control expressions in the caller's existing budget after parsing the command.
 /// A non-control probe creates no raw owner; native allocation/admission errors propagate.
 pub fn parse_control_in(source: &str, options: &PrepareOptions, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<ControlStatement>> {
-    parse_control_with(source, options, crate::bind::FormAllocation::Tracked(memory))
+    parse_control_with(source, options, crate::bind::FormAllocation(memory))
 }
 
 /// A bound control command that retains its parsing and binding allowance until dropped.
@@ -46,7 +42,7 @@ pub fn parse_admitted_control_in(source: &str, options: &PrepareOptions, memory:
         reservation = memory.reserve(control_parser_bytes(source.len(), tokens.values.len())?)?;
         let position_bytes = position_parser_bytes(source.len(), &tokens.values)?;
         let _position = (position_bytes != 0).then(|| memory.reserve(position_bytes)).transpose()?;
-        parse_control_tokens(StatementSource::full(source), &tokens.values, crate::bind::FormAllocation::Tracked(memory))?
+        parse_control_tokens(StatementSource::full(source), &tokens.values, crate::bind::FormAllocation(memory))?
     };
     syntax.map(|syntax| syntax.bind(options).map(|statement| AdmittedControl { statement, _reservation: reservation })).transpose()
 }
@@ -82,7 +78,7 @@ fn parse_control_with(source: &str, options: &PrepareOptions, forms: crate::bind
 #[derive(Debug)]
 pub struct ParsedControl<'input> {
     source: StatementSource<'input>,
-    forms: crate::bind::FormAllocation<'input>,
+    memory: Arc<MemoryBudget>,
     syntax: ControlStatement<ast::Expr>,
 }
 
@@ -110,7 +106,7 @@ impl<'input> ParsedControl<'input> {
 
     /// Compiles the control expressions using their original source and raw metadata budget.
     pub fn bind(self, options: &PrepareOptions) -> Result<ControlStatement> {
-        bind_control_expressions(self.syntax, self.source.input, options, self.forms)
+        bind_control_expressions(self.syntax, self.source.input, options, crate::bind::FormAllocation(&self.memory))
     }
 }
 
@@ -157,22 +153,22 @@ impl RetainedControlSyntax {
     pub(super) fn span(&self) -> rtdb_plan::SourceSpan { self.span }
 
     pub(super) fn with_input<'input>(
-        &self, input: &'input str, memory: &'input std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        &self, input: &'input str, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> ParsedControl<'input> {
         ParsedControl {
             source: StatementSource::bounded(input, self.span),
-            forms: crate::bind::FormAllocation::Tracked(memory),
+            memory: Arc::clone(memory),
             syntax: self.syntax.clone(),
         }
     }
 }
 
 /// Parses the outer control command and retains its expression syntax for binding.
-pub fn parse_control_syntax_in<'input>(source: &'input str, memory: &'input std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<ParsedControl<'input>>> {
-    parse_control_syntax(source, crate::bind::FormAllocation::Tracked(memory))
+pub fn parse_control_syntax_in<'input>(source: &'input str, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<ParsedControl<'input>>> {
+    parse_control_syntax(source, crate::bind::FormAllocation(memory))
 }
 
-fn parse_control_syntax<'input>(source: &'input str, forms: crate::bind::FormAllocation<'input>) -> Result<Option<ParsedControl<'input>>> {
+fn parse_control_syntax<'input>(source: &'input str, forms: crate::bind::FormAllocation<'_>) -> Result<Option<ParsedControl<'input>>> {
     let mut tokens = crate::parse::tokenize(source, forms.memory())?;
     if !probe_control(source, &mut tokens)? { return Ok(None); }
     parse_control_tokens(StatementSource::full(source), &tokens, forms)
@@ -203,9 +199,10 @@ pub(super) fn prepare_name(input: &str, tokens: &[TokenWithSpan]) -> Result<Opti
 }
 
 pub(super) fn parse_control_tokens<'input>(
-    source: StatementSource<'input>, tokens: &[TokenWithSpan], forms: crate::bind::FormAllocation<'input>,
+    source: StatementSource<'input>, tokens: &[TokenWithSpan], forms: crate::bind::FormAllocation<'_>,
 ) -> Result<Option<ParsedControl<'input>>> {
-    Ok(parse_control_tree(source, tokens)?.map(|syntax| ParsedControl { source, forms, syntax }))
+    let memory = Arc::clone(forms.budget());
+    Ok(parse_control_tree(source, tokens)?.map(|syntax| ParsedControl { source, memory, syntax }))
 }
 
 pub(super) fn parse_control_tree(source: StatementSource<'_>, tokens: &[TokenWithSpan]) -> Result<Option<ControlStatement<ast::Expr>>> {

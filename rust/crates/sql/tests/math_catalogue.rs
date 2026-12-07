@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -79,4 +79,8 @@ fn scalar_arity_comes_from_the_same_signature_in_queries_and_settings() {
     let sql = "SELECT SEARCH_SCORE('doc', 'query', 1, 2)";
     let error = prepare(sql, &context.catalog, &options).err().unwrap();
     assert_eq!(error.code, "xtdb/invalid-function-arity");
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

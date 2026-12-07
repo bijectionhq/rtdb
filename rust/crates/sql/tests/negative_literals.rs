@@ -4,7 +4,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Expr, RelationNode, Statement, UnaryOp};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
@@ -65,4 +65,8 @@ async fn a_negation_that_overflows_stays_one_and_raises_as_it_is_evaluated() {
 async fn negative_literals_answer_as_the_negations_they_replace() {
     let rows = query("SELECT -1, -1.5, - -2, 5 + -3").await.unwrap();
     assert_eq!(rows, [vec![Value::I64(-1), Value::F64(-1.5), Value::I64(2), Value::I64(2)]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

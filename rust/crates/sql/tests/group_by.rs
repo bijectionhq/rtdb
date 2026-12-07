@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -72,4 +72,8 @@ async fn an_integer_grouping_element_groups_by_the_constant() {
     assert_eq!(query("SELECT COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.unwrap(), [vec![V::I64(2)]]);
     assert_eq!(query("SELECT 1, COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.unwrap(), [vec![V::I64(1), V::I64(2)]]);
     assert!(query("SELECT t.y, COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.is_err());
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

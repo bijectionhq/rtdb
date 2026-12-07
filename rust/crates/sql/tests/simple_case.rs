@@ -2,7 +2,7 @@ use std::{collections::BTreeMap,sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -55,4 +55,8 @@ async fn simple_case_survives_column_replacement_and_explain_rendering() {
     let rows = query("EXPLAIN SELECT CASE 1 WHEN 1 THEN 2 ELSE 3 END AS v",vec![]).await.unwrap();
     let project = rows.iter().filter_map(|row| row[2].field("project")).find_map(|value| match value { V::Utf8(project) => Some(project), _ => None }).expect("project explanation");
     assert!(project.contains("(case 1 1 2 3)"),"{project}");
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ApplyKind, BinaryOp, Binder, Catalog, Expr as PlanExpr, QualifiedTable, Relation, RelationNode, Statement, TableBinding, TemporalFilter};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, id::TableRef, value::Value};
-use rtdb_xtql::{CompileOptions, EdnKind, Expr, Query, compile, compile_query, parse_query, read};
+use rtdb_xtql::{CompileOptions, EdnKind, Expr, Query, read};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 struct FixtureCatalog;
@@ -187,8 +187,8 @@ fn embedded_compilation_uses_callers_column_and_apply_parameter_allocators() {
     let mut binder = rtdb_plan::Binder::default();
     let before = binder.field("before",None,LogicalType::Scalar(ScalarType::I64)).unwrap();
     let mut next_parameter = 100;
-    let query = rtdb_xtql::parse_query(&rtdb_xtql::read("(fn [wanted] (-> (rel [{:a wanted}] [a]) (with {:result (q [(fn [inner] (rel [{:result inner}] [result])) a])})))").unwrap()).unwrap();
-    let relation = rtdb_xtql::compile_query(&query,&FixtureCatalog,&mut binder,&mut next_parameter,&[(7,LogicalType::Scalar(ScalarType::I64))],"UTC").unwrap();
+    let query = rtdb_xtql::parse_query_in(&rtdb_xtql::read("(fn [wanted] (-> (rel [{:a wanted}] [a]) (with {:result (q [(fn [inner] (rel [{:result inner}] [result])) a])})))").unwrap(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+    let relation = rtdb_xtql::compile_query_in(&query,&FixtureCatalog,&mut binder,&mut next_parameter,&[(7,LogicalType::Scalar(ScalarType::I64))],"UTC", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     assert_eq!(relation.parameter_count(),8);
     assert_eq!(next_parameter,101);
     assert!(relation.schema().fields().iter().all(|field| field.id.0>before.id.0));
@@ -342,4 +342,16 @@ fn xtdb_api_test_explain_plan_2383_from_projects_columns_in_binding_order() {
     let Statement::Query(relation) = prepared.statement else { panic!("Expected query") };
     let names: Vec<_> = relation.schema().fields().iter().map(|field| field.name.as_str()).collect();
     assert_eq!(names, ["last_name", "age", "_valid_from", "first_name"]);
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn compile_query(query: &rtdb_xtql::Query, catalog: &dyn rtdb_plan::Catalog, binder: &mut rtdb_plan::Binder, next_parameter: &mut usize, arguments: &[(usize, rtdb_value::logical::LogicalType)], timezone: &str) -> rtdb_value::error::Result<std::sync::Arc<rtdb_plan::Relation>> {
+    rtdb_xtql::compile_query_in(query, catalog, binder, next_parameter, arguments, timezone, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn parse_query(form: &rtdb_xtql::Edn) -> rtdb_value::error::Result<rtdb_xtql::Query> {
+    rtdb_xtql::parse_query_in(form, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

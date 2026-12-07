@@ -10,7 +10,7 @@ pub struct ParsedStatement<'input> {
     pub span: SourceSpan,
     pub(crate) source: StatementSource<'input>,
     pub(crate) tree: Arc<StatementTree<()>>,
-    pub(crate) forms: crate::bind::FormAllocation<'input>,
+    pub(crate) memory: Arc<MemoryBudget>,
     parameter_count: usize,
     pub(crate) inline_xtql: Vec<crate::inline_xtql::InlineXtql>,
 }
@@ -28,12 +28,12 @@ impl CachedReadSyntax {
     pub fn source(&self) -> &str { &self.source }
 
     /// Borrows cached syntax while binding metadata is charged to the reached budget.
-    pub fn parsed_in<'a>(&'a self, memory: &'a Arc<MemoryBudget>) -> ParsedStatement<'a> {
+    pub fn parsed_in<'a>(&'a self, memory: &Arc<MemoryBudget>) -> ParsedStatement<'a> {
         ParsedStatement {
             span: self.span,
             source: StatementSource::full(&self.source),
             tree: Arc::clone(&self.tree),
-            forms: crate::bind::FormAllocation::Tracked(memory),
+            memory: Arc::clone(memory),
             parameter_count: self.parameter_count,
             inline_xtql: Vec::new(),
         }
@@ -44,7 +44,7 @@ impl CachedReadSyntax {
 #[derive(Clone, Debug)]
 pub struct StatementSyntax<'input> {
     syntax: DeferredStatementSyntax<'input>,
-    forms: crate::bind::FormAllocation<'input>,
+    memory: Arc<MemoryBudget>,
 }
 
 /// Statement syntax whose operands will be resolved in a later preparation context.
@@ -66,7 +66,7 @@ pub(super) struct RetainedStatementSyntax {
 #[derive(Debug)]
 pub struct StatementSyntaxBatch<'input> {
     source: &'input str,
-    forms: crate::bind::FormAllocation<'input>,
+    memory: Arc<MemoryBudget>,
     statements: Vec<StatementSyntax<'input>>,
 }
 
@@ -78,7 +78,7 @@ impl<'input> StatementSyntaxBatch<'input> {
     /// A different budget fails before resolution, including for empty input.
     /// A clone of the original `Arc` shares the same budget.
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
-        require_syntax_budget(self.forms, memory)?;
+        require_syntax_budget(&self.memory, memory)?;
         self.resolve()
     }
 
@@ -97,7 +97,7 @@ impl<'input> IntoIterator for StatementSyntaxBatch<'input> {
 impl<'input> StatementSyntax<'input> {
     /// Assigns source-order argument slots and reads inline XTQL using the originating metadata budget.
     pub fn resolve(self) -> Result<ParsedStatement<'input>> {
-        self.syntax.resolve(self.forms)
+        self.syntax.resolve(self.memory)
     }
 }
 
@@ -113,17 +113,17 @@ impl<'input> DeferredStatementSyntax<'input> {
     }
 
     /// Resolves the operands using the budget of the reached preparation context.
-    pub fn resolve_in<'bind>(self, memory: &'bind Arc<MemoryBudget>) -> Result<ParsedStatement<'bind>> where 'input: 'bind {
-        self.resolve(crate::bind::FormAllocation::Tracked(memory))
+    pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
+        self.resolve(Arc::clone(memory))
     }
 
-    fn resolve<'bind>(mut self, forms: crate::bind::FormAllocation<'bind>) -> Result<ParsedStatement<'bind>> where 'input: 'bind {
-        let crate::inline_xtql::ParameterAssignments { count, dynamic, inline } = self.parameters.assign(self.tree.source.input, forms)?;
+    fn resolve(mut self, memory: Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
+        let crate::inline_xtql::ParameterAssignments { count, dynamic, inline } = self.parameters.assign(self.tree.source.input, crate::bind::FormAllocation(&memory))?;
         if !dynamic.is_empty() && let ControlFlow::Break(span) = self.tree.visit(&mut AssignParameters(&dynamic)) {
             return Err(sql_error("Invalid anonymous parameter occurrence", self.tree.source.input, span));
         }
         let source = self.tree.source;
-        Ok(ParsedStatement { span: self.span, source, tree: Arc::new(self.tree.with_source(())), forms, parameter_count: count, inline_xtql: inline })
+        Ok(ParsedStatement { span: self.span, source, tree: Arc::new(self.tree.with_source(())), memory, parameter_count: count, inline_xtql: inline })
     }
 }
 
@@ -140,8 +140,8 @@ impl RetainedStatementSyntax {
     }
 }
 
-fn require_syntax_budget(forms: crate::bind::FormAllocation<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
-    if !matches!(forms, crate::bind::FormAllocation::Tracked(origin) if Arc::ptr_eq(origin, memory)) {
+fn require_syntax_budget(origin: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>) -> Result<()> {
+    if !Arc::ptr_eq(origin, memory) {
         return Err(Anomaly::fault("rtdb.sql/syntax-budget", "SQL syntax belongs to a different raw metadata budget"));
     }
     Ok(())
@@ -224,14 +224,14 @@ impl<'input> ParsedStatement<'input> {
 
     /// Binds this syntax against the caller's catalog using its original source and raw metadata budget.
     pub fn bind(self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions) -> Result<rtdb_plan::PreparedStatement> {
-        let forms = self.forms;
-        crate::bind::bind(self, catalog, options, forms)
+        let memory = Arc::clone(&self.memory);
+        crate::bind::bind(self, catalog, options, crate::bind::FormAllocation(&memory))
     }
 
     /// Binds the original syntax and source locations while allocating the plan's raw metadata in `memory`.
     /// The caller keeps the parsed syntax and its original charges live for the duration of the bind.
     pub fn bind_in(&self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<rtdb_plan::PreparedStatement> {
-        crate::bind::bind(self, catalog, options, crate::bind::FormAllocation::Tracked(memory))
+        crate::bind::bind(self, catalog, options, crate::bind::FormAllocation(memory))
     }
 
     /// Returns the original text for preparation and execution.
@@ -246,7 +246,7 @@ impl<'input> ParsedStatement<'input> {
             return None;
         }
         let len = self.source().len();
-        crate::statement_syntax_estimate(len)?.checked_add(len)?.checked_add(256)
+        len.checked_mul(4)?.checked_add(1024)
     }
 
     /// Retains eligible syntax for the lifetime of the cache owner, if its budget can fund it.
@@ -466,27 +466,23 @@ fn tokenize_into(
 /// well beyond the vendor parser's default of 50. The vendor parser grows its stack as it recurses.
 const STATEMENT_RECURSION_LIMIT: usize = 256;
 
-pub fn parse(sql: &str) -> Result<Vec<ParsedStatement<'_>>> {
-    parse_with(sql, crate::bind::FormAllocation::Untracked)
+/// Parses statements while charging tokenization, AST construction, and reached inline XTQL raw metadata to `memory`.
+pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
+    parse_with(sql, crate::bind::FormAllocation(memory))
 }
 
-/// Parses statements while charging reached inline XTQL raw metadata to the existing caller budget.
-/// Allocation/admission errors propagate when the parsed statements resolve their parameters.
-pub fn parse_in<'input>(sql: &'input str, memory: &'input std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
-    parse_with(sql, crate::bind::FormAllocation::Tracked(memory))
-}
-
-pub(crate) fn parse_with<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'input>) -> Result<Vec<ParsedStatement<'input>>> {
+pub(crate) fn parse_with<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'_>) -> Result<Vec<ParsedStatement<'input>>> {
     parse_syntax(sql, forms)?.resolve()
 }
 
 /// Parses the surrounding SQL and carries the caller's budget into `StatementSyntaxBatch::resolve_in`.
 /// Resolution interprets embedded XTQL text.
-pub fn parse_syntax_in<'input>(sql: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
-    parse_syntax(sql, crate::bind::FormAllocation::Tracked(memory))
+pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
+    parse_syntax(sql, crate::bind::FormAllocation(memory))
 }
 
-fn parse_syntax<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'input>) -> Result<StatementSyntaxBatch<'input>> {
+fn parse_syntax<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'_>) -> Result<StatementSyntaxBatch<'input>> {
+    let memory = Arc::clone(forms.budget());
     let tokens = tokenize(sql, forms.memory())?;
     let mut tokens: Vec<_> = tokens.into_iter().filter(|token| !matches!(token.token, Token::Whitespace(_))).collect();
     validate_common_syntax(&tokens, sql)?;
@@ -506,11 +502,11 @@ fn parse_syntax<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'in
                 return Err(sql_error("Expected an SQL statement between semicolons", sql, at));
             };
             let span = StatementSource::tokens(sql, first, last).span();
-            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice, forms.memory())?, forms });
+            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice, forms.memory())?, memory: Arc::clone(&memory) });
             start += slice.len() + 1;
         }
     }
-    Ok(StatementSyntaxBatch { source: sql, forms, statements })
+    Ok(StatementSyntaxBatch { source: sql, memory, statements })
 }
 
 pub(super) fn validate_common_syntax(tokens: &[TokenWithSpan], sql: &str) -> Result<()> {
@@ -918,8 +914,9 @@ mod tests {
     fn length_units_keep_lexical_parameter_occurrences_and_spans() {
         use sqlparser::ast::Spanned;
 
+        let memory = MemoryBudget::new(1 << 20);
         let source = "SELECT 'é', CHAR_LENGTH(? USING CHARACTERS), CHARACTER_LENGTH($2 USING OCTETS), ?";
-        let parsed = parse(source).unwrap();
+        let parsed = parse_in(source, &memory).unwrap();
         let [statement] = parsed.as_slice() else { panic!("one statement") };
         assert_eq!(statement.parameter_count(), 2);
         let Syntax::Standard(ast::Statement::Query(query)) = &statement.tree.statement else { panic!("query") };
@@ -955,10 +952,10 @@ mod tests {
     }
 
     fn assert_substring_parameter_slots_and_byte_spans(source: &str) {
-        let mut ordinary = parse(source).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let mut ordinary = parse_in(source, &memory).unwrap();
         assert_eq!(ordinary.len(), 1);
 
-        let memory = MemoryBudget::new(1 << 20);
         let mut batch = crate::parse_statement_batch(source, &memory).unwrap();
         let crate::BatchStatement { command, allocation: _allocation, .. } = batch.next().unwrap();
         assert!(batch.next().is_none());

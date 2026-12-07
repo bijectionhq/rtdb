@@ -8,7 +8,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{ApplyKind, Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{AnomalyCategory, Result}, time::Interval, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -434,7 +434,7 @@ async fn unnest_selection_preserves_the_three_original_row_and_predicate_placeme
 async fn from_first_filters_and_projections_bind_in_source_order() {
     let sql = "FROM (VALUES (?),(?)) AS t(k) WHERE k > ? SELECT k + ? AS k WHERE k < ? SELECT k * ? AS result";
     let args = [0, 3, 1, 4, 8, 2].into_iter().map(Value::I64).collect();
-    assert_eq!(rtdb_sql::parse(sql).unwrap()[0].parameter_count(), 6);
+    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(), 6);
     assert_eq!(query(sql, args).await.unwrap(), vec![vec![Value::I64(14)]]);
     assert_eq!(
         query("FROM (VALUES (1),(2)) AS t(k) WHERE k = 1", vec![]).await.unwrap(),
@@ -508,4 +508,8 @@ async fn unnest_predicate_movement_respects_local_and_captured_column_demand() {
         assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

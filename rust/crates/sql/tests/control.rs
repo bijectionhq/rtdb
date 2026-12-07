@@ -1,6 +1,6 @@
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, Expr};
-use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_control, parse_extended_statement, parse_statement_batch};
+use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_extended_statement, parse_statement_batch};
 use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 fn parse(source: &str) -> ControlStatement { parse_control(source, &PrepareOptions::default()).unwrap().unwrap() }
@@ -82,7 +82,7 @@ fn non_reference_controls_are_rejected_in_simple_extended_and_generic_paths() {
         "SET TIMEZONE = ?", "SET LOCAL foo = 'bar'", "SET \"time\" ZONE 'UTC'", "SHOW", "SHOW a b c",
     ] {
         let prepared = format!("PREPARE p AS {source}");
-        assert_eq!(rtdb_sql::parse(source).unwrap_err().code, "xtdb/sql-error", "{source}");
+        assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "xtdb/sql-error", "{source}");
         assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code, "xtdb/sql-error", "{source}");
         assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code, "xtdb/sql-error", "{source}");
         assert_eq!(parse_extended_statement(&prepared, &memory).unwrap_err().code, "xtdb/sql-error", "{source}");
@@ -212,4 +212,8 @@ fn control_names_follow_the_reference_identifier_rule() {
     }
     assert_eq!(parse("SET ROLE NONE"), ControlStatement::SetRole);
     assert!(matches!(parse("SET AWAIT_TOKEN = 'x'"), ControlStatement::SetAwaitToken(_)));
+}
+
+fn parse_control(source: &str, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_plan::ControlStatement>> {
+    rtdb_sql::parse_control_in(source, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

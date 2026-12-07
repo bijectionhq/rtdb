@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
@@ -115,4 +115,8 @@ async fn refined_set_equality_is_admitted_in_unselected_expression_children() {
         "SELECT * FROM information_schema.tables FOR VALID_TIME AS OF CASE WHEN TRUE THEN TIMESTAMP '1970-01-01T00:00:00Z' WHEN $1 = $2 THEN TIMESTAMP '1970-01-02T00:00:00Z' ELSE NULL END",
         "SELECT * FROM information_schema.tables FOR SYSTEM_TIME AS OF CASE WHEN TRUE THEN TIMESTAMP '1970-01-01T00:00:00Z' WHEN $1 = $2 THEN TIMESTAMP '1970-01-02T00:00:00Z' ELSE NULL END",
     ] { assert_eq!(query(source,vec![V::Set(vec![]),V::Set(vec![])]).await.unwrap_err().code,"xtdb.expression/set-equality","{source}"); }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

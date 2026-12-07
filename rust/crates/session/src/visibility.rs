@@ -74,7 +74,7 @@ impl ServingScope {
         }
         let governed = label_columns(head, raw.system_time);
         let view = ScopedQuery {
-            snapshot: cut::read(head, raw, &source.reads).await?,
+            snapshot: cut::read(head, raw, &source.reads, memory).await?,
             cut: Cut { basis, system_time: raw.system_time },
             labels: ScopedLabels { scope: self.labels.clone(), governed },
         };

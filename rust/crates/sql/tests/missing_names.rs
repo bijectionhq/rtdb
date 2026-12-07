@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 struct CatalogFixture;
@@ -37,4 +37,8 @@ fn a_catalog_declared_table_binds_without_requiring_a_data_row() {
     let Statement::Query(relation) = prepare("SELECT _id FROM docs",&CatalogFixture,&PrepareOptions::default()).unwrap().statement else { panic!("Expected query") };
     assert_eq!(relation.schema().fields()[0].name,"_id");
     assert_eq!(relation.dependencies()[0].oid,Some(16384));
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

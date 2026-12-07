@@ -8,7 +8,7 @@ use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::decode_msgpa
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -140,4 +140,8 @@ async fn inherited_join_filters_stop_before_row_bounds_and_window_evaluation() {
     let sql = "SELECT b.rn FROM (SELECT * FROM foo WHERE v = 'y') f JOIN (SELECT _id, row_number() OVER (ORDER BY _id) rn FROM bar) b ON f._id = b._id";
     assert_eq!(rows(&context, sql).await.unwrap(), [BTreeMap::from([("rn".into(), Value::I64(2))])]);
     assert_eq!(scan(&rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap(), "bar")["pushdowns"], Value::Null);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

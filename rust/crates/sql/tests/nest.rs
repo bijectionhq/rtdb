@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -69,4 +69,8 @@ async fn nest_many_returns_the_correlated_rows_as_a_list_of_structs() {
         vec![V::I64(1), V::Utf8("alice".into()), V::list(vec![order(2, 12.34)])],
     ]);
     assert_eq!(query("SELECT NEST_MANY(SELECT 1 AS x WHERE FALSE) AS n").await.unwrap(), [vec![V::Null]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

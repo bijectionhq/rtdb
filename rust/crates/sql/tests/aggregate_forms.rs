@@ -8,7 +8,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{ExplainMode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -245,7 +245,7 @@ async fn xtql_factory_spelling_and_explicit_all_quantifiers_survive_explanation(
         let normalized = name.to_ascii_lowercase().replace('-', "_");
         let args = if normalized.starts_with("row") { "" } else { " v" };
         let source = format!("(-> (rel [{{:v 1}} {{:v 1}}] [v]) (aggregate {{:result ({name}{args})}}))");
-        let mut prepared = rtdb_xtql::compile(&source, &context.catalog, &rtdb_xtql::CompileOptions::default()).unwrap();
+        let mut prepared = rtdb_xtql::compile_in(&source, &context.catalog, &rtdb_xtql::CompileOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
         let expected = match normalized.as_str() {
             "sum_all" | "row_count" => Value::I64(2), "sum_distinct" => Value::I64(1),
             "array_agg" => Value::list(vec![Value::I64(1), Value::I64(1)]), "array_agg_distinct" => Value::list(vec![Value::I64(1)]),
@@ -259,7 +259,7 @@ async fn xtql_factory_spelling_and_explicit_all_quantifiers_survive_explanation(
     }
     for name in ["average", "any", "vec_agg_distinct", "bool_and_all", "var_pop_distinct"] {
         let source = format!("(-> (rel [{{:v 1}}] [v]) (aggregate {{:result ({name} v)}}))");
-        assert!(rtdb_xtql::compile(&source, &context.catalog, &rtdb_xtql::CompileOptions::default()).is_err(), "{name}");
+        assert!(rtdb_xtql::compile_in(&source, &context.catalog, &rtdb_xtql::CompileOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{name}");
     }
 }
 
@@ -270,4 +270,8 @@ async fn group_by_a_select_alias_groups_by_its_expression_unless_an_input_column
         [vec![Value::Utf8("A".into()), Value::I64(2)], vec![Value::Utf8("B".into()), Value::I64(1)]]);
     assert!(prepare("SELECT c AS d, COUNT(*) AS cnt FROM (VALUES ('a', 1)) t(c, d) GROUP BY d", &context.catalog, &PrepareOptions::default()).is_err());
     assert_eq!(context.memory.used_bytes(), 0);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

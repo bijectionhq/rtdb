@@ -2,7 +2,7 @@ use std::{collections::BTreeSet};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -47,4 +47,8 @@ async fn xtql_null_catalogue_calls_discard_payloads_but_keep_control_and_union_d
     ] {
         assert_eq!(project(source).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{source}");
     }
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

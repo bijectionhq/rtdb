@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -28,4 +28,8 @@ async fn xtql_shared_scalar_aliases_preserve_type_selection_and_nested_unknowns(
         ("(log 2 8)",V::F64(3.0)),
     ] { assert_eq!(project(source).await.unwrap(),expected,"{source}"); }
     for source in ["(is-true)","(is-false nil nil)","(distinct-from 1)","(_meta_double 1 2)","(log 100)","(log nil)"] { assert!(project(source).await.is_err(),"{source}"); }
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

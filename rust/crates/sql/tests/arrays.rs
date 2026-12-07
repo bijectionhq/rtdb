@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -184,4 +184,8 @@ async fn computed_cosine_preserves_element_and_vector_error_precedence() {
         let statement = format!("SELECT COSINE_DISTANCE({arguments}) FROM (VALUES (ARRAY[0],0)) AS t(v,n)");
         assert_eq!(query(&statement).await.unwrap_err().code, code, "{statement}");
     }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

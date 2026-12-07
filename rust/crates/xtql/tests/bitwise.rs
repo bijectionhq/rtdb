@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -27,4 +27,8 @@ async fn xtql_bitwise_functions_share_signed_scalar_dispatch_and_null_demand() {
     ] { assert_eq!(project(source).await.unwrap(),expected,"{source}"); }
     for source in ["(bit-not)","(bit-and 1)","(bit-or 1 2 3)","(bit-xor true 1)","(bit-shift-right 1.0 2)"] { assert!(project(source).await.is_err(),"{source}"); }
     assert_eq!(project("(bit-shift-left (cast 1 #xt/type :i8) 2147483648)").await.unwrap_err().code,"xtdb.expression/overflow-error");
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

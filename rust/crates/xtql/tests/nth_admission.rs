@@ -2,7 +2,7 @@ use std::{collections::BTreeSet};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -30,4 +30,8 @@ async fn nth_uses_signed_integer_indexes_and_constant_null_nonlists() {
     for source in ["(nth [4 5] 1.0)","(nth 7 1.0)","(nth [4 5] true)","(nth [4 5] \"1\")"] {
         assert_eq!(project(source).await.unwrap_err().code,"xtdb.expression/function-type-mismatch","{source}");
     }
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

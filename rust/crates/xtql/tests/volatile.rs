@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, time::Duration};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -30,4 +30,8 @@ async fn expression_random_and_duration_sleep_have_reference_types_and_timing() 
     assert_eq!(project("(sleep (cast 0.125 #xt/type [:duration :milli]))").await, (LogicalType::Null, Value::Null));
     assert_eq!(tokio::time::Instant::now() - start, Duration::from_millis(125));
     assert_eq!(project("(sleep nil)").await, (LogicalType::Null, Value::Null));
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

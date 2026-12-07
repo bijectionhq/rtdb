@@ -258,7 +258,7 @@ impl SqlPrepareSyntax {
 /// The located token array holds its own reservation through classification and is released before return.
 /// A refused reservation can precede later lexical or grammar errors.
 pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<MemoryBudget>) -> Result<ExtendedParse<'input>> {
-    let allocation = memory.reserve(command_size(source.len())?)?;
+    let allocation = memory.reserve(source.len())?;
     let mut tokens = SplitTokens::tokenize_in(source, memory)?;
     tokens.values.retain(|token| !matches!(token.token, Token::Whitespace(_) | Token::EOF));
     let mut ranges = tokens.values.split(|token| token.token == Token::SemiColon).filter(|range| !range.is_empty());
@@ -273,7 +273,7 @@ pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<Memory
                 validate_common_syntax(range, source)?;
                 let end = bounded.span().end;
                 let (layers, command) = parse_batch_statement(
-                    source, range, end, &mut SourceOffsets::new(source), FormAllocation::Tracked(memory),
+                    source, range, end, &mut SourceOffsets::new(source), FormAllocation(memory),
                 )?;
                 let source = SqlPrepareSource::copy_in(source, memory)?;
                 ExtendedStatement::Prepare(SqlPrepareSyntax::from_parsed(source, layers, command, Arc::clone(&allocation)))
@@ -312,7 +312,7 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
     let mut statements = Vec::new();
     statements.try_reserve_exact(count).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
     let (mut starts, mut ends) = (SourceOffsets::new(source), SourceOffsets::new(source));
-    let forms = FormAllocation::Tracked(memory);
+    let forms = FormAllocation(memory);
     let mut next = 0;
     for range in ranges {
         let (Some(first), Some(last)) = (range.first(), range.last()) else {
@@ -324,7 +324,7 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
         let range_source = &source[start..end];
         let frontend_response = is_frontend_response(range_source);
         if !frontend_response { validate_common_syntax(range, source)?; }
-        let allocation = memory.reserve(command_size(end - start)?)?;
+        let allocation = memory.reserve(end - start)?;
         let (preparations, command) = if frontend_response {
             (Vec::new(), ExecutableSyntax::FrontendResponse(range_source))
         } else {
@@ -341,10 +341,6 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
 }
 
 fn batch_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/batch-size", "SQL batch exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
-
-fn command_size(len: usize) -> Result<usize> {
-    crate::statement_syntax_estimate(len).ok_or_else(batch_size)
-}
 
 fn parse_batch_statement<'input>(
     input: &'input str, mut tokens: &[TokenWithSpan], end: usize, starts: &mut SourceOffsets<'input>, forms: FormAllocation<'input>,

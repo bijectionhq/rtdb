@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S}, error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -329,4 +329,8 @@ fn decimal_inference_keeps_32_and_64_digit_classes_and_signed_cast_metadata() {
         let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
         assert_eq!(evaluate(&expressions[0].expr, input.schema(), &[], &EvalContext::default()).unwrap(), V::Null);
     }
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

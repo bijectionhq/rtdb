@@ -1,4 +1,4 @@
-use rtdb_sql::{parse, parse_statement_batch};
+use rtdb_sql::{parse_statement_batch};
 use rtdb_budget::memory::MemoryBudget;
 
 #[test]
@@ -105,4 +105,8 @@ fn the_transaction_statement_head_does_not_change_identifier_or_case_contexts() 
     for sql in [r#"SELECT 1 AS "ABORT", 2 AS "END""#, "SELECT CASE WHEN TRUE THEN 1 END AS end"] {
         parse(sql).unwrap_or_else(|error| panic!("{sql}: {error}"));
     }
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

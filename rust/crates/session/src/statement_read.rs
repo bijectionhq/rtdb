@@ -199,10 +199,7 @@ impl StatementRead {
         if rewritten_bytes <= original_bytes {
             return Ok(None);
         }
-        let too_large = || postgres_protocol("Prepared statement is too large");
-        let original = rtdb_sql::statement_syntax_estimate(original_bytes).ok_or_else(too_large)?;
-        let rewritten = rtdb_sql::statement_syntax_estimate(rewritten_bytes).ok_or_else(too_large)?;
-        memory.reserve(rewritten - original).map(Some)
+        memory.reserve(rewritten_bytes - original_bytes).map(Some)
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {

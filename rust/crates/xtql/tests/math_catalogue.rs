@@ -2,7 +2,7 @@ use std::{collections::BTreeSet};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -46,4 +46,8 @@ async fn xtql_mod_discards_payloads_at_either_null_argument_and_preserves_select
 #[tokio::test]
 async fn xtql_mod_requires_exactly_two_arguments() {
     for source in ["(mod)","(mod 1)","(mod 1 2 3)"] { assert!(project(source).await.is_err(),"{source}"); }
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

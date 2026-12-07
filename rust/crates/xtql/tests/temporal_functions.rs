@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext,evaluate_async};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions,compile};
+use rtdb_xtql::{CompileOptions};
 
 struct Empty;
 impl Catalog for Empty {
@@ -44,4 +44,8 @@ async fn xtql_clock_uses_the_exact_execution_instant() {
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
     let context = EvalContext { current_time: rtdb_value::instant_text::Instant::new(0,999).unwrap(),..Default::default() };
     assert_eq!(evaluate_async(&expressions[0].expr,input.schema(),&[],&context).await.unwrap(),V::Timestamp { value: 999,unit: U::Nanosecond,timezone: Some("UTC".into()) });
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

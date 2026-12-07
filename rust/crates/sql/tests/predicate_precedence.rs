@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -52,7 +52,7 @@ async fn escape_values_are_syntax_only_and_never_bind_or_execute() {
     }
     assert_eq!(tokio::time::Instant::now(),start);
     let source = "SELECT 'a' LIKE 'a' ESCAPE ?,?";
-    assert_eq!(rtdb_sql::parse(source).unwrap()[0].parameter_count(),2);
+    assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(),2);
     let prepared = prepare(source,&context().catalog,&PrepareOptions::default()).unwrap();
     assert_eq!(prepared.parameter_types.keys().copied().collect::<Vec<_>>(),[1]);
 }
@@ -65,10 +65,14 @@ fn common_value_operands_require_parentheses_around_predicates_and_boolean_opera
         "SELECT 1 BETWEEN NOT TRUE AND 2","SELECT 1 BETWEEN 0 AND NOT TRUE",
         "SELECT 1 BETWEEN 0 AND 2 BETWEEN FALSE AND TRUE","SELECT 'a' LIKE 'a' BETWEEN FALSE AND TRUE",
         "SELECT 'a' LIKE - NOT TRUE","SELECT 'a' LIKE 'a' ESCAPE 1 + NOT TRUE",
-    ] { assert!(rtdb_sql::parse(source).is_err(),"{source}"); }
+    ] { assert!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(),"{source}"); }
     for source in [
         "SELECT 'a' LIKE (NOT TRUE)","SELECT 'a' LIKE (TRUE = TRUE)","SELECT 'a' LIKE_REGEX 'a' FLAG (NOT TRUE)",
         "SELECT 1 BETWEEN (NOT TRUE) AND 2","SELECT (1 BETWEEN 0 AND 2) BETWEEN FALSE AND TRUE",
         "SELECT 'a' LIKE 'a' ESCAPE CAST(NOT TRUE AS TEXT)","SELECT 'a' LIKE 'a' ESCAPE POSITION((TRUE = TRUE) IN 'x')",
-    ] { assert!(rtdb_sql::parse(source).is_ok(),"{source}"); }
+    ] { assert!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(),"{source}"); }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

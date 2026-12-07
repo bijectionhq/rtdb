@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -60,8 +60,12 @@ async fn regex_sql_demand_preserves_control_selection_and_literal_flags() {
 #[test]
 fn regex_settings_preserve_flags_parameters_without_materializing_the_private_pair() {
     let source = "SETTING CLOCK_TIME = ? LIKE_REGEX ? FLAG ? SELECT ?";
-    assert_eq!(rtdb_sql::parse(source).unwrap()[0].parameter_count(),4);
+    assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(),4);
     let prepared = prepare(source,&context().catalog,&PrepareOptions::default()).unwrap();
     assert_eq!(prepared.parameter_types.len(),4);
     assert_eq!(prepared.settings.clock_time.unwrap().parameter_count(),3);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

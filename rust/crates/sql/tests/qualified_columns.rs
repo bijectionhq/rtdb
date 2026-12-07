@@ -9,7 +9,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Catalog, ColumnQualifier, Dml, Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -177,4 +177,8 @@ async fn qualified_array_subscript_keeps_column_resolution_and_nested_field_acce
     assert_eq!(query(source).await.unwrap(), [vec![Value::I64(30)]]);
     let source = "SELECT q.items[1] FROM (VALUES (ARRAY[10])) x(items)";
     assert_eq!(query(source).await.unwrap_err().code, "xtdb/column-not-found");
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

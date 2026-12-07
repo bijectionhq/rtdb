@@ -671,8 +671,9 @@ mod keyword_tier_tests {
     use std::collections::BTreeSet;
 
     fn accepted_by(source: impl Fn(&str) -> String) -> BTreeSet<&'static str> {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         crate::lexer::spellings().filter(|(spelling, name)| spelling == name && name.chars().all(|c| c.is_ascii_alphabetic() || c == '_'))
-            .map(|(name, _)| name).filter(|word| crate::parse(&source(word)).is_ok()).collect()
+            .map(|(name, _)| name).filter(|word| crate::parse_in(&source(word), &memory).is_ok()).collect()
     }
 
     /// The tier's keywords the vocabulary walk enumerates: as in the reference's test, those spelt with letters and underscores.
@@ -700,13 +701,15 @@ mod keyword_tier_tests {
 
     #[test]
     fn an_alternative_spelling_takes_its_keywords_tier() {
-        assert!(crate::parse("SELECT 1 AS int8").is_ok());
-        assert!(crate::parse("SELECT 1 AS r FROM (VALUES (1)) AS int8").is_ok());
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        assert!(crate::parse_in("SELECT 1 AS int8", &memory).is_ok());
+        assert!(crate::parse_in("SELECT 1 AS r FROM (VALUES (1)) AS int8", &memory).is_ok());
     }
 
     #[test]
     fn a_from_first_query_does_not_take_its_select_as_an_alias() {
-        assert!(crate::parse("FROM (VALUES (1)) t(a) SELECT a").is_ok());
-        assert!(crate::parse("SELECT 1 FROM (VALUES (1)) AS select").is_ok());
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        assert!(crate::parse_in("FROM (VALUES (1)) t(a) SELECT a", &memory).is_ok());
+        assert!(crate::parse_in("SELECT 1 FROM (VALUES (1)) AS select", &memory).is_ok());
     }
 }

@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -58,4 +58,8 @@ async fn sql_replacement_patterns_prepare_before_rows_and_unselected_payloads() 
         "SELECT CASE WHEN v IS NULL THEN 'kept' ELSE REGEXP_REPLACE(v,'[','x') END FROM (VALUES (NULL),('a')) AS t(v)",
     ] { assert_eq!(query(source,vec![]).await.unwrap_err().code,"xtdb.expression/illegal-argument-exception","{source}"); }
     assert_eq!(query("SELECT REGEXP_REPLACE('a','a','x',1),REGEXP_REPLACE('b','[','x') AS other",vec![]).await.unwrap_err().code,"xtdb.expression/unsupported");
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

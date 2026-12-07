@@ -8,7 +8,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, Relation, RelationNode, Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{Mutation, PrepareOptions, prepare, prepare_tx};
+use rtdb_sql::{Mutation, PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -340,4 +340,12 @@ fn untouched_queries_do_not_construct_unused_periods_and_predicate_errors_keep_s
     let Statement::Query(relation) = prepare("SELECT f._valid_time FROM foo f", &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("Expected query") };
     let RelationNode::Project { input, .. } = relation.node() else { panic!("Expected projection") };
     assert!(matches!(input.node(), RelationNode::Project { .. }));
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare_tx(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_sql::Mutation> {
+    rtdb_sql::prepare_tx_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

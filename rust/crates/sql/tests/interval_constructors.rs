@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use rtdb_plan::{Catalog,QualifiedTable,TableBinding};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_value::error::Result;
 
 struct Empty;
@@ -80,4 +80,8 @@ fn interval_diagnostics_accumulate_in_planner_encounter_order() {
         assert_eq!(error.message,Some(message),"{source}");
         assert_eq!(serde_json::to_value(&error.context).unwrap(),serde_json::json!({"errors":inputs.iter().map(|input| serde_json::json!({"i-str":input,"msg":null})).collect::<Vec<_>>()}),"{source}");
     }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

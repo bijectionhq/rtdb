@@ -62,12 +62,12 @@ impl WriteRoute {
 
 /// The places `operation` names in a write whose read is `view`, read against home's part: none at one shard, and
 /// `None` where it names places it cannot bound. An update moving a row names the places it reads and the one it moves to.
-pub(crate) fn operation_places_in(database: &str, view: &DatabaseRead, operation: &TxOp) -> Result<Option<BTreeSet<Place>>> {
+pub(crate) fn operation_places_in(database: &str, view: &DatabaseRead, operation: &TxOp, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<BTreeSet<Place>>> {
     let Some(parts) = view.shard_parts() else { return Ok(Some(BTreeSet::new())) };
     let home = view.shard_part(ShardId::HOME).ok_or_else(|| Anomaly::fault("rtdb.shard/no-part",
         "A write's read across shards holds no part of home's, whose catalog binds its statements"))?;
     let head = CapturedHead::from(home.engine_read().head().clone());
-    operation_places(&head, database, operation)
+    operation_places(&head, database, operation, memory)
 }
 
 /// Where a write naming `places` by `placement` is anchored: `None` for no place; at one of them where one shard owns
@@ -106,12 +106,12 @@ fn one_shard(places: Option<&BTreeSet<Place>>, placement: &ShardPlacement) -> st
 /// The places `operation`'s resolution reads or writes, with `head` (home's part) keying each table's rows: `None`
 /// where it reads every place of a placed table, or writes rows whose places it cannot name before resolving.
 pub(crate) fn operation_places(
-    head: &CapturedHead, database: &str, operation: &TxOp,
+    head: &CapturedHead, database: &str, operation: &TxOp, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<BTreeSet<Place>>> {
     let rows = |table: &TableRef| head.row_iids(table);
     match operation {
         TxOp::Sql { sql, args } => {
-            let statements = bound_statements(head, database, sql)?;
+            let statements = bound_statements(head, database, sql, memory)?;
             let mut places = Some(BTreeSet::new());
             match args {
                 None => for statement in &statements {
@@ -130,7 +130,7 @@ pub(crate) fn operation_places(
         }
         TxOp::SqlBytes { sql, .. } => {
             let mut places = Some(BTreeSet::new());
-            for statement in &bound_statements(head, database, sql)? {
+            for statement in &bound_statements(head, database, sql, memory)? {
                 name_statement(&mut places, statement, &NoParameters, &rows);
             }
             Ok(places)

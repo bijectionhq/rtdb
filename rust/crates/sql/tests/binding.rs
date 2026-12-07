@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_plan::*;
-use rtdb_sql::{PrepareOptions, parse, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, id::TableRef, value::Value};
 
 struct Fixture;
@@ -44,7 +44,7 @@ fn insert_values_without_a_projection_reports_both_planning_diagnostics() {
     assert_eq!(error.code, "xtdb/sql-error");
     assert_eq!(error.message.as_deref(), Some("Errors planning SQL statement:\n  - INSERT with VALUES needs column name list\n  - INSERT does not contain mandatory _id column"));
     assert_eq!(error.context["errors"], serde_json::json!([{}, {}]));
-    assert!(rtdb_sql::prepare_static(sql, &Fixture, &PrepareOptions::default()).unwrap().is_none());
+    assert!(rtdb_sql::prepare_static_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none());
     let select = prepare("INSERT INTO foo SELECT 1 AS v", &Fixture, &PrepareOptions::default()).unwrap_err();
     assert_eq!(select.context["errors"], serde_json::json!([{}]));
     assert_eq!(select.message.as_deref(), Some("Errors planning SQL statement:\n  - INSERT does not contain mandatory _id column"));
@@ -57,7 +57,7 @@ fn invalid_values_projection_remains_available_for_resolution() {
         "INSERT INTO foo (_id, v) VALUES (unbound_name)",
         "INSERT INTO foo (_id, v) VALUES (1, 2), (3)",
     ] {
-        assert!(rtdb_sql::prepare_static(source, &Fixture, &PrepareOptions::default()).unwrap().is_none());
+        assert!(rtdb_sql::prepare_static_in(source, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none());
         let error = prepare(source, &Fixture, &PrepareOptions::default()).unwrap_err();
         assert_eq!(error.context["errors"], serde_json::json!([{"expected": 2, "given": 1}]), "{source}");
     }
@@ -143,10 +143,10 @@ fn sql_to_static_ops_non_dml_5856_and_dynamic_expressions_remain_unexpanded() {
     for sql in ["SELECT 1", "CREATE TABLE foo (_id, v)", "GRANT reader TO alice", "INSERT INTO foo (_id, v) VALUES (1, 1 + 2)",
         "INSERT INTO foo (_id, v) VALUES (1, '9'::DECIMAL(1,0))", "INSERT INTO foo (_id, v) VALUES (1, ?::DECIMAL)",
         "INSERT INTO foo (_id, v) VALUES (1, ARRAY[?]::DECIMAL(1,0)[])"] {
-        assert!(rtdb_sql::prepare_static(sql, &Fixture, &PrepareOptions::default()).unwrap().is_none());
+        assert!(rtdb_sql::prepare_static_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none());
     }
-    assert!(rtdb_sql::prepare_static("INSERT INTO foo (_id, v) VALUES (1, 12.34)", &Fixture, &PrepareOptions::default()).unwrap().is_some());
-    assert!(rtdb_sql::prepare_static("INSERT INTO foo (", &Fixture, &PrepareOptions::default()).is_err());
+    assert!(rtdb_sql::prepare_static_in("INSERT INTO foo (_id, v) VALUES (1, 12.34)", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_some());
+    assert!(rtdb_sql::prepare_static_in("INSERT INTO foo (", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err());
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn insert_records_selects_named_fields_in_column_list_order() {
     let Statement::Dml(Dml::Insert { input, .. }) = prepare(sql, &Fixture, &options).unwrap().statement else {
         panic!("Expected an INSERT");
     };
-    let static_plan = rtdb_sql::prepare_static(sql, &Fixture, &options).unwrap().unwrap();
+    let static_plan = rtdb_sql::prepare_static_in(sql, &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     assert_eq!(static_plan.input, input);
     let fields = input.schema().fields();
     assert_eq!(fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["Where", "_id", "absent"]);
@@ -175,7 +175,7 @@ fn insert_records_selects_named_fields_in_column_list_order() {
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
         ("discarded".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ])))]), ..options };
-    let static_plan = rtdb_sql::prepare_static("INSERT INTO foo (_id) RECORDS ?", &Fixture, &parameters).unwrap().unwrap();
+    let static_plan = rtdb_sql::prepare_static_in("INSERT INTO foo (_id) RECORDS ?", &Fixture, &parameters, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     assert_eq!(static_plan.input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["_id"]);
     assert_eq!(static_plan.input.parameter_count(), 1);
 }
@@ -196,7 +196,7 @@ fn insert_records_uses_reference_column_grammar_and_keeps_nested_sources() {
 
 #[test]
 fn patch_records_null_valid_time_4448_patches_over_all_valid_time() {
-    let mutation = rtdb_sql::prepare_tx("PATCH INTO foo FOR PORTION OF VALID_TIME FROM NULL TO NULL RECORDS {_id: 1, price: 42}", &Fixture, &PrepareOptions::default()).unwrap();
+    let mutation = rtdb_sql::prepare_tx_in("PATCH INTO foo FOR PORTION OF VALID_TIME FROM NULL TO NULL RECORDS {_id: 1, price: 42}", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let rtdb_sql::Mutation::Patch { input, .. } = mutation else { panic!("Expected patch plan") };
     assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["doc", "_valid_from", "_valid_to"]);
     let mut bounds = Vec::new();
@@ -209,7 +209,7 @@ fn patch_records_null_valid_time_4448_patches_over_all_valid_time() {
 #[test]
 fn sql_writes_carry_no_iid_for_the_resolver_to_derive() {
     for sql in ["INSERT INTO foo (_id, price) VALUES (1, 2)", "UPDATE foo SET price = 3 WHERE _id = 1", "PATCH INTO foo RECORDS {_id: 1, price: 4}"] {
-        let (rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. }) = rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).unwrap() else { panic!("{sql} writes documents") };
+        let (rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. }) = rtdb_sql::prepare_tx_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap() else { panic!("{sql} writes documents") };
         assert!(input.schema().fields().iter().all(|field| field.name != "_iid"), "{sql}");
         let mut calls = false;
         for expr in input.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name.spelling() == "_iid") { calls = true; } }); }
@@ -221,7 +221,7 @@ fn sql_writes_carry_no_iid_for_the_resolver_to_derive() {
 fn table_and_role_declarations_bind_as_ddl_and_lower_in_transactions() {
     for sql in ["CREATE TABLE empty_table", "CREATE OR ALTER TABLE empty_table (_id, v)", "GRANT reader TO alice", "REVOKE reader FROM alice"] {
         assert!(matches!(prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement, Statement::Ddl(_)));
-        assert!(rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).is_ok());
+        assert!(rtdb_sql::prepare_tx_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
     }
 }
 
@@ -369,18 +369,18 @@ fn temporal_dml_targets_keep_aliases_and_extent() {
 
 #[test]
 fn update_subqueries_preserve_target_fields_without_persisting_apply_helpers() {
-    let mutation = rtdb_sql::prepare_tx("UPDATE foo AS f SET price = (SELECT f.price + 1) WHERE EXISTS (SELECT 1 WHERE f._id = 1)", &Fixture, &PrepareOptions::default()).unwrap();
+    let mutation = rtdb_sql::prepare_tx_in("UPDATE foo AS f SET price = (SELECT f.price + 1) WHERE EXISTS (SELECT 1 WHERE f._id = 1)", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let rtdb_sql::Mutation::Put { input, .. } = mutation else { panic!("expected put mutation") };
     let RelationNode::Project { expressions, .. } = input.node() else { panic!("expected canonical projection") };
     let Expr::RowCopy(fields) = &expressions.iter().find(|expression| expression.field.name == "doc").unwrap().expr else { panic!("expected document") };
     assert_eq!(fields.iter().map(|field| field.name.as_str()).collect::<BTreeSet<_>>(), BTreeSet::from(["_id", "ExactName", "price", "region"]));
-    assert!(rtdb_sql::prepare_static("INSERT INTO foo (_id, price) VALUES (1, (SELECT 2))", &Fixture, &PrepareOptions::default()).unwrap().is_none());
+    assert!(rtdb_sql::prepare_static_in("INSERT INTO foo (_id, price) VALUES (1, (SELECT 2))", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none());
 }
 
 #[test]
 fn an_update_s_put_keeps_the_iid_each_row_was_read_at_and_an_insert_s_does_not() {
     let names = |sql: &str| {
-        let rtdb_sql::Mutation::Put { input, .. } = rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).unwrap() else { panic!("{sql} puts") };
+        let rtdb_sql::Mutation::Put { input, .. } = rtdb_sql::prepare_tx_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap() else { panic!("{sql} puts") };
         input.schema().fields().iter().map(|field| field.name.clone()).collect::<Vec<_>>()
     };
     assert_eq!(names("UPDATE foo SET price = 3 WHERE _id = 1"), ["_valid_from", "_valid_to", "doc", rtdb_sql::PREVIOUS_IID]);
@@ -400,7 +400,7 @@ fn update_evaluates_each_set_expression_once_per_row() {
         }
         count + relation.children().into_iter().map(|child| count_calls(child, target)).sum::<usize>()
     }
-    let mutation = rtdb_sql::prepare_tx("UPDATE foo SET price = RANDOM() WHERE _id = 1", &Fixture, &PrepareOptions::default()).unwrap();
+    let mutation = rtdb_sql::prepare_tx_in("UPDATE foo SET price = RANDOM() WHERE _id = 1", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let rtdb_sql::Mutation::Put { input, .. } = mutation else { panic!("expected put mutation") };
     assert_eq!(count_calls(&input, "random"), 1, "SET RHS must be evaluated once before change detection and projection");
 }
@@ -484,10 +484,10 @@ fn minmax_planning_preserves_argument_types_for_factory_emission() {
 
 #[test]
 fn static_insert_values_keep_declared_column_renames() {
-    let plan = rtdb_sql::prepare_static("INSERT INTO foo (_id, v) VALUES (1, 7)", &Fixture, &PrepareOptions::default()).unwrap().unwrap();
+    let plan = rtdb_sql::prepare_static_in("INSERT INTO foo (_id, v) VALUES (1, 7)", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     assert!(matches!(plan.input.node(), RelationNode::Rename { .. }));
     assert_eq!(plan.input.schema().fields().iter().map(|field|field.name.as_str()).collect::<Vec<_>>(), ["_id", "v"]);
-    assert!(rtdb_sql::prepare_static("INSERT INTO foo (_id, v) SELECT _id, v FROM foo", &Fixture, &PrepareOptions::default()).unwrap().is_none());
+    assert!(rtdb_sql::prepare_static_in("INSERT INTO foo (_id, v) SELECT _id, v FROM foo", &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none());
 }
 
 #[test]
@@ -500,8 +500,8 @@ fn temporal_literal_plan_errors_remain_sql_in_the_source_transaction() {
         ("INTERVAL", "bad", "i-str"),
     ] {
         let source = format!("INSERT INTO foo (_id, v) VALUES (1, {constructor} '{input}')");
-        assert!(rtdb_sql::prepare_static(&source, &Fixture, &options).unwrap().is_none());
-        let error = rtdb_sql::prepare_tx(&source, &Fixture, &options).unwrap_err();
+        assert!(rtdb_sql::prepare_static_in(&source, &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none());
+        let error = rtdb_sql::prepare_tx_in(&source, &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
         assert_eq!(error.code, "xtdb/sql-error");
         assert!(error.message.as_deref().unwrap().starts_with(&format!("Errors planning SQL statement:\n  - Cannot parse {}: ", constructor.to_ascii_lowercase())));
         assert_eq!(error.context["errors"][0][key], input);
@@ -517,19 +517,19 @@ fn repeated_submissions_prepare_the_same_static_source_or_error_each_time() {
         "INSERT INTO foo (_id, v) SELECT _id, v FROM foo /* repeated static probe */",
     ] {
         for _ in 0..3 {
-            assert!(rtdb_sql::prepare_static(sql, &Fixture, &options).unwrap().is_none(), "{sql}");
+            assert!(rtdb_sql::prepare_static_in(sql, &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_none(), "{sql}");
         }
     }
     for _ in 0..3 {
-        assert!(rtdb_sql::prepare_static("INSERT INTO foo (_id, v) VALUES (1, 7) /* repeated static probe */", &Fixture, &options).unwrap().is_some());
+        assert!(rtdb_sql::prepare_static_in("INSERT INTO foo (_id, v) VALUES (1, 7) /* repeated static probe */", &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_some());
     }
     for sql in [
         "UPDATE foo SET /* repeated static probe */",
         "UPDATE foo SET v = 1 WHERE _id = 1; UPDATE foo SET v = 2 WHERE _id = 2 /* repeated static probe */",
     ] {
-        let first = rtdb_sql::prepare_static(sql, &Fixture, &options).unwrap_err();
+        let first = rtdb_sql::prepare_static_in(sql, &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
         for _ in 0..2 {
-            let again = rtdb_sql::prepare_static(sql, &Fixture, &options).unwrap_err();
+            let again = rtdb_sql::prepare_static_in(sql, &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
             assert_eq!((&again.code, &again.message), (&first.code, &first.message), "{sql}");
         }
     }
@@ -581,9 +581,9 @@ fn temporal_period_specifications_follow_xtdb_grammar_and_reject_misplaced_claus
     ] {
         assert!(prepare(rejected, &Fixture, &options).is_err(), "expected rejection: {rejected}");
     }
-    assert!(rtdb_sql::prepare_static("INSERT INTO foo FOR ALL VALID_TIME (_id) VALUES (1)", &Fixture, &options).is_err());
-    assert!(rtdb_sql::prepare_static("PATCH INTO foo FOR VALID_TIME AS OF DATE '2020-01-01' RECORDS {_id: 1}", &Fixture, &options).is_err());
-    assert!(rtdb_sql::prepare_static("PATCH INTO foo FOR VALID_TIME ONLY FROM DATE '2020-01-01' TO DATE '2021-01-01' RECORDS {_id: 1}", &Fixture, &options).is_err());
+    assert!(rtdb_sql::prepare_static_in("INSERT INTO foo FOR ALL VALID_TIME (_id) VALUES (1)", &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err());
+    assert!(rtdb_sql::prepare_static_in("PATCH INTO foo FOR VALID_TIME AS OF DATE '2020-01-01' RECORDS {_id: 1}", &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err());
+    assert!(rtdb_sql::prepare_static_in("PATCH INTO foo FOR VALID_TIME ONLY FROM DATE '2020-01-01' TO DATE '2021-01-01' RECORDS {_id: 1}", &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err());
 
     for accepted in [
         "SELECT * FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME AS f",
@@ -595,5 +595,13 @@ fn temporal_period_specifications_follow_xtdb_grammar_and_reject_misplaced_claus
     ] {
         assert!(prepare(accepted, &Fixture, &options).is_ok(), "expected acceptance: {accepted}");
     }
-    assert!(rtdb_sql::prepare_static("PATCH INTO foo FOR PORTION OF VALID_TIME FROM DATE '2020-01-01' RECORDS {_id: 1}", &Fixture, &options).unwrap().is_some());
+    assert!(rtdb_sql::prepare_static_in("PATCH INTO foo FOR PORTION OF VALID_TIME FROM DATE '2020-01-01' RECORDS {_id: 1}", &Fixture, &options, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().is_some());
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

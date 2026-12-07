@@ -98,7 +98,6 @@ impl ResolveContext {
 async fn open_read_query(context: Arc<QueryContext>, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
     let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
     let query = {
-        let _syntax = admit_sql_syntax(sql, &context.memory)?;
         let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &options, &context.memory)?;
         PreparedQuery::from_prepared(prepared, &context.memory)?
     };
@@ -670,10 +669,6 @@ impl<'a> OpenTransaction<'a> {
     }
 }
 
-fn admit_sql_syntax(sql: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
-    memory.reserve(rtdb_sql::statement_syntax_estimate(sql.len()).ok_or_else(overflow)?)
-}
-
 fn check_writer_table(table: &TableRef) -> Result<()> {
     if idempotency::is_receipt_table(table) || footprint_grant_state::is_ss8_system_table(table) || TableRef::retired_owned_schema(&table.schema) {
         check_table(table)?;
@@ -938,20 +933,20 @@ mod tests {
         let baseline = memory.used_bytes();
 
         let malformed = "DELETE FROM docs WHERE @";
-        let syntax_bytes = rtdb_sql::statement_syntax_estimate(malformed.len()).unwrap();
         let lexical_error = rtdb_sql::parse_in(malformed, &memory).unwrap_err().with_context("sql", malformed.into());
         assert_eq!(lexical_error.code, "xtdb/sql-error");
-        for (headroom, code) in [(syntax_bytes - 1, "rtdb/memory-budget-exceeded"), (syntax_bytes, "xtdb/sql-error")] {
-            let held = memory.reserve(memory.limit_bytes() - baseline - headroom).unwrap();
+        {
+            let held = memory.reserve(memory.limit_bytes() - baseline).unwrap();
             let error = tx.sql().execute_sql(malformed, None).await.unwrap_err();
-            assert_eq!(error.code, code);
+            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
             assert_eq!(error.context["sql"], malformed);
-            if headroom == syntax_bytes { assert_eq!(error, lexical_error); }
             assert_eq!(memory.used_bytes(), baseline + held.bytes());
         }
+        let error = tx.sql().execute_sql(malformed, None).await.unwrap_err();
+        assert_eq!(error, lexical_error);
+        assert_eq!(memory.used_bytes(), baseline);
 
         let source = format!("ASSERT TRUE /*{}*/", "x".repeat(4096));
-        let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
         let probe = MemoryBudget::new(1 << 20);
         let context = resolve.query_context(tx.reads.read(&tx.writes).unwrap(), tx.writes.tx_key().system_time, "UTC", None).unwrap();
         let raw = rtdb_sql::prepare_tx_in(&source, &context.catalog, &Default::default(), &probe).unwrap();
@@ -964,21 +959,15 @@ mod tests {
         assert_eq!(probe.used_bytes(), 0);
         assert_eq!(memory.used_bytes(), baseline);
 
-        let headroom = syntax_bytes + plan_bytes;
-        let short = memory.reserve(memory.limit_bytes() - baseline - headroom + 1).unwrap();
+        let short = memory.reserve(memory.limit_bytes() - baseline - plan_bytes + 1).unwrap();
         let error = tx.sql().execute_sql(&source, None).await.unwrap_err();
-        let retained = baseline + short.bytes() + syntax_bytes;
-        let expected = format!("Cannot reserve {plan_bytes} bytes from budget {} with {retained} retained", memory.limit_bytes());
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(error.message.as_deref(), Some(expected.as_str()));
         assert_eq!(error.context["sql"], source.as_str());
         assert_eq!(memory.used_bytes(), baseline + short.bytes());
         drop(short);
 
-        let exact = memory.reserve(memory.limit_bytes() - baseline - headroom).unwrap();
         tx.sql().execute_sql(&source, None).await.unwrap();
-        assert_eq!(memory.used_bytes(), baseline + exact.bytes());
-        drop(exact);
+        assert_eq!(memory.used_bytes(), baseline);
         let missing = tx.sql().execute_sql("INSERT INTO docs (_id) VALUES (?)", None).await.unwrap_err();
         assert_eq!(missing.code, "xtdb.indexer/missing-sql-args");
         assert_eq!(memory.used_bytes(), baseline);

@@ -16,21 +16,24 @@ mod query;
 use self::query::{QueryBinder, QueryBindings};
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum FormAllocation<'a> { Tracked(&'a Arc<MemoryBudget>), Untracked }
+pub(crate) struct FormAllocation<'a>(pub(crate) &'a Arc<MemoryBudget>);
 impl<'a> FormAllocation<'a> {
     pub(crate) fn memory(self) -> Option<&'a Arc<MemoryBudget>> {
-        match self { Self::Tracked(memory) => Some(memory), Self::Untracked => None }
+        Some(self.0)
+    }
+    pub(crate) fn budget(self) -> &'a Arc<MemoryBudget> {
+        self.0
     }
     pub(crate) fn literal(self, value: &Value) -> Result<RegexForm> {
-        let mut builder = match self { Self::Tracked(memory) => RegexFormBuilder::new_in(memory), Self::Untracked => RegexFormBuilder::new_untracked() };
+        let mut builder = RegexFormBuilder::new_in(self.0);
         builder.literal(value)?;
         builder.finish()
     }
     pub(crate) fn query(self, form: &rtdb_xtql::Edn) -> Result<rtdb_xtql::Query> {
-        match self { Self::Tracked(memory) => rtdb_xtql::parse_query_in(form, memory), Self::Untracked => rtdb_xtql::parse_query(form) }
+        rtdb_xtql::parse_query_in(form, self.0)
     }
     pub(crate) fn compile_query(self, query: &rtdb_xtql::Query, catalog: &dyn Catalog, binder: &mut Binder, next: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str) -> Result<Arc<Relation>> {
-        match self { Self::Tracked(memory) => rtdb_xtql::compile_query_in(query, catalog, binder, next, arguments, timezone, memory), Self::Untracked => rtdb_xtql::compile_query(query, catalog, binder, next, arguments, timezone) }
+        rtdb_xtql::compile_query_in(query, catalog, binder, next, arguments, timezone, self.0)
     }
 }
 

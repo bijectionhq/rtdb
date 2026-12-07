@@ -8,7 +8,7 @@ use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundAr
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{
-    admit_sql_syntax, check_table, footprint_grant_state, interval,
+    check_table, footprint_grant_state, interval,
     mutation_encoding::{self, Tombstone, mutation_column}, mutation_plans::MutationPlans,
     overflow, idempotency::TransactionReceipts, time_value, transaction_reads::TransactionReads,
     transaction_writes::TransactionWrites,
@@ -43,12 +43,12 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     /// `planned` carries one operation's mutation from each argument row to the next, which reuses it while the
     /// transaction's catalog answers the planning's lookups the same.
     async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>) -> Result<()> {
-        let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, arguments, planned)?;
-        self.execute_mutation(mutation, query, context, arguments, Some(syntax)).await.map_err(|error| error.with_context("sql", sql.into()))
+        let (mutation, query, context) = self.plan_sql_mutation(sql, arguments, planned)?;
+        self.execute_mutation(mutation, query, context, arguments, None).await.map_err(|error| error.with_context("sql", sql.into()))
     }
 
     fn plan_sql_mutation(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>)
-        -> Result<(rtdb_sql::Mutation, Option<PreparedQuery>, Arc<QueryContext>, Arc<MemoryReservation>)> {
+        -> Result<(rtdb_sql::Mutation, Option<PreparedQuery>, Arc<QueryContext>)> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
@@ -62,7 +62,6 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         };
         let options = rtdb_sql::PrepareOptions { parameter_types, default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
         let with_sql = |error: Anomaly| error.with_context("sql", sql.into());
-        let syntax = admit_sql_syntax(sql, &context.memory).map_err(with_sql)?;
         if planned.is_none() && let Some(plans) = &self.plans { *planned = plans.get(sql); }
         let reused = match planned.as_ref().filter(|planned| planned.options == options) {
             Some(planned) if planned.lookups.replay(&context.catalog).map_err(with_sql)? => Some((planned.mutation.clone(), planned.query.clone())),
@@ -81,7 +80,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 (mutation, None)
             }
         };
-        Ok((mutation, query, context, syntax))
+        Ok((mutation, query, context))
     }
 
     /// `query` is `mutation`'s input already prepared, where its planning prepared one.

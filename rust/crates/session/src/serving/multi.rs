@@ -190,8 +190,8 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let (head, selection) = self.select(&source, now).await?;
                 let (snapshot, selected) = match selection {
-                    Selection::Head(selected) => (cut::read(&head, selected, &source.reads).await?, selected),
-                    Selection::Shards(cuts) => (cuts.read(&cut::tables(&head, &source.reads)?).await?, cuts.cut),
+                    Selection::Head(selected) => (cut::read(&head, selected, &source.reads, &self.serving.memory).await?, selected),
+                    Selection::Shards(cuts) => (cuts.read(&cut::tables(&head, &source.reads, &self.serving.memory)?).await?, cuts.cut),
                 };
                 Ok(QueryView {
                     snapshot, cut: selected, claim: None, custody_groups: BTreeSet::new(),
@@ -215,7 +215,7 @@ impl MultiFollower {
         if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
             let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
             let every = parts.iter().map(|part| part.shard).collect();
-            let touched = cut::route(&head, &source.reads, &every)?;
+            let touched = cut::route(&head, &source.reads, &every, &self.serving.memory)?;
             let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
             let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at).await?;
             return Ok((head, Selection::Shards(cuts)));
@@ -389,7 +389,7 @@ impl Attachment {
     /// The gates of an unscoped read, whichever path produced `head`.
     async fn admit_read(&self, head: &CapturedHead, source: &QuerySource) -> Result<AdmittedRead> {
         let selected = rtdb_cell::database_handle::read_capture::resolve(head, &self.storage, source.at).await?;
-        cut::require_erasures_masked(head, selected, &source.reads).await?;
+        cut::require_erasures_masked(head, selected, &source.reads, &self.memory).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
     }
 
@@ -430,9 +430,9 @@ impl Attachment {
     async fn open_sharded(&self, source: &QuerySource, track: bool) -> Result<Option<QueryView>> {
         let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
         let home = self.sharded_home(source.at).await?;
-        let shards = cut::route(&home, &source.reads, &reads.every_shard())?;
+        let shards = cut::route(&home, &source.reads, &reads.every_shard(), &self.memory)?;
         let cuts = sharded_read::select(&reads, &shards, &self.storage, source.at).await?;
-        let tables = cut::tables(&home, &source.reads)?;
+        let tables = cut::tables(&home, &source.reads, &self.memory)?;
         cuts.require_erasures_masked(&tables).await?;
         let snapshot = cuts.read(&tables).await?;
         let custody_scan = CustodyScan::at(&home, self.tokens.custody_keys());
@@ -460,7 +460,7 @@ impl Attachment {
         let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
         let home = self.sharded_home(at).await?;
         let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
-        cuts.require_erasures_masked(&cut::tables(&home, &cut::Reads::Unknown)?).await?;
+        cuts.require_erasures_masked(&cut::tables(&home, &cut::Reads::Unknown, &self.memory)?).await?;
         let custody_scan = CustodyScan::at(&home, self.tokens.custody_keys());
         let head = cuts.primary().map_or_else(|| home.as_ref().clone(), |part| part.head.clone());
         drop(home);
@@ -486,7 +486,7 @@ impl Attachment {
 
     async fn open_admitted(&self, reply: Arc<CapturedHead>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
         let AdmittedRead { selected, custody_scan } = admitted;
-        let snapshot = cut::read(&reply, selected, &source.reads).await?;
+        let snapshot = cut::read(&reply, selected, &source.reads, &self.memory).await?;
         drop(reply);
         let claim = self.view_claim(selected, track).await?;
         Ok(QueryView {
@@ -801,7 +801,7 @@ impl QueryPort<'_> {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = rtdb_cell::database_handle::read_capture::exact(&head, &self.0.storage, basis).await?;
-                let snapshot = cut::read(&head, selected, &source.reads).await?;
+                let snapshot = cut::read(&head, selected, &source.reads, &self.0.memory).await?;
                 Ok(QueryView {
                     snapshot,
                     cut: selected,
@@ -1771,7 +1771,7 @@ mod tests {
         });
         let first = writer.apply_transaction(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let original = cut::read(&writer.head().into(), writer.head().cut(), &notes()).await.unwrap();
+        let original = cut::read(&writer.head().into(), writer.head().cut(), &notes(), &memory).await.unwrap();
         let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.apply_transaction(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
@@ -2342,10 +2342,11 @@ mod tests {
         let head = writer.handle.coalesced_head().await.unwrap();
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
-        cut::require_erasures_masked(&head, below, &reads).await.unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        cut::require_erasures_masked(&head, below, &reads, &memory).await.unwrap();
         let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erase_mask::LineageErasures::none());
-        assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
-        cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads).await.unwrap();
+        assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, "rtdb/erasure-pending");
+        cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
     }
 
     /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.

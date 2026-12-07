@@ -84,7 +84,7 @@ async fn a_placed_session_waits_for_its_own_await_basis() {
     session.state_mut().set_await_token(Some(other_basis)).unwrap();
     let query = tokio::time::timeout(Duration::from_secs(1), session.query_sql("SELECT 1", vec![])).await.unwrap().unwrap();
     assert_eq!(rows(query).await, [vec![Value::I64(1)]]);
-    let statement = rtdb_sql::parse_control("SHOW latest_completed_txs", &Default::default()).unwrap().unwrap();
+    let statement = rtdb_sql::parse_control_in("SHOW latest_completed_txs", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     let token = session.state().cancellation().child_token();
     let ControlResult::Rows(result) = session.execute_control(&statement, &[], &token).await.unwrap() else {
         panic!("expected completed transactions");
@@ -185,29 +185,23 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
     assert_eq!(memory.used_bytes(), baseline);
 
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
-    let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
     let expected = rtdb_sql::parse_in(&source, memory).unwrap_err();
     assert_eq!(expected.code, "xtdb/sql-error");
 
-    let pressure = memory.reserve(memory.limit_bytes() - baseline - context_bytes - syntax_bytes + 1).unwrap();
+    let pressure = memory.reserve(memory.limit_bytes() - baseline - context_bytes).unwrap();
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("syntax reservation must be refused"); };
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-    let retained_at_parse = baseline + pressure.bytes() + context_bytes;
-    let message = format!("Cannot reserve {syntax_bytes} bytes from budget {} with {retained_at_parse} retained", memory.limit_bytes());
-    assert_eq!(error.message.as_deref(), Some(message.as_str()));
     assert_eq!(memory.used_bytes(), baseline + pressure.bytes());
     drop(pressure);
 
-    let pressure = memory.reserve(memory.limit_bytes() - baseline - context_bytes - syntax_bytes).unwrap();
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("malformed source must be rejected"); };
     assert_eq!(error, expected);
-    assert_eq!(memory.used_bytes(), baseline + pressure.bytes());
+    assert_eq!(memory.used_bytes(), baseline);
 
     session.state().cancellation().cancel();
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("cancelled session must be rejected"); };
     assert_eq!(error.code, "xtdb/connection-cancelled");
-    assert_eq!(memory.used_bytes(), baseline + pressure.bytes());
-    drop(pressure);
+    assert_eq!(memory.used_bytes(), baseline);
     drop(session);
     placed.stop().await;
 }
@@ -264,7 +258,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
-    let parse = |sql| rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
+    let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     session.execute_control(&parse("SET \"Clock_Time\" = 'session value'"), &[], &token).await.unwrap();
     session.execute_control(&parse("BEGIN"), &[], &token).await.unwrap();
     session.prepare_context(&token).await.unwrap();
@@ -301,7 +295,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
     let options = ControlExecutionOptions { frontend: ControlFrontend::PostgreSql, ..Default::default() };
-    let parse = |sql| rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
+    let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     let initial_zone = session.state().effective_timezone().to_owned();
     session.execute_control_with(&parse("BEGIN"), &[], &token, options).await.unwrap();
     for (sql, expected_tag, zone) in [
@@ -331,13 +325,13 @@ async fn cancelled_sleep_in_begin_options_does_not_publish_a_partial_transaction
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
-    let statement = rtdb_sql::parse_control("BEGIN READ WRITE WITH (METADATA PG_SLEEP(60.0))", &Default::default()).unwrap().unwrap();
+    let statement = rtdb_sql::parse_control_in("BEGIN READ WRITE WITH (METADATA PG_SLEEP(60.0))", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     let (result, ()) = tokio::join!(session.execute_control(&statement, &[], &token), async { tokio::task::yield_now().await; token.cancel(); });
     assert!(result.is_err());
     assert_eq!(session.state().status(), TransactionStatus::Idle);
     assert!(!session.state().cancellation().is_cancelled());
     let token = session.state().cancellation().child_token();
-    let statement = rtdb_sql::parse_control("BEGIN", &Default::default()).unwrap().unwrap();
+    let statement = rtdb_sql::parse_control_in("BEGIN", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     drop(session.execute_control(&statement, &[], &token).await.unwrap());
     assert_eq!(session.state().status(), TransactionStatus::Pending);
     session.state_mut().rollback_tx().unwrap();
@@ -510,7 +504,7 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
         ..Default::default()
     }).unwrap();
     let cancel = session.state().cancellation().child_token();
-    let show_stmt = rtdb_sql::parse_control("SHOW snapshot_token", &Default::default()).unwrap().unwrap();
+    let show_stmt = rtdb_sql::parse_control_in("SHOW snapshot_token", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     let ControlResult::Rows(show) = session.execute_control(&show_stmt, &[], &cancel).await.unwrap() else { panic!() };
     assert_eq!(rows(show).await, vec![vec![Value::Utf8(tok1.clone())]]);
     let tx_rows = rows(session.query_sql("SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
@@ -945,7 +939,7 @@ async fn clock_time_is_shown_in_the_session_zone() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
-    let parse = |sql| rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
+    let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     session.state_mut().set_timezone("Europe/Paris").unwrap();
     let ControlResult::Rows(show) = session.execute_control(&parse("SHOW CLOCK_TIME"), &[], &token).await.unwrap() else { panic!() };
     let shown = rows(show).await;
@@ -963,7 +957,7 @@ async fn bijection_at_selects_read_validity_and_refuses_writes_until_cleared() {
     index_sql(&mut session, "INSERT INTO docs (_id, value, _valid_from, _valid_to)
         VALUES (1, 10, TIMESTAMP '2027-01-01T00:00:00Z', TIMESTAMP '2027-02-01T00:00:00Z')").await;
     let token = session.state().cancellation().child_token();
-    let parse = |sql| rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
+    let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     session.execute_control(&parse("SET bijection.at = TIMESTAMP '2027-01-15T00:00:00Z'"), &[], &token).await.unwrap();
     let result = rows(session.query_sql("SELECT value, CURRENT_TIMESTAMP FROM docs", vec![]).await.unwrap()).await;
     assert_eq!(result[0][0], Value::I64(10));
@@ -2119,7 +2113,7 @@ async fn show_transaction_isolation_reads_session_parameter_distinct_from_isolat
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
-    let parse = |sql: &str| rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
+    let parse = |sql: &str| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
 
     session.state_mut().begin().unwrap();
     let ControlResult::Rows(cursor) = session.execute_control(&parse("SHOW transaction_isolation"), &[], &token).await.unwrap() else {

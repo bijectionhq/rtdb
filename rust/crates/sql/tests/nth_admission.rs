@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -40,4 +40,8 @@ async fn subscripts_refine_and_validate_parameter_index_types() {
     let context = context();
     assert_eq!(prepare("SELECT ARRAY[4,5][1.0]",&context.catalog,&PrepareOptions::default()).unwrap_err().code,"xtdb.expression/function-type-mismatch");
     assert_eq!(query("SELECT CHARACTER_LENGTH(7 -> 0)",vec![]).await.unwrap(),[vec![V::Null]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

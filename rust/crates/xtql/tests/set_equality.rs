@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext,evaluate};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value};
-use rtdb_xtql::{CompileOptions,compile};
+use rtdb_xtql::{CompileOptions};
 
 struct Empty;
 impl Catalog for Empty {
@@ -25,4 +25,8 @@ fn xtql_set_equality_rejects_nested_and_unselected_type_pairs() {
     assert_eq!(project("(= {:a #{}} {:b #{}})").unwrap(),Value::Bool(false));
     assert_eq!(project("(= #{} nil)").unwrap(),Value::Null);
     assert_eq!(project("(=== #{} #{})").unwrap(),Value::Bool(false));
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

@@ -4,7 +4,7 @@ use rtdb_expr::{EvalContext,evaluate_async};
 use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_msgpack}};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions,compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -53,4 +53,8 @@ async fn xtql_transit_fields_write_registered_scalar_objects_after_construction(
     assert_eq!(decode_msgpack(&bytes).unwrap(),T::Float(16_777_216.0));
     let object = T::Map(vec![(T::Keyword("a".into()),T::Integer(7)),(T::Keyword("ignored".into()),tag("r",T::String("http://[".into())))]);
     assert!(project("(. x a)",V::Transit(encode_msgpack(&object).unwrap()),&scope).await.is_err());
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

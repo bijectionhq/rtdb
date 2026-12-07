@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use rtdb_plan::{Binder,Catalog,Expr,NamedExpr,PatchEndpoint,QualifiedTable,Relation,RelationNode,TableBinding,TemporalFilter};
-use rtdb_sql::{Mutation,PrepareOptions,prepare_patch,prepare_static,prepare_tx};
+use rtdb_sql::{Mutation, PrepareOptions, prepare_patch};
 use rtdb_value::{error::Result, value::Value};
 
 struct EmptyCatalog;
@@ -58,9 +58,17 @@ fn static_patch_retains_its_distinct_constant_expansion_path() {
 fn patch_all_valid_time_is_rejected_before_static_or_dynamic_planning() {
     for clause in ["FOR ALL VALID_TIME", "FOR VALID_TIME ALL"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1}}");
-        assert_eq!(rtdb_sql::parse(&sql).unwrap_err().code,"xtdb/sql-error");
+        assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code,"xtdb/sql-error");
         assert!(prepare_static(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
         assert!(prepare_tx(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
     }
-    assert!(rtdb_sql::parse("SELECT * FROM docs FOR ALL VALID_TIME").is_ok());
+    assert!(rtdb_sql::parse_in("SELECT * FROM docs FOR ALL VALID_TIME", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
+}
+
+fn prepare_static(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_sql::StaticMutation>> {
+    rtdb_sql::prepare_static_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare_tx(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_sql::Mutation> {
+    rtdb_sql::prepare_tx_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

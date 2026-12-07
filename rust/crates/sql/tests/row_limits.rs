@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -63,4 +63,8 @@ fn sql_row_limit_syntax_rejects_expression_bounds_and_erased_limit_all() {
         "SELECT 1 FETCH FIRST 1 PERCENT ROWS ONLY","SELECT 1 FETCH FIRST 1 ROW WITH TIES",
         "SELECT 1 LIMIT 1 FETCH FIRST 2 ROWS ONLY","SELECT 1 FETCH FIRST 1 ROW ONLY LIMIT 2",
     ] { assert!(prepare(source,&context.catalog,&PrepareOptions::default()).is_err(),"{source}"); }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

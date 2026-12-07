@@ -86,8 +86,8 @@ struct Across {
 
 impl Across {
     /// Adds the places `operation` names: a move of a row across shards names its old place and its new one.
-    fn name(&mut self, database: &str, operation: &TxOp) -> Result<()> {
-        let named = operation_places_in(database, &self.view, operation)?;
+    fn name(&mut self, database: &str, operation: &TxOp, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let named = operation_places_in(database, &self.view, operation, memory)?;
         self.places = match (self.places.take(), named) {
             (Some(mut places), Some(named)) => {
                 places.extend(named);
@@ -216,7 +216,7 @@ fn batch_at<A: PlacedWriteHost>(database: &A, view: QueryView, now: Timestamp, o
 /// Applies `operation` to the write's batch; across shards, once the places it names are added to the write's.
 async fn apply_staged<A: PlacedWriteHost>(database: &A, staged: &mut Staged<A>, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
     if let Some(across) = &mut staged.across {
-        across.name(database.database_name(), operation.operation())?;
+        across.name(database.database_name(), operation.operation(), database.memory())?;
     }
     A::apply_batch(&mut staged.batch, operation).await
 }

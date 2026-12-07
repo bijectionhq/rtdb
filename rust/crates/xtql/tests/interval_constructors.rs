@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext,evaluate};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions,compile};
+use rtdb_xtql::{CompileOptions};
 
 struct Empty;
 impl Catalog for Empty {
@@ -25,4 +25,8 @@ fn xtql_interval_constructor_calls_preserve_literal_metadata_and_unused_payloads
     assert_eq!(project("(single-field-interval (/ 1 0) \"DAY\" 2 nil)").unwrap(),V::Null);
     assert_eq!(project("(single-field-interval 3 \"DAY\" 0 6)").unwrap_err().code,"xtdb.expression/invalid-interval-precision");
     assert_eq!(project("(single-field-interval 3 \"SECOND\" 2 (+ 1 1))").unwrap_err().code,"xtdb.expression/non-literal-interval-metadata");
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

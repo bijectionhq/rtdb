@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType as T, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
@@ -141,4 +141,8 @@ async fn grouped_order_by_uses_group_expressions_and_projected_aliases() {
     for sql in ["SELECT COUNT(*) AS n FROM (VALUES (1)) AS t(x) ORDER BY COUNT(*)", "SELECT 1 AS x ORDER BY 0", "SELECT 1 AS x ORDER BY 2", "SELECT x FROM (VALUES (1,2)) AS t(x,y) UNION ALL SELECT x FROM (VALUES (2,1)) AS t(x,y) ORDER BY y"] {
         assert!(query(sql).await.is_err(), "{sql}");
     }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

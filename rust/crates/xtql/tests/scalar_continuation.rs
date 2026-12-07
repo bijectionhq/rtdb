@@ -2,7 +2,7 @@ use std::{collections::BTreeSet};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -42,4 +42,8 @@ async fn xtql_scalar_calls_preserve_type_selection_and_if_truth() {
     }
     assert_eq!(project("(nullif (sleep (cast \"PT0.005S\" #xt/type [:duration :milli])) (/ 1 0))").await.unwrap().1,Value::Null);
     assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

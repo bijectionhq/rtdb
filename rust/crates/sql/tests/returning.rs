@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_sql::{PrepareOptions, parse, prepare, prepare_static};
+use rtdb_sql::{PrepareOptions};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 struct Fixture;
@@ -79,7 +79,7 @@ fn valid_insert_returning_preserves_the_values_planning_error() {
 fn update_scalar_subqueries_remain_valid_with_returning() {
     let sql = "UPDATE docs SET foo = (SELECT 'toto') WHERE _id = 1 RETURNING \"select\"";
     assert!(parse(sql).is_ok());
-    assert!(rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).is_ok());
+    assert!(rtdb_sql::prepare_tx_in(sql, &Fixture, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
 }
 
 #[test]
@@ -138,4 +138,16 @@ fn ignored_returning_expressions_still_require_sql_syntax() {
     let prepared = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap();
     assert!(prepared.parameter_types.is_empty());
     assert!(matches!(prepared.statement, Statement::Dml(_)));
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare_static(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_sql::StaticMutation>> {
+    rtdb_sql::prepare_static_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

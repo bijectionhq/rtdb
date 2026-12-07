@@ -2,7 +2,7 @@ use std::{collections::BTreeSet};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -36,4 +36,8 @@ async fn xtql_array_functions_keep_the_shared_type_and_reader_contract() {
     ] { assert_eq!(project(source).await.1, expected, "{source}"); }
     assert_eq!(project("(array-length [1 2] 1)").await.0, LogicalType::Scalar(ScalarType::I32));
     assert_eq!(project("(trim-array [42 43] 1)").await.0, LogicalType::list(LogicalType::Scalar(ScalarType::I64)));
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

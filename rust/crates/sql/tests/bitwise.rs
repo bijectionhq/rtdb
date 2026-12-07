@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -56,4 +56,8 @@ async fn runtime_bitwise_type_validation_uses_argument_types_without_input_colum
     assert_eq!(query("SELECT $1 & $2,$1 | $2,$1 # $2,$1 << $2,$1 >> $2",vec![V::I16(6),V::I16(1)]).await.unwrap(),
         [vec![V::I16(0),V::I16(7),V::I16(7),V::I16(12),V::I16(3)]]);
     assert!(query("SELECT $1 & $2",vec![V::Bool(true),V::Bool(false)]).await.is_err());
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

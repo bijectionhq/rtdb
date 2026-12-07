@@ -2,7 +2,7 @@ use std::{collections::BTreeMap,sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -80,4 +80,8 @@ async fn apply_and_mark_captures_keep_the_full_bound_parameter_schema() {
         assert_eq!(query(sql,vec![V::Null]).await.unwrap_err().code,"xtdb.expression/division-by-zero","{sql}");
     }
     assert_eq!(query("SELECT (SELECT (CASE WHEN TRUE THEN 1 / 0 ELSE t.v END) + NULL) FROM (VALUES (1), ($1)) AS t(v) LIMIT 1",vec![V::I64(2)]).await.unwrap(),[vec![V::Null]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

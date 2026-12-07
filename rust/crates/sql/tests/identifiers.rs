@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
-use rtdb_sql::{PrepareOptions, parse, parse_control, prepare, split_statements};
+use rtdb_sql::{PrepareOptions, split_statements};
 use rtdb_value::error::Result;
 
 struct EmptyCatalog;
@@ -232,4 +232,16 @@ fn quoted_query_names_and_control_names_retain_doubled_delimiters() {
         assert_eq!(table[0].text, expected);
         assert!(table[0].quoted);
     }
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn parse_control(source: &str, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_plan::ControlStatement>> {
+    rtdb_sql::parse_control_in(source, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

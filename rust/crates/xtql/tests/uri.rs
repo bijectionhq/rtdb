@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -38,4 +38,8 @@ fn xtql_uri_equality_and_nested_ascii_rendering_follow_the_object_contract() {
     assert_eq!(project("(= #xt/uri \"HTTP://EXAMPLE.com/%ab\" #xt/uri \"http://example.com/%AB\")").unwrap().1,V::Bool(true));
     assert_eq!(project("(str [#xt/uri \"/é\"])").unwrap().1,V::Utf8("[#xt/uri \"/%C3%A9\"]".into()));
     assert!(project("(< #xt/uri \"a\" #xt/uri \"b\")").is_err());
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

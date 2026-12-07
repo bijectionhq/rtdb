@@ -8,7 +8,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{ExplainMode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, StatementKind, parse, prepare};
+use rtdb_sql::{PrepareOptions, StatementKind};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -140,7 +140,7 @@ fn materialized_cte_rejects_postfix_forms_in_every_lexical_scope() {
         "WITH a AS NOT MATERIALIZED (SELECT 1) SELECT * FROM a",
         "WITH MATERIALIZED a AS (SELECT 1), b AS MATERIALIZED (SELECT 2) SELECT * FROM b",
         "WITH MATERIALIZED a AS (WITH b AS MATERIALIZED (SELECT 1) SELECT * FROM b) SELECT * FROM a",
-    ] { assert_eq!(rtdb_sql::parse(sql).unwrap_err().code, "xtdb/sql-error", "{sql}"); }
+    ] { assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "xtdb/sql-error", "{sql}"); }
 }
 
 #[tokio::test]
@@ -362,4 +362,12 @@ async fn explain_uri_literals_use_java_ascii_rendering() {
     let Value::Struct(explanation) = &rows[0]["explain"] else { panic!("explanation") };
     let Value::Utf8(project) = &explanation["project"] else { panic!("projection") };
     assert!(project.contains("#xt/uri \"HTTP://host/%C3%A9\""),"{project}");
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

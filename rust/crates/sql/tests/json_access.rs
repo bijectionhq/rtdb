@@ -4,7 +4,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,Expr,RelationNode,Statement,UnaryOp};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
@@ -101,4 +101,8 @@ async fn json_index_and_field_constant_null_outcomes_retain_continuation_demand(
     assert_eq!(query("SELECT (1/0)->0, (1/0)->'x', ARRAY[1/0]->(-1)",vec![]).await.unwrap(),[vec![V::Null,V::Null,V::Null]]);
     assert_eq!(query("SELECT (CASE WHEN 1/0=1 THEN 1 ELSE 2 END)->0",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
     assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END)->0",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

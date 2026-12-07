@@ -19,26 +19,15 @@ impl Default for CompileOptions {
     fn default() -> Self { Self { parameter_types: Vec::new(), parameter_indices: None, named_parameters: BTreeMap::new(), default_timezone: "UTC".into() } }
 }
 
-/// Binds all sources against one retained catalog and emits a native query plan.
-/// Parameter types describe the supplied arguments; nested function arguments receive separate apply-local positions.
-pub fn compile(source: &str, catalog: &dyn Catalog, options: &CompileOptions) -> Result<PreparedStatement> {
-    compile_with(source, catalog, options, FormAllocation::Untracked)
-}
-
 /// Binds source at its existing parse/bind demand points, retaining raw metadata in the supplied budget.
 /// Size, native allocation and admission errors propagate without an untracked fallback.
 pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions, memory: &Arc<MemoryBudget>) -> Result<PreparedStatement> {
-    compile_with(source, catalog, options, FormAllocation::Tracked(memory))
+    compile_with(source, catalog, options, FormAllocation(memory))
 }
 
 fn compile_with(source: &str, catalog: &dyn Catalog, options: &CompileOptions, forms: FormAllocation<'_>) -> Result<PreparedStatement> {
-    let edn = match forms {
-        FormAllocation::Tracked(memory) => {
-            let credit = rtdb_budget::credit::Credit::new(memory);
-            crate::edn::read_in(source, &credit)?
-        }
-        FormAllocation::Untracked => read(source)?,
-    };
+    let credit = rtdb_budget::credit::Credit::new(forms.memory());
+    let edn = crate::edn::read_in(source, &credit)?;
     let query = crate::ast::parse_query_with(&edn, forms)?;
     let mut next_parameter = options.parameter_types.len();
     for index in options.named_parameters.values().map(|(index, _)| index).chain(options.parameter_indices.iter().flatten()) {
@@ -66,19 +55,10 @@ fn compile_with(source: &str, catalog: &dyn Catalog, options: &CompileOptions, f
     Ok(PreparedStatement { statement: Statement::Query(plan.relation), parameter_types: compiler.binder.parameter_types().clone(), source: source.into(), notices: Vec::new(), settings: Default::default() })
 }
 
-/// Binds an embedded query using the caller's column identities and apply-parameter allocator.
-/// Arguments pair external parameter positions with their types and must match a top-level function's arity.
-/// Queries without a top-level function ignore the arguments.
-/// The allocator starts above every parameter owned by the containing statement and advances for nested applies.
-/// `timezone` binds session-dependent cast result metadata to the containing statement's execution zone.
-pub fn compile_query(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str) -> Result<Arc<Relation>> {
-    compile_query_with(query, catalog, binder, next_parameter, arguments, timezone, FormAllocation::Untracked)
-}
-
 /// Binds a possibly foreign AST while copying every reached raw recipe into the caller's budget.
 /// Catalog/argument/source order is unchanged; native copy/admission errors leave the input AST unchanged.
 pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
-    compile_query_with(query, catalog, binder, next_parameter, arguments, timezone, FormAllocation::Tracked(memory))
+    compile_query_with(query, catalog, binder, next_parameter, arguments, timezone, FormAllocation(memory))
 }
 
 fn compile_query_with(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, forms: FormAllocation<'_>) -> Result<Arc<Relation>> {
@@ -777,8 +757,6 @@ mod owner_tests {
         let memory = MemoryBudget::new(1 << 20);
         let source = r#"(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))"#;
         let prepared = compile_in(source, &EmptyCatalog, &CompileOptions::default(), &memory).unwrap();
-        let legacy = compile(source, &EmptyCatalog, &CompileOptions::default()).unwrap();
-        assert_eq!(serde_json::to_string(&prepared).unwrap(), serde_json::to_string(&legacy).unwrap());
         let retained = memory.used_bytes(); assert!(retained > 0);
         let clone = prepared.clone(); drop(prepared);
         assert_eq!(memory.used_bytes(), retained);
@@ -787,8 +765,9 @@ mod owner_tests {
     }
     #[test]
     fn foreign_ast_import_uses_the_destination_budget_and_does_not_reuse_foreign_raw_leases() {
+        let source_budget = MemoryBudget::new(1 << 20);
         let form = read(r#"(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))"#).unwrap();
-        let query = crate::parse_query(&form).unwrap();
+        let query = crate::parse_query_in(&form, &source_budget).unwrap();
         let denied = MemoryBudget::new(0);
         let error = compile_query_in(&query, &EmptyCatalog, &mut Binder::default(), &mut 0, &[], "UTC", &denied).unwrap_err();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");

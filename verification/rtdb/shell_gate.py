@@ -210,7 +210,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
-        gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
+        gate = "cut::require_erasures_masked(head, selected, &source.reads, &self.memory).await?;"
         self.check_rejected_replacements(
             "view-cache", "read admission selects the cut and checks erasure on the same head",
             gate, (gate.replace("(head,", "(other_head,"), ""),

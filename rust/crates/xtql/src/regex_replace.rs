@@ -9,31 +9,18 @@ pub(crate) fn metadata(arguments: &[Edn], allocation: FormAllocation<'_>) -> Res
 }
 
 enum Event<'a> { Form(&'a Edn), Sequence(&'a [Edn], usize), Pairs(&'a [(Edn, Edn)], usize), End }
-enum Walk<'source> {
-    Funded(FundedVec<Event<'source>>),
-    Unbounded(Vec<Event<'source>>),
+struct Walk<'source> {
+    events: FundedVec<Event<'source>>,
 }
 impl<'source> Walk<'source> {
     fn new(allocation: FormAllocation<'_>) -> Self {
-        match allocation {
-            FormAllocation::Tracked(memory) => Self::Funded(FundedVec::new_in(Credit::new(memory).allocator())),
-            FormAllocation::Untracked => Self::Unbounded(Vec::new()),
-        }
+        Self { events: FundedVec::new_in(Credit::new(allocation.memory()).allocator()) }
     }
     fn push(&mut self, event: Event<'source>) -> Result<()> {
-        match self {
-            Self::Funded(events) => try_push(events, event),
-            Self::Unbounded(events) => {
-                events.push(event);
-                Ok(())
-            }
-        }
+        try_push(&mut self.events, event)
     }
     fn pop(&mut self) -> Option<Event<'source>> {
-        match self {
-            Self::Funded(events) => events.pop(),
-            Self::Unbounded(events) => events.pop(),
-        }
+        self.events.pop()
     }
 }
 

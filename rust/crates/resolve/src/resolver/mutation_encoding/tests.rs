@@ -661,7 +661,8 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     let mut written = 0;
     for statement in statements {
         let context = || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).unwrap();
-        let (input, kind) = match rtdb_sql::prepare_tx(statement, &context().catalog, &Default::default()).unwrap() {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let (input, kind) = match rtdb_sql::prepare_tx_in(statement, &context().catalog, &Default::default(), &memory).unwrap() {
             rtdb_sql::Mutation::Put { input, .. } => (input, MutationKind::Put),
             rtdb_sql::Mutation::Delete { input, .. } => (input, MutationKind::Delete),
             _ => panic!("{statement} is a put or a delete"),

@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_msgpack}};
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
@@ -66,4 +66,8 @@ async fn sql_fields_expose_transaction_records_and_stored_error_data() {
         let V::Transit(bytes) = value else { panic!("Transit") };
         assert_eq!(decode_msgpack(&bytes).unwrap(),T::Integer(9));
     }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

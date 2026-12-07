@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -67,4 +67,8 @@ async fn sql_nullif_let_and_format_preserve_null_payload_effects() {
     assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
     assert_eq!(query("SELECT FORMAT('%s',PG_SLEEP(0.005))",vec![]).await.unwrap(),[vec![V::Utf8(String::new())]]);
     assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(10));
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

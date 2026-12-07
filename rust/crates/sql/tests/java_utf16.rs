@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
@@ -34,4 +34,8 @@ async fn ordinary_sql_java_patterns_preserve_utf16_positions_without_marker_atom
     assert_eq!(query("SELECT REGEXP_REPLACE('😀','','x'),REGEXP_REPLACE('😀','','') AS test_output_2",vec![]).await.unwrap(),[vec![V::Utf8("x?x?x".into()),V::Utf8("😀".into())]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE('😀b','(?<=(.))b','$1'), '😀b' LIKE_REGEX '(?<=\uDE00)b', '😀' LIKE_REGEX '\uDE00'",vec![]).await.unwrap(),[vec![V::Utf8("😀?".into()),V::Bool(true),V::Bool(false)]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE('😀','\G','x')",vec![]).await.unwrap(),[vec![V::Utf8("x😀".into())]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

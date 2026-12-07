@@ -57,14 +57,9 @@ pub enum Tail {
     Unnest(Binding), OrderBy(Vec<OrderSpec>), Limit(Expr), Offset(Expr),
 }
 
-/// Parses query syntax without consulting a catalog or assigning parameter positions.
-pub fn parse_query(form: &Edn) -> Result<Query> {
-    parse_query_with(form, FormAllocation::Untracked)
-}
-
 /// Parses query syntax with raw metadata retained in the supplied budget; no catalog is read.
 pub fn parse_query_in(form: &Edn, memory: &std::sync::Arc<MemoryBudget>) -> Result<Query> {
-    parse_query_with(form, FormAllocation::Tracked(memory))
+    parse_query_with(form, FormAllocation(memory))
 }
 
 pub(crate) fn parse_query_with(form: &Edn, forms: FormAllocation<'_>) -> Result<Query> {

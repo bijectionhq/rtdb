@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_sql::{PrepareOptions,prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
@@ -34,4 +34,8 @@ async fn stable_object_sort_reaches_order_window_array_and_percentile_consumers(
         [vec![Value::Utf8("b".into()),Value::I64(1)],vec![Value::Utf8("a".into()),Value::I64(2)],vec![Value::Utf8("d".into()),Value::I64(3)],vec![Value::Utf8("c".into()),Value::I64(4)]]);
     assert_eq!(query(&format!("SELECT ARRAY_AGG(label ORDER BY n),PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY n),PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n DESC) {source}")).await,
         [vec![Value::list(["b","a","d","c"].into_iter().map(|value|Value::Utf8(value.into())).collect()),Value::F64(1.5),Value::I64(2)]]);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

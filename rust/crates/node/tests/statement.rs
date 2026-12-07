@@ -886,9 +886,8 @@ fn programmatic_preparation_reports_the_direct_grammar_listener_text() {
 fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
     let source_bytes = source.len() + 256;
-    let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
     let prepare = |context: &Arc<QueryContext>| PreparedSql::prepare(&source, context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic);
-    let short = MemoryBudget::new(source_bytes + syntax_bytes - 1);
+    let short = MemoryBudget::new(source_bytes);
     let short_context = context(None, &short);
     assert_eq!(prepare(&short_context).err().unwrap().code, "rtdb/memory-budget-exceeded");
     assert_eq!(short.peak_bytes(), source_bytes);
@@ -898,14 +897,9 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     assert_eq!(prepare(&short_context).err().unwrap().code, "xtdb/query-cancelled");
     assert_eq!(short.used_bytes(), 0);
 
-    let exact = MemoryBudget::new(source_bytes + syntax_bytes);
-    let expected = rtdb_sql::parse_in(&source, &exact).unwrap_err();
-    assert_eq!(expected.code, "xtdb/sql-error");
-    assert_eq!(prepare(&context(None, &exact)).err().unwrap().code, "rtdb/memory-budget-exceeded");
-    assert_eq!(exact.peak_bytes(), source_bytes + syntax_bytes);
-    assert_eq!(exact.used_bytes(), 0);
-
     let roomy = MemoryBudget::new(64 << 20);
+    let expected = rtdb_sql::parse_in(&source, &roomy).unwrap_err();
+    assert_eq!(expected.code, "xtdb/sql-error");
     assert_eq!(prepare(&context(None, &roomy)).err().unwrap(), expected);
     assert_eq!(roomy.used_bytes(), 0);
 }
@@ -913,28 +907,24 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
 #[test]
 fn programmatic_preparation_keeps_the_syntax_charge_through_owner_admission() {
     let source = "DELETE FROM docs";
-    let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
     let prepare = |memory: &Arc<MemoryBudget>| PreparedSql::prepare(source, &context(None, memory), PrepareOptions::default(), ResultSignaturePolicy::Dynamic);
     let probe = MemoryBudget::new(1 << 20);
     let prepared = prepare(&probe).unwrap();
     assert_eq!(prepared.source(), source);
     let retained = probe.used_bytes();
-    let temporary = syntax_bytes + source.len() + 256 + 1024;
-    assert_eq!(probe.peak_bytes(), temporary + retained);
+    assert!(retained > 0);
     drop(prepared);
     assert_eq!(probe.used_bytes(), 0);
 
-    let short = MemoryBudget::new(temporary + retained - 1);
+    let short = MemoryBudget::new(retained - 1);
     let error = prepare(&short).err().unwrap();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-    assert_eq!(short.peak_bytes(), temporary);
     assert_eq!(short.used_bytes(), 0);
 }
 
 #[test]
 fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() {
     let source = "SELECT 1 AS value";
-    let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
     let origin = MemoryBudget::new(1 << 20);
     let initial = context(None, &origin);
     let options = PrepareOptions::default();
@@ -950,7 +940,7 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
         reached
     };
 
-    let short = MemoryBudget::new(syntax_bytes - 1);
+    let short = MemoryBudget::new(0);
     let reached = rebound_context(&short);
     assert_eq!(dml.result_schema(&reached, &[]).err().unwrap().code, "rtdb.node/statement-kind");
     assert_eq!(statement.result_schema(&reached, &[LogicalType::Null]).err().unwrap().code, "xtdb/parameter-count-mismatch");
@@ -971,10 +961,9 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     drop((schema, plan));
     assert_eq!(probe.used_bytes(), 0);
 
-    let plan_short = MemoryBudget::new(syntax_bytes + plan_bytes - 1);
+    let plan_short = MemoryBudget::new(plan_bytes - 1);
     let error = statement.result_schema(&rebound_context(&plan_short), &[]).err().unwrap();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-    assert_eq!(plan_short.peak_bytes(), syntax_bytes);
     assert_eq!(plan_short.used_bytes(), 0);
 
     let schema = statement.result_schema(&reached, &[]).unwrap();

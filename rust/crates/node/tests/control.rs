@@ -4,7 +4,7 @@ use rtdb_session::{connection::{AccessSettings, OptionUpdate}};
 use rtdb_plan::{ControlStatement, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
-fn parse(source: &str) -> ControlStatement { rtdb_sql::parse_control(source, &Default::default()).unwrap().unwrap() }
+fn parse(source: &str) -> ControlStatement { rtdb_sql::parse_control_in(source, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap() }
 
 #[tokio::test]
 async fn retained_control_cast_uses_each_execution_timezone() {

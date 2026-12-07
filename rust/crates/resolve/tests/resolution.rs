@@ -297,15 +297,12 @@ async fn external_writer_query_admits_sql_and_reads_its_own_staged_rows() {
         async fn write(&mut self, transaction: &mut dyn WriteTransaction) -> Result<WriterResult> {
             let baseline = self.0.used_bytes();
             let malformed = format!("SELECT '{}'; SELECT @", "é".repeat(64));
-            let syntax = rtdb_sql::statement_syntax_estimate(malformed.len()).unwrap();
             let expected = rtdb_sql::parse_in(&malformed, &self.0).unwrap_err();
             assert_eq!(expected.code, "xtdb/sql-error");
-            let held = self.0.reserve(self.0.limit_bytes() - baseline - syntax + 1)?;
+            let held = self.0.reserve(self.0.limit_bytes() - baseline)?;
             let error = transaction.open_query(&malformed, Vec::new()).await.err().unwrap();
             let retained = baseline + held.bytes();
-            let message = format!("Cannot reserve {syntax} bytes from budget {} with {retained} retained", self.0.limit_bytes());
             assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-            assert_eq!(error.message.as_deref(), Some(message.as_str()));
             assert_eq!(self.0.used_bytes(), retained);
             drop(held);
             assert_eq!(transaction.open_query(&malformed, Vec::new()).await.err().unwrap(), expected);

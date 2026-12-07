@@ -96,10 +96,9 @@ impl StaticSubmission<'_> {
     }
 
     fn expand_with<T>(
-        &self, sql: &str, prepared: Option<&PreparedDml>, memory: &Arc<MemoryBudget>,
+        &self, sql: &str, prepared: Option<&PreparedDml>, _memory: &Arc<MemoryBudget>,
         bind_memory: &Arc<MemoryBudget>, expand: impl FnOnce(&StaticMutation) -> Result<Option<T>>,
     ) -> Result<Option<T>> {
-        let syntax = memory.reserve(crate::statement_syntax_estimate(sql.len()).ok_or_else(overflow)?)?;
         let prepare = PrepareOptions {
             parameter_types: self.physical_types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
             default_timezone: self.timezone.to_owned(),
@@ -113,7 +112,6 @@ impl StaticSubmission<'_> {
         }
         let expanded = expand(&plan)?;
         if expanded.is_some() && let Some(prepared) = prepared {
-            drop(syntax);
             prepared.remember(prepare, plan);
         }
         Ok(expanded)

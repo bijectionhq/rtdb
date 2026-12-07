@@ -1111,9 +1111,10 @@ mod copy_target_tests {
 
     #[test]
     fn missing_and_unrecognized_copy_formats_fail_before_target_resolution() {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         for options in ["", "FORMAT 'unknown'", "FORMAT 'ARROW-STREAM'", "FORMAT 'unknown', FORMAT 'arrow-stream'"] {
             let source = format!("COPY docs FROM STDIN WITH ({options})");
-            let Some(ControlStatement::CopyIn { format, .. }) = rtdb_sql::parse_control(&source, &Default::default()).unwrap() else {
+            let Some(ControlStatement::CopyIn { format, .. }) = rtdb_sql::parse_control_in(&source, &Default::default(), &memory).unwrap() else {
                 panic!("COPY FROM STDIN");
             };
             let error = CopyTarget(Vec::new()).resolve(format).unwrap_err();

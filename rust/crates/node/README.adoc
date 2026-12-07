@@ -141,7 +141,7 @@ Preparation metadata has retained-byte accounting; SQL parser and planner transi
 `tests/catalog.rs` carries source observations from `information_schema_test.clj`: namespace OIDs, the Npgsql columns/type join, role namespaces, redacted passwords, declared empty catalog schemas, and metrics tag Arrow layout.
 == SQL session controls and inspection
 
-`rtdb_sql::parse_control` binds transaction options and classifies session controls for the native session, PostgreSQL, ADBC, and Flight consumers.
+`rtdb_sql::parse_control_in` binds transaction options and classifies session controls for the native session, PostgreSQL, ADBC, and Flight consumers.
 `NativeSession::execute_control_with` applies timezone options before coercing temporal values, preserves absent options separately from `DEFAULT`, and returns typed commands, SHOW cursors, or frontend-owned PREPARE, EXECUTE, and COPY instructions.
 ADBC and Flight reject BEGIN, COMMIT, and ROLLBACK submitted as SQL; their transaction APIs remain the entry points for those operations.
 Preparation awaits the session token without resolving a bare pending transaction.

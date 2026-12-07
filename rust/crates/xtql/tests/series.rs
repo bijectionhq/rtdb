@@ -2,7 +2,7 @@ use std::{collections::BTreeSet};
 use rtdb_expr::{EvalContext, evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
-use rtdb_xtql::{CompileOptions, compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -31,4 +31,8 @@ async fn xtql_series_uses_explicit_end_inclusion_and_lazy_integer_reads() {
         ("(generate-series nil 4 0)",Value::Null),
     ] { assert_eq!(project(source).await.1,expected,"{source}"); }
     assert_eq!(project("(generate-series 0 4 1)").await.0,LogicalType::list(LogicalType::Scalar(ScalarType::I64)));
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

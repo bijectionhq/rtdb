@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext,evaluate_async};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
-use rtdb_xtql::{CompileOptions,compile};
+use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -63,4 +63,8 @@ fn raw_list_begins_with_str(form: rtdb_plan::RegexFormView<'_>) -> bool {
         rtdb_plan::RegexFormKind::List(values) => matches!(values.first(), Some(first) if matches!(first.kind(), rtdb_plan::RegexFormKind::Symbol(name) if name == "str")),
         _ => false,
     }
+}
+
+fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

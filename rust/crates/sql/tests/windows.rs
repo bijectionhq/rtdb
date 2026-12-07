@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, Statement};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType as T, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
@@ -339,4 +339,8 @@ async fn unsupported_window_surfaces_preserve_pinned_failures() {
         "SELECT ROW_NUMBER() OVER(ORDER BY alias) AS alias FROM (VALUES (1)) AS t(v)",
         "SELECT v FROM (VALUES (1)) AS t(v) WHERE ROW_NUMBER() OVER()=1",
     ] { assert!(query(sql).await.is_err(), "{sql}"); }
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

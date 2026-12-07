@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::{Expr, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -215,4 +215,8 @@ fn non_list_extensions_advertise_null_table_elements() {
     let context = context();
     let Statement::Query(relation) = prepare("SELECT * FROM UNNEST(PERIOD(DATE '2020-01-01',DATE '2020-01-03')) AS t(x)",&context.catalog,&PrepareOptions::default()).unwrap().statement else { panic!("query") };
     assert_eq!(relation.schema().fields()[0].data_type,rtdb_value::logical::LogicalType::Null);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

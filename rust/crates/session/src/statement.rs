@@ -128,12 +128,11 @@ impl PreparedSql {
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
         let source_reservation = admit_source(source, context, &mut options)?;
-        let mut syntax = Some(admit_sql_syntax(source, &context.memory)?);
         with_read_syntax(source, context, plans, || one_statement(source, &context.memory), |parsed| {
             match parsed {
                 Ok(parsed) => deep(source, || Self::prepare_parsed(parsed, context, options, &[], policy, false, false, source_reservation, plans)),
                 Err(error) => {
-                    drop((syntax.take(), source_reservation));
+                    drop(source_reservation);
                     Err(statement_syntax_error(source, error, &context.memory))
                 }
             }
@@ -580,7 +579,6 @@ impl PreparedSql {
             return Ok(query);
         }
         if let Some(span) = span.as_mut() { span.attribute("rebind.path", TraceValue::Text("local")); }
-        let _syntax = admit_sql_syntax(&self.data.source, &context.memory)?;
         let budget = self.data._reservation.budget();
         let plan_in = |memory: &Arc<MemoryBudget>| {
             let recording = RecordingCatalog::new(&context.catalog);
@@ -729,10 +727,9 @@ fn shared_plan(
 type SharablePlan = (Arc<CatalogLookups>, PreparedQuery, std::collections::BTreeMap<usize, LogicalType>, Vec<SqlNotice>);
 
 fn plan_for_sharing(
-    source: &str, context: &QueryContext, budget: &Arc<MemoryBudget>,
+    _source: &str, context: &QueryContext, budget: &Arc<MemoryBudget>,
     prepare: impl FnOnce(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
 ) -> Result<Option<SharablePlan>> {
-    let _planning = admit_sql_syntax(source, budget)?;
     let recording = RecordingCatalog::new(&context.catalog);
     let mut prepared = prepare(&recording, budget)?;
     if !matches!(&prepared.statement, Statement::Query(_)) { return Ok(None); }
@@ -752,7 +749,6 @@ fn admit_source(source: &str, context: &QueryContext, options: &mut PrepareOptio
 pub async fn prepare_query_at_snapshot(
     source: &str, context: Arc<QueryContext>, options: &PrepareOptions, arguments: &[Value],
 ) -> Result<(PreparedQuery, Arc<QueryContext>)> {
-    let _syntax = admit_sql_syntax(source, &context.memory)?;
     let memory = Arc::clone(&context.memory);
     let parsed = one_statement(source, &memory)?;
     let context = context.reopen_sql_snapshot(&parsed.snapshot_selector()?, rtdb_expr::Parameters::Values(arguments)).await?;
@@ -761,13 +757,8 @@ pub async fn prepare_query_at_snapshot(
 }
 
 pub fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOptions) -> Result<PreparedQuery> {
-    let _syntax = admit_sql_syntax(source, &context.memory)?;
     let prepared = rtdb_sql::prepare_in(source, &context.catalog, options, &context.memory)?;
     PreparedQuery::from_prepared_in(prepared, &context.catalog, &context.memory)
-}
-
-fn admit_sql_syntax(source: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
-    memory.reserve(rtdb_sql::statement_syntax_estimate(source.len()).ok_or_else(size_error)?)
 }
 
 fn one_statement<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
@@ -1429,7 +1420,6 @@ mod shared_plan_tests {
         assert_eq!(error.code, "xtdb/unknown-db");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
         assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": end}));
-        assert!(cache_memory.peak_bytes() >= rtdb_sql::statement_syntax_estimate(end - start).unwrap());
         assert_eq!(cache_memory.used_bytes(), 0);
         drop((allocation, batch));
         assert_eq!(context.memory.used_bytes(), 0);

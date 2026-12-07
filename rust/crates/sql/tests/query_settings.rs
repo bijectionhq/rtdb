@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions, prepare};
+use rtdb_sql::{PrepareOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -61,7 +61,7 @@ async fn defaults_reach_nested_scans_and_explicit_extents_override_each_dimensio
 #[tokio::test]
 async fn snapshot_settings_keep_lexical_parameter_indices_and_the_time_ceiling() {
     let sql = "SETTING SNAPSHOT_TIME = ?, CLOCK_TIME = ? SELECT v,CURRENT_TIMESTAMP,? AS tail FROM foo FOR ALL VALID_TIME FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.000300Z'";
-    assert_eq!(rtdb_sql::parse(sql).unwrap()[0].parameter_count(), 3);
+    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(), 3);
     assert_eq!(query(context(), sql, vec![timestamp(150), timestamp(999), V::I64(7)]).await.unwrap(),
         [vec![V::Utf8("old".into()), timestamp(999), V::I64(7)]]);
     assert!(prepare("SETTING SNAPSHOT_TIME=TIMESTAMP 'not-a-date' SELECT 1", &context().catalog, &PrepareOptions::default()).is_err());
@@ -79,7 +79,7 @@ async fn clock_literals_parameters_nulls_and_unevaluated_calls_follow_query_reso
 
 #[test]
 fn settings_are_top_level_query_prefixes_and_all_duplicate_occurrences_are_planned() {
-    for sql in ["SETTING CLOCK_TIME='2020-01-01Z' INSERT INTO foo (_id) VALUES (1)", "SELECT * FROM (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1) x", "SETTING CLOCK_TIME '2020-01-01Z' SELECT 1"] { assert!(rtdb_sql::parse(sql).is_err()); }
+    for sql in ["SETTING CLOCK_TIME='2020-01-01Z' INSERT INTO foo (_id) VALUES (1)", "SELECT * FROM (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1) x", "SETTING CLOCK_TIME '2020-01-01Z' SELECT 1"] { assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err()); }
     assert!(prepare("SETTING CLOCK_TIME=TIMESTAMP 'invalid',CLOCK_TIME='2020-01-01Z' SELECT 1", &context().catalog, &PrepareOptions::default()).is_err());
 }
 
@@ -106,4 +106,8 @@ async fn clock_literal_can_supply_a_calendar_date_beyond_the_microsecond_timesta
     let date = rtdb_value::calendar::CivilDate::from_ymd(300_000,1,1).unwrap();
     assert_eq!(query(context(),"SETTING CLOCK_TIME=TIMESTAMP '300000-01-01T00:00:00.000000999Z' SELECT CURRENT_DATE",vec![]).await.unwrap(),[vec![V::DateDay(date.epoch_day() as i32)]]);
     assert_eq!(query(context(),"SETTING CLOCK_TIME=TIMESTAMP '300000-01-01T00:00:00.000000999Z' SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME",vec![]).await.unwrap().len(),2);
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

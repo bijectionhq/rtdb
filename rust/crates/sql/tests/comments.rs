@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
-use rtdb_sql::{PrepareOptions, parse, parse_control, prepare, split_statements};
+use rtdb_sql::{PrepareOptions, split_statements};
 use rtdb_value::error::Result;
 
 struct EmptyCatalog;
@@ -96,4 +96,16 @@ fn unterminated_comments_fail_at_every_public_lexical_entry() {
     assert_eq!(parse(source).unwrap_err().code, "xtdb/sql-error");
     assert_eq!(split_statements(source).unwrap_err().code, "xtdb/sql-error");
     assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code, "xtdb/sql-error");
+}
+
+fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
+    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn parse_control(source: &str, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_plan::ControlStatement>> {
+    rtdb_sql::parse_control_in(source, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
+    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
