@@ -156,6 +156,7 @@ impl Scope {
                 Self::FeedKey { start, end } => requested.iter().all(|range| &range.start >= start
                     && range.end.as_ref().is_some_and(|limit| limit <= end)),
                 Self::DatabaseId { .. } => false,
+                Self::Footprint { .. } => false,
             },
             Target::GrantRoots => !matches!(self, Self::Footprint { .. }),
             Target::Footprint(id, key) => matches!(self, Self::Footprint { scope }
@@ -376,7 +377,10 @@ impl Chain {
         {
             return None;
         }
-        let database = match target { Target::Database(id, key) | Target::Footprint(id, key) => Some((id, key)), _ => None };
+        let database = match target {
+            Target::Database(id, key) | Target::Footprint(id, key) => Some((id, key)),
+            Target::Feed(_) | Target::GrantRoots => None,
+        };
         let mut parent = [0; 32];
         let mut ceiling = &root.definition.maximum_scope;
         let mut expiry = i64::MAX;

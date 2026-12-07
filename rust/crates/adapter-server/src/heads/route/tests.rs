@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use arrow_flight::{FlightData, FlightDescriptor};
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{
     BoxFuture, CellId, DbRef, EMPTY_CHAIN, Ending, FetchedRoot, Head, IdentityVerifier, Lsn, Next, NodeId, PoolId, Record, Refusal,
     RootBasis, RootFetch, Scope, Writer as _, chain_base, root_digest,
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
+use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
 use rtdb_log::writer_seal::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
@@ -20,6 +22,11 @@ use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
+use rtdb_native_api::flight::exchange::{ExchangeCall, FlightExchange, RequestOrigin};
+use rtdb_session::serving::Attachment;
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
+use tokio_util::sync::CancellationToken;
+use tonic::{Request, Status, Streaming, codec::{DecodeBuf, Decoder, EncodeBody, EncodeBuf, Encoder}, metadata::MetadataMap};
 use uuid::Uuid;
 
 use super::*;
@@ -397,8 +404,62 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     assert_eq!(new.grant_roots(request).await.unwrap().version, 2);
 }
 
+struct FootprintCall {
+    principal: Arc<Principal>,
+    database: Option<&'static str>,
+    cancellation: CancellationToken,
+    memory: Arc<MemoryBudget>,
+}
+
+impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for FootprintCall {
+    fn verified_credential(&self) -> bool { true }
+    fn origin(&self) -> RequestOrigin { RequestOrigin { certificate: Some([7; 32]), ..Default::default() } }
+    fn principal(&self) -> &Arc<Principal> { &self.principal }
+    fn authenticate_subscription(&self, _: &[u8]) -> Result<Arc<Principal>> { unreachable!() }
+    fn database_name(&self) -> &str { self.database.unwrap_or_default() }
+    fn cancellation(&self) -> &CancellationToken { &self.cancellation }
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { &rtdb_testkit::TestHostClock }
+    fn attachment(&mut self) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
+    fn attachment_named(&mut self, _: &str) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
+    fn check_attachment(&self, _: &Arc<Attachment>) -> std::result::Result<(), Status> { unreachable!() }
+    fn response_metadata(&self) -> std::result::Result<MetadataMap, Status> { Ok(MetadataMap::new()) }
+    fn error(&self, error: Status) -> Status { error }
+    fn delivery_headers(&self, _: &DeliveryGrant, _: bool) -> std::result::Result<(MetadataMap, Option<DeliveryCutoff>), Status> { unreachable!() }
+    fn handoff(&self, _: DeliveryGrant, _: Option<DeliveryCutoff>) -> std::result::Result<(), Status> { unreachable!() }
+}
+
+struct FlightDataCodec;
+
+impl Encoder for FlightDataCodec {
+    type Item = FlightData;
+    type Error = Status;
+
+    fn encode(&mut self, frame: FlightData, buffer: &mut EncodeBuf<'_>) -> std::result::Result<(), Status> {
+        frame.encode(buffer).map_err(|error| Status::internal(error.to_string()))
+    }
+}
+
+impl Decoder for FlightDataCodec {
+    type Item = FlightData;
+    type Error = Status;
+
+    fn decode(&mut self, buffer: &mut DecodeBuf<'_>) -> std::result::Result<Option<FlightData>, Status> {
+        FlightData::decode(buffer).map(Some).map_err(|error| Status::internal(error.to_string()))
+    }
+}
+
+fn footprint_exchange_request(command: &'static str, request: Vec<u8>) -> Request<Streaming<FlightData>> {
+    let schema = crate::protocol::Rows::schema();
+    let mut frames = arrow_flight::utils::batches_to_flight_data(&schema, vec![arrow_array::RecordBatch::new_empty(schema.clone())]).unwrap();
+    frames[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command));
+    frames[1].app_metadata = request.into();
+    let body = EncodeBody::new_client(FlightDataCodec, stream::iter(frames.into_iter().map(Ok)), None, None);
+    Request::new(Streaming::new_request(FlightDataCodec, body, None, None))
+}
+
 #[tokio::test]
-async fn footprint_grant_is_certificate_bound_and_confined_to_its_database() {
+async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
@@ -431,11 +492,55 @@ async fn footprint_grant_is_certificate_bound_and_confined_to_its_database() {
     let principal = auth.authenticate_capability_chain(&raw, Some([7; 32]), now).unwrap();
     assert_eq!(principal.workload_grant().unwrap().kind(), GrantKind::Footprint);
     assert!(principal.authorize_database("orders", DatabaseAccess::Read).is_err());
-    let route = HeadsRoute(fixture.heads.clone());
-    let backend = route.bind(principal, None);
-    let answer = backend.retained_footprint(vec![query(allowed), query(denied)]).await.unwrap();
+    let route = Arc::new(HeadsRoute(fixture.heads.clone()));
+    let server = crate::AdapterServer::<Attachment> {
+        heads: Some(route.clone()), read: Some(Arc::new(crate::NodeRead)), ..Default::default()
+    };
+    let call = |database| Box::new(FootprintCall {
+        principal: principal.clone(), database, cancellation: CancellationToken::new(), memory: MemoryBudget::new(1 << 20),
+    });
+    let table = proto::Table { schema: "public".into(), name: "orders".into() };
+    let heads = proto::HeadsRequest { databases: vec![query(allowed)] };
+    let watch = proto::PoolWatchRequest {
+        pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }], ..Default::default()
+    };
+    let changes = proto::SealedChangesRequest {
+        database_id: query(allowed).database_id, table: Some(table.clone()), limit_groups: 10, ..Default::default()
+    };
+    let read = proto::ReadRequest {
+        database_id: Some(query(allowed).database_id),
+        ranges: vec![proto::ReadRange { range: Some(proto::KeyRange { table: Some(table), ..Default::default() }), ..Default::default() }],
+        ..Default::default()
+    };
+    for (command, body, database) in [
+        ("rtdb.adapter.v1.heads", heads.encode_to_vec(), None),
+        ("rtdb.adapter.v1.pool_watch", watch.encode_to_vec(), None),
+        ("rtdb.adapter.v1.sealed_changes", changes.encode_to_vec(), None),
+        ("rtdb.adapter.v1.read", read.encode_to_vec(), Some("orders")),
+    ] {
+        let verb = if database.is_some() { rtdb_auth::Verb::Adapter } else { rtdb_auth::Verb::PoolAdapter };
+        assert!(principal.permits(verb, database).is_ok(), "{command}");
+        let mut request = footprint_exchange_request(command, body);
+        if database.is_some() {
+            request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "1".parse().unwrap());
+        }
+        let error = server.exchange(call(database), request).await.err().expect(command);
+        assert_eq!(error.code(), tonic::Code::PermissionDenied, "{command}");
+    }
+    let request = proto::RetainedFootprintRequest { databases: vec![query(allowed), query(denied)] };
+    let mut output = server.exchange(call(None), footprint_exchange_request("rtdb.adapter.v1.retained_footprint", request.encode_to_vec()))
+        .await.unwrap().into_inner();
+    output.next().await.unwrap().unwrap();
+    let reply = proto::RetainedFootprintReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
+    let Some(proto::retained_footprint_reply::Outcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
+    let answer = read.databases;
+    assert_eq!(answer.len(), 2);
+    assert_eq!(answer[0].database_id, query(allowed).database_id);
+    assert_eq!(answer[1].database_id, query(denied).database_id);
     assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(output.next().await.is_none());
+    let backend = route.bind(principal, None);
     assert!(backend.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.is_err());
     assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Empty {}))));
 }

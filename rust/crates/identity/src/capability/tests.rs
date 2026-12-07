@@ -69,6 +69,23 @@ fn footprint_delegates_only_footprint_within_its_coverage() {
 }
 
 #[test]
+fn footprint_interval_refuses_the_feed_it_covers() {
+    let root = root(single(&key(1)), interval());
+    let scope = Scope::Footprint { scope: Box::new(interval()) };
+    let chain = delegated(scope.clone(), scope, 100, 80, CERT);
+    let ranges = [FeedInterval { start: vec![10], end: Some(vec![20]) }];
+    let now = Timestamp(20);
+    let feed = Target::Feed(&ranges);
+
+    assert!(interval().admits(feed));
+    assert_eq!(chain.admit(&root, feed, CERT, now), None);
+    assert_eq!(chain.admit(&root, Target::Database(DB, &[10]), CERT, now), None);
+    assert_eq!(chain.admit(&root, Target::GrantRoots, CERT, now), None);
+    assert_eq!(chain.admit(&root, Target::Footprint(DB, &[10]), CERT, now), Some(Timestamp(80)));
+    assert_eq!(chain.admit(&root, Target::Footprint(DB, &[20]), CERT, now), None);
+}
+
+#[test]
 fn a_database_delegated_from_an_interval_can_discover_pool_roots() {
     let root = root(single(&key(1)), interval());
     let mut chain = delegated(interval(), Scope::DatabaseId { database_id: DB }, 100, 80, CERT);
