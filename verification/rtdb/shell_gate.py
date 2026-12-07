@@ -2852,7 +2852,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_roll_cannot_install_without_calling_reseal(self):
-        reseal = "match crate::scoped_head::ROLLING_FROM.scope(from, writer.reseal(checkpoint)).await {"
+        reseal = "match writer.reseal(checkpoint).await {"
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
             reseal, ("match Ok(writer) {",),

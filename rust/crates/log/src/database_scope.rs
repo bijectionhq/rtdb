@@ -11,7 +11,7 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{BirthOrigin, HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters}};
 use crate::log_address;
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
@@ -78,6 +78,7 @@ impl PoolLog {
             limits: self.limits,
             db: log_address::db_ref(&self.scope, db),
             scoped_heads: self.scoped_heads.clone(),
+            restore: None,
         }
     }
 }
@@ -96,6 +97,7 @@ pub struct DatabaseLog {
     pub limits: CellLimits,
     pub db: DbRef,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
+    restore: Option<RestoreTurn>,
 }
 
 impl DatabaseLog {
@@ -135,8 +137,22 @@ impl DatabaseLog {
         Scope { cell: self.db.cell.clone(), pool: self.db.pool.clone() }
     }
 
+    /// Returns a handle on the same database authorised to read and seal under `turn`'s private restore.
+    pub fn for_restore(&self, turn: RestoreTurn) -> Self {
+        Self { restore: Some(turn), ..self.clone() }
+    }
+
+    /// Scopes this handle's private restore turn on its `ScopedHeadRegisters` for one Logkeeper call.
+    pub fn scope_restore_register(&self) -> Option<ScopedHeadGuard> {
+        self.restore.as_ref().zip(self.scoped_heads.as_ref())
+            .map(|(turn, registers)| registers.scope_restore(turn.clone()))
+    }
+
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
+        if self.restore.is_some() && let Some(registers) = &self.scoped_heads {
+            return Ok(registers.read(&self.db, self.restore.as_ref()).await?.head);
+        }
         self.head_reads.head(&self.db).await?.ok_or(Refusal::NotFound)
     }
 
@@ -146,7 +162,7 @@ impl DatabaseLog {
     }
 
     pub async fn observe_head(&self) -> ReadResult<HeadObservation> {
-        if let Some(registers) = &self.scoped_heads { return registers.read(&self.db).await; }
+        if let Some(registers) = &self.scoped_heads { return registers.read(&self.db, self.restore.as_ref()).await; }
         let head = self.head().await?;
         let version = head.version;
         Ok(HeadObservation::from_parts(head, version.0, version, RecordedCut::default()))
@@ -154,25 +170,25 @@ impl DatabaseLog {
 
     pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
         if !matches!(next, Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
-        self.seal_with_cut(version, next, Some(cut)).await.map(Sealed::into_head)
+        self.seal_with_cut(version, next, Some(cut), None).await.map(Sealed::into_head)
     }
 
-    pub async fn scope_restored_row_deadlines<T, F: std::future::Future<Output = T>>(
-        &self, row_deadlines: Option<RowDeadlineRoots>, future: F,
-    ) -> T {
-        match row_deadlines {
-            Some(roots) => RESTORE_ROW_DEADLINES.scope((self.db.clone(), roots), future).await,
-            None => future.await,
-        }
+    pub async fn seal_parked_with_row_deadlines(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>,
+    ) -> WriteResult<Versioned<Head>> {
+        if !matches!(next, Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        self.seal_with_cut(version, next, Some(cut), row_deadlines).await.map(Sealed::into_head)
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
-        self.seal_with_cut(version, next, None).await
+        self.seal_with_cut(version, next, None, None).await
     }
 
     /// Retry a seal across floor raises. Each attempt uses the current
     /// register version so the seal's CAS carries the latest annex forward.
-    async fn seal_with_cut(&self, version: HeadVersion, next: Next, cut: Option<RecordedCut>) -> WriteResult<Sealed> {
+    async fn seal_with_cut(
+        &self, version: HeadVersion, next: Next, cut: Option<RecordedCut>, row_deadlines: Option<RowDeadlineRoots>,
+    ) -> WriteResult<Sealed> {
         let mut observed = self.observe_head().await?;
         if version < observed.last_seal || version > observed.head.version {
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
@@ -180,11 +196,19 @@ impl DatabaseLog {
         const MAX_ANNEX_RETRY: usize = 16;
         for _ in 0..MAX_ANNEX_RETRY {
             let expected = observed.head.version;
-            let seal = self.heads.seal(&self.db, expected, next.clone());
-            let result = match (&next, cut) {
-                (Next::Park { through, .. }, Some(cut)) => PARK_CUT.scope((self.db.clone(), expected, *through, cut), seal).await,
-                _ => seal.await,
+            let _restore = self.scope_restore_register();
+            let _row_deadlines = row_deadlines.zip(self.scoped_heads.as_ref())
+                .map(|(roots, registers)| registers.scope_restore_row_deadlines(self.db.clone(), roots));
+            let _park_cut = match (&next, cut, &self.scoped_heads) {
+                (Next::Park { through, .. }, Some(cut), Some(registers)) => {
+                    Some(registers.scope_park_cut(self.db.clone(), expected, *through, cut))
+                }
+                _ => None,
             };
+            let result = self.heads.seal(&self.db, expected, next.clone()).await;
+            drop(_park_cut);
+            drop(_row_deadlines);
+            drop(_restore);
             match result {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) if current.differs_only_by_annex(&observed.head) => {
                     let moved = self.observe_head().await?;
@@ -246,14 +270,15 @@ impl DatabaseLog {
         let through = image.cut.through;
         let feed_key = source.feed_key()?.unwrap_or_else(|| FeedKey::for_database(self.db.db));
         let birth = self.heads.birth(&self.db, Birth { image, feed_key, after });
-        if self.scoped_heads.is_none() {
+        let Some(registers) = &self.scoped_heads else {
             let floor = RestorableFloor::from_head(&source.head)?;
             let head = birth.await?;
             return self.raise_restorable_floor(HeadObservation::from_parts(head, 0, after, cut), floor).await;
-        }
+        };
         let version = HeadVersion(after.0.checked_add(1).ok_or(Refusal::Corrupted)?);
         let adoption = source.for_adoption(&self.db, through, version, cut, origin)?;
-        let mut head = ADOPT.scope(adoption, birth).await?;
+        let _adoption = registers.scope_adoption(adoption);
+        let mut head = birth.await?;
         head.annex = source.head.annex.clone();
         Ok(head)
     }
@@ -301,7 +326,7 @@ impl DatabaseLog {
 
     pub async fn seal_holding_from(&self, observed: &HeadObservation, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
         let Some(segment) = self.segment_holding_from(&observed.head.value, at).await? else { return Ok(None) };
-        match observed.read_seal(self.segments.as_ref(), &segment, at).await {
+        match observed.read_seal(self.segments.as_ref(), self.scoped_heads.as_deref(), &segment, at).await {
             Ok(seal) => Ok(Some((segment.genesis, seal))),
             Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Unreachable) => Ok(None),
             Err(error) => Err(error),

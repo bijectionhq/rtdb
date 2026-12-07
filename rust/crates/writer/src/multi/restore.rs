@@ -25,7 +25,7 @@ use rtdb_store::directory::registers::terminal::TerminalCut;
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
-use rtdb_log::scoped_head::{HeadObservation, RecordedCut, restoring};
+use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreTurn};
 use super::cut_evidence::archive_range;
 use rtdb_tx::log_entry::RecordLog;
 
@@ -208,7 +208,10 @@ impl Forks<'_> {
     pub async fn restore_cold_cut(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        restoring(&log.db, scope.retry_digest, scope.predecessor_epoch, false, Box::pin(self.restore_private(log, to, expected, scope))).await
+        let log = log.for_restore(RestoreTurn {
+            db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
+        });
+        Box::pin(self.restore_private(&log, to, expected, scope)).await
     }
 
     async fn restore_private(
@@ -374,8 +377,10 @@ impl Forks<'_> {
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
             let roots = self.database.options.domain_storage.parent_roots();
+            let _restore = log.scope_restore_register();
             logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
                 .await.map_err(log_anomaly)?;
+            drop(_restore);
             self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through, checkpoint).await?;
             log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
         }
@@ -383,7 +388,10 @@ impl Forks<'_> {
             Some((segment, chain, _)) => (working, segment, chain),
             None => Self::commit_restore_frame(log, working, at, frame).await?,
         };
-        let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
+        let seal = {
+            let _restore = log.scope_restore_register();
+            log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?
+        };
         if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain
             || !seal.verifies_batch(&segment.genesis.header())
         {
@@ -437,13 +445,11 @@ impl Forks<'_> {
         let restored_deadlines = self.stage_restored_row_deadlines(
             log, &base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
-        let sealed = log.scope_restored_row_deadlines(restored_deadlines, async {
-            let time = self.database.fork_history().restore_cap_time(at.0).await?;
-            let cut = RecordedCut::parked(time.map(|time| time.0), recorded.marker.frame_digest);
-            let sealed = log.seal_parked(hot.version, root.park(keeper_chain)?, cut).await.map_err(write_anomaly)?;
-            self.expose_restore(log, &sealed, &recorded).await?;
-            Ok::<_, Anomaly>(sealed)
-        }).await?;
+        let time = self.database.fork_history().restore_cap_time(at.0).await?;
+        let cut = RecordedCut::parked(time.map(|time| time.0), recorded.marker.frame_digest);
+        let sealed = log.seal_parked_with_row_deadlines(hot.version, root.park(keeper_chain)?, cut, restored_deadlines)
+            .await.map_err(write_anomaly)?;
+        self.expose_restore(log, &sealed, &recorded).await?;
         let sealed = if log.scoped_heads.is_none()
             && let Some(roots) = restored_deadlines
         {

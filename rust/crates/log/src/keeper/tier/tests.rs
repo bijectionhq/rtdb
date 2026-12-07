@@ -132,7 +132,7 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
 #[test]
 fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     deterministic(async {
-    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, restorable_floor::RestorableFloor, scoped_head::ROLLING_FROM};
+    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
@@ -150,8 +150,11 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     assert_eq!(RestorableFloor::from_head(&with_roots), Ok(floor));
 
     let from = hot.value.segment().unwrap().id;
+    let writer = hot.value.segment().unwrap().genesis.writer;
     let before_roll = log.observe_head().await.unwrap();
-    let rolled = ROLLING_FROM.scope(from, log.seal(hot.version, Next::Hot { checkpoint: None })).await.unwrap().into_head();
+    let _roll = log.scoped_heads.as_ref().unwrap().scope_roll(from, writer);
+    let rolled = log.seal(hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    drop(_roll);
     assert_eq!(rolled.annex, before_roll.head.annex);
     assert!(rolled.version > before_roll.head.version);
     let higher = RestorableFloor { position: 2, time_micros: Some(9) };

@@ -1,4 +1,4 @@
-use rtdb_log::scoped_head::restoring;
+use rtdb_log::scoped_head::RestoreTurn;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_writer::RecordedRestore;
 use sha2::{Digest, Sha256};
@@ -121,7 +121,10 @@ impl CellLifecycle {
                         let outcome = self.wake_locked(db, false).await?;
                         if !matches!(outcome, Outcome::Writing { .. }) { return Ok((outcome, kept, None)); }
                     }
-                    restoring(&log.db, retry, scope.writer_epoch, true, self.park_locked(db)).await?.version
+                    let _restoring = log.scoped_heads.as_ref().map(|registers| {
+                        registers.scope_restore(RestoreTurn { db: log.db.clone(), retry, predecessor_epoch: scope.writer_epoch, parking: true })
+                    });
+                    self.park_locked(db).await?.version
                 }
                 Place::Parked { version, .. } => version,
                 _ => unreachable!("The head is local and live"),

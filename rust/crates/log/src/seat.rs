@@ -49,6 +49,7 @@ pub struct Seat {
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
     archive_limit: Option<u64>,
+    scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
 }
 
@@ -152,8 +153,14 @@ impl Seat {
             stand: Mutex::new(Arc::new(Stand::seated(segment, tail, runtime_now()))),
             lifetime: D_SEG,
             archive_limit: None,
+            scoped_heads: None,
             runtime_now: Box::new(runtime_now),
         }
+    }
+
+    pub fn with_scoped_heads(mut self, scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>) -> Self {
+        self.scoped_heads = scoped_heads;
+        self
     }
 
     /// A writer whose client rolls segments after `lifetime` rather than `D_SEG`.
@@ -331,7 +338,8 @@ impl Seat {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
-        match crate::scoped_head::ROLLING_FROM.scope(from, writer.reseal(checkpoint)).await {
+        let _roll = self.scoped_heads.as_ref().map(|registers| registers.scope_roll(from, stand.segment.genesis.writer));
+        match writer.reseal(checkpoint).await {
             Ok(fresh) => {
                 let segment = fresh.segment().clone();
                 let end = Lsn(segment.genesis.base.0.saturating_sub(1));

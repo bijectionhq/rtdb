@@ -363,8 +363,10 @@ impl SeatLifecycle<'_> {
             self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }
         let monotonic = self.database.monotonic();
+        let scoped_heads = log.scoped_heads.clone();
         self.database.db_log = self.database.db_log.seated(SeatedLog {
             log, writer: Arc::new(Seat::new(writer, tail, move || monotonic.now().into_std())
+                .with_scoped_heads(scoped_heads)
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
