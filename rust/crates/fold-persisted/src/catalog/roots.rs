@@ -118,6 +118,9 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<rtdb_history::lineage::Birth>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkCatalog>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkFilterOpening>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::ForkPinned>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::ForkReleased>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::ForkMaterialized>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
     inventory

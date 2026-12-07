@@ -29,9 +29,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
-        Record::Fork { child: Uuid::from_u128(7), at: Lsn(u64::MAX), root: [7; 32] },
-        Record::ForkMaterialized { at: Version(4) },
-        Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
         Record::CensusRegister {
             previous: 1, declaration: crate::census::CensusRegister::with_counters(2, vec![
@@ -418,9 +415,6 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::HistoryPin { name: "n".into(), time: 1, expires: 2, after: None, original_at: None }, Global),
         (Record::HistoryPinReleased { name: "n".into() }, Global),
         (Record::HistoryWindow { micros: 1 }, Global),
-        (Record::Fork { child: Uuid::from_u128(2), at: Lsn(1), root: [0; 32] }, Global),
-        (Record::ForkReleased { child: Uuid::from_u128(2) }, Global),
-        (Record::ForkMaterialized { at: Version(1) }, Global),
         (Record::Restored {
             cap: 1, position: Version(1), at: Lsn(2), root: [0; 32], kept: None, scope_change: None,
             previous_marker: None,

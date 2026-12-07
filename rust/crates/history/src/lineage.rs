@@ -13,7 +13,14 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Entry, proto, schemas::{BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME, FORK_FILTER_OPENING_ID, FORK_FILTER_OPENING_NAME}};
+use crate::{
+    Entry, proto,
+    schemas::{
+        BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME, FORK_FILTER_OPENING_ID,
+        FORK_FILTER_OPENING_NAME, FORK_MATERIALIZED_ID, FORK_MATERIALIZED_NAME, FORK_PINNED_ID,
+        FORK_PINNED_NAME, FORK_RELEASED_ID, FORK_RELEASED_NAME,
+    },
+};
 
 /// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
 /// to, and the position `at` of its record.
@@ -133,6 +140,104 @@ impl TryFrom<proto::ForkCatalog> for ForkCatalog {
         let root = catalog.root.and_then(|root| root.try_into().ok())
             .ok_or_else(|| invalid("A fork catalog requires a 32-byte root digest"))?;
         Ok(Self { through: Lsn(through), root, cap_time: catalog.cap_time })
+    }
+}
+
+/// A sharing fork pin in the parent database: `child` starts from the catalog root published at `at`, whose top page
+/// digest is `root`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkPinned {
+    pub child: DatabaseId,
+    pub at: Lsn,
+    pub root: [u8; 32],
+}
+
+impl Schema for ForkPinned {
+    const NAME: &'static str = FORK_PINNED_NAME;
+    const ID: SchemaId = FORK_PINNED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::ForkPinned {
+            child: Some(self.child.0.to_vec()),
+            at: Some(self.at.0),
+            root: Some(self.root.to_vec()),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::ForkPinned::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::ForkPinned> for ForkPinned {
+    type Error = Anomaly;
+
+    fn try_from(pin: proto::ForkPinned) -> Result<Self> {
+        let child = pin.child.and_then(|bytes| bytes.try_into().ok())
+            .map(DatabaseId)
+            .ok_or_else(|| invalid("A fork pin requires a 16-byte child database id"))?;
+        let at = pin.at.ok_or_else(|| invalid("A fork pin requires the pinned root's log position"))?;
+        let root = pin.root.and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| invalid("A fork pin requires a 32-byte root digest"))?;
+        Ok(Self { child, at: Lsn(at), root })
+    }
+}
+
+/// Releases the fork pin held for `child` once the child has its own registered root or has been disposed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkReleased {
+    pub child: DatabaseId,
+}
+
+impl Schema for ForkReleased {
+    const NAME: &'static str = FORK_RELEASED_NAME;
+    const ID: SchemaId = FORK_RELEASED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::ForkReleased { child: Some(self.child.0.to_vec()) }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::ForkReleased::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::ForkReleased> for ForkReleased {
+    type Error = Anomaly;
+
+    fn try_from(released: proto::ForkReleased) -> Result<Self> {
+        let child = released.child.and_then(|bytes| bytes.try_into().ok())
+            .map(DatabaseId)
+            .ok_or_else(|| invalid("A fork release requires a 16-byte child database id"))?;
+        Ok(Self { child })
+    }
+}
+
+/// Drops inherited fork caps at or below `at` once the child has rewritten every capped file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkMaterialized {
+    pub at: Version,
+}
+
+impl Schema for ForkMaterialized {
+    const NAME: &'static str = FORK_MATERIALIZED_NAME;
+    const ID: SchemaId = FORK_MATERIALIZED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::ForkMaterialized { at: Some(self.at.0) }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::ForkMaterialized::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::ForkMaterialized> for ForkMaterialized {
+    type Error = Anomaly;
+
+    fn try_from(materialized: proto::ForkMaterialized) -> Result<Self> {
+        let at = materialized.at.ok_or_else(|| invalid("A fork materialization requires its cut version"))?;
+        Ok(Self { at: Version(at) })
     }
 }
 
@@ -461,5 +566,22 @@ mod tests {
         for record in [self_successor, missing_start] {
             assert_eq!(Birth::try_decode(&record.encode_to_vec()).unwrap_err().code, "rtdb.history/invalid-birth");
         }
+    }
+
+    #[test]
+    fn lineage_section_codecs_round_trip_and_refuse_absent_fields() {
+        let pin = ForkPinned { child: DatabaseId([7; 16]), at: Lsn(42), root: [9; 32] };
+        assert_eq!(ForkPinned::try_decode(&pin.encode().unwrap()).unwrap(), pin);
+        assert!(ForkPinned::try_decode(&proto::ForkPinned { child: None, at: Some(1), root: Some(vec![0; 32]) }.encode_to_vec()).is_err());
+        assert!(ForkPinned::try_decode(&proto::ForkPinned { child: Some(vec![0; 16]), at: None, root: Some(vec![0; 32]) }.encode_to_vec()).is_err());
+        assert!(ForkPinned::try_decode(&proto::ForkPinned { child: Some(vec![0; 16]), at: Some(1), root: Some(vec![0; 31]) }.encode_to_vec()).is_err());
+
+        let released = ForkReleased { child: DatabaseId([8; 16]) };
+        assert_eq!(ForkReleased::try_decode(&released.encode().unwrap()).unwrap(), released);
+        assert!(ForkReleased::try_decode(&proto::ForkReleased { child: None }.encode_to_vec()).is_err());
+
+        let materialized = ForkMaterialized { at: Version(11) };
+        assert_eq!(ForkMaterialized::try_decode(&materialized.encode().unwrap()).unwrap(), materialized);
+        assert!(ForkMaterialized::try_decode(&proto::ForkMaterialized { at: None }.encode_to_vec()).is_err());
     }
 }

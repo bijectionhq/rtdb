@@ -242,7 +242,10 @@ impl Forks<'_> {
             {
                 return Ok(true);
             }
-            self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at: rtdb_value::coord::Version(at) }).await?;
+            let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
+                at: rtdb_value::coord::Version(at),
+            })?.into_untyped();
+            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(false)
         }).await
     }
@@ -264,7 +267,10 @@ impl Forks<'_> {
             };
             let pin = PinnedRoot { at: through, root };
             self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0, pin })?;
-            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.uuid(), at: rtdb_value::coord::Lsn(through), root }).await?;
+            let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
+                child, at: rtdb_value::coord::Lsn(through), root,
+            })?.into_untyped();
+            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await
@@ -280,7 +286,10 @@ impl Forks<'_> {
             let store = self.database.store.as_ref();
             let records = rtdb_unit_store::collection::CollectionRecords::new(store);
             if records.is_disposed(child).await? || records.has_registered_root(child).await? {
-                self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
+                let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
+                    child: child.into(),
+                })?.into_untyped();
+                self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
                 released.push(child);
             }
         }

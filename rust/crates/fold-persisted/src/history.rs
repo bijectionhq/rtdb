@@ -6,6 +6,7 @@ use rtdb_format::schema::Schema;
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
+    lineage::{ForkMaterialized, ForkPinned, ForkReleased, fork_pins::{ForkPins, PinnedRoot}},
 };
 use rtdb_value::{
     coord::{Cut, TimedCut},
@@ -19,6 +20,8 @@ use parking_lot::RwLock;
 pub struct IndexHead {
     cut: TimedCut,
     admitted: AdmittedSchemas,
+    fork_pins: ForkPins,
+    materialized_through: Option<rtdb_value::coord::Version>,
 }
 
 #[derive(Clone, Debug)]
@@ -29,28 +32,52 @@ pub struct Head<R: RegisterSet<IndexHead>> {
 
 enum IndexFamily {
     SchemaAdmitted(SchemaAdmitted),
+    ForkPinned(ForkPinned),
+    ForkReleased(ForkReleased),
+    ForkMaterialized(ForkMaterialized),
 }
 
 impl IndexFamily {
     fn decode(section: &Section) -> Result<Option<Self>> {
         match section.family() {
             SchemaAdmitted::NAME => Ok(Some(Self::SchemaAdmitted(section.decode()?))),
+            ForkPinned::NAME => Ok(Some(Self::ForkPinned(section.decode()?))),
+            ForkReleased::NAME => Ok(Some(Self::ForkReleased(section.decode()?))),
+            ForkMaterialized::NAME => Ok(Some(Self::ForkMaterialized(section.decode()?))),
             _ => Ok(None),
         }
     }
 }
 
 impl IndexHead {
-    const FAMILIES: &[&str] = <AdmittedSchemas as Register<SchemaInventory>>::FAMILIES;
+    const FAMILIES: &[&str] = &[
+        SchemaAdmitted::NAME,
+        ForkPinned::NAME,
+        ForkReleased::NAME,
+        ForkMaterialized::NAME,
+    ];
     const SNAPSHOTS: &[&str] = &[<AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT];
 
     pub fn cut(&self) -> TimedCut { self.cut }
 
     pub fn admitted(&self) -> &AdmittedSchemas { &self.admitted }
 
+    pub fn fork_pins(&self) -> &ForkPins { &self.fork_pins }
+
+    pub fn materialized_through(&self) -> Option<rtdb_value::coord::Version> { self.materialized_through }
+
     fn fold(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
         match record {
             IndexFamily::SchemaAdmitted(record) => self.admitted = self.admitted.apply(record, inventory)?,
+            IndexFamily::ForkPinned(record) => {
+                self.fork_pins.pin_fork(record.child.0, PinnedRoot { at: record.at.0, root: record.root })?;
+            }
+            IndexFamily::ForkReleased(record) => {
+                self.fork_pins.release_fork(&record.child.0);
+            }
+            IndexFamily::ForkMaterialized(record) => {
+                self.materialized_through = Some(self.materialized_through.map_or(record.at, |prev| prev.max(record.at)));
+            }
         }
         Ok(())
     }
@@ -60,14 +87,24 @@ impl IndexHead {
     fn restore(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
-        Ok(Self { cut, admitted: AdmittedSchemas::restore(snapshot, inventory)? })
+        Ok(Self {
+            cut,
+            admitted: AdmittedSchemas::restore(snapshot, inventory)?,
+            fork_pins: ForkPins::default(),
+            materialized_through: None,
+        })
     }
 }
 
 impl<R: RegisterSet<IndexHead>> Head<R> {
     pub fn new(cut: TimedCut, rest: R) -> Result<Self> {
         Self::validate_claims()?;
-        let index = Arc::new(IndexHead { cut, admitted: AdmittedSchemas::default() });
+        let index = Arc::new(IndexHead {
+            cut,
+            admitted: AdmittedSchemas::default(),
+            fork_pins: ForkPins::default(),
+            materialized_through: None,
+        });
         Ok(Self { index, rest })
     }
 
@@ -300,5 +337,25 @@ mod tests {
         let (reached, index) = waiting.await.unwrap();
         assert_eq!(reached, TimedCut { basis: cut, system_time: Timestamp(10) });
         assert_eq!(index.cut(), reached);
+    }
+
+    #[test]
+    fn index_head_folds_lineage_pin_release_and_materialized_sections() {
+        let head = initial(());
+        let inventory = crate::catalog::roots::host_inventory();
+        let child = rtdb_value::coord::DatabaseId([2; 16]);
+        let pinned = Entry::new(vec![
+            Framed::encode(&ForkPinned { child, at: rtdb_value::coord::Lsn(5), root: [3; 32] }).unwrap().into_untyped(),
+        ]).unwrap();
+        let after_pin = head.fold(Cut::new([1; 16], 1), None, &pinned, &inventory).unwrap();
+        assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: 5, root: [3; 32] }));
+
+        let released = Entry::new(vec![
+            Framed::encode(&ForkReleased { child }).unwrap().into_untyped(),
+            Framed::encode(&ForkMaterialized { at: rtdb_value::coord::Version(5) }).unwrap().into_untyped(),
+        ]).unwrap();
+        let after_release = after_pin.fold(Cut::new([1; 16], 2), None, &released, &inventory).unwrap();
+        assert_eq!(after_release.index().fork_pins().fork_pin(&child.0), None);
+        assert_eq!(after_release.index().materialized_through(), Some(rtdb_value::coord::Version(5)));
     }
 }

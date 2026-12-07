@@ -31,16 +31,10 @@ enum Kind {
     RootPublish(proto::CheckpointPublish),
     #[prost(message, tag = "23")]
     Removed(proto::Removed),
-    #[prost(message, tag = "24")]
-    Fork(Fork),
     #[prost(message, tag = "28")]
     HistoryWindow(HistoryWindow),
-    #[prost(message, tag = "29")]
-    ForkReleased(ForkReleased),
     #[prost(message, tag = "31")]
     FlushCut(FlushCut),
-    #[prost(message, tag = "32")]
-    ForkMaterialized(ForkMaterialized),
     #[prost(message, tag = "33")]
     HistoryPin(HistoryPin),
     #[prost(message, tag = "34")]
@@ -306,12 +300,6 @@ struct HistoryPinReleased {
 }
 
 #[derive(Message)]
-struct ForkMaterialized {
-    #[prost(uint64, tag = "1")]
-    at: u64,
-}
-
-#[derive(Message)]
 struct FlushCut {
     #[prost(uint64, tag = "1")]
     tx_lsn: u64,
@@ -324,22 +312,6 @@ struct FlushCut {
 struct HistoryWindow {
     #[prost(uint64, tag = "1")]
     micros: u64,
-}
-
-#[derive(Message)]
-struct ForkReleased {
-    #[prost(bytes, tag = "1")]
-    child: Vec<u8>,
-}
-
-#[derive(Message)]
-struct Fork {
-    #[prost(bytes, tag = "1")]
-    database_id: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    at: u64,
-    #[prost(bytes, tag = "3")]
-    root: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -386,9 +358,6 @@ impl Record {
             Unpin { id } => Kind::Unpin(self::Unpin {
                 id: id.as_bytes().to_vec(),
             }),
-            Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: at.0, root: root.to_vec() }),
-            ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
-            ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: at.0 }),
             HistoryPin { name, time, expires, after, original_at } => Kind::HistoryPin(self::HistoryPin {
                 name: name.clone(), time: *time, expires: *expires, after: after.map(|after| after.0),
                 original_at: original_at.map(|at| at.0),
@@ -471,12 +440,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Unpin(unpin) => Self::Unpin {
                     id: uuid(&unpin.id)?,
                 },
-                Kind::Fork(fork) => Self::Fork {
-                    child: uuid(&fork.database_id)?, at: Lsn(fork.at),
-                    root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
-                },
-                Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
-                Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: Version(materialized.at) },
                 Kind::HistoryPin(pin) => Self::HistoryPin {
                     name: pin.name, time: pin.time, expires: pin.expires, after: pin.after.map(Version),
                     original_at: pin.original_at.map(Version),

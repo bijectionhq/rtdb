@@ -58,23 +58,6 @@ pub enum Record {
     Unpin {
         id: Uuid,
     },
-    /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
-    /// page digest is `root`. `at` is the log position the root covers, its object name (engine audit A10).
-    Fork {
-        child: Uuid,
-        at: Lsn,
-        root: [u8; 32],
-    },
-    /// Drops the pin a `Fork` holds for `child`: the child has a registered root of its own, or has been disposed.
-    ForkReleased {
-        child: Uuid,
-    },
-    /// No current file is a fork ancestor's under a cap at or below `at` any more: the child has rewritten every file
-    /// its caps named, so its reads skip nothing more. `at` is a cap, a cut, so a version (engine audit A11), unlike a
-    /// pinned root's `at`, the log position its `RootPublish` covers.
-    ForkMaterialized {
-        at: Version,
-    },
     /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
     /// `after` is the feed cursor a feed hold was taken from, which identifies a repeat of it.
     /// `original_at` is the first record's version on renewal, including when this append witnesses the previous expiry.
@@ -177,8 +160,7 @@ impl Record {
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
-            | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
-            | Self::ForkMaterialized { .. } | Self::Restored { .. }
+            | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Restored { .. }
             | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }

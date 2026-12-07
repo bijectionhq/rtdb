@@ -247,6 +247,7 @@ pub struct AppliedLogHead<'a> {
     pub at: Lsn,
     pub epoch: WriterEpoch,
     pub record: Option<&'a Record>,
+    pub sections: Option<&'a HistoryEntry>,
     pub digest: Option<[u8; 32]>,
 }
 
@@ -255,10 +256,11 @@ impl AppliedLogHead<'_> {
         if let Some(tail) = self.digest {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }
-        // A state that applied its head without the log bytes compares the record decoded.
+        // A state that applied its head without the log bytes compares the record and sections decoded.
         let entry = db_log.decode(lsn, bytes)?;
         Ok(entry.epoch == self.epoch
-            && self.record == Some(&entry.record))
+            && self.record == Some(&entry.record)
+            && self.sections.is_none_or(|sections| sections == &entry.sections))
     }
 }
 
@@ -281,7 +283,6 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } => false,
-        Record::Fork { .. } | Record::ForkReleased { .. } | Record::ForkMaterialized { .. } => false,
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
@@ -373,8 +374,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
         Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::Fork { .. } | Record::ForkReleased { .. }
-        | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
+        | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,

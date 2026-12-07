@@ -222,6 +222,7 @@ pub struct Committed {
     pub forked: Option<(Uuid, ForkPin)>,
     expected_fork_filter_digest: Option<[u8; 32]>,
     pub records: Vec<Record>,
+    pub entry_sections: Vec<rtdb_history::Entry>,
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
     retained_bytes_complete: bool,
@@ -337,6 +338,7 @@ impl Committed {
             forked: None,
             expected_fork_filter_digest: None,
             records: Vec::new(),
+            entry_sections: Vec::new(),
             record_charges: VecDeque::new(),
             retained_bytes: 0,
             retained_bytes_complete: true,
@@ -645,6 +647,7 @@ impl Committed {
     fn trim_to(&mut self, floor: Lsn) {
         let removed = usize::try_from(floor.0.saturating_sub(self.floor.0)).unwrap_or(usize::MAX).min(self.records.len());
         self.records.drain(..removed);
+        self.entry_sections.drain(..removed);
         self.record_charges.drain(..removed);
         self.retained_bytes = self.record_charges.iter().sum();
         self.retained_bytes_complete = true;
@@ -709,7 +712,13 @@ impl Committed {
     }
 
     fn applied_log_head(&self) -> AppliedLogHead<'_> {
-        AppliedLogHead { at: self.head, epoch: self.epoch, record: self.records.last(), digest: self.tail }
+        AppliedLogHead {
+            at: self.head,
+            epoch: self.epoch,
+            record: self.records.last(),
+            sections: self.entry_sections.last(),
+            digest: self.tail,
+        }
     }
 
     /// Whether a transaction or control record at `version` is already folded into the opened root.
@@ -900,11 +909,12 @@ impl Committed {
     }
 
     /// Moves the applied position past the record at `lsn`.
-    fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, charge: u64) {
+    fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, sections: rtdb_history::Entry, charge: u64) {
         self.epoch = epoch;
         self.head = lsn;
         self.tail = None;
         self.records.push(record);
+        self.entry_sections.push(sections);
         self.record_charges.push_back(charge);
         self.retained_bytes += charge;
     }
@@ -1002,12 +1012,13 @@ impl Committed {
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
         }
-        if let Record::ForkMaterialized { at } = &entry.record
+        if let Some(section) = entry.sections.section(<rtdb_history::lineage::ForkMaterialized as rtdb_format::schema::Schema>::NAME)
             && !self.rooted(self.version_of(lsn, entry)?)
         {
+            let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
             let head = self.transactions.head();
-            if head.meta.fork_edge().is_some_and(|edge| edge.predecessor.through.0 <= at.0)
-                && head.meta.fork_caps().iter().all(|cap| cap.at <= at.0)
+            if head.meta.fork_edge().is_some_and(|edge| edge.predecessor.through.0 <= materialized.at.0)
+                && head.meta.fork_caps().iter().all(|cap| cap.at <= materialized.at.0)
             {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
@@ -1164,11 +1175,11 @@ impl Committed {
             Folds::All => {}
             Folds::Global => {
                 self.fold_global(frame_version, &entry.record)?;
-                self.advance(lsn, entry.epoch, entry.record, charge);
+                self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
                 return Ok(None);
             }
             Folds::Nothing => {
-                self.advance(lsn, entry.epoch, entry.record, charge);
+                self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
                 return Ok(None);
             }
         }
@@ -1202,27 +1213,30 @@ impl Committed {
                     head.meta = Arc::new(head.meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory())?);
                     self.transactions.rebase(head)?;
                 }
+                <rtdb_history::lineage::ForkPinned as rtdb_format::schema::Schema>::NAME => {
+                    let pinned: rtdb_history::lineage::ForkPinned = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        let pin = PinnedRoot { at: pinned.at.0, root: pinned.root };
+                        self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: pinned.child.0, pin })?;
+                    }
+                }
+                <rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME => {
+                    let released: rtdb_history::lineage::ForkReleased = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: released.child.0 })?;
+                    }
+                }
+                <rtdb_history::lineage::ForkMaterialized as rtdb_format::schema::Schema>::NAME => {
+                    let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: materialized.at.0 })?;
+                    }
+                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }
         let mut receipt = None;
         match &entry.record {
-            Record::Fork { child, at, root } => {
-                if !self.rooted(frame_version) {
-                    let pin = PinnedRoot { at: at.0, root: *root };
-                    self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: child.into_bytes(), pin })?;
-                }
-            }
-            Record::ForkReleased { child } => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: child.into_bytes() })?;
-                }
-            }
-            Record::ForkMaterialized { at } => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: at.0 })?;
-                }
-            }
             Record::HistoryPin { name, time, expires, after, original_at } => {
                 if !self.rooted(frame_version) {
                     let (after, original_at) = (&after.map(|after| after.0), original_at.map(|at| at.0));
@@ -1454,7 +1468,7 @@ impl Committed {
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
         }
-        self.advance(lsn, entry.epoch, entry.record, charge);
+        self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
         Ok(receipt)
     }
 }

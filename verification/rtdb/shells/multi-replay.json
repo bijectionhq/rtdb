@@ -22,7 +22,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "overlap identity matches the recorded digest or the same epoch and decoded record": "if\\s+let\\s+Some\\(tail\\)\\s+=\\s+self\\.digest\\s+\\{\\s+return\\s+Ok\\(<\\[u8;\\s+32\\]>::from\\(Sha256::digest\\(bytes\\)\\)\\s+==\\s+tail\\);\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*let\\s+entry\\s+=\\s+db_log\\.decode\\(lsn,\\s+bytes\\)\\?;\\s+Ok\\(entry\\.epoch\\s+==\\s+self\\.epoch\\s+\\&\\&\\s+self\\.record\\s+==\\s+Some\\(\\&entry\\.record\\)\\)"
+        "overlap identity matches the recorded digest or the same epoch and decoded record": "if\\s+let\\s+Some\\(tail\\)\\s+=\\s+self\\.digest\\s+\\{\\s+return\\s+Ok\\(<\\[u8;\\s+32\\]>::from\\(Sha256::digest\\(bytes\\)\\)\\s+==\\s+tail\\);\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*let\\s+entry\\s+=\\s+db_log\\.decode\\(lsn,\\s+bytes\\)\\?;\\s+Ok\\(entry\\.epoch\\s+==\\s+self\\.epoch\\s+\\&\\&\\s+self\\.record\\s+==\\s+Some\\(\\&entry\\.record\\)\\s+\\&\\&\\s+self\\.sections\\.is_none_or\\(\\|sections\\|\\s+sections\\s+==\\s+\\&entry\\.sections\\)\\)"
       }
     },
     {

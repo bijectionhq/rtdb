@@ -673,8 +673,10 @@ impl Authority {
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => LogAppend::Flush,
-                Record::Unpin { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
+                Record::Unpin { .. } | Record::HistoryPinReleased { .. }
                 | Record::LineageMask { .. }
+                    => LogAppend::Settlement,
+                _ if writes[0].entry.sections.section(<rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME).is_some()
                     => LogAppend::Settlement,
                 _ => LogAppend::Control,
             }
@@ -1755,7 +1757,7 @@ impl Writes<'_> {
         }
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
-        let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
+        let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record, &write.entry.sections));
         let writer_history_floor = writes.iter().filter_map(|write| match &write.entry.record {
             Record::RootPublish(root) => Some(root.writer_history_floor),
             _ => None,
@@ -1769,6 +1771,7 @@ impl Writes<'_> {
             anchors.extend(write.entry.witnessed.iter()
                 .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
             anchors.extend(control_effect(&write.entry.record, stream.version(write.at)?.0));
+            anchors.extend(section_control_effects(&write.entry.sections)?);
         }
         let mut state = self.database.seat.health.take_ready().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
@@ -1928,7 +1931,8 @@ impl Writes<'_> {
         }
         let stream = state.stream;
         let reload = state.records.iter().enumerate().any(|(offset, record)| {
-            state.floor.0 + offset as u64 > acknowledged.0 && reload_writer_fold(record)
+            state.floor.0 + offset as u64 > acknowledged.0
+                && reload_writer_fold(record, &state.entry_sections[offset])
         });
         if reload {
             let pipeline = self.database.write_view().new_pipeline()?;
@@ -1955,6 +1959,9 @@ impl Writes<'_> {
                 }
                 record => {
                     if let Some(effect) = control_effect(record, logical) {
+                        writer.pipeline.fold_control(effect)?;
+                    }
+                    for effect in section_control_effects(&state.entry_sections[offset])? {
                         writer.pipeline.fold_control(effect)?;
                     }
                     None
@@ -2375,8 +2382,9 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
     stream.version(write.at).is_ok_and(|version| version == write.version)
 }
 
-fn reload_writer_fold(record: &Record) -> bool {
+fn reload_writer_fold(record: &Record, sections: &rtdb_history::Entry) -> bool {
     matches!(record, Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. })
+        || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME).is_some()
 }
 
 pub(super) fn log_record(payload: Bytes) -> Result<Record> {
@@ -2418,12 +2426,7 @@ fn pipeline_closed() -> Anomaly {
 /// history pin or the history window.
 fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
     match record {
-        Record::Fork { child, at, root } => Some(FoldMetaEffect::ForkPinned {
-            child: child.into_bytes(), pin: PinnedRoot { at: at.0, root: *root },
-        }),
-        Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
-        Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: at.0 }),
         Record::HistoryPin { name, time, expires, after, original_at } => Some(FoldMetaEffect::Pin {
             name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(original_at.map_or(position, |at| at.0)),
             after: after.map(|after| after.0),
@@ -2434,6 +2437,32 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
         }
         _ => None,
     }
+}
+
+fn section_control_effects(sections: &rtdb_history::Entry) -> Result<Vec<FoldMetaEffect>> {
+    use rtdb_format::schema::Schema;
+    let mut effects = Vec::new();
+    for section in sections.sections() {
+        match section.family() {
+            rtdb_history::lineage::ForkPinned::NAME => {
+                let pinned: rtdb_history::lineage::ForkPinned = section.decode()?;
+                effects.push(FoldMetaEffect::ForkPinned {
+                    child: pinned.child.0,
+                    pin: PinnedRoot { at: pinned.at.0, root: pinned.root },
+                });
+            }
+            rtdb_history::lineage::ForkReleased::NAME => {
+                let released: rtdb_history::lineage::ForkReleased = section.decode()?;
+                effects.push(FoldMetaEffect::ForkReleased { child: released.child.0 });
+            }
+            rtdb_history::lineage::ForkMaterialized::NAME => {
+                let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
+                effects.push(FoldMetaEffect::ForkMaterialized { at: materialized.at.0 });
+            }
+            _ => {}
+        }
+    }
+    Ok(effects)
 }
 
 
