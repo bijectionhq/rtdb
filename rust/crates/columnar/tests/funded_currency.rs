@@ -342,3 +342,55 @@ fn column_batch_from_funded_reports_adopted_backing_in_working_set_bytes() {
     drop(batch);
     assert_eq!(budget.used_bytes(), 0);
 }
+
+#[test]
+fn funded_column_admit_relayout_separates_shared_source_and_new_buffers() {
+    use arrow_array::{Array, Int64Array, StructArray};
+    use arrow_schema::{DataType, Field};
+
+    let budget = MemoryBudget::new(1 << 20);
+    let source_res = budget.reserve(4096).unwrap();
+    let source_weak = Arc::downgrade(&source_res);
+    let shared_vals: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
+    let shared_ptr = shared_vals
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .unwrap()
+        .values()
+        .as_ptr();
+    let new_vals: ArrayRef = Arc::new(Int64Array::from(vec![10, 20, 30]));
+    let combined: ArrayRef = Arc::new(StructArray::from(vec![
+        (Arc::new(Field::new("a", DataType::Int64, false)), Arc::clone(&shared_vals)),
+        (Arc::new(Field::new("b", DataType::Int64, false)), new_vals),
+    ]));
+    let grant = budget.reserve(8192).unwrap();
+    let (funded, residual) = FundedColumn::admit_relayout(
+        combined,
+        grant,
+        Some(&shared_vals),
+        &[],
+        Some(&source_res),
+        false,
+    )
+    .unwrap();
+    assert!(residual.is_none());
+    drop((source_res, shared_vals));
+
+    let struct_arr = funded.array().as_any().downcast_ref::<StructArray>().unwrap();
+    assert_eq!(
+        struct_arr
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values()
+            .as_ptr(),
+        shared_ptr
+    );
+    let only_new = Arc::clone(struct_arr.column(1));
+    drop(funded);
+    assert!(source_weak.upgrade().is_none());
+    assert!(budget.used_bytes() > 0);
+    drop(only_new);
+    assert_eq!(budget.used_bytes(), 0);
+}

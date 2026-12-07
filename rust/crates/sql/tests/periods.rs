@@ -37,7 +37,7 @@ async fn collect(relation: Arc<Relation>, context: Arc<QueryContext>) -> Result<
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         for row in 0..batch.num_rows() {
             rows.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
         }
@@ -179,8 +179,8 @@ async fn virtual_endpoints_keep_advertised_types_and_runtime_null_vectors() {
     assert!(!cursor.schema().fields()[1].data_type.nullable());
     assert!(cursor.runtime_schema().fields()[..5].iter().all(|field| field.data_type == LogicalType::Null));
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert!(page.batch().schema().fields()[..5].iter().all(|field| rtdb_columnar::from_field(field).unwrap() == LogicalType::Null));
-    let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+    assert!(page.as_record_batch().schema().fields()[..5].iter().all(|field| rtdb_columnar::from_field(field).unwrap() == LogicalType::Null));
+    let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [V::Null, V::Null, V::Null, V::Null, V::Null, period(i64::MIN, i64::MAX), period(i64::MIN, i64::MAX)]);
     assert!(cursor.next_batch().await.unwrap().is_none());
     for table in ["pg_catalog.pg_namespace", "xt.live_tables"] {
@@ -223,7 +223,7 @@ async fn virtual_null_vectors_preserve_aggregate_factories_and_promote_array_ele
     assert_eq!(runtime.fields()[4].data_type, instant.clone().maybe());
     assert_eq!(runtime.fields()[5].data_type, instant.maybe());
     let page = cursor.next_batch().await.unwrap().unwrap();
-    let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+    let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [V::list(vec![V::Null]), V::list(vec![V::list(vec![V::Null])]), V::Null, V::Null, V::Null, V::Null]);
     assert!(cursor.next_batch().await.unwrap().is_none());
 }

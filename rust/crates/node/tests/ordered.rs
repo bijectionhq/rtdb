@@ -39,7 +39,7 @@ fn local() -> NodeServices {
 async fn ids(mut cursor: QueryCursor) -> Vec<i64> {
     let mut ids = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let batch = batch.batch();
+        let batch = batch.as_record_batch();
         for row in 0..batch.num_rows() {
             match read_value(batch.schema().field(0), batch.column(0).as_ref(), row).unwrap() {
                 Value::I64(id) => ids.push(id),

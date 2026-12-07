@@ -31,7 +31,7 @@ async fn scalar_aliases_bind_null_parameters_without_losing_nonnull_result_types
     let mut cursor = prepared.execute(Arc::clone(&context),vec![V::Null]).await.unwrap();
     assert_eq!(cursor.runtime_schema().fields().iter().map(|field| field.data_type.clone()).collect::<Vec<_>>(),[L::Scalar(S::Bool),L::Scalar(S::Bool),L::Scalar(S::Bool),L::Null,L::Scalar(S::I32),L::Scalar(S::I32),L::Null]);
     let batch = cursor.next_batch().await.unwrap().unwrap();
-    let values = batch.batch().schema().fields().iter().zip(batch.batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),0).unwrap()).collect::<Vec<_>>();
+    let values = batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),0).unwrap()).collect::<Vec<_>>();
     assert_eq!(values,[V::Bool(false),V::Bool(false),V::Bool(true),V::Null,V::I32(-1),V::I32(1),V::Null]);
     drop(batch);
     assert!(cursor.next_batch().await.unwrap().is_none());

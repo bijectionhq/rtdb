@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, cast::AsArray, make_array};
+use arrow_array::{ArrayRef, RecordBatch, cast::AsArray, make_array};
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType as L};
 
-use crate::{OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
+use crate::{FundedBatch, FundedColumn, from_field, leg_name};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 mod physical;
@@ -114,10 +114,11 @@ pub fn event_relayout_bound(array: &dyn arrow_array::Array, source: &arrow_schem
 /// The safe Rust batch marks null-bearing fields nullable; the declared wire schema preserves the caller's flags.
 /// Integer buffers may retain signed execution bits under a same-width unsigned declared field.
 /// Decimal precision, scale, and width must match an admitted declared leg.
-pub struct DeclaredBatch { batch: OwnedBatch, declared: DeclaredSchema }
+pub struct DeclaredBatch { batch: FundedBatch, declared: DeclaredSchema }
 
 impl DeclaredBatch {
-    pub fn batch(&self) -> &RecordBatch { self.batch.batch() }
+    pub fn batch(&self) -> &RecordBatch { self.batch.as_record_batch() }
+    pub fn funded(&self) -> &FundedBatch { &self.batch }
     pub fn declared_schema(&self) -> &SchemaRef { self.declared.schema() }
 }
 
@@ -136,8 +137,8 @@ impl DeclaredSchema {
 
     pub fn schema(&self) -> &SchemaRef { &self.schema }
 
-    pub fn conform(&self, batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<DeclaredBatch> {
-        if batch.batch().schema_ref() == self.schema() {
+    pub fn conform(&self, batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<DeclaredBatch> {
+        if batch.schema() == self.schema() {
             return Ok(DeclaredBatch { batch, declared: self.clone() });
         }
         let bound = conformance_bound(&batch, self.schema())?;
@@ -151,22 +152,22 @@ impl DeclaredSchema {
 /// Extra source fields, missing required fields, and incompatible nonnull values are errors.
 /// Declared nested field order, metadata and dense union type IDs are retained.
 /// Exact-schema pages retain their existing physical layout without rebuilding.
-pub fn conform_batch(batch: OwnedBatch, declared: &Schema, memory: &Arc<MemoryBudget>) -> Result<DeclaredBatch> {
+pub fn conform_batch(batch: FundedBatch, declared: &Schema, memory: &Arc<MemoryBudget>) -> Result<DeclaredBatch> {
     let bound = conformance_bound(&batch, declared)?;
     let reservation = memory.reserve(bound)?;
     let declared = DeclaredSchema::with_reservation(declared.clone(), reservation);
-    if batch.batch().schema_ref() == declared.schema() { return Ok(DeclaredBatch { batch, declared }); }
+    if batch.schema() == declared.schema() { return Ok(DeclaredBatch { batch, declared }); }
     adapt_batch(batch, declared, memory, bound)
 }
 
-fn conformance_bound(batch: &OwnedBatch, declared: &Schema) -> Result<usize> {
+fn conformance_bound(batch: &FundedBatch, declared: &Schema) -> Result<usize> {
     let metadata_bound = declared.metadata().iter().try_fold(multiply(declared.metadata().capacity(), std::mem::size_of::<(String, String)>())?, |bytes, (key, value)| add(bytes, add(key.capacity(), value.capacity())?))?;
-    declared.fields().iter().chain(batch.batch().schema_ref().fields()).try_fold(add(8192, multiply(metadata_bound, 64)?)?, |bytes, field| add(bytes, multiply(field.size(), 4)?))
+    declared.fields().iter().chain(batch.schema().fields()).try_fold(add(8192, multiply(metadata_bound, 64)?)?, |bytes, field| add(bytes, multiply(field.size(), 4)?))
 }
 
-fn adapt_batch(batch: OwnedBatch, declaration: DeclaredSchema, memory: &Arc<MemoryBudget>, schema_bound: usize) -> Result<DeclaredBatch> {
+fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<MemoryBudget>, schema_bound: usize) -> Result<DeclaredBatch> {
     let declared = declaration.schema();
-    let source = batch.batch().schema();
+    let source = Arc::clone(batch.schema());
     if source.fields().iter().any(|field| !declared.fields().iter().any(|target| target.name() == field.name())) {
         return Err(fault("page-outside-declared-type", "Page contains a field outside its declared schema"));
     }
@@ -174,19 +175,17 @@ fn adapt_batch(batch: OwnedBatch, declaration: DeclaredSchema, memory: &Arc<Memo
         if source.fields().get(index).is_some_and(|candidate| candidate.name() == field.name()) { Some(index) }
         else { source.fields().iter().rposition(|candidate| candidate.name() == field.name()) }
     }).collect::<Vec<_>>();
-    let schema_charge = memory.reserve(schema_bound)?;
-    let page_bytes = add(512, multiply(declared.fields().len(), std::mem::size_of::<ArrayRef>())?)?;
+    let mut schema_charge = memory.reserve(schema_bound)?;
+    let page_bytes = add(512, multiply(declared.fields().len(), std::mem::size_of::<FundedColumn>())?)?;
     let mut output = memory.reserve(page_bytes)?;
     let mut fields = Vec::with_capacity(declared.fields().len());
-    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(declared.fields().len());
+    let mut columns: Vec<FundedColumn> = Vec::with_capacity(declared.fields().len());
     for (field, position) in declared.fields().iter().zip(positions) {
-        let input = position.map(|position| (source.field(position), batch.batch().column(position)));
+        let input = position.map(|position| (source.field(position), &batch.columns()[position]));
         let output = Arc::get_mut(&mut output).expect("Conformance owns the output reservation");
-        if let Some((source_field, array)) = input && source_field == field.as_ref() {
-            let grant = memory.reserve(add(512, multiply(field.size(), 8)?)?)?;
-            let funding = ResultArrayFunding::Shared(batch.reservation());
+        if let Some((source_field, column)) = input && source_field == field.as_ref() {
             fields.push(field.as_ref().clone());
-            arrays.push(retain_result_array(Arc::clone(array), grant, funding, output, &schema_charge)?);
+            columns.push(column.clone());
             continue;
         }
         let target = from_field(field)?;
@@ -195,23 +194,35 @@ fn adapt_batch(batch: OwnedBatch, declaration: DeclaredSchema, memory: &Arc<Memo
         layout(&target, &source_type)?;
         let absent;
         let nulls;
-        let arrow_input = match input {
-            Some(input) => input,
+        let (source_field, source_array, source_owners) = match input {
+            Some((field, column)) => (field, column.array(), column.owners()),
             None => {
                 absent = arrow_schema::Field::new(field.name(), arrow_schema::DataType::Null, true);
-                nulls = Arc::new(arrow_array::NullArray::new(batch.batch().num_rows())) as ArrayRef;
-                (&absent, &nulls)
+                nulls = Arc::new(arrow_array::NullArray::new(batch.num_rows())) as ArrayRef;
+                (&absent, &nulls, &[][..])
             }
         };
-        let (source_field, source_array) = arrow_input;
         let (physical, array, grant) = physical::relayout_result(source_array, source_field, field, memory)?;
-        let funding = input.map_or(ResultArrayFunding::Copy, |(_, array)| ResultArrayFunding::Relayout(array, batch.reservation()));
+        let (column, residual) = FundedColumn::admit_relayout(
+            array,
+            grant,
+            input.map(|(_, col)| col.array()),
+            source_owners,
+            None,
+            false,
+        )?;
+        if let Some(mut residual) = residual {
+            output.absorb(Arc::get_mut(&mut residual).expect("conformance residual has a single owner"))?;
+        }
         fields.push(physical);
-        arrays.push(retain_result_array(array, grant, funding, output, &schema_charge)?);
+        columns.push(column);
     }
     let schema = Arc::new(Schema::new(fields).with_metadata(declared.metadata().clone()));
-    let physical = RecordBatch::try_new_with_options(schema, arrays, &RecordBatchOptions::new().with_row_count(Some(batch.batch().num_rows()))).map_err(crate::arrow_error)?;
-    let batch = OwnedBatch::with_funded_columns(physical, output).with_schema_reservation(schema_charge);
+    Arc::get_mut(&mut output)
+        .expect("Conformance owns the output reservation")
+        .absorb(Arc::get_mut(&mut schema_charge).expect("Conformance owns the schema reservation"))?;
+    let batch = FundedBatch::from_columns(schema, columns, batch.num_rows())?
+        .with_schema_reservation(output);
     Ok(DeclaredBatch { batch, declared: declaration })
 }
 

@@ -26,7 +26,7 @@ fn cast_filter() -> Arc<Relation> {
 async fn rows(query: &PreparedQuery, parameter: &str) -> rtdb_value::error::Result<usize> {
     let mut cursor = query.execute(context(), vec![Value::Utf8(parameter.into())]).await?;
     let mut rows = 0;
-    while let Some(page) = cursor.next_batch().await? { rows += page.batch().num_rows(); }
+    while let Some(page) = cursor.next_batch().await? { rows += page.as_record_batch().num_rows(); }
     Ok(rows)
 }
 

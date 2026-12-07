@@ -23,9 +23,9 @@ async fn query(sql: &str, parameters: Vec<Value>) -> Result<Vec<Vec<Value>>> {
     let mut cursor = query.execute(context, parameters).await?;
     let mut result = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
-        let schema = batch.batch().schema();
-        for row in 0..batch.batch().num_rows() {
-            result.push(schema.fields().iter().zip(batch.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
+        let schema = batch.as_record_batch().schema();
+        for row in 0..batch.as_record_batch().num_rows() {
+            result.push(schema.fields().iter().zip(batch.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
         }
     }
     Ok(result)

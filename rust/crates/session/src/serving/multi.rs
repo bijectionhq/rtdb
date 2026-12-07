@@ -879,7 +879,7 @@ mod tests {
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
         let mut values = Vec::new();
         while let Some(result) = rows.next_batch().await.unwrap() {
-            let batch = result.batch();
+            let batch = result.as_record_batch();
             for index in 0..batch.num_rows() {
                 values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index).unwrap());
             }
@@ -971,7 +971,7 @@ mod tests {
                 .execute(Arc::clone(context), Vec::new()).await.unwrap();
             let mut values = Vec::new();
             while let Some(result) = rows.next_batch().await.unwrap() {
-                let batch = result.batch();
+                let batch = result.as_record_batch();
                 for index in 0..batch.num_rows() {
                     values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index).unwrap());
                 }
@@ -1117,7 +1117,7 @@ mod tests {
             .await
             .unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
-        let batch = result.batch();
+        let batch = result.as_record_batch();
         assert_eq!(batch.num_rows(), 1);
         assert_eq!(
             rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), 0)
@@ -1794,7 +1794,7 @@ mod tests {
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
         let mut values = Vec::new();
         while let Some(result) = rows.next_batch().await? {
-            let batch = result.batch();
+            let batch = result.as_record_batch();
             for index in 0..batch.num_rows() {
                 values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index)?);
             }
@@ -1824,7 +1824,7 @@ mod tests {
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
         let mut values = Vec::new();
         while let Some(result) = rows.next_batch().await? {
-            let batch = result.batch();
+            let batch = result.as_record_batch();
             for index in 0..batch.num_rows() {
                 values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index)?);
             }

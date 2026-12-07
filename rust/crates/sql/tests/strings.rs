@@ -24,7 +24,7 @@ async fn query(source: &str) -> Result<Vec<Vec<V>>> {
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
-        for row in 0..batch.batch().num_rows() { rows.push(batch.batch().schema().fields().iter().zip(batch.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?); }
+        for row in 0..batch.as_record_batch().num_rows() { rows.push(batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?); }
     }
     Ok(rows)
 }
@@ -281,7 +281,7 @@ async fn string_null_policy_is_preserved_when_virtual_columns_narrow_at_executio
     let mut cursor = PreparedQuery::new(relation).unwrap().execute(context, vec![]).await.unwrap();
     assert!(cursor.runtime_schema().fields().iter().all(|field| field.data_type != LogicalType::Null));
     let batch = cursor.next_batch().await.unwrap().unwrap();
-    let row = batch.batch().schema().fields().iter().zip(batch.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+    let row = batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [text(""), V::list(vec![text("a"), text("b")]), text("")]);
 }
 

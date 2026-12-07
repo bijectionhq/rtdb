@@ -4,7 +4,7 @@ use std::sync::Arc;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 use prost::Message;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_cell::database_handle::read_tokens::ReadTokenIssuer;
 use rtdb_value::coord::PageToken;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
@@ -162,8 +162,8 @@ impl Service {
             let mut first = Some(first);
             loop {
                 service.check_target_attachment(&call, &target)?;
-                let encode = |batch: &OwnedBatch| -> Result<_, Status> {
-                    let rows = batch.batch().num_rows() as u64;
+                let encode = |batch: &FundedBatch| -> Result<_, Status> {
+                    let rows = batch.num_rows() as u64;
                     let discard = rows.min(skip);
                     skip -= discard;
                     let rows = rows - discard;
@@ -218,7 +218,7 @@ impl Service {
     /// Nothing is delivered before the first batch, so a restart never shows the caller part of an answer.
     async fn open_first_batch(
         &self, call: &Call, request: proto::QueryRequest,
-    ) -> Result<(OpenedQuery, Option<OwnedBatch>), Status> {
+    ) -> Result<(OpenedQuery, Option<FundedBatch>), Status> {
         let mut restarts = ReadRestarts::default();
         loop {
             let attempt = async {
@@ -700,7 +700,7 @@ mod tests {
             let (mut cursor, _) = context.execute_query(&prepared, None, false).await.unwrap();
             let mut ids = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
-                let batch = page.batch();
+                let batch = page.as_record_batch();
                 for row in 0..batch.num_rows() {
                     ids.push(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row).unwrap());
                 }

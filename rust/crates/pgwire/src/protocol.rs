@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::{FundedBatch, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
@@ -86,7 +86,7 @@ impl Prepared {
 struct RegisteredStatement { prepared: Arc<Prepared>, _reservation: Arc<MemoryReservation> }
 struct QueryPortal {
     cursor: ResultCursor,
-    batch: Option<OwnedBatch>,
+    batch: Option<FundedBatch>,
     layout: Option<ResultLayout>,
     row: usize,
     sent: u64,
@@ -108,12 +108,12 @@ impl QueryPortal {
         loop {
             self.batch = self.cursor.next_batch().await?;
             self.row = 0;
-            if self.batch.as_ref().is_none_or(|batch| batch.batch().num_rows() != 0) {
+            if self.batch.as_ref().is_none_or(|batch| batch.num_rows() != 0) {
                 break;
             }
         }
         if let Some(batch) = self.batch.take() {
-            ResultLayout::refresh(&mut self.layout, batch.batch().schema_ref(), memory)?;
+            ResultLayout::refresh(&mut self.layout, batch.as_record_batch().schema_ref(), memory)?;
             self.batch = Some(batch);
         } else {
             self.layout = None;
@@ -957,13 +957,13 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let environment = self.environment()?; let mut emitted = 0;
         let memory = self.node.query_memory();
         while limit == 0 || emitted < limit {
-            if query.batch.as_ref().is_none_or(|batch| query.row == batch.batch().num_rows()) {
+            if query.batch.as_ref().is_none_or(|batch| query.row == batch.num_rows()) {
                 query.advance(self.node.memory()).await.map_err(after_delivery)?;
             }
             let Some(batch) = &query.batch else { break; };
             let layout = query.layout.as_ref().expect("A result batch has an admitted layout");
-            let schema = batch.batch().schema_ref();
-            let rows = (batch.batch().num_rows() - query.row).min(128);
+            let schema = batch.as_record_batch().schema_ref();
+            let rows = (batch.num_rows() - query.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = query.cursor.delivery_grant().await?;
             let consumption: Result<()> = async {
@@ -979,7 +979,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                             body.reserve(2)?;
                             body.bytes.extend_from_slice(&count.to_be_bytes());
                             for (index, encoder) in encoders.iter().enumerate() {
-                                let array = batch.batch().column(index).as_ref();
+                                let array = batch.as_record_batch().column(index).as_ref();
                                 let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
                                 write_cell(encoder, cell, &memory, &mut body)?;
                             }
@@ -2358,7 +2358,7 @@ mod tests {
 #[cfg(test)]
 mod argument_tests {
     use std::sync::Arc;
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::{FundedBatch, OwnedBatch};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_pg_codec::Format;
     use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};

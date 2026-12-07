@@ -463,8 +463,8 @@ async fn run_with_context(query: &PreparedQuery, context: Arc<QueryContext>) -> 
         let mut cursor = query.execute(Arc::clone(&context), vec![]).await?;
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await? {
-            for row in 0..batch.batch().num_rows() {
-                let values = batch.batch().schema().fields().iter().zip(batch.batch().columns())
+            for row in 0..batch.as_record_batch().num_rows() {
+                let values = batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns())
                     .map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<Vec<Value>>>()?;
                 rows.push(format!("{values:?}"));
             }

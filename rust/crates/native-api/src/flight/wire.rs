@@ -724,7 +724,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let target = Schema::new(vec![Field::new("v", DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())), false)]);
         let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Null, true)])), vec![Arc::new(arrow_array::NullArray::new(1))]).unwrap();
-        let page = rtdb_columnar::conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+        let page = rtdb_columnar::conform_batch(rtdb_columnar::FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
         let header = schema_data(&target, &memory).unwrap();
         let message = arrow_ipc::root_as_message(&header.data_header).unwrap();
         assert!(!message.header_as_schema().unwrap().fields().unwrap().get(0).nullable());

@@ -73,7 +73,7 @@ async fn bounded_row_number_keeps_cross_page_peers_signed_zero_and_nan_in_sort_o
             let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
             let mut rows = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
-                let batch = page.batch();
+                let batch = page.as_record_batch();
                 let row = |column: usize| read_value(batch.schema().field(column), batch.column(column).as_ref(), 0).unwrap();
                 rows.push((row(0), row(3)));
             }
@@ -110,7 +110,7 @@ async fn bounded_row_number_retains_all_input_for_lead_in_the_same_window() {
     let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
     for next in [2, 3] {
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         assert_eq!(read_value(batch.schema().field(4), batch.column(4).as_ref(), 0).unwrap(), V::I64(next));
     }
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -126,7 +126,7 @@ async fn multiple_window_outputs_share_sorted_input_with_nonreflexive_group_keys
     let mut cursor = PreparedQuery::new(relation(rows,true)).unwrap().execute(Arc::clone(&context),vec![]).await.unwrap();
     let mut actual = Vec::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         actual.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field,array)| read_value(field,array.as_ref(),0).unwrap()).collect::<Vec<_>>());
     }
     assert_eq!(actual, [
@@ -155,7 +155,7 @@ async fn cancelling_or_dropping_window_cursor_releases_spills_while_output_page_
         assert!(!context.cancellation.is_cancelled());
         assert_eq!(context.spill_bytes(),0);
         assert!(context.memory.used_bytes() > 0);
-        assert_eq!(read_value(&page.batch().schema().fields()[2],page.batch().column(2).as_ref(),0).unwrap(),V::I64(1));
+        assert_eq!(read_value(&page.as_record_batch().schema().fields()[2],page.as_record_batch().column(2).as_ref(),0).unwrap(),V::I64(1));
         drop(page);
         assert_eq!(context.memory.used_bytes(),0);
     }

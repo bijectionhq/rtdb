@@ -35,8 +35,8 @@ async fn query(context: Arc<QueryContext>, sql: &str, parameters: Vec<V>) -> Res
     let mut cursor = PreparedQuery::from_prepared(prepared, &context.memory)?.execute(Arc::clone(&context), parameters).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
-        for row in 0..page.batch().num_rows() {
-            rows.push(page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
+        for row in 0..page.as_record_batch().num_rows() {
+            rows.push(page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
         }
     }
     drop(cursor);

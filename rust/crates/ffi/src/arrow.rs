@@ -166,8 +166,8 @@ fn prepare_export_schema<'a>(
 }
 
 #[cfg(test)]
-pub(crate) fn export_batch(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<(FFI_ArrowArray, FFI_ArrowSchema)> {
-    let schema = batch.batch().schema();
+pub(crate) fn export_batch(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<(FFI_ArrowArray, FFI_ArrowSchema)> {
+    let schema = Arc::clone(batch.schema());
     export_declared_batch(rtdb_columnar::conform_batch(batch, &schema, memory)?, memory)
 }
 
@@ -761,7 +761,7 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
     for retain in [false, true] {
         let export_memory = MemoryBudget::new(1 << 20);
         let import_memory = MemoryBudget::new(1 << 20);
-        let owned = OwnedBatch::new(source.clone(), &export_memory).unwrap();
+        let owned = FundedBatch::admit_raw(source.clone(), &export_memory).unwrap();
         let (mut c_array, mut c_schema) = export_batch(owned, &export_memory).unwrap();
 
         let bound = if retain {

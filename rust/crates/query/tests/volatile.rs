@@ -93,7 +93,7 @@ fn dropping_a_pending_sleep_pull_and_cursor_keeps_sibling_query_usable() {
         assert_eq!(context.memory.used_bytes(), 0);
         let mut sibling = projected(Expr::Literal(Value::I64(7))).execute(Arc::clone(&context), vec![]).await.unwrap();
         let batch = sibling.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), Value::I64(7));
+        assert_eq!(read_value(batch.as_record_batch().schema().field(0), batch.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(7));
         drop(batch); drop(sibling);
         assert_eq!(context.memory.used_bytes(), 0);
     });
@@ -148,7 +148,7 @@ fn dropping_values_opening_releases_unpublished_rows_without_cancelling_its_sibl
         assert!(!owner.is_cancelled());
         let mut sibling = projected(Expr::Literal(Value::I64(7))).execute(Arc::clone(&context), vec![]).await.unwrap();
         let batch = sibling.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), Value::I64(7));
+        assert_eq!(read_value(batch.as_record_batch().schema().field(0), batch.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(7));
         drop(batch); drop(sibling);
         assert_eq!(context.memory.used_bytes(), 0);
     });

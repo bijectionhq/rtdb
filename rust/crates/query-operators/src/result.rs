@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, NullArray, RecordBatch, RecordBatchOptions};
+use arrow_array::{ArrayRef, NullArray};
 use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaRef};
-use rtdb_columnar::{OwnedBatch, ResultArrayFunding, retain_result_array, to_field};
+use rtdb_columnar::{FundedBatch, FundedColumn, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
 use rtdb_value::{logical::LogicalType, error::Result};
@@ -23,11 +23,25 @@ impl ResultArrowSchema {
         (self.schema, self.reservation)
     }
 
-    pub fn own_batch(&self, arrays: Vec<ArrayRef>, count: usize, reservation: Arc<MemoryReservation>) -> Result<OwnedBatch> {
-        let options = RecordBatchOptions::new().with_row_count(Some(count));
-        let batch = RecordBatch::try_new_with_options(Arc::clone(&self.schema), arrays, &options)
-            .map_err(|error| invalid("output-arrow", error))?;
-        Ok(OwnedBatch::with_reservation(batch, reservation)?.with_schema_reservation(Arc::clone(&self.reservation)))
+    pub fn funded_batch(&self, columns: Vec<FundedColumn>, count: usize) -> Result<FundedBatch> {
+        Ok(FundedBatch::from_columns(Arc::clone(&self.schema), columns, count)?
+            .with_schema_reservation(Arc::clone(&self.reservation)))
+    }
+
+    pub fn funded_batch_with_page_reservation(
+        &self,
+        columns: Vec<FundedColumn>,
+        count: usize,
+        page_reservation: Arc<MemoryReservation>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<FundedBatch> {
+        let retained = if page_reservation.bytes() == 0 && page_reservation.backing().is_empty() {
+            Arc::clone(&self.reservation)
+        } else {
+            memory.reserve_with_backing(0, [page_reservation, Arc::clone(&self.reservation)].into_iter())?
+        };
+        Ok(FundedBatch::from_columns(Arc::clone(&self.schema), columns, count)?
+            .with_schema_reservation(retained))
     }
 
     pub fn new(
@@ -71,7 +85,7 @@ pub fn check_output_width(schema: &Schema, batch: &ColumnBatch) -> Result<()> {
     Ok(())
 }
 
-pub fn column_batch(schema: &Schema, memory: &Arc<MemoryBudget>, batch: ColumnBatch) -> Result<OwnedBatch> {
+pub fn column_batch(schema: &Schema, memory: &Arc<MemoryBudget>, batch: ColumnBatch) -> Result<FundedBatch> {
     check_output_width(schema, &batch)?;
     let arrow = ResultArrowSchema::new(schema, 0..schema.len(), &|_| false, memory)?;
     cached_column_batch(schema, &arrow, memory, batch)
@@ -79,54 +93,74 @@ pub fn column_batch(schema: &Schema, memory: &Arc<MemoryBudget>, batch: ColumnBa
 
 pub fn cached_column_batch(
     schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: ColumnBatch,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     emit_columns(schema, arrow, memory, &batch, &|_| false)
+}
+
+enum EmittedFunding<'a> {
+    Copy,
+    Shared(&'a Arc<MemoryReservation>),
+    Relayout(&'a ArrayRef, &'a Arc<MemoryReservation>),
 }
 
 fn emit_columns(
     schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: &ColumnBatch,
     defer: &impl Fn(usize) -> bool,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     let mut indices = 0..schema.len();
     emit_result_page(arrow, memory, batch.len, |field, page| {
         let index = indices.next().expect("Each output field has an input column");
         let (array, scratch, funding) = if defer(index) {
             let scratch = memory.reserve(256)?;
-            (Arc::new(NullArray::new(batch.len)) as ArrayRef, scratch, ResultArrayFunding::Copy)
+            (Arc::new(NullArray::new(batch.len)) as ArrayRef, scratch, EmittedFunding::Copy)
         } else {
             emit_result_column(batch, index, &schema.fields()[index].data_type, field, false, memory)?
         };
-        retain_result_array(array, scratch, funding, page, &arrow.reservation)
+        let (source_array, source_reservation, share_all) = match funding {
+            EmittedFunding::Copy => (None, None, false),
+            EmittedFunding::Shared(charge) => (None, Some(charge), true),
+            EmittedFunding::Relayout(source, charge) => (Some(source), Some(charge), false),
+        };
+        let (column, residual) = FundedColumn::admit_relayout(
+            array,
+            scratch,
+            source_array,
+            &[],
+            source_reservation,
+            share_all,
+        )?;
+        if let Some(mut residual) = residual {
+            page.absorb(Arc::get_mut(&mut residual).expect("result column residual has a single owner"))?;
+        }
+        Ok(column)
     })
 }
 
 fn emit_result_page(
     arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, rows: usize,
-    mut emit: impl FnMut(&ArrowField, &mut MemoryReservation) -> Result<ArrayRef>,
-) -> Result<OwnedBatch> {
+    mut emit: impl FnMut(&ArrowField, &mut MemoryReservation) -> Result<FundedColumn>,
+) -> Result<FundedBatch> {
     let overflow = || invalid("batch-size", "Output batch allocation bound overflow");
     let fields = arrow.schema.fields();
-    let bytes = fields.len().checked_mul(std::mem::size_of::<ArrayRef>())
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<OwnedBatch>() + 256)).ok_or_else(overflow)?;
+    let bytes = fields.len().checked_mul(std::mem::size_of::<FundedColumn>())
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<FundedBatch>() + 256)).ok_or_else(overflow)?;
     let mut reservation = memory.reserve(bytes)?;
     let page = Arc::get_mut(&mut reservation).expect("Output batch construction owns its reservation");
-    let arrays = fields.iter().map(|field| emit(field, page)).collect::<Result<Vec<_>>>()?;
-    let options = RecordBatchOptions::new().with_row_count(Some(rows));
-    let output = RecordBatch::try_new_with_options(Arc::clone(&arrow.schema), arrays, &options).map_err(|error| invalid("output-arrow", error))?;
-    Ok(OwnedBatch::with_funded_columns(output, reservation).with_schema_reservation(Arc::clone(&arrow.reservation)))
+    let columns = fields.iter().map(|field| emit(field, page)).collect::<Result<Vec<_>>>()?;
+    arrow.funded_batch_with_page_reservation(columns, rows, reservation, memory)
 }
 
 fn emit_result_column<'a>(
     batch: &'a ColumnBatch, source: usize, logical: &LogicalType, layout: &ArrowField,
     selected_probe: bool, memory: &Arc<MemoryBudget>,
-) -> Result<(ArrayRef, Arc<MemoryReservation>, ResultArrayFunding<'a>)> {
+) -> Result<(ArrayRef, Arc<MemoryReservation>, EmittedFunding<'a>)> {
     let column = &batch.columns[source];
     if let Column::Arrow { logical: Some(_), .. } = column {
         let bound = layout.size().checked_mul(4).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("batch-size", "Output batch allocation bound overflow"))?;
         let scratch = memory.reserve(bound)?;
         if let Some(array) = rtdb_columnar::conform_column(column, logical, layout) {
-            return Ok((array, scratch, ResultArrayFunding::Shared(batch.column_reservation(source))));
+            return Ok((array, scratch, EmittedFunding::Shared(batch.column_reservation(source))));
         }
     }
     let relayout = if selected_probe {
@@ -136,23 +170,23 @@ fn emit_result_column<'a>(
     };
     if let Some((array, scratch)) = relayout? {
         let funding = match column {
-            Column::Arrow { array, .. } => ResultArrayFunding::Relayout(array, batch.column_reservation(source)),
-            _ => ResultArrayFunding::Copy,
+            Column::Arrow { array, .. } => EmittedFunding::Relayout(array, batch.column_reservation(source)),
+            _ => EmittedFunding::Copy,
         };
         return Ok((array, scratch, funding));
     }
     if let Some((array, scratch)) = column.relayout_floats(batch.len, layout, memory)? {
-        return Ok((array, scratch, ResultArrayFunding::Copy));
+        return Ok((array, scratch, EmittedFunding::Copy));
     }
     // The full writer still determines error order and reports original row positions.
     if let Column::Selected(selected) = column
         && let Ok(Some((array, scratch))) = selected.copy_mixed_result(column, logical, layout, memory)
     {
-        return Ok((array, scratch, ResultArrayFunding::Copy));
+        return Ok((array, scratch, EmittedFunding::Copy));
     }
     let (array, scratch) = rtdb_columnar::copy_evaluated_cells(logical, batch.len, memory,
         |row| column.bound(row), |row| column.value(row))?;
-    Ok((array, scratch, ResultArrayFunding::Copy))
+    Ok((array, scratch, EmittedFunding::Copy))
 }
 
 #[cfg(test)]

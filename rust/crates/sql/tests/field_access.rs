@@ -22,7 +22,7 @@ async fn query(source: &str, argument: V) -> Result<(L, V)> {
     let mut cursor = PreparedQuery::new(relation)?.execute(Arc::clone(&context), vec![argument]).await?;
     let ty = cursor.runtime_schema().fields()[0].data_type.clone();
     let batch = cursor.next_batch().await?.unwrap();
-    let value = read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0)?;
+    let value = read_value(batch.as_record_batch().schema().field(0), batch.as_record_batch().column(0).as_ref(), 0)?;
     drop(batch);
     assert!(cursor.next_batch().await?.is_none());
     drop(cursor);

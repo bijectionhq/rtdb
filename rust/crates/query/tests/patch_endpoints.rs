@@ -26,7 +26,7 @@ async fn run(from: PatchEndpoint,to: PatchEndpoint,arguments: Vec<V>,clock: Inst
         let mut cursor = PreparedQuery::new(relation(from,to,empty))?.execute(Arc::clone(&context),arguments).await?;
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await? {
-            for row in 0..batch.batch().num_rows() { rows.push(batch.batch().schema().fields().iter().zip(batch.batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),row)).collect::<Result<_>>()?); }
+            for row in 0..batch.as_record_batch().num_rows() { rows.push(batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),row)).collect::<Result<_>>()?); }
         }
         Ok(rows)
     }.await;

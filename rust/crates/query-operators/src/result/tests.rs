@@ -1,6 +1,6 @@
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use super::*;
-use arrow_array::Array;
+use arrow_array::{Array, RecordBatch};
 use rtdb_columnar::copy_array;
 use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
 
@@ -37,8 +37,8 @@ fn result_arrays_keep_their_projected_source_grants() -> Result<()> {
             qualified_only: false, unnamed: false, data_type }
     }).collect())?;
     let output = column_batch(&schema, &memory, projected)?;
-    let scalar = Arc::clone(output.batch().column(0));
-    let list = output.batch().column(1).as_any().downcast_ref::<ListArray>().unwrap();
+    let scalar = Arc::clone(output.as_record_batch().column(0));
+    let list = output.as_record_batch().column(1).as_any().downcast_ref::<ListArray>().unwrap();
     let child = Arc::clone(list.values());
     drop(output);
     assert!(scalar_charge.upgrade().is_some());
@@ -85,7 +85,7 @@ fn query_output_relayouts_nested_union_children_without_copying_values() {
 
     let output = column_batch(&schema, &memory, input).unwrap();
 
-    let retained = Arc::clone(output.batch().column(0));
+    let retained = Arc::clone(output.as_record_batch().column(0));
     drop(output);
     let array = retained.as_any().downcast_ref::<UnionArray>().unwrap();
     let DataType::Union(fields, _) = array.data_type() else { panic!("Expected the declared union"); };
@@ -114,7 +114,7 @@ fn spatial_probe_relayouts_only_selected_union_rows_under_a_small_grant() -> Res
     let values = [Value::Utf8("x".repeat(256 << 10)), small.clone()];
     let array = copy_array(&text, &values)?;
     let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &text)?])), vec![array]).unwrap();
-    let source = rtdb_columnar::ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)?;
+    let source = rtdb_columnar::ColumnBatch::from_funded(FundedBatch::admit_raw(batch, &source_memory)?, &source_memory)?;
     let picked = gather_rows(
         &[&source], &[(0, 1), (0, 1)], &[0], GatherCustody::RetainSources, &selected_memory,
     )?;
@@ -141,7 +141,7 @@ fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Resu
     let input = |logical, values: &[Value]| -> Result<ColumnBatch> {
         let field = to_field("v", &logical)?;
         let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![copy_array(&logical, values)?]).unwrap();
-        ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)
+        ColumnBatch::from_funded(FundedBatch::admit_raw(batch, &source_memory)?, &source_memory)
     };
     let first = input(mixed, &[Value::I64(19), Value::Utf8("first".into()), Value::Null])?;
     let second = input(text, &[Value::Utf8("x".repeat(1 << 20)), Value::Utf8("second".into())])?;
@@ -159,8 +159,8 @@ fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Resu
     let selected = select(&[(1, 1), (0, 2), (0, 1), (1, 1)])?;
     assert!(relayout_output(&selected.columns[0], &target, &field, &output_memory)?.is_some());
     let output = column_batch(&schema, &output_memory, selected)?;
-    assert_eq!(output.batch().schema_ref().field(0), &field);
-    let values = Arc::clone(output.batch().column(0));
+    assert_eq!(output.as_record_batch().schema_ref().field(0), &field);
+    let values = Arc::clone(output.as_record_batch().column(0));
     drop((output, first, second));
     assert_eq!(source_memory.used_bytes(), 0);
     assert!(output_memory.used_bytes() > 0);
@@ -200,7 +200,7 @@ fn result_conformance_copies_only_declined_cells_in_a_mixed_union() -> Result<()
     }])?;
     let page = ColumnBatch::settled(vec![column], 4, memory.reserve(0)?)?;
     let output = column_batch(&schema, &memory, page)?;
-    assert_eq!(output.batch().schema_ref().field(0), &field);
+    assert_eq!(output.as_record_batch().schema_ref().field(0), &field);
     drop(output);
     assert_eq!(memory.used_bytes(), 0);
     Ok(())
@@ -241,7 +241,7 @@ fn result_conformance_compacts_sparse_sources_before_widening_to_a_union() -> Re
     values[0] = Value::Utf8("x".repeat(256 << 10));
     values[1] = Value::Utf8("winner".into());
     let input = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &text)?])), vec![copy_array(&text, &values)?]).unwrap();
-    let input = ColumnBatch::from_owned(OwnedBatch::new(input, &source_memory)?)?;
+    let input = ColumnBatch::from_funded(FundedBatch::admit_raw(input, &source_memory)?, &source_memory)?;
     let picked = gather_rows(&[&input], &[(0, 2), (0, 1), (0, 1)], &[0], GatherCustody::RetainSources, &output_memory)?;
     let field = to_field("v", &target)?;
     let (output, _scratch) = relayout_output(&picked.columns[0], &target, &field, &output_memory)?.unwrap();
@@ -261,16 +261,16 @@ fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() 
     let mixed = decimal.join(&LogicalType::Scalar(ScalarType::I64));
     let source = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &mixed)?])),
         vec![copy_array(&mixed, &[Value::I64(19), value.clone()])?]).unwrap();
-    let source = ColumnBatch::from_owned(OwnedBatch::new(source, &memory)?)?;
+    let source = ColumnBatch::from_funded(FundedBatch::admit_raw(source, &memory)?, &memory)?;
     let select = || gather_rows(&[&source], &[(0, 1)], &[0], GatherCustody::RetainSources, &memory);
     let schema = |data_type| Schema::new(vec![rtdb_plan::Field {
         id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
         qualified_only: false, unnamed: false, data_type,
     }]);
     let output = column_batch(&schema(decimal.clone())?, &memory, select()?)?;
-    let field = output.batch().schema_ref().field(0);
+    let field = output.as_record_batch().schema_ref().field(0);
     assert_eq!(field, &to_field("v", &decimal)?);
-    assert_eq!(rtdb_columnar::read_value(field, output.batch().column(0).as_ref(), 0)?, value);
+    assert_eq!(rtdb_columnar::read_value(field, output.as_record_batch().column(0).as_ref(), 0)?, value);
 
     let other_scale = LogicalType::Scalar(ScalarType::Decimal { precision: 5, scale: 3, bit_width: 128 });
     let error = column_batch(&schema(other_scale)?, &memory, select()?).unwrap_err();
@@ -295,7 +295,7 @@ fn query_output_gathers_only_selected_float_union_components_into_plain_lists() 
         let values = [list(vec![Value::F64(123.0); 3]), Value::Null, list(vec![Value::F32(-0.0), Value::Null, Value::F32(nan)])];
         let array = copy_array(&source, &values).unwrap();
         let input = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &source).unwrap()])), vec![array]).unwrap();
-        let input = rtdb_columnar::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
+        let input = rtdb_columnar::ColumnBatch::from_funded(FundedBatch::admit_raw(input, &memory).unwrap(), &memory).unwrap();
         let picked = gather_rows(&[&input], &[(0, 2), (0, 1)], &[0], GatherCustody::RetainSources, &memory).unwrap();
         let field = to_field("v", &target).unwrap();
         let typed = picked.columns[0].relayout_floats(picked.len, &field, &memory).unwrap();
@@ -307,7 +307,7 @@ fn query_output_gathers_only_selected_float_union_components_into_plain_lists() 
         }]).unwrap();
 
         let output = column_batch(&schema, &memory, picked).unwrap();
-        let array = output.batch().column(0);
+        let array = output.as_record_batch().column(0);
         assert_eq!(array.data_type(), field.data_type());
         assert!(array.is_null(1));
         let components = if fixed {
@@ -397,7 +397,7 @@ fn document_result_gathers_vectors_beside_a_selected_keyword_alias() {
     }]).unwrap();
     assert!(crate::owned_record(&picked, &schema, &memory).unwrap().is_none());
     let output = column_batch(&schema, &memory, picked).unwrap();
-    assert_eq!(output.batch().column(0).to_data(), expected.to_data());
+    assert_eq!(output.as_record_batch().column(0).to_data(), expected.to_data());
     drop((input, plain, output));
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -510,7 +510,7 @@ fn result_expands_a_run_end_record_child_and_keeps_sibling_backing_charged() {
     }]).unwrap();
 
     let result = column_batch(&schema, &memory, input).unwrap();
-    let record = result.batch().column(0).as_any().downcast_ref::<StructArray>().unwrap();
+    let record = result.as_record_batch().column(0).as_any().downcast_ref::<StructArray>().unwrap();
     assert_eq!(record.column_names(), ["counter", "label"]);
     assert_eq!(record.column(1).to_data().buffers()[1].data_ptr(), label_buffer);
     assert_eq!(record.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[7, 7]);

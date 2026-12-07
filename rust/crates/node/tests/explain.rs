@@ -21,7 +21,7 @@ async fn shared_preparation_exposes_explain_schema_and_analyze_executes_during_o
     assert_eq!(plan.prepared_schema().unwrap().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["depth", "op", "explain"]);
     let mut cursor = plan.open_query(Arc::clone(&context), vec![Value::I64(1)]).await.unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(batch.batch().schema().field(1), batch.batch().column(1).as_ref(), 0).unwrap(), Value::Keyword(Keyword::from_name("project")));
+    assert_eq!(read_value(batch.as_record_batch().schema().field(1), batch.as_record_batch().column(1).as_ref(), 0).unwrap(), Value::Keyword(Keyword::from_name("project")));
     drop(batch); drop(cursor); drop(plan);
 
     let analyze = PreparedSql::prepare_typed("EXPLAIN ANALYZE SELECT 1 / $1 AS value", &context, vec!["public".into()], &[Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))], true).unwrap();
@@ -54,9 +54,9 @@ async fn operators(sql: &str, context: &Arc<QueryContext>) -> Vec<(Value, Value)
     let mut cursor = prepared.open_query(Arc::clone(context), vec![]).await.unwrap();
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let schema = batch.batch().schema();
-        for row in 0..batch.batch().num_rows() {
-            let value = |index: usize| read_value(schema.field(index), batch.batch().column(index).as_ref(), row).unwrap();
+        let schema = batch.as_record_batch().schema();
+        for row in 0..batch.as_record_batch().num_rows() {
+            let value = |index: usize| read_value(schema.field(index), batch.as_record_batch().column(index).as_ref(), row).unwrap();
             rows.push((value(0), value(1)));
         }
     }
@@ -107,7 +107,7 @@ async fn prepared_explain_keeps_bound_character_length_forms_across_rebinds() {
         let mut cursor = prepared.open_query(Arc::clone(&context), arguments).await.unwrap();
         assert_eq!(cursor.schema(), described.schema());
         let batch = cursor.next_batch().await.unwrap().unwrap();
-        let explanation = read_value(batch.batch().schema().field(2), batch.batch().column(2).as_ref(), 0).unwrap();
+        let explanation = read_value(batch.as_record_batch().schema().field(2), batch.as_record_batch().column(2).as_ref(), 0).unwrap();
         let Value::Struct(explanation) = explanation else { panic!("Expected projection metadata") };
         assert_eq!(explanation["project"], expected);
     }

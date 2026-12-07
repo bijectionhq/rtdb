@@ -60,7 +60,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         for row in 0..batch.num_rows() {
             rows.push(
                 batch.schema_ref().fields().iter().zip(batch.columns())
@@ -183,7 +183,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
             let mut ids = Vec::new();
             while let Some(page) = cursor.next_batch().await? {
-                let batch = page.batch();
+                let batch = page.as_record_batch();
                 for row in 0..batch.num_rows() {
                     ids.push(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row)?);
                 }

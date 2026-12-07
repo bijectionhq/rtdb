@@ -543,9 +543,9 @@ async fn rows_result(mut cursor: QueryCursor) -> Result<()> {
 async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let schema = batch.batch().schema();
-        for row in 0..batch.batch().num_rows() {
-            rows.push(schema.fields().iter().enumerate().map(|(column, field)| read_value(field, batch.batch().column(column).as_ref(), row).unwrap()).collect());
+        let schema = batch.as_record_batch().schema();
+        for row in 0..batch.as_record_batch().num_rows() {
+            rows.push(schema.fields().iter().enumerate().map(|(column, field)| read_value(field, batch.as_record_batch().column(column).as_ref(), row).unwrap()).collect());
         }
     }
     rows
@@ -677,8 +677,8 @@ async fn local_recovery_reads_flushed_and_unflushed_transactions_and_retained_ba
         drop(cursor);
         drop(session);
         placed.restart("xtdb").await;
-        assert_eq!(retained.batch().num_rows(), 2);
-        assert_eq!(read_value(retained.batch().schema().field(1), retained.batch().column(1).as_ref(), 1).unwrap(), Value::I64(20));
+        assert_eq!(retained.as_record_batch().num_rows(), 2);
+        assert_eq!(read_value(retained.as_record_batch().schema().field(1), retained.as_record_batch().column(1).as_ref(), 1).unwrap(), Value::I64(20));
         let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
         assert_eq!(rows(session.query_sql("SELECT _id, value FROM docs ORDER BY _id", vec![]).await.unwrap()).await, vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(2), Value::I64(20)]]);
         drop(session);

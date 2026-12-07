@@ -15,11 +15,11 @@ use super::{interval, time_value};
 /// Stages a SQL put's output in `table`, each row keyed as `rows` keys it (SHARD-v1 §7). An update moving a row of a
 /// table placed by a column to another place deletes it at its previous iid first ([`stage_moves`]).
 pub(super) fn stage_put(
-    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &OwnedBatch, memory: &Arc<MemoryBudget>,
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &FundedBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let (page, _iids) = with_put_iids(page, rows, memory)?;
+    let page = with_put_iids_funded(page, rows, memory)?;
     if rows.locality_column().is_some() {
-        stage_moves(buffer, table, page.batch())?;
+        stage_moves(buffer, table, page.as_record_batch())?;
     }
     stage_put_with_iids(buffer, table, &page, memory)
 }
@@ -63,9 +63,9 @@ pub(in crate::resolver) fn encode_argument_put(
 }
 
 fn stage_put_with_iids(
-    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, page: &OwnedBatch, memory: &Arc<MemoryBudget>,
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, page: &FundedBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let batch = page.batch();
+    let batch = page.as_record_batch();
     if batch.num_rows() == 0 { return Ok(()); }
     let system_time = buffer.tx_key().system_time;
     if let Some(put) = mutation_put_batch(page, system_time, memory)? { return buffer.append_batch(table, put); }
@@ -113,7 +113,7 @@ fn stage_put_with_iids(
     Ok(())
 }
 
-fn mutation_put_batch(page: &OwnedBatch, system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
+fn mutation_put_batch(page: &FundedBatch, system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
     assemble_mutation_put_batch(PutPages::Funded(page), system_time, memory)
 }
 
@@ -135,7 +135,7 @@ fn mutation_put_headers(batch: &RecordBatch, system_time: Timestamp) -> Result<i
 }
 
 enum PutPages<'a> {
-    Funded(&'a OwnedBatch),
+    Funded(&'a FundedBatch),
     Buffered { first: &'a RecordBatch, rest: &'a [OwnedBatch] },
 }
 
@@ -143,7 +143,7 @@ fn assemble_mutation_put_batch(
     pages: PutPages<'_>, system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<FundedBatch>> {
     let (batch, rest) = match &pages {
-        PutPages::Funded(page) => (page.batch(), &[][..]),
+        PutPages::Funded(page) => (page.as_record_batch(), &[][..]),
         PutPages::Buffered { first, rest } => (*first, *rest),
     };
     let Some((index, _)) = batch.schema_ref().column_with_name("doc") else { return Ok(None); };
@@ -378,19 +378,14 @@ fn mutation_run_batch(
 
 /// A put's output with the `_iid` its rows' document `_id`s have in their table, at the place of their locality value
 /// in a placed table (SHARD-v1 §7): SQL derives no iid, the resolver does.
-fn with_put_iids(page: &OwnedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
-    use rtdb_columnar::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder};
+fn with_put_iids_funded(page: &FundedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let derived = derive_put_iids(page.as_record_batch(), iids, memory)?;
+    page.with_appended_column(arrow_schema::Field::new("_iid", DataType::FixedSizeBinary(16), false), derived)
+}
 
+fn with_put_iids(page: &OwnedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
     let batch = page.batch();
-    let rows = batch.num_rows();
-    let documents = batch.column_by_name("doc")
-        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
-    let credit = rtdb_budget::credit::Credit::with_chunk(memory, 0);
-    let mut derived = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 16)?;
-    for row in 0..rows {
-        derived.append_value(&put_iid(documents.as_ref(), iids, row)?.0)?;
-    }
-    let derived = derived.finish()?;
+    let derived = derive_put_iids(batch, iids, memory)?;
     let schema = batch.schema_ref();
     let mut fields = schema.fields().to_vec();
     fields.push(Arc::new(arrow_schema::Field::new("_iid", DataType::FixedSizeBinary(16), false)));
@@ -399,6 +394,20 @@ fn with_put_iids(page: &OwnedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) 
     let batch = RecordBatch::try_new(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())), columns)
         .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
     Ok((page.with_retained_buffers(batch), memory.reserve(0)?))
+}
+
+fn derive_put_iids(batch: &RecordBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<rtdb_columnar::FundedColumn> {
+    use rtdb_columnar::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder};
+
+    let rows = batch.num_rows();
+    let documents = batch.column_by_name("doc")
+        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
+    let credit = rtdb_budget::credit::Credit::with_chunk(memory, 0);
+    let mut derived = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 16)?;
+    for row in 0..rows {
+        derived.append_value(&put_iid(documents.as_ref(), iids, row)?.0)?;
+    }
+    derived.finish()
 }
 
 fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {

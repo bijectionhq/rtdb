@@ -69,9 +69,9 @@ async fn a_database_without_side_index_plugins_builds_entity_history() {
 async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let schema = batch.batch().schema();
-        for row in 0..batch.batch().num_rows() {
-            rows.push(schema.fields().iter().enumerate().map(|(column, field)| read_value(field, batch.batch().column(column).as_ref(), row).unwrap()).collect());
+        let schema = batch.as_record_batch().schema();
+        for row in 0..batch.as_record_batch().num_rows() {
+            rows.push(schema.fields().iter().enumerate().map(|(column, field)| read_value(field, batch.as_record_batch().column(column).as_ref(), row).unwrap()).collect());
         }
     }
     rows

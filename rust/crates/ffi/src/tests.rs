@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::sync::{Arc, Barrier};
 use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::{FundedBatch, OwnedBatch};
 use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
@@ -523,7 +523,7 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
     let producer = MemoryBudget::new(16 * 1024 * 1024);
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("", DataType::Int64, false), Field::new("", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![3])), Arc::new(Int64Array::from(vec![7]))]).unwrap();
     let original = batch.column(0).to_data().buffers()[0].as_ptr();
-    let (mut array, mut schema) = arrow::export_batch(OwnedBatch::new(batch, &producer).unwrap(), &producer).unwrap();
+    let (mut array, mut schema) = arrow::export_batch(FundedBatch::admit_raw(batch, &producer).unwrap(), &producer).unwrap();
     let values = unsafe { arrow::import_arguments(&mut array, &mut schema, &memory) }.unwrap();
     assert!(array.release.is_none()); assert!(schema.release.is_none());
     assert_eq!(producer.used_bytes(), 0);
@@ -543,7 +543,7 @@ fn retained_c_data_binding_owns_the_original_child_until_the_last_batch_clone_dr
         vec![Arc::new(Int64Array::from(vec![3, 7]))],
     ).unwrap();
     let original = batch.column(0).to_data().buffers()[0].as_ptr();
-    let (mut array, mut schema) = arrow::export_batch(OwnedBatch::new(batch, &producer).unwrap(), &producer).unwrap();
+    let (mut array, mut schema) = arrow::export_batch(FundedBatch::admit_raw(batch, &producer).unwrap(), &producer).unwrap();
     let bound = unsafe { arrow::import_retained_arguments(&mut array, &mut schema, &memory) }.unwrap();
     assert!(array.release.is_none() && schema.release.is_none());
     let batch = bound.arguments.single_arrow_page().unwrap().clone();
@@ -848,7 +848,7 @@ fn adbc_embedded_vectors_stay_typed_from_bulk_ingest_through_bound_top_k() {
 fn arrow_release_is_idempotent_and_retains_charge_through_imported_children() {
     let memory = MemoryBudget::new(1_000_000);
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![9]))]).unwrap();
-    let batch = OwnedBatch::new(batch, &memory).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
     let (mut array, mut schema) = arrow::export_batch(batch, &memory).unwrap();
     let release_array = array.release.unwrap(); let release_schema = schema.release.unwrap();
     unsafe { release_array(&mut array); release_array(&mut array); release_schema(&mut schema); release_schema(&mut schema); }
@@ -863,9 +863,9 @@ fn exact_c_data_pages_reuse_the_funded_declaration_and_export_under_a_tight_budg
         let memory = MemoryBudget::new(4 << 20);
         let array = Arc::new(Int64Array::from(vec![42; 1 << 18]));
         let record = RecordBatch::try_from_iter([("v", array as arrow_array::ArrayRef)]).unwrap();
-        let batch = OwnedBatch::new(record, &memory).unwrap();
-        let original = batch.batch().column(0).to_data().buffers()[0].as_ptr();
-        let schema = batch.batch().schema_ref().as_ref();
+        let batch = FundedBatch::admit_raw(record, &memory).unwrap();
+        let original = batch.as_record_batch().column(0).to_data().buffers()[0].as_ptr();
+        let schema = batch.as_record_batch().schema_ref().as_ref();
         let schema_bytes = arrow::schema_bound(schema).unwrap();
         let declared = DeclaredSchema::with_reservation(schema.clone(), memory.reserve(schema_bytes).unwrap());
         let hold = memory.reserve(memory.available_bytes() - headroom).unwrap();
@@ -903,15 +903,15 @@ fn detached_c_data_dictionary_retains_view_lengths_and_rebased_validity() {
     let values = StringViewArray::from(values).slice(1, len);
     let dictionary = DictionaryArray::<Int8Type>::try_new(Int8Array::from(vec![0, 1, 2]), Arc::new(values)).unwrap();
     let record = RecordBatch::try_from_iter([("v", Arc::new(dictionary) as arrow_array::ArrayRef)]).unwrap();
-    let batch = OwnedBatch::new(record, &memory).unwrap();
-    let dictionary_data = batch.batch().column(0).to_data();
+    let batch = FundedBatch::admit_raw(record, &memory).unwrap();
+    let dictionary_data = batch.as_record_batch().column(0).to_data();
     let values_data = &dictionary_data.child_data()[0];
     let nulls = values_data.nulls().unwrap();
     assert_ne!(values_data.offset(), nulls.offset());
     let original_validity = nulls.buffer().as_ptr();
     let original_values = values_data.buffers()[1].as_ptr();
     drop(dictionary_data);
-    let schema = batch.batch().schema_ref().as_ref();
+    let schema = batch.as_record_batch().schema_ref().as_ref();
     let declared = DeclaredSchema::with_reservation(schema.clone(), memory.reserve(arrow::schema_bound(schema).unwrap()).unwrap());
     let schema = Arc::downgrade(declared.schema());
     let page = declared.conform(batch, &memory).unwrap();
@@ -946,7 +946,7 @@ fn decimal_c_data_uses_signed_parameters_and_retains_detached_schema_children() 
             let coefficient = arrow_buffer::i256::from_i128(-123).to_be_bytes();
             let value = rtdb_value::value::Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient[32-usize::from(width/8)..].to_vec(), precision, scale, width).unwrap());
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()])), vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap()]).unwrap();
-            let (mut array, mut schema) = arrow::export_batch(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+            let (mut array, mut schema) = arrow::export_batch(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
             let expected = if width == 128 { format!("d:{precision},{scale}") } else { format!("d:{precision},{scale},{width}") };
             assert_eq!(schema.child(0).format(), expected);
             assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY));
@@ -1011,7 +1011,7 @@ fn nested_decimal_c_data_restores_each_union_child_scale() {
     let ty = LogicalType::list(LogicalType::from_legs([decimal(i32::MIN), decimal(i32::MAX)])).maybe();
     let value = Value::list([i32::MIN, i32::MAX].into_iter().map(|scale| Value::Decimal(DecimalValue::new((-123i128).to_be_bytes().to_vec(), 3, scale, 128).unwrap())).collect());
     let page = RecordBatch::try_new(Arc::new(Schema::new(vec![rtdb_columnar::to_field("values", &ty).unwrap()])), vec![rtdb_columnar::build_array(&ty, &[Value::Null, value.clone()]).unwrap()]).unwrap();
-    let (mut array, mut schema) = arrow::export_batch(OwnedBatch::new(page, &memory).unwrap(), &memory).unwrap();
+    let (mut array, mut schema) = arrow::export_batch(FundedBatch::admit_raw(page, &memory).unwrap(), &memory).unwrap();
     let imported = unsafe { arrow::import_arguments(&mut array, &mut schema, &memory) }.unwrap();
     assert_eq!(imported.arguments.types(), &[ty]);
     let mut rows = imported.arguments.rows();

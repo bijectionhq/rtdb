@@ -52,8 +52,8 @@ async fn query(sql: &str, parameters: Vec<Value>) -> Result<Vec<Vec<Value>>> {
     let mut cursor = PreparedQuery::new(relation)?.execute(context, parameters).await?;
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
-        for row in 0..batch.batch().num_rows() {
-            rows.push(batch.batch().schema().fields().iter().zip(batch.batch().columns()).map(|(field, column)| read_value(field, column.as_ref(), row)).collect::<Result<_>>()?);
+        for row in 0..batch.as_record_batch().num_rows() {
+            rows.push(batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, column)| read_value(field, column.as_ref(), row)).collect::<Result<_>>()?);
         }
     }
     Ok(rows)
@@ -148,7 +148,7 @@ async fn lateral_cursor_cancellation_releases_dependent_state_but_retains_return
     let prepared = PreparedQuery::new(relation).unwrap();
     let mut cursor = prepared.execute(context.clone(), vec![]).await.unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
-    let retained = batch.batch().clone();
+    let retained = batch.as_record_batch().clone();
     drop(batch);
     cursor.cancel();
     assert_eq!(cursor.next_batch().await.unwrap_err().category, AnomalyCategory::Interrupted);
@@ -221,8 +221,8 @@ async fn unnest_ordinal_width_follows_the_bound_table_and_cross_apply_shapes() {
         assert_eq!(cursor.runtime_schema().fields().last().unwrap().data_type, expected_type, "{sql}");
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            for row in 0..batch.batch().num_rows() {
-                actual.push(batch.batch().schema().fields().iter().zip(batch.batch().columns())
+            for row in 0..batch.as_record_batch().num_rows() {
+                actual.push(batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns())
                     .map(|(field, column)| read_value(field, column.as_ref(), row).unwrap()).collect::<Vec<_>>());
             }
         }
@@ -374,8 +374,8 @@ async fn unnest_filters_base_columns_before_staging_and_generated_columns_after(
         let mut cursor = query_plan.execute(Arc::clone(&context), vec![]).await.unwrap();
         if excludes_invalid_input {
             let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(page.batch().num_rows(), 1);
-            assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::I64(1));
+            assert_eq!(page.as_record_batch().num_rows(), 1);
+            assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(1));
             assert!(cursor.next_batch().await.unwrap().is_none());
         } else {
             assert_eq!(cursor.next_batch().await.unwrap_err().code, "xtdb.expression/division-by-zero", "{predicate}");
@@ -420,8 +420,8 @@ async fn unnest_selection_preserves_the_three_original_row_and_predicate_placeme
         let mut cursor = optimized.execute(Arc::clone(&context), vec![]).await.unwrap();
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            for row in 0..batch.batch().num_rows() {
-                rows.push(batch.batch().schema().fields().iter().zip(batch.batch().columns())
+            for row in 0..batch.as_record_batch().num_rows() {
+                rows.push(batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns())
                     .map(|(field, column)| read_value(field, column.as_ref(), row).unwrap()).collect::<Vec<_>>());
             }
         }
@@ -504,8 +504,8 @@ async fn unnest_predicate_movement_respects_local_and_captured_column_demand() {
         let plan = PreparedQuery::from_prepared(prepared, &context.memory).unwrap();
         let mut cursor = plan.execute(Arc::clone(&context), vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(page.batch().num_rows(), 1);
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
+        assert_eq!(page.as_record_batch().num_rows(), 1);
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), value);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
 }

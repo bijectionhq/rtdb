@@ -1,9 +1,11 @@
-use std::{borrow::Cow, collections::BTreeSet, io::Write, sync::Arc};
+use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
-use arrow_array::{ArrayRef, Float64Array, builder::BinaryBuilder};
 use arrow_schema::DataType;
-use rtdb_columnar::{ArrowCell, EntityIdRef, estimate_scalar_builder_bytes};
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{
+    ArrowCell, EntityIdRef, FundedBinaryBuilder, FundedColumn, FundedColumnBuilder,
+    FundedFloat64Builder,
+};
+use rtdb_budget::{credit::{Credit, try_funded_vec_with_capacity}, memory::MemoryBudget};
 use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
@@ -192,7 +194,7 @@ impl NativeNearest<'_> {
         window: &mut NearestWindow,
     ) -> Result<()> {
         while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
+            let batch = batch.as_record_batch();
             let schema = batch.schema_ref();
             for row in 0..batch.num_rows() {
                 context.check_cancelled_at(row)?;
@@ -315,32 +317,29 @@ fn handle_len(hit: &NearestHit) -> usize {
     1 + EntityIdRef::from(&hit.id).handle_parts(&mut [0; 8]).1.len()
 }
 
-fn reply_column_bound(column: usize, logical: &LogicalType, hits: &[NearestHit]) -> Result<usize> {
-    match column {
-        0 => estimate_scalar_builder_bytes(
-            logical,
-            hits.iter()
-                .map(|hit| Some((&ScalarType::Binary, handle_len(hit)))),
-        ),
-        1 => {
-            estimate_scalar_builder_bytes(logical, hits.iter().map(|_| Some((&ScalarType::F64, 0))))
-        }
-        _ => unreachable!("The native IVF reply has two columns"),
-    }
-}
-
-fn write_reply_columns(hits: &[NearestHit]) -> Vec<ArrayRef> {
-    let mut keys = BinaryBuilder::with_capacity(hits.len(), hits.iter().map(handle_len).sum());
+fn write_reply_columns(hits: &[NearestHit], memory: &Arc<MemoryBudget>) -> Result<Vec<FundedColumn>> {
+    let credit = Credit::with_chunk(memory, 0);
+    let data_bytes = hits.iter().map(handle_len).sum();
+    let mut keys = FundedBinaryBuilder::with_capacity(&credit, hits.len(), data_bytes)?;
+    let mut distances = FundedFloat64Builder::with_capacity(&credit, hits.len())?;
     for hit in hits {
         let mut integer = [0; 8];
         let id = EntityIdRef::from(&hit.id);
         let (tag, payload) = id.handle_parts(&mut integer);
-        keys.write_all(&[tag])
-            .expect("Writing to an Arrow byte buffer is infallible");
-        keys.append_value(payload);
+        if payload.len() <= 8 {
+            let mut small = [0u8; 9];
+            small[0] = tag;
+            small[1..1 + payload.len()].copy_from_slice(payload);
+            keys.append_value(&small[..1 + payload.len()])?;
+        } else {
+            let mut buf = try_funded_vec_with_capacity(&credit, 1 + payload.len())?;
+            buf.push(tag);
+            buf.extend_from_slice(payload);
+            keys.append_value(&buf)?;
+        }
+        distances.append_value(hit.distance)?;
     }
-    let distances = Float64Array::from_iter_values(hits.iter().map(|hit| hit.distance));
-    vec![Arc::new(keys.finish()), Arc::new(distances)]
+    Ok(vec![keys.finish()?, distances.finish()?])
 }
 
 fn finish(context: &Arc<QueryContext>, mut window: NearestWindow) -> Result<QueryCursor> {
@@ -354,7 +353,6 @@ fn finish(context: &Arc<QueryContext>, mut window: NearestWindow) -> Result<Quer
         hits,
         Arc::clone(context),
         reservation,
-        reply_column_bound,
         write_reply_columns,
     )
 }
@@ -442,9 +440,9 @@ mod reply_tests {
         for expected in hits.chunks(ctx.options.batch_rows) {
             let page = cursor.next_batch().await?.unwrap();
             let previous = reference.next_batch().await?.unwrap();
-            let batch = page.batch();
-            assert_eq!(batch.schema_ref(), previous.batch().schema_ref());
-            assert_eq!(batch.get_array_memory_size(), previous.batch().get_array_memory_size());
+            let batch = page.as_record_batch();
+            assert_eq!(batch.schema_ref(), previous.as_record_batch().schema_ref());
+            assert_eq!(batch.get_array_memory_size(), previous.as_record_batch().get_array_memory_size());
             assert_eq!(batch.num_rows(), expected.len());
             assert_eq!(ctx.memory.used_bytes(), legacy.memory.used_bytes());
             let keys = batch
@@ -482,13 +480,13 @@ mod reply_tests {
         let schema = reply_schema()?;
         let rows = legacy_rows(&hits[..3]);
         let probe = MemoryBudget::new(1 << 20);
-        let mut page_bytes = 4096;
+        let mut page_bytes = 0usize;
         for (column, field) in schema.fields().iter().enumerate() {
             let values: Vec<_> = rows.iter().map(|row| &row[column]).collect();
             let funded = rtdb_columnar::copy_funded_column_refs(&field.data_type, &values, &probe)?;
             page_bytes += funded.retained_bytes();
         }
-        for (available, cancelled) in [(page_bytes - 1, false), (page_bytes, false), (0, true)] {
+        for (available, cancelled) in [(0, false), (page_bytes - 1, false), (0, true)] {
             let ctx = context()?;
             let legacy = context()?;
             let mut cursor = finish(&ctx, window(&ctx, &hits)?)?;

@@ -35,7 +35,7 @@ async fn rows(context: &Arc<QueryContext>) -> Vec<String> {
     let mut cursor = PreparedQuery::new(distinct_pairs()).unwrap().execute(Arc::clone(context), vec![]).await.unwrap();
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         for row in 0..batch.num_rows() {
             let values = (0..batch.num_columns())
                 .map(|column| read_value(batch.schema().field(column), batch.column(column).as_ref(), row).unwrap())

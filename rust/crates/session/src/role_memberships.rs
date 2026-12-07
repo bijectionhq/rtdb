@@ -36,13 +36,14 @@ pub async fn role_memberships(
     let mut rows = Vec::new();
     let mut reservations = Vec::<Arc<MemoryReservation>>::new();
     while let Some(batch) = cursor.next_batch().await? {
-        let schema = batch.batch().schema();
-        for row in 0..batch.batch().num_rows() {
+        let batch = batch.as_record_batch();
+        let schema = batch.schema();
+        for row in 0..batch.num_rows() {
             let mut bound = std::mem::size_of::<(String, String)>() * 4 + std::mem::size_of::<Arc<MemoryReservation>>() * 4;
-            for column in 0..2 { bound = bound.checked_add(estimate_read_value_bytes(schema.field(column), batch.batch().column(column).as_ref(), row)?).ok_or_else(|| Anomaly::incorrect("rtdb.node/role-allocation", "Role membership allocation exceeds addressable memory"))?; }
+            for column in 0..2 { bound = bound.checked_add(estimate_read_value_bytes(schema.field(column), batch.column(column).as_ref(), row)?).ok_or_else(|| Anomaly::incorrect("rtdb.node/role-allocation", "Role membership allocation exceeds addressable memory"))?; }
             let reservation = memory.reserve(bound)?;
-            let user = read_value(schema.field(0), batch.batch().column(0).as_ref(), row)?;
-            let role = read_value(schema.field(1), batch.batch().column(1).as_ref(), row)?;
+            let user = read_value(schema.field(0), batch.column(0).as_ref(), row)?;
+            let role = read_value(schema.field(1), batch.column(1).as_ref(), row)?;
             let (Value::Utf8(user), Value::Utf8(role)) = (user, role) else { return Err(Anomaly::fault("rtdb.node/role-schema", "Role membership contains non-string values")); };
             rows.push((user, role)); reservations.push(reservation);
         }

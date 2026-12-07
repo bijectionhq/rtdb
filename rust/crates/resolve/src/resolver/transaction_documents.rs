@@ -104,7 +104,7 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         }
         let Some(mut cursor) = self.reads.scan_insert_intervals(&self.writes, table, iids, Interval::new(lower, upper)?, &["_iid", "_valid_from", "_valid_to"]).await? else { return Ok(true); };
         while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
+            let batch = batch.as_record_batch();
             let iids = mutation_column(batch, "_iid")?;
             let from = mutation_column(batch, "_valid_from")?;
             let to = mutation_column(batch, "_valid_to")?;
@@ -119,7 +119,7 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
 
 async fn require_empty_insert(mut cursor: QueryCursor) -> Result<()> {
     while let Some(batch) = cursor.next_batch().await? {
-        if batch.batch().num_rows() != 0 {
+        if batch.num_rows() != 0 {
             return Err(insert_exists());
         }
     }

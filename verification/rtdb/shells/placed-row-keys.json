@@ -100,7 +100,7 @@
         "rust/crates/resolve/src/resolver/mutation_encoding.rs"
       ],
       "require": {
-        "a column-placed table's put stages its moves' deletes before its puts": "if\\s+rows\\.locality_column\\(\\)\\.is_some\\(\\)\\s+\\{\\s+stage_moves\\(buffer,\\s+table,\\s+page\\.batch\\(\\)\\)\\?;\\s+\\}\\s+stage_put_with_iids\\(buffer,\\s+table,\\s+&page,\\s+memory\\)",
+        "a column-placed table's put stages its moves' deletes before its puts": "if\\s+rows\\.locality_column\\(\\)\\.is_some\\(\\)\\s+\\{\\s+stage_moves\\(buffer,\\s+table,\\s+page\\.as_record_batch\\(\\)\\)\\?;\\s+\\}\\s+stage_put_with_iids\\(buffer,\\s+table,\\s+&page,\\s+memory\\)",
         "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval": "fn\\s+stage_moves\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+Ok\\(index\\)\\s+=\\s+batch\\.schema_ref\\(\\)\\.index_of\\(rtdb_sql::PREVIOUS_IID\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};[\\s\\S]*?let\\s+iid\\s+=\\s+previous\\.iid\\(row\\)\\?;\\s+if\\s+iid\\s+==\\s+iids\\.iid\\(row\\)\\?\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+valid_time\\s+=\\s+interval\\(from\\.time\\(row,\\s+system_from\\)\\?,\\s+to\\.time\\(row,\\s+Timestamp::MAX\\)\\?\\)\\?;\\s+buffer\\.append_to\\(table,\\s+StoredEvent\\s+\\{[^}]*?\\biid,\\s+system_from,\\s+valid_time,\\s+operation:\\s+StoredOperation::Delete,"
       }
     },

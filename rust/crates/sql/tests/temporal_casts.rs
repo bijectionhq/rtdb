@@ -17,7 +17,7 @@ async fn query(source: &str, timezone: &str) -> Result<(LogicalType,V)> {
     let declared = prepared.schema().fields()[0].data_type.clone();
     let mut cursor = prepared.execute(context,Vec::new()).await?;
     let batch = cursor.next_batch().await?.unwrap();
-    let value = read_value(batch.batch().schema().field(0),batch.batch().column(0).as_ref(),0)?;
+    let value = read_value(batch.as_record_batch().schema().field(0),batch.as_record_batch().column(0).as_ref(),0)?;
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,declared);
     assert!(cursor.next_batch().await?.is_none());
     Ok((declared,value))

@@ -22,8 +22,8 @@ async fn query(sql: &str, parameters: Vec<Value>) -> Result<(Schema, Vec<Vec<Val
     let schema = cursor.runtime_schema().clone();
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
-        for row in 0..page.batch().num_rows() {
-            rows.push(page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
+        for row in 0..page.as_record_batch().num_rows() {
+            rows.push(page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
         }
     }
     drop(cursor);
@@ -73,7 +73,7 @@ async fn fraction_parameters_keep_lexical_positions_and_rebind_for_each_executio
     for (fraction, expected) in [(0.0, [Value::F64(20.0), Value::I64(40)]), (1.0, [Value::F64(40.0), Value::I64(10)])] {
         let mut cursor = prepared.execute(Arc::clone(&context), vec![Value::F64(fraction), Value::I64(10), Value::F64(fraction)]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let values = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+        let values = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
         assert_eq!(values, expected);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }

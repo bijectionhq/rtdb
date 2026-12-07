@@ -113,7 +113,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Mutation::Assert { input, message } => {
                 let mut cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
                 while let Some(batch) = cursor.next_batch().await? {
-                    if batch.batch().num_rows() > 0 { return Ok(()); }
+                    if batch.num_rows() > 0 { return Ok(()); }
                 }
                 return Err(assert_failed(message.unwrap_or_else(|| "Assert failed".into())));
             }
@@ -231,7 +231,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, &batch, memory)?
                 }
                 MutationKind::Tombstone(tombstone) => {
-                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch.batch(), tombstone, memory)?;
+                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch.as_record_batch(), tombstone, memory)?;
                 }
             }
         }
@@ -243,7 +243,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let mut rows: Vec<StructFields<Value>> = Vec::new();
         let mut valid = None;
         while let Some(page) = cursor.next_batch().await? {
-            let batch = page.batch();
+            let batch = page.as_record_batch();
             let documents = mutation_column(batch, "doc")?;
             let from = mutation_column(batch, "_valid_from")?;
             let to = mutation_column(batch, "_valid_to")?;
@@ -281,7 +281,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 |id| super::transaction_writes::document_iid(&rows, id, |column| documents.value_at(row, column, memory)))?)
             .collect::<Result<Vec<_>>>()?;
         let batch = documents.patch_parameter(&iids, &self.reads.context.memory)?;
-        let ty = rtdb_columnar::from_field(batch.batch().schema_ref().field(0))?;
+        let ty = rtdb_columnar::from_field(batch.as_record_batch().schema_ref().field(0))?;
         let LogicalType::List { element, .. } = &ty else {
             return Err(Anomaly::fault("rtdb.tx/patch-parameters", "Patch argument has no documents"));
         };

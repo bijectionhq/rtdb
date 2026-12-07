@@ -122,12 +122,12 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
         Field::new("_valid_from", times.clone(), true), Field::new("_valid_to", times, true),
         Field::new("doc", columns[3].data_type().clone(), false),
     ]));
-    let output = OwnedBatch::new(RecordBatch::try_new(Arc::clone(&schema), columns).unwrap(), &query_memory).unwrap();
+    let output = FundedBatch::admit_raw(RecordBatch::try_new(Arc::clone(&schema), columns).unwrap(), &query_memory).unwrap();
     let system_time = Timestamp(10);
     let mut events = Vec::new();
-    put_events(output.batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
+    put_events(output.as_record_batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
     let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
-    let copied = assemble_mutation_put_batch(PutPages::Buffered { first: output.batch(), rest: &[] }, system_time, &memory).unwrap().unwrap();
+    let copied = assemble_mutation_put_batch(PutPages::Buffered { first: output.as_record_batch(), rest: &[] }, system_time, &memory).unwrap().unwrap();
 
     let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
 
@@ -151,14 +151,14 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
     assert_eq!(query_memory.used_bytes(), 0);
 
     let null_first = RecordBatch::try_new(Arc::clone(&schema), make_columns(vec![false, true])).unwrap();
-    let null_first = OwnedBatch::new(null_first, &query_memory).unwrap();
+    let null_first = FundedBatch::admit_raw(null_first, &query_memory).unwrap();
     assert!(mutation_put_batch(&null_first, system_time, &memory).unwrap().is_none());
 
     let mut invalid_times = make_columns(vec![true, false]);
     invalid_times[2] = Arc::new(TimestampMicrosecondArray::from(vec![Some(12), Some(0)]).with_timezone("UTC"));
-    let invalid_times = OwnedBatch::new(RecordBatch::try_new(schema, invalid_times).unwrap(), &query_memory).unwrap();
+    let invalid_times = FundedBatch::admit_raw(RecordBatch::try_new(schema, invalid_times).unwrap(), &query_memory).unwrap();
     assert!(mutation_put_batch(&invalid_times, system_time, &memory).unwrap().is_none());
-    let error = put_events(invalid_times.batch(), system_time, |_| {
+    let error = put_events(invalid_times.as_record_batch(), system_time, |_| {
         memory.reserve(memory.limit_bytes())?;
         Ok(())
     }).unwrap_err();
@@ -349,7 +349,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
         let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        let page = OwnedBatch::new(page.clone(), &memory)?;
+        let page = FundedBatch::admit_raw(page.clone(), &memory)?;
         stage_put_with_iids(&mut tx.writes.buffer, &table, &page, &memory)?;
         let writes = tx.writes.buffer.stage()?;
         let batch = writes.tables()[&table].batch().expect("the page stages puts").arrow();
@@ -492,10 +492,10 @@ fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
     ];
     let query_memory = MemoryBudget::new(1 << 24);
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-    let batch = OwnedBatch::new(batch, &query_memory).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &query_memory).unwrap();
     let system_time = Timestamp(10);
     let mut events = Vec::new();
-    put_events(batch.batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
+    put_events(batch.as_record_batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
     let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
     let output = mutation_put_batch(&batch, system_time, &memory).unwrap().expect("Expected Arrow mutation payload");
     drop(batch);

@@ -476,7 +476,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
         assert_eq!(cursor.schema().fields()[0].data_type, physical);
         assert_eq!(cursor.runtime_schema().fields()[0].data_type, rtdb_columnar::execution_type(&physical));
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::Struct(StructFields::from([("scalar".into(), Value::I64(-1)), ("list".into(), Value::list(vec![Value::I8(-1)]))])));
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Struct(StructFields::from([("scalar".into(), Value::I64(-1)), ("list".into(), Value::list(vec![Value::I8(-1)]))])));
     }
     assert_eq!(state.value().snapshot().column_types(&table())["v"], physical);
 }
@@ -704,8 +704,8 @@ async fn collect(relation: Arc<Relation>, context: Arc<QueryContext>) -> Result<
 async fn collect_rows(mut cursor: rtdb_query::QueryCursor) -> Result<Vec<Vec<Value>>> {
     let mut result = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
-        for row in 0..batch.batch().num_rows() {
-            result.push(batch.batch().schema().fields().iter().enumerate().map(|(column, field)| read_value(field, batch.batch().column(column).as_ref(), row)).collect::<Result<_>>()?);
+        for row in 0..batch.as_record_batch().num_rows() {
+            result.push(batch.as_record_batch().schema().fields().iter().enumerate().map(|(column, field)| read_value(field, batch.as_record_batch().column(column).as_ref(), row)).collect::<Result<_>>()?);
         }
     }
     Ok(result)

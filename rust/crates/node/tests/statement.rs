@@ -43,16 +43,16 @@ async fn prepared_parameter_projection_keeps_the_bound_arrow_buffers() {
     let empty = PreparedSql::prepare("SELECT FROM (VALUES ($1, $2)) AS t(a, b)", &context, PrepareOptions::default()).unwrap();
     let mut empty = empty.try_open_parameter_projection(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
     let empty_row = empty.next_batch().await.unwrap().unwrap();
-    assert_eq!((empty_row.batch().num_columns(), empty_row.batch().num_rows()), (0, 1));
+    assert_eq!((empty_row.as_record_batch().num_columns(), empty_row.as_record_batch().num_rows()), (0, 1));
 
     let mut cursor = query.try_open_parameter_projection(context, &bound, &types).await.unwrap().unwrap();
     drop(bound);
     let output = cursor.next_batch().await.unwrap().unwrap();
 
     assert_eq!(cursor.schema(), advertised.schema());
-    assert_eq!(output.batch().column(0).as_string::<i32>().value(0), "bound");
-    assert_eq!(output.batch().column(1).as_primitive::<Int64Type>().value(0), 42);
-    assert_eq!(output.batch().column(1).as_primitive::<Int64Type>().values().as_ptr(), pointer);
+    assert_eq!(output.as_record_batch().column(0).as_string::<i32>().value(0), "bound");
+    assert_eq!(output.as_record_batch().column(1).as_primitive::<Int64Type>().value(0), 42);
+    assert_eq!(output.as_record_batch().column(1).as_primitive::<Int64Type>().values().as_ptr(), pointer);
     assert!(cursor.next_batch().await.unwrap().is_none());
 }
 
@@ -78,7 +78,7 @@ async fn prepared_query_reads_an_arrow_parameter_only_when_reached() {
     drop(bound);
     assert!(source.used_bytes() > 0);
     let output = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(output.batch().column(0).as_primitive::<Int64Type>().values().as_ref(), &[13, 23]);
+    assert_eq!(output.as_record_batch().column(0).as_primitive::<Int64Type>().values().as_ref(), &[13, 23]);
     drop(cursor);
     assert_eq!(source.used_bytes(), 0);
 }
@@ -107,7 +107,7 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
     let mut cursor = query.try_open_query_arrow(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
     let before = memory.used_bytes();
     let output = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(output.batch().column(0).as_string::<i32>().value(0), "small");
+    assert_eq!(output.as_record_batch().column(0).as_string::<i32>().value(0), "small");
     assert!(memory.used_bytes().saturating_sub(before) < 1 << 20);
     drop((output, cursor, bound));
     assert_eq!(source.used_bytes(), 0);
@@ -118,7 +118,7 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
     drop(bound);
     assert!(source.used_bytes() < 1 << 16);
     let output = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(output.batch().column(0).as_string::<i32>().value(0), "first");
+    assert_eq!(output.as_record_batch().column(0).as_string::<i32>().value(0), "first");
 }
 
 #[tokio::test]
@@ -148,11 +148,11 @@ async fn prepared_parameter_projection_canonicalizes_masked_and_boolean_buffers(
     let expected = ordinary.next_batch().await.unwrap().unwrap();
 
     assert_eq!(projected.schema(), ordinary.schema());
-    assert_eq!(output.batch(), expected.batch());
-    assert_eq!(output.batch().column(0).as_boolean().values().values(), &[1]);
-    assert!(output.batch().column(1).is_null(0));
-    assert_eq!(output.batch().column(1).as_primitive::<Int64Type>().value(0), 0);
-    assert_eq!(output.batch().column(2).data_type(), &DataType::Null);
+    assert_eq!(output.as_record_batch(), expected.as_record_batch());
+    assert_eq!(output.as_record_batch().column(0).as_boolean().values().values(), &[1]);
+    assert!(output.as_record_batch().column(1).is_null(0));
+    assert_eq!(output.as_record_batch().column(1).as_primitive::<Int64Type>().value(0), 0);
+    assert_eq!(output.as_record_batch().column(2).data_type(), &DataType::Null);
 }
 
 #[tokio::test]
@@ -175,7 +175,7 @@ async fn prepared_parameter_projection_selects_the_first_row_and_releases_the_ba
 
     assert!(upload.upgrade().is_none());
     let output = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(output.batch().column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("first")]);
+    assert_eq!(output.as_record_batch().column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("first")]);
     assert!(cursor.next_batch().await.unwrap().is_none());
 }
 
@@ -207,9 +207,9 @@ async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_neste
     let expected = ordinary.next_batch().await.unwrap().unwrap();
 
     assert_eq!(projected.schema(), ordinary.schema());
-    assert_eq!(actual.batch(), expected.batch());
-    assert_eq!(actual.batch().column(0).as_primitive::<Int64Type>().value(0), 42);
-    assert!(actual.batch().column(1).as_list::<i32>().is_valid(0));
+    assert_eq!(actual.as_record_batch(), expected.as_record_batch());
+    assert_eq!(actual.as_record_batch().column(0).as_primitive::<Int64Type>().value(0), 42);
+    assert!(actual.as_record_batch().column(1).as_list::<i32>().is_valid(0));
     let error = query.try_open_parameter_projection(context, &bound(i64::MAX), &types).await
         .err().unwrap();
     assert_eq!(error.code, "xtdb.expression/overflow-error");
@@ -243,9 +243,9 @@ async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison
     let mut cursor = query.try_open_parameter_projection(Arc::clone(&context), &bound(2), &types).await.unwrap().unwrap();
     let output = cursor.next_batch().await.unwrap().unwrap();
 
-    assert_eq!(output.batch().column(0).as_primitive::<Int64Type>().value(0), 42);
-    assert!(output.batch().column(1).as_boolean().value(0));
-    assert_eq!(output.batch().column(2).as_string::<i32>().value(0), "STRASSE");
+    assert_eq!(output.as_record_batch().column(0).as_primitive::<Int64Type>().value(0), 42);
+    assert!(output.as_record_batch().column(1).as_boolean().value(0));
+    assert_eq!(output.as_record_batch().column(2).as_string::<i32>().value(0), "STRASSE");
     let error = query.try_open_parameter_projection(context, &bound(0), &types).await
         .err().unwrap();
     assert_eq!(error.code, "xtdb.expression/division-by-zero");
@@ -298,11 +298,11 @@ async fn prepared_vector_projection_never_reads_a_masked_utf8_span() {
     for masked_bytes in [1, 1 << 19] {
         let mut cursor = query.try_open_parameter_projection(Arc::clone(&context), &bound(masked_bytes), &types).await.unwrap().unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(page.batch().column(0).null_count(), 1, "{masked_bytes}");
+        assert_eq!(page.as_record_batch().column(0).null_count(), 1, "{masked_bytes}");
     }
     let mut cursor = query.open_query_columns_typed(context, vec![Value::Null], &types).await.unwrap();
     let output = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(output.batch().schema_ref().field(0), output.batch().column(0).as_ref(), 0).unwrap(), Value::Null);
+    assert_eq!(read_value(output.as_record_batch().schema_ref().field(0), output.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Null);
 }
 
 #[tokio::test]
@@ -330,7 +330,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
             let bound = OwnedBatch::new(batch, &memory).unwrap();
             let mut cursor = query.try_open_parameter_projection(Arc::clone(&reached), &bound, std::slice::from_ref(&ty)).await.unwrap().unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
-            let batch = page.batch();
+            let batch = page.as_record_batch();
             let expected = [date, Value::DateDay(today), Value::Timestamp {
                 value: clock, unit: TimeUnit::Microsecond, timezone: Some(timezone.into()),
             }];
@@ -373,7 +373,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
         let bound = bind(first, Some(i64::MAX));
         let mut cursor = statement.try_open_parameter_projection(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         assert_eq!((batch.num_rows(), batch.num_columns()), (1, 4));
         for (index, offset) in [86_400_000_001, 86_400_000_001, -86_400_000_001, 90_000_000_000].into_iter().enumerate() {
             assert_eq!(batch.column(index).data_type(), schema.field(0).data_type());
@@ -409,7 +409,7 @@ async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     assert!(upload.upgrade().is_none());
 
     let page = cursor.next_batch().await.unwrap().unwrap();
-    let batch = page.batch();
+    let batch = page.as_record_batch();
     assert_eq!(batch.num_rows(), 1);
     assert_eq!(batch.column(0).as_fixed_size_list().value_length(), 2);
     assert_eq!(read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), 0).unwrap(), first);
@@ -425,7 +425,7 @@ async fn postgres_preparation_keeps_inline_xtql_source_and_result_fields() {
     assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "v");
     let mut cursor = prepared.open_query(context, vec![]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::Utf8("xbc".into()));
+    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Utf8("xbc".into()));
     drop((page, cursor, prepared));
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -443,7 +443,7 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let mut cursor = statement.open_query(Arc::clone(&later),vec![]).await.unwrap();
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,expected);
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
+    assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
 }
 #[tokio::test]
 async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_rows() {
@@ -451,7 +451,7 @@ async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_r
     let context = context(None, &memory);
     let prepared = PreparedSql::prepare("XTQL $$(from :users [first-name])$$", &context, PrepareOptions::default()).unwrap();
     let mut cursor = prepared.open_query(context, vec![]).await.unwrap();
-    while let Some(page) = cursor.next_batch().await.unwrap() { assert_eq!(page.batch().num_rows(), 0); }
+    while let Some(page) = cursor.next_batch().await.unwrap() { assert_eq!(page.as_record_batch().num_rows(), 0); }
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelling_a_large_sorted_series_stops_it_promptly() {
@@ -506,7 +506,7 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
     let mut cursor = statement.open_query(context, vec![]).await.unwrap();
     assert_eq!(described.schema(), cursor.runtime_schema());
     let batch = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), Value::Null);
+    assert_eq!(read_value(batch.as_record_batch().schema().field(0), batch.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Null);
 }
 
 #[tokio::test]
@@ -564,7 +564,7 @@ async fn values_cte_opening_depends_on_inline_or_materialized_lifetime() {
         let unused = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         let mut cursor = unused.open_query(Arc::clone(&context), vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::I64(7), "{sql}");
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(7), "{sql}");
     }
     for sql in [
         "WITH used AS (SELECT v FROM (VALUES (1 / 0)) AS t(v)) SELECT v FROM used LIMIT 0",
@@ -613,18 +613,18 @@ async fn unsigned_query_arguments_share_signed_scalar_and_aggregate_semantics() 
     let statement = PreparedSql::prepare("SELECT $1 AS value,$1=-1 AS equal,CAST($1 AS BIGINT) AS cast_value,STR($1) AS text,$1+2 AS added", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(u64::MAX)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+    let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [Value::I64(-1), Value::Bool(true), Value::I64(-1), Value::Utf8("-1".into()), Value::I64(1)]);
     assert_eq!(cursor.runtime_schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::I64));
     let statement = PreparedSql::prepare("SELECT SUM(v) AS sum,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS discrete,PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY v) AS continuous,COUNT(DISTINCT v) AS distinct_count FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(u64::MAX), Value::U64(1)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+    let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [Value::I64(0), Value::F64(0.0), Value::I64(-1), Value::F64(0.0), Value::I64(2)]);
     let statement = PreparedSql::prepare("SELECT COUNT(DISTINCT v) AS n FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![Value::U64(1 << 53), Value::U64((1 << 53) + 1)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::I64(2));
+    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(2));
 }
 
 #[tokio::test]
@@ -639,8 +639,8 @@ async fn typed_unsigned_nulls_and_empty_lists_keep_opened_vector_fields() {
         let mut cursor = statement.open_query_typed(Arc::clone(&context), vec![value.clone()], &[ty]).await.unwrap();
         assert_eq!(cursor.runtime_schema().fields()[0].data_type, expected);
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(rtdb_columnar::from_field(page.batch().schema().field(0)).unwrap(), expected);
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
+        assert_eq!(rtdb_columnar::from_field(page.as_record_batch().schema().field(0)).unwrap(), expected);
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), value);
     }
 }
 
@@ -655,7 +655,7 @@ async fn unsigned_stored_aggregate_outputs_open_signed_and_keep_declared_setter_
     assert_eq!(cursor.schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::U64).maybe());
     assert_eq!(cursor.runtime_schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::I64).maybe());
     let page = cursor.next_batch().await.unwrap().unwrap();
-    let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
+    let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [Value::I64(-1), Value::F64(-1.0), Value::I64(-1)]);
     let statement = PreparedSql::prepare("SELECT MIN(v) FROM docs", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![]).await.unwrap();
@@ -690,7 +690,7 @@ async fn adbc_prepared_parameters_are_unnamed_and_each_execution_binds_actual_ty
     for value in [Value::I32(7), Value::Utf8("next".into())] {
         let mut cursor = statement.open_query(Arc::clone(&context), vec![value.clone()]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), value);
     }
 }
 
@@ -702,8 +702,8 @@ async fn inline_xtql_prepared_query_rebinds_external_parameters_through_sql() {
     for value in [Value::I32(7),Value::Utf8("next".into())] {
         let mut cursor = statement.open_query(Arc::clone(&context),vec![Value::I64(9),value.clone()]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap(),Value::I64(9));
-        assert_eq!(read_value(page.batch().schema().field(1),page.batch().column(1).as_ref(),0).unwrap(),value);
+        assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::I64(9));
+        assert_eq!(read_value(page.as_record_batch().schema().field(1),page.as_record_batch().column(1).as_ref(),0).unwrap(),value);
     }
 }
 
@@ -715,8 +715,8 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
         let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(125i128.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
         let mut cursor = statement.open_query(Arc::clone(&context), vec![value.clone()]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(rtdb_columnar::from_field(page.batch().schema().field(0)).unwrap(), value.logical_type());
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
+        assert_eq!(rtdb_columnar::from_field(page.as_record_batch().schema().field(0)).unwrap(), value.logical_type());
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), value);
     }
     let data_type = LogicalType::Scalar(ScalarType::Decimal { precision: 10, scale: 4, bit_width: 128 });
     let options = PrepareOptions { parameter_types: BTreeMap::from([(0, data_type.clone())]), ..Default::default() };
@@ -724,7 +724,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
     assert_eq!(annotated.prepared_schema().unwrap().fields()[0].data_type, data_type);
     let mut cursor = annotated.open_query(context, vec![Value::Utf8("1.25".into())]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(12500i128.to_be_bytes().to_vec(), 10, 4, 128).unwrap()));
+    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(12500i128.to_be_bytes().to_vec(), 10, 4, 128).unwrap()));
 }
 
 #[tokio::test]
@@ -847,7 +847,7 @@ async fn dynamic_typed_parameter_rebinds_unnest() {
     let context = context(None, &memory);
     let statement = PreparedSql::prepare_typed("SELECT * FROM UNNEST($1) AS items(value)", &context, vec!["public".into()], &[None], false).unwrap();
     let mut cursor = statement.open_query(context, vec![Value::list(vec![Value::I64(1)])]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.unwrap().unwrap().batch().num_rows(), 1);
+    assert_eq!(cursor.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 1);
 }
 
 #[tokio::test]
@@ -861,7 +861,7 @@ async fn prepared_series_uses_the_nodes_captured_endpoint_policy() {
         let statement = PreparedSql::prepare("SELECT GENERATE_SERIES(1,3) AS value",&context,prepare).unwrap();
         let mut cursor = statement.open_query(context,vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let value = read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap();
+        let value = read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap();
         assert_eq!(value,Value::list((1..if end_exclusive {3} else {4}).map(Value::I64).collect()));
     }
 }
@@ -1072,7 +1072,7 @@ async fn postgres_prepares_the_supplied_inline_syntax_and_rebinds_its_parameters
 
     let mut cursor = prepared.open_query(Arc::clone(&context), vec![Value::I32(7), Value::I64(42)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    let batch = page.batch();
+    let batch = page.as_record_batch();
     let values = batch.schema().fields().iter().zip(batch.columns())
         .map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(values, [Value::I32(7), Value::I64(42)]);
@@ -1167,7 +1167,7 @@ async fn records_query_unions_record_keys_and_leaves_missing_keys_null() {
         assert_eq!(names, ["_id", "x"], "{sql}");
         let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         let rows: Vec<Vec<Value>> = (0..batch.num_rows()).map(|row| (0..batch.num_columns())
             .map(|column| read_value(batch.schema().field(column), batch.column(column).as_ref(), row).unwrap()).collect()).collect();
         assert_eq!(rows, [vec![Value::I64(1), Value::I64(1)], vec![Value::Null, Value::F64(2.0)]], "{sql}");
@@ -1182,7 +1182,7 @@ async fn a_top_k_over_unorderable_keys_rejects_them_only_when_it_has_rows() {
     let empty = PreparedSql::prepare("SELECT v FROM (VALUES ({a: 1})) t(v) WHERE FALSE ORDER BY v LIMIT 10", &context, PrepareOptions::default()).unwrap();
     let mut cursor = empty.open_query(Arc::clone(&context), vec![]).await.unwrap();
     let mut rows = 0;
-    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
+    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.as_record_batch().num_rows(); }
     assert_eq!(rows, 0);
     drop(cursor);
     let rows = PreparedSql::prepare("SELECT v FROM (VALUES ({a: 1}), ({a: 2})) t(v) ORDER BY v LIMIT 10", &context, PrepareOptions::default()).unwrap();
@@ -1200,7 +1200,7 @@ async fn a_selection_pushed_beneath_another_drops_its_rows_before_the_other_read
     let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
     let mut rows = 0;
-    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
+    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.as_record_batch().num_rows(); }
     assert_eq!(rows, 0);
 }
 
@@ -1214,7 +1214,7 @@ fn a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack() {
             let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
             let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
             let mut rows = 0;
-            while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
+            while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.as_record_batch().num_rows(); }
             assert_eq!(rows, 1);
         })
     }).unwrap().join().unwrap();
@@ -1229,8 +1229,8 @@ async fn a_list_holding_a_null_among_mixed_types_reads_back_through_every_valid_
     let statement = PreparedSql::prepare("SELECT v FROM docs FOR VALID_TIME ALL", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
-    let field = batch.batch().schema().field(0).clone();
-    assert_eq!(read_value(&field, batch.batch().column(0).as_ref(), 0).unwrap(), Value::list(vec![Value::Bool(false), Value::Null, Value::I64(0)]));
+    let field = batch.as_record_batch().schema().field(0).clone();
+    assert_eq!(read_value(&field, batch.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::list(vec![Value::Bool(false), Value::Null, Value::I64(0)]));
 }
 
 #[tokio::test]
@@ -1286,9 +1286,9 @@ async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
 async fn rows_of(mut cursor: rtdb_query::QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let schema = batch.batch().schema();
-        for row in 0..batch.batch().num_rows() {
-            rows.push((0..batch.batch().num_columns()).map(|column| read_value(schema.field(column), batch.batch().column(column).as_ref(), row).unwrap()).collect());
+        let schema = batch.as_record_batch().schema();
+        for row in 0..batch.as_record_batch().num_rows() {
+            rows.push((0..batch.as_record_batch().num_columns()).map(|column| read_value(schema.field(column), batch.as_record_batch().column(column).as_ref(), row).unwrap()).collect());
         }
     }
     rows
@@ -1451,7 +1451,7 @@ async fn declared_preparation_casts_a_bound_fixed_float_list_column() {
     let query = PreparedSql::prepare("SELECT $1 AS vector", &context, options).unwrap();
     let mut cursor = query.try_open_query_arrow(context, &batch, &[ty]).await.unwrap().unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
-    let vector = result.batch().column(0).as_list::<i32>().value(0);
+    let vector = result.as_record_batch().column(0).as_list::<i32>().value(0);
     let values = vector.as_primitive::<Float64Type>();
     assert_eq!(values.value(0).to_bits(), (-0.0f64).to_bits());
     assert_eq!(values.value(1).to_bits(), f64::from(f32::MIN_POSITIVE).to_bits());

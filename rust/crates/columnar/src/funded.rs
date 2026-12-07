@@ -526,6 +526,124 @@ impl FundedColumn {
         Ok(Self::from_parts(make_array(wrapped), [owner]))
     }
 
+    /// Settles a newly constructed or relayouted Arrow array produced under `grant`, classifying
+    /// non-zero-capacity buffers against `source_array` so pass-through buffers keep source
+    /// ownership without double-charging while newly allocated buffers take ownership of the
+    /// settled `grant`.
+    ///
+    /// Returns `(column, residual)` where `residual` is `Some(grant)` (shrunk to descriptor bytes)
+    /// when no new buffers were allocated; callers attach `residual` to the batch's page reservation.
+    pub fn admit_relayout(
+        array: ArrayRef,
+        mut grant: Arc<MemoryReservation>,
+        source_array: Option<&ArrayRef>,
+        source_owners: &[Arc<FundedAllocation>],
+        source_reservation: Option<&Arc<MemoryReservation>>,
+        share_all: bool,
+    ) -> Result<(Self, Option<Arc<MemoryReservation>>)> {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let mut source_bases = BTreeSet::new();
+        if !share_all && let Some(source) = source_array {
+            visit_data_buffers(&source.to_data(), &mut |buffer| {
+                if buffer.capacity() != 0 {
+                    source_bases.insert(buffer.data_ptr().as_ptr() as usize);
+                }
+            });
+        }
+        let is_shared = |buffer: &Buffer| -> bool {
+            share_all || source_bases.contains(&(buffer.data_ptr().as_ptr() as usize))
+        };
+
+        let data = array.to_data();
+        let descriptors = array
+            .get_array_memory_size()
+            .saturating_sub(array.get_buffer_memory_size());
+        let mut shared_bufs = Vec::new();
+        let mut new_bufs = Vec::new();
+        let mut new_allocs: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut metadata_extra = 0usize;
+        visit_data_buffers(&data, &mut |buffer| {
+            if buffer.capacity() == 0 {
+                return;
+            }
+            if is_shared(buffer) {
+                shared_bufs.push(buffer.clone());
+                metadata_extra = metadata_extra.saturating_add(128);
+            } else {
+                new_bufs.push(buffer.clone());
+                let base = buffer.data_ptr().as_ptr() as usize;
+                let entry = new_allocs.entry(base).or_insert(0);
+                *entry = (*entry).max(buffer.capacity());
+                metadata_extra = metadata_extra.saturating_add(128);
+            }
+        });
+
+        let new_buffer_bytes = new_allocs
+            .into_values()
+            .try_fold(0usize, |acc, cap| acc.checked_add(cap))
+            .ok_or_else(builder_overflow)?;
+        let settled_bytes = descriptors
+            .checked_add(new_buffer_bytes)
+            .and_then(|bytes| bytes.checked_add(metadata_extra))
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(builder_overflow)?;
+        let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
+            Anomaly::fault(
+                "rtdb/shared-allocation-reservation",
+                "Result column construction grant escaped",
+            )
+        })?;
+        if settled_bytes > lease.bytes() {
+            lease.grow_to(settled_bytes)?;
+        } else {
+            lease.shrink_to(settled_bytes)?;
+        }
+
+        if shared_bufs.is_empty() && new_bufs.is_empty() {
+            return Ok((Self { array, owners: Arc::from([]) }, Some(grant)));
+        }
+
+        drop(array);
+        let (new_owner, residual) = if !new_bufs.is_empty() {
+            (Some(FundedAllocation::adopt_group(new_bufs, grant, None)), None)
+        } else {
+            (None, Some(grant))
+        };
+        let shared_owner = if !shared_bufs.is_empty() && source_owners.is_empty() {
+            source_reservation.map(|res| FundedAllocation::adopt_group(shared_bufs, Arc::clone(res), None))
+        } else {
+            None
+        };
+        let wrapped = rewrap_array_data(data, &mut |buffer| {
+            if buffer.capacity() == 0 {
+                return buffer.clone();
+            }
+            if is_shared(buffer) {
+                match &shared_owner {
+                    Some(owner) => FundedAllocation::wrap_slice(owner, buffer),
+                    None => buffer.clone(),
+                }
+            } else {
+                FundedAllocation::wrap_slice(
+                    new_owner.as_ref().expect("new buffers have a new owner"),
+                    buffer,
+                )
+            }
+        })?;
+        let mut owners = Vec::new();
+        if !source_owners.is_empty() && (share_all || !source_bases.is_empty()) {
+            owners.extend(source_owners.iter().cloned());
+        }
+        if let Some(owner) = shared_owner {
+            owners.push(owner);
+        }
+        if let Some(owner) = new_owner {
+            owners.push(owner);
+        }
+        Ok((Self::from_parts(make_array(wrapped), owners), residual))
+    }
+
     pub fn array(&self) -> &ArrayRef {
         &self.array
     }

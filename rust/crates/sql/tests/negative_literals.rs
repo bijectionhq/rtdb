@@ -29,7 +29,7 @@ async fn query(sql: &str) -> Result<Vec<Vec<Value>>> {
     let mut cursor = PreparedQuery::from_prepared(prepared, &context.memory)?.execute(Arc::clone(&context), vec![]).await?;
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
-        let batch = batch.batch();
+        let batch = batch.as_record_batch();
         for row in 0..batch.num_rows() {
             rows.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?);
         }

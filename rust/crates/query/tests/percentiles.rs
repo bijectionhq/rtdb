@@ -59,7 +59,7 @@ async fn sorted_percentiles_use_spilled_record_backing_and_release_every_file() 
         let plan = percentile(integers(1024), kind, PercentileFraction::Literal(0.25), false, false);
         let mut cursor = PreparedQuery::new(plan).unwrap().execute(Arc::clone(&context), vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), expected);
+        assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), expected);
         assert!(context.spill_peak_bytes() > 128);
         assert!(cursor.next_batch().await.unwrap().is_none());
         drop(page); drop(cursor);
@@ -79,10 +79,10 @@ async fn trailing_null_group_survives_1024_populated_groups() {
     let mut cursor = PreparedQuery::new(plan).unwrap().execute(Arc::clone(&context), vec![]).await.unwrap();
     let mut count = 0;
     while let Some(page) = cursor.next_batch().await.unwrap() {
-        let group = read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap();
-        let value = read_value(page.batch().schema().field(1), page.batch().column(1).as_ref(), 0).unwrap();
+        let group = read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap();
+        let value = read_value(page.as_record_batch().schema().field(1), page.as_record_batch().column(1).as_ref(), 0).unwrap();
         assert_eq!(value, if group == Value::I64(1024) { Value::Null } else { Value::F64(20.0) });
-        count += page.batch().num_rows();
+        count += page.as_record_batch().num_rows();
     }
     assert_eq!(count, 1025);
     drop(cursor);
@@ -99,7 +99,7 @@ async fn cancellation_between_group_pages_releases_percentile_spools() {
     let plan = percentile(input, PercentileKind::Continuous, PercentileFraction::Literal(0.5), false, true);
     let mut cursor = PreparedQuery::new(plan).unwrap().execute(Arc::clone(&context), vec![]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(1), page.batch().column(1).as_ref(), 0).unwrap(), Value::F64(9.5));
+    assert_eq!(read_value(page.as_record_batch().schema().field(1), page.as_record_batch().column(1).as_ref(), 0).unwrap(), Value::F64(9.5));
     cursor.cancel();
     assert!(cursor.next_batch().await.is_err());
     drop(page); drop(cursor);

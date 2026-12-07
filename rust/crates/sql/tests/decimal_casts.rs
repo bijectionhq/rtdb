@@ -21,8 +21,8 @@ async fn query(sql: &str) -> Result<(LogicalType, Value)> {
     let data_type = relation.schema().fields()[0].data_type.clone();
     let mut cursor = PreparedQuery::new(relation)?.execute(context, Vec::new()).await?;
     let batch = cursor.next_batch().await?.unwrap();
-    assert_eq!(batch.batch().num_rows(), 1);
-    let value = read_value(&batch.batch().schema().fields()[0], batch.batch().column(0).as_ref(), 0)?;
+    assert_eq!(batch.as_record_batch().num_rows(), 1);
+    let value = read_value(&batch.as_record_batch().schema().fields()[0], batch.as_record_batch().column(0).as_ref(), 0)?;
     assert!(cursor.next_batch().await?.is_none());
     Ok((data_type, value))
 }
@@ -83,7 +83,7 @@ async fn unqualified_decimal_cast_preserves_mixed_decimal_union_metadata() {
     let mut cursor = PreparedQuery::new(relation).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut actual = Vec::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
-        for row in 0..page.batch().num_rows() { actual.push(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), row).unwrap()); }
+        for row in 0..page.as_record_batch().num_rows() { actual.push(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), row).unwrap()); }
     }
     assert_eq!(actual, expected);
 }

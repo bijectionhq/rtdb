@@ -27,8 +27,8 @@ async fn collect(relation: Arc<Relation>, context: &Arc<QueryContext>) -> Result
     let mut cursor = PreparedQuery::new(relation)?.execute(Arc::clone(context), vec![]).await?;
     let mut result = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
-        for row in 0..batch.batch().num_rows() {
-            result.push(batch.batch().schema().fields().iter().enumerate().map(|(index, field)| read_value(field, batch.batch().column(index).as_ref(), row)).collect::<Result<_>>()?);
+        for row in 0..batch.as_record_batch().num_rows() {
+            result.push(batch.as_record_batch().schema().fields().iter().enumerate().map(|(index, field)| read_value(field, batch.as_record_batch().column(index).as_ref(), row)).collect::<Result<_>>()?);
         }
     }
     Ok(result)

@@ -223,13 +223,14 @@ mod tests {
             .await?;
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await? {
-            for row in 0..page.batch().num_rows() {
+            let batch = page.as_record_batch();
+            for row in 0..batch.num_rows() {
                 rows.push(
-                    page.batch()
+                    batch
                         .schema()
                         .fields()
                         .iter()
-                        .zip(page.batch().columns())
+                        .zip(batch.columns())
                         .map(|(field, array)| read_value(field, array.as_ref(), row))
                         .collect::<Result<_>>()?,
                 );

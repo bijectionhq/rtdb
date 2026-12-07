@@ -332,7 +332,7 @@ mod tests {
         let mut cursor = tx.reads.open_query(&tx.writes, tx.decision_time(), sql, Vec::new()).await?;
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await? {
-            let batch = page.batch();
+            let batch = page.as_record_batch();
             let schema = batch.schema();
             for row in 0..batch.num_rows() {
                 rows.push((0..batch.num_columns())

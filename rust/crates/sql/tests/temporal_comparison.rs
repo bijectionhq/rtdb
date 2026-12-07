@@ -16,8 +16,8 @@ async fn query(sql: &str, timezone: &str) -> Result<Vec<Value>> {
     let Statement::Query(relation) = prepare(sql, &context.catalog, &PrepareOptions::default())?.statement else { panic!("expected query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
     let batch = cursor.next_batch().await?.unwrap();
-    assert_eq!(batch.batch().num_rows(), 1);
-    let row = batch.batch().schema().fields().iter().enumerate().map(|(index, field)| read_value(field, batch.batch().column(index).as_ref(), 0)).collect::<Result<_>>()?;
+    assert_eq!(batch.as_record_batch().num_rows(), 1);
+    let row = batch.as_record_batch().schema().fields().iter().enumerate().map(|(index, field)| read_value(field, batch.as_record_batch().column(index).as_ref(), 0)).collect::<Result<_>>()?;
     assert!(cursor.next_batch().await?.is_none());
     Ok(row)
 }

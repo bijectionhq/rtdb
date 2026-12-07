@@ -176,29 +176,30 @@ pub fn pack_bound_values_column(
     let memory = execution.context.memory();
     let (array, reservation) = match field.data_type() {
         DataType::Null => {
-            let reservation = memory.reserve(rtdb_columnar::estimate_scalar_builder_bytes(&logical, (0..rows.len()).map(|_| None))?)?;
+            let reservation = memory.reserve(256)?;
             (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
         }
         DataType::Utf8 => rtdb_columnar::pack_utf8_cells(picks.map(|(array, row)| {
             array.is_valid(row).then(|| array.as_string::<i32>().value(row))
         }), memory)?,
         _ => {
-            let actual = match &logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-            let LogicalType::Scalar(scalar) = actual else { unreachable!("Admitted plain scalar VALUES column"); };
-            let reservation = memory.reserve(rtdb_columnar::estimate_scalar_builder_bytes(&logical, picks.clone().map(|(array, row)| {
-                array.is_valid(row).then(|| {
-                    let heap = if array.data_type() == &DataType::Binary { array.as_binary::<i32>().value_length(row) as usize } else { 0 };
-                    (scalar, heap)
-                })
-            }))?)?;
+            let mut bound = 512usize;
             let mut arrays = Vec::with_capacity(rows.len());
             let mut positions = Vec::with_capacity(rows.len());
             for (index, (array, row)) in picks.enumerate() {
                 execution.context.check_cancelled_at(index)?;
+                let cell = rtdb_columnar::estimate_copy_cell_bytes(&field, array.as_ref(), row)?;
+                bound = bound.checked_add(cell.checked_mul(4).ok_or_else(rtdb_columnar::size_error)?)
+                    .ok_or_else(rtdb_columnar::size_error)?;
                 arrays.push(array.as_ref());
                 positions.push((index, row));
             }
-            (rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation)
+            let mut reservation = memory.reserve(bound)?;
+            let array = rtdb_columnar::copy_selected_cells(&arrays, &positions)?;
+            let actual = array.get_array_memory_size();
+            let lease = Arc::get_mut(&mut reservation).expect("bound values column owns its reservation");
+            if actual > lease.bytes() { lease.grow_to(actual)?; } else { lease.shrink_to(actual)?; }
+            (array, reservation)
         }
     };
     execution.context.check_cancelled()?;

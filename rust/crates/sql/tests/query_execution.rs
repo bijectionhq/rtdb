@@ -49,7 +49,7 @@ async fn utf8_concat_supplies_grouping_top_k_and_spilling_sort_keys() {
         let mut cursor = query(sql).execute_columns(Arc::clone(&context), vec![]).await.unwrap();
         let mut actual = Vec::new();
         while let Some(output) = cursor.next_batch().await.unwrap() {
-            let batch = output.batch();
+            let batch = output.as_record_batch();
             let schema = batch.schema();
             assert!(schema.fields().iter().map(|field| field.data_type()).eq(&types));
             for row in 0..batch.num_rows() {
@@ -74,7 +74,7 @@ async fn sql_concat_and_str_keep_empty_null_and_formatted_parts() {
     let mut cursor = query.execute_columns(Arc::clone(&context), vec![]).await.unwrap();
     let mut actual = Vec::new();
     while let Some(output) = cursor.next_batch().await.unwrap() {
-        let batch = output.batch();
+        let batch = output.as_record_batch();
         let schema = batch.schema();
         for row in 0..batch.num_rows() {
             actual.push(schema.fields().iter().zip(batch.columns()).map(|(field, array)| {
@@ -94,7 +94,7 @@ async fn sql_rows(context: &Arc<QueryContext>, query: &PreparedQuery) -> Vec<Vec
     let mut cursor = query.execute(Arc::clone(context), vec![]).await.unwrap();
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
-        let batch = batch.batch();
+        let batch = batch.as_record_batch();
         for row in 0..batch.num_rows() {
             rows.push(batch.schema().fields().iter().zip(batch.columns())
                 .map(|(field, array)| rtdb_columnar::read_value(field, array.as_ref(), row).unwrap()).collect());
@@ -182,11 +182,11 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
         .execute(context, Vec::new())
         .await?;
     let result = cursor.next_batch().await?.unwrap();
-    assert_eq!(result.batch().num_rows(), 1);
+    assert_eq!(result.as_record_batch().num_rows(), 1);
     for (index, expected) in [(0, 1), (1, 2)] {
         let value = rtdb_columnar::read_value(
-            result.batch().schema_ref().field(index),
-            result.batch().column(index).as_ref(),
+            result.as_record_batch().schema_ref().field(index),
+            result.as_record_batch().column(index).as_ref(),
             0,
         )?;
         assert_eq!(value, Value::I64(expected));

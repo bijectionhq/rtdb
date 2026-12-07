@@ -17,8 +17,8 @@ async fn query(sql: &str) -> Vec<Vec<Value>> {
     let mut cursor = PreparedQuery::new(relation).unwrap().execute(Arc::clone(&context),vec![]).await.unwrap();
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await.unwrap() {
-        for row in 0..page.batch().num_rows() {
-            rows.push(page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),row)).collect::<Result<Vec<_>>>().unwrap());
+        for row in 0..page.as_record_batch().num_rows() {
+            rows.push(page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),row)).collect::<Result<Vec<_>>>().unwrap());
         }
     }
     drop(cursor);assert_eq!(context.memory.used_bytes(),0);assert_eq!(context.spill_bytes(),0);

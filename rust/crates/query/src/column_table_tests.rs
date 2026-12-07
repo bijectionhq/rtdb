@@ -455,9 +455,9 @@ async fn arrow_column_table_slices_only_the_bound_list_and_adds_page_ordinals() 
     ).await.unwrap();
     for (position, value) in [Some(3), None, Some(5), Some(8)].into_iter().enumerate() {
         let page = result.next_batch().await.unwrap().unwrap();
-        let output = page.batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+        let output = page.as_record_batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
         assert_eq!(output.iter().collect::<Vec<_>>(), [value]);
-        let ordinals = page.batch().column(1).as_any().downcast_ref::<Int64Array>().unwrap();
+        let ordinals = page.as_record_batch().column(1).as_any().downcast_ref::<Int64Array>().unwrap();
         assert_eq!(&ordinals.values()[..], [position as i64 + 1]);
     }
     assert!(result.next_batch().await.unwrap().is_none());
@@ -466,7 +466,7 @@ async fn arrow_column_table_slices_only_the_bound_list_and_adds_page_ordinals() 
         one_batch.context, batch.clone(), 1, std::slice::from_ref(&parameter_type), None,
     ).await.unwrap();
     let page = one_result.next_batch().await.unwrap().unwrap();
-    let output = page.batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+    let output = page.as_record_batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
     let list = batch.batch().column(0).as_any().downcast_ref::<ListArray>().unwrap();
     let input = list.values().as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(output.values().as_ptr(), input.values()[1..].as_ptr());
@@ -508,8 +508,8 @@ async fn arrow_column_table_leaves_room_for_a_tiny_bound_slice_beside_a_large_un
         Arc::clone(context), bound.clone(), 0, std::slice::from_ref(&parameter_type), None,
     ).await.unwrap();
     let page = result.next_batch().await.unwrap().unwrap();
-    assert_eq!(page.batch().num_columns(), 2);
-    for array in page.batch().columns() {
+    assert_eq!(page.as_record_batch().num_columns(), 2);
+    for array in page.as_record_batch().columns() {
         let values = array.as_any().downcast_ref::<StringArray>().unwrap();
         assert_eq!(values.value(0), "x");
         assert!(values.get_buffer_memory_size() < 4096);

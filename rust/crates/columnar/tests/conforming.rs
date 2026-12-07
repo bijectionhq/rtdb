@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef, Int64Array, NullArray, RecordBatch, StringArr
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
-use rtdb_columnar::{OwnedBatch, conform_batch, copy_array, read_value, to_field};
+use rtdb_columnar::{FundedBatch, conform_batch, copy_array, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
 
@@ -65,7 +65,7 @@ fn signed_execution_buffers_retain_bits_in_unsigned_declared_fields() {
         let target_type = LogicalType::list(LogicalType::Scalar(unsigned).maybe());
         let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &source_type).unwrap()])), vec![copy_array(&source_type, &[Value::list(vec![value.clone(), Value::Null])]).unwrap()]).unwrap();
         let target = Schema::new(vec![to_field("v", &target_type).unwrap()]);
-        let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+        let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
         assert_eq!(page.declared_schema().as_ref(), &target);
         assert_eq!(page.batch().schema().as_ref(), &target);
         assert_eq!(read_value(target.field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::list(vec![physical, Value::Null]));
@@ -80,7 +80,7 @@ fn conforming_unloader_promotes_present_nulls_without_changing_declared_fields()
     let memory = MemoryBudget::new(1 << 22);
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Null, true)])), vec![Arc::new(NullArray::new(2))]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())), false)]);
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.declared_schema().as_ref(), &target);
     assert!(page.batch().schema().field(0).is_nullable());
     assert_eq!(page.batch().column(0).null_count(), 2);
@@ -102,7 +102,7 @@ fn matching_columns_reuse_buffers_when_other_columns_need_conformance() {
     ).unwrap();
     let target = Schema::new(vec![Field::new("number", DataType::Int64, true), text_field]);
 
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.batch().schema().as_ref(), &target);
     assert_eq!(page.batch().column(0).null_count(), 2);
@@ -138,7 +138,7 @@ fn declared_conformance_does_not_charge_shared_result_buffers_again() {
             text_field
         };
         let target = Schema::new(vec![Field::new("number", DataType::Int64, true), text_field]);
-        let source = OwnedBatch::new(source, &memory).unwrap();
+        let source = FundedBatch::admit_raw(source, &memory).unwrap();
 
         let result = conform_batch(source, &target, &memory).unwrap();
 
@@ -176,7 +176,7 @@ fn run_end_width_conformance_rebases_the_selected_runs() {
         vec![Arc::new(encoded)]).unwrap().slice(41_500, 20_000);
     let target = Schema::new(vec![to_field("v", &target_type).unwrap()]);
 
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.batch().schema().as_ref(), &target);
     assert_eq!(page.batch().num_rows(), 20_000);
@@ -216,7 +216,7 @@ fn sliced_list_conformance_rebases_nested_run_ends() {
     let target = Schema::new(vec![to_field("values", &list_type(RunEndWidth::I16)).unwrap()]);
     let memory = MemoryBudget::new(128 * 1024);
     let empty = source.slice(1, 0);
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema_ref().as_ref(), &target);
     let output = page.batch().column(0).as_list::<i32>();
     assert_eq!(output.value_offsets(), &[0, 2, 3, 3]);
@@ -228,7 +228,7 @@ fn sliced_list_conformance_rebases_nested_run_ends() {
     assert_eq!(runs.values().as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr(), selected_address);
     drop(page);
 
-    let empty = conform_batch(OwnedBatch::new(empty, &memory).unwrap(), &target, &memory).unwrap();
+    let empty = conform_batch(FundedBatch::admit_raw(empty, &memory).unwrap(), &target, &memory).unwrap();
     let output = empty.batch().column(0).as_list::<i32>();
     assert_eq!(output.value_offsets(), &[0]);
     assert!(output.values().is_empty());
@@ -244,7 +244,7 @@ fn declared_layout_preserves_nested_nulls_and_reorders_columns() {
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("absent", DataType::Null, true), to_field("items", &input_type).unwrap()])),
         vec![Arc::new(NullArray::new(1)), copy_array(&input_type, &[Value::list(vec![Value::Null])]).unwrap()]).unwrap();
     let target = Schema::new(vec![to_field("items", &target_type).unwrap(), Field::new("absent", DataType::Int64, false)]);
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.declared_schema().as_ref(), &target);
     assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::list(vec![Value::Null]));
     assert_eq!(page.batch().column(1).null_count(), 1);
@@ -255,13 +255,13 @@ fn declared_layout_rejects_required_missing_fields_and_decimal_relabeling() {
     let memory = MemoryBudget::new(1 << 22);
     let source = RecordBatch::new_empty(Arc::new(Schema::empty()));
     let target = Schema::new(vec![Field::new("v", DataType::Int64, false)]);
-    assert_eq!(conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).err().unwrap().code, "xtdb/page-missing-non-nullable");
+    assert_eq!(conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).err().unwrap().code, "xtdb/page-missing-non-nullable");
     let mut coefficient = vec![0; 32]; coefficient[31] = 1;
     let value = Value::Decimal(DecimalValue::new(coefficient, 256, i32::MAX, 256).unwrap());
     let source_type = value.logical_type();
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &source_type).unwrap()])), vec![copy_array(&source_type, &[value]).unwrap()]).unwrap();
     let target = Schema::new(vec![to_field("v", &LogicalType::Scalar(ScalarType::Decimal { precision: 257, scale: i32::MAX, bit_width: 256 })).unwrap()]);
-    assert!(conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).is_err());
+    assert!(conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).is_err());
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -276,7 +276,7 @@ fn adapting_struct_order_preserves_declared_metadata_and_values() {
     let structure = source.column(0).as_any().downcast_ref::<StructArray>().unwrap();
     assert_eq!(structure.fields()[0].name(), "a");
     let address = structure.column(0).as_any().downcast_ref::<StringArray>().unwrap().value_data().as_ptr();
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     assert_eq!(page.declared_schema().as_ref(), &target);
     assert_eq!(read_value(target.field(0), page.batch().column(0).as_ref(), 0).unwrap(), value);
@@ -293,7 +293,7 @@ fn adapting_union_ids_wraps_single_typed_columns() {
     let fields = UnionFields::try_new([5, 9], [Field::new("i64", DataType::Int64, false), Field::new("utf8", DataType::Utf8, false)]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(fields, UnionMode::Dense), false)]);
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![7]))]).unwrap();
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     let union = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
     assert_eq!(union.type_ids().as_ref(), &[5]);
@@ -312,7 +312,7 @@ fn exact_schema_pages_keep_noncanonical_struct_order_and_union_ids() {
     let union = UnionArray::try_new(union_fields, ScalarBuffer::from(vec![5, 9]), Some(ScalarBuffer::from(vec![0, 0])), vec![Arc::new(Int64Array::from(vec![11])), Arc::new(StringArray::from(vec!["union"]))]).unwrap();
     let target = Arc::new(Schema::new(vec![Field::new("s", structure.data_type().clone(), false), Field::new("u", union.data_type().clone(), false)]));
     let source = RecordBatch::try_new(Arc::clone(&target), vec![Arc::new(structure), Arc::new(union)]).unwrap();
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema(), target);
     assert_eq!(page.declared_schema(), &target);
     let structure = page.batch().column(0).as_any().downcast_ref::<StructArray>().unwrap();
@@ -332,7 +332,7 @@ fn dense_union_reordering_remaps_ids_and_preserves_selected_values() {
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, &values).unwrap()]).unwrap();
     let fields = UnionFields::try_new([19, 5, 9], [Field::new("utf8", DataType::Utf8, false), Field::new("null", DataType::Null, true), Field::new("i64", DataType::Int64, false)]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(fields, UnionMode::Dense), false)]);
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     let union = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
     assert_eq!(union.type_ids().as_ref(), &[19, 5, 9, 19]);
@@ -356,7 +356,7 @@ fn dense_union_reordering_retains_typed_null_children() {
     let target_fields = UnionFields::try_new([19, 9], [text_field, i64_field]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(target_fields, UnionMode::Dense), false)]);
 
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.batch().schema().as_ref(), &target);
     assert_eq!(page.declared_schema().as_ref(), &target);
@@ -391,7 +391,7 @@ fn named_dense_union_conformance_keeps_compatible_channels_distinct() {
     let target_fields = UnionFields::try_new([25, 19, 9], [alias, right, left]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(target_fields, UnionMode::Dense), false)]);
 
-    let page = conform_batch(OwnedBatch::new(batch, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(batch, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.batch().schema().as_ref(), &target);
     let output = page.batch().column(0).as_union();
@@ -423,7 +423,7 @@ fn named_dense_union_conformance_keeps_named_children_during_gather() {
     let target_fields = UnionFields::try_new([9, 19], [left, right]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(target_fields, UnionMode::Dense), false)]);
 
-    let page = conform_batch(OwnedBatch::new(batch, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(batch, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.batch().schema().as_ref(), &target);
     let output = page.batch().column(0).as_union();
@@ -442,7 +442,7 @@ fn nullable_scalar_wrapping_selects_the_declared_null_leg() {
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)])), vec![Arc::new(Int64Array::from(vec![Some(7), None, Some(9)]))]).unwrap();
     let fields = UnionFields::try_new([31, 12], [Field::new("i64", DataType::Int64, false), Field::new("null", DataType::Null, true)]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(fields, UnionMode::Dense), false)]);
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.declared_schema().as_ref(), &target);
     let union = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
     assert_eq!(union.type_ids().as_ref(), &[31, 12, 31]);
@@ -465,7 +465,7 @@ fn nullable_scalar_wrapping_reuses_the_declared_nullable_value_leg() {
     ]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(fields, UnionMode::Dense), false)]);
 
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.declared_schema().as_ref(), &target);
     assert_eq!(page.batch().schema_ref().as_ref(), &target);
@@ -494,7 +494,7 @@ fn nullable_scalar_wrapping_populates_only_the_matching_named_leg() {
     ]).unwrap();
     let target = Schema::new(vec![Field::new("value", DataType::Union(fields, UnionMode::Dense), false)]);
 
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
 
     assert_eq!(page.batch().schema_ref().as_ref(), &target);
     let union = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
@@ -516,7 +516,7 @@ fn nested_list_layout_keeps_child_names_metadata_and_retained_buffers() {
     let child = Field::new("items", DataType::Struct(vec![Field::new("z", DataType::Utf8, false), Field::new("a", DataType::Int64, false)].into()), false)
         .with_metadata(std::collections::HashMap::from([("source".into(), "declared".into())]));
     let target = Schema::new(vec![Field::new("v", DataType::List(Arc::new(child)), false)]);
-    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
     assert_eq!(page.batch().schema().as_ref(), &target);
     let retained = Arc::clone(page.batch().column(0));
     drop(page);
@@ -532,7 +532,7 @@ fn declared_schema_metadata_is_reserved_before_exact_or_adapted_clones() {
         let memory = MemoryBudget::new(1 << 20);
         let target = Schema::empty().with_metadata(std::collections::HashMap::from([("large".into(), "x".repeat(128 * 1024))]));
         let source = RecordBatch::new_empty(Arc::new(if exact { target.clone() } else { Schema::empty() }));
-        let source = OwnedBatch::new(source, &memory).unwrap();
+        let source = FundedBatch::admit_raw(source, &memory).unwrap();
         let error = conform_batch(source, &target, &memory).err().unwrap();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
@@ -596,7 +596,7 @@ fn a_nullable_vector_union_conforms_to_its_declared_plain_layout_with_typed_comp
     let target = Schema::new(vec![to_field("embedding", &vector.clone().maybe()).unwrap()]);
     let union: ArrayRef = Arc::new(union);
     assert!(rtdb_columnar::relayout_arrow_column(Arc::clone(&union), source.field(0), target.field(0)).is_err(), "the union stays a union outside result conformance");
-    let page = conform_batch(OwnedBatch::new(RecordBatch::try_new(Arc::new(source), vec![union]).unwrap(), &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(source), vec![union]).unwrap(), &memory).unwrap(), &target, &memory).unwrap();
     let column = page.batch().column(0).as_any().downcast_ref::<FixedSizeListArray>().unwrap();
     assert_eq!(column.nulls().map(|nulls| nulls.iter().collect::<Vec<_>>()), Some(vec![true, false, true]));
     let components = column.values().as_any().downcast_ref::<Float32Array>().unwrap();
@@ -621,7 +621,7 @@ fn arrow_surface_conformance_collapses_a_nullable_union_inside_a_list() {
     let field = Field::new("v", DataType::List(Arc::new(Field::new("item", DataType::Int64, false))), false);
     let target = Schema::new(vec![field]);
     let batch = RecordBatch::try_new(Arc::new(source), vec![list]).unwrap();
-    let page = conform_batch(OwnedBatch::new(batch, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(batch, &memory).unwrap(), &target, &memory).unwrap();
     let list = page.batch().column(0).as_any().downcast_ref::<ListArray>().unwrap();
     let children = list.values().as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(children.iter().collect::<Vec<_>>(), [Some(17), None, Some(11)]);
@@ -640,7 +640,7 @@ fn arrow_surface_conformance_returns_the_failed_scratch_reservation() {
     let limit = schema_bytes * 2 + scratch - 1;
     let memory = MemoryBudget::new(limit);
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![input])), vec![Arc::new(array)]).unwrap();
-    let source = OwnedBatch::new(source, &MemoryBudget::new(1 << 20)).unwrap();
+    let source = FundedBatch::admit_raw(source, &MemoryBudget::new(1 << 20)).unwrap();
     let error = conform_batch(source, &Schema::new(vec![output]), &memory).err().unwrap();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
     assert_eq!(error.message.as_deref(), Some(format!("Cannot reserve {scratch} bytes from budget {limit} with {} retained", memory.peak_bytes()).as_str()));
@@ -677,7 +677,7 @@ fn arrow_surface_conformance_gathers_duplicate_physical_legs_in_row_order() {
     let union = UnionArray::try_new(fields, vec![3, 2, 2, 5].into(), Some(vec![0, 1, 0, 0].into()),
         vec![Arc::new(first), Arc::new(second), Arc::new(NullArray::new(1))]).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), false)]));
-    let input = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &memory).unwrap();
+    let input = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &memory).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Float64, false)]);
     let page = conform_batch(input, &target, &memory).unwrap();
     let output = page.batch().column(0).as_any().downcast_ref::<arrow_array::Float64Array>().unwrap();
@@ -693,7 +693,7 @@ fn arrow_surface_conformance_admits_repeated_union_offsets_before_copying() {
     let union = UnionArray::try_new(fields, vec![0i8; copies].into_iter().chain([1]).collect(), Some(vec![0i32; copies + 1].into()),
         vec![Arc::new(StringArray::from(vec![value.as_str()])), Arc::new(NullArray::new(1))]).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), false)]));
-    let source = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &MemoryBudget::new(1 << 20)).unwrap();
+    let source = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &MemoryBudget::new(1 << 20)).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Utf8, true)]);
 
     let limited = MemoryBudget::new(256 << 10);
@@ -717,7 +717,7 @@ fn arrow_surface_conformance_admits_typed_null_padding_before_copying() {
     let union = UnionArray::try_new(fields, vec![1i8; rows].into(), Some(vec![0i32; rows].into()),
         vec![arrow_array::new_empty_array(&list), Arc::new(NullArray::new(1))]).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), false)]));
-    let source = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &MemoryBudget::new(1 << 20)).unwrap();
+    let source = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &MemoryBudget::new(1 << 20)).unwrap();
     let target = Schema::new(vec![Field::new("v", list, true)]);
     let limited = MemoryBudget::new(256 << 10);
 
@@ -744,7 +744,7 @@ fn arrow_surface_conformance_reuses_contiguous_union_children_inside_lists() {
     let source = Schema::new(vec![Field::new("v", list.data_type().clone(), false)]);
     let target = Schema::new(vec![Field::new("v", DataType::List(Arc::new(Field::new("item", DataType::Int64, true))), false)]);
     let batch = RecordBatch::try_new(Arc::new(source), vec![list]).unwrap();
-    let page = conform_batch(OwnedBatch::new(batch, &memory).unwrap(), &target, &memory).unwrap();
+    let page = conform_batch(FundedBatch::admit_raw(batch, &memory).unwrap(), &target, &memory).unwrap();
     let list = page.batch().column(0).as_any().downcast_ref::<ListArray>().unwrap();
     let values = list.values().as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(values.values().as_ptr(), address);

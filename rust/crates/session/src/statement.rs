@@ -1136,7 +1136,7 @@ mod shared_plan_tests {
     async fn first_value(statement: &PreparedSql, context: &Arc<QueryContext>) -> Value {
         let mut cursor = statement.open_query(Arc::clone(context), vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap()
+        read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap()
     }
 
     async fn value_of(sql: &str, context: &Arc<QueryContext>, search_path: &[&str], plans: &Arc<SharedPlans>) -> Value {

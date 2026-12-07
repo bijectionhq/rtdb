@@ -144,8 +144,8 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     let row = unsigned.next_batch().await?.unwrap();
     assert_eq!(
         rtdb_columnar::read_value(
-            row.batch().schema_ref().field(0),
-            row.batch().column(0).as_ref(),
+            row.as_record_batch().schema_ref().field(0),
+            row.as_record_batch().column(0).as_ref(),
             0
         )?,
         Value::I64(1)
@@ -210,7 +210,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
 async fn first_column(mut rows: crate::QueryCursor) -> Result<Vec<Value>> {
     let mut values = Vec::new();
     while let Some(batch) = rows.next_batch().await? {
-        let batch = batch.batch();
+        let batch = batch.as_record_batch();
         for row in 0..batch.num_rows() {
             values.push(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row)?);
         }
@@ -265,11 +265,11 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;
         let mut rows = query.execute(Arc::clone(&context), Vec::new()).await?;
         let batch = rows.next_batch().await?.unwrap();
-        assert_eq!(batch.batch().num_rows(), 1);
+        assert_eq!(batch.as_record_batch().num_rows(), 1);
         assert_eq!(
             rtdb_columnar::read_value(
-                batch.batch().schema_ref().field(0),
-                batch.batch().column(0).as_ref(),
+                batch.as_record_batch().schema_ref().field(0),
+                batch.as_record_batch().column(0).as_ref(),
                 0
             )?,
             Value::I64(1),

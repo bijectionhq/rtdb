@@ -6,7 +6,7 @@ use arrow_array::RecordBatch;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions};
 use arrow_ipc::MetadataVersion;
 use bytes::Bytes;
-use rtdb_columnar::{DeclaredSchema, OwnedBatch};
+use rtdb_columnar::{DeclaredSchema, FundedBatch, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::connection::NativeSession;
@@ -135,7 +135,7 @@ impl CopyArrowEncoder {
 /// them before waiting on the connection. `first` is the batch the portal pulled before it ran; `None` once the cursor
 /// had nothing to answer.
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
-    mut cursor: rtdb_session::ResultCursor, first: Option<OwnedBatch>, memory: &Arc<MemoryBudget>,
+    mut cursor: rtdb_session::ResultCursor, first: Option<FundedBatch>, memory: &Arc<MemoryBudget>,
     token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
 ) -> Result<()> {
     let schema = cursor.runtime_schema();
@@ -160,7 +160,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let mut count = 0u64;
     let mut first = Some(first);
     loop {
-        let encode = |batch: &OwnedBatch| -> Result<_> {
+        let encode = |batch: &FundedBatch| -> Result<_> {
             let batch = schema.conform(batch.clone(), memory)?;
             let batch = batch.batch();
             let bytes = batch.get_array_memory_size().checked_mul(6)
@@ -963,9 +963,9 @@ mod tests {
         drop(header);
         for _ in 0..2 {
             reference.write(&batch).unwrap();
-            let source = OwnedBatch::new(batch.clone(), &memory).unwrap();
+            let source = rtdb_columnar::FundedBatch::admit_raw(batch.clone(), &memory).unwrap();
             let bound = 1 << 22;
-            let page = encoder.write(source.batch(), false, memory.reserve(bound).unwrap()).unwrap();
+            let page = encoder.write(source.as_record_batch(), false, memory.reserve(bound).unwrap()).unwrap();
             drop(source);
             assert_eq!(memory.used_bytes(), page._reservation.bytes());
             assert!(memory.used_bytes() < bound);

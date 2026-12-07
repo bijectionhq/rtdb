@@ -2444,7 +2444,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(observed, 3);
         assert!(baseline.next_page().await.unwrap().is_none());
         for _ in 0..observed {
-            assert_eq!(output.next_batch().await.unwrap().unwrap().batch().num_rows(), 1);
+            assert_eq!(output.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 1);
         }
         assert!(output.next_batch().await.unwrap().is_none());
     }
@@ -2648,7 +2648,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let prepared = crate::PreparedQuery::new(relation).unwrap();
         let mut cursor = prepared.execute_columns(execution.context, vec![]).await.unwrap();
         let mut batches = Vec::new();
-        while let Some(batch) = cursor.next_batch().await.unwrap() { batches.push(batch.batch().num_rows()); }
+        while let Some(batch) = cursor.next_batch().await.unwrap() { batches.push(batch.as_record_batch().num_rows()); }
         assert_eq!(batches, [2, 2, 2, 2, 1]);
     }
 
@@ -2671,7 +2671,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let success = crate::PreparedQuery::new(union(values(8))).unwrap();
         let mut batches = success.execute_columns(Arc::clone(&execution.context), vec![]).await.unwrap();
         let batch = batches.next_batch().await.unwrap().unwrap();
-        let values_out = batch.batch().column(0).as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
+        let values_out = batch.as_record_batch().column(0).as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
         assert_eq!(values_out.values().as_ref(), &[7, 8]);
         assert!(batches.next_batch().await.unwrap().is_none());
 
@@ -2923,7 +2923,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(execution.context.spill_bytes(), 0);
         let prepared = crate::PreparedQuery::new(projected).unwrap();
         let mut cursor = prepared.execute_columns(execution.context, vec![]).await.unwrap();
-        assert_eq!(cursor.next_batch().await.unwrap().unwrap().batch().num_rows(), 6);
+        assert_eq!(cursor.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 6);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
 
@@ -3065,7 +3065,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let data = pages.next_page().await.unwrap().unwrap();
         assert_eq!(rows, data.rows().iter().map(|row| row.values.clone()).collect::<Vec<_>>());
         for _ in &rows {
-            assert_eq!(output.next_batch().await.unwrap().unwrap().batch().num_rows(), 1);
+            assert_eq!(output.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 1);
         }
         assert!(output.next_batch().await.unwrap().is_none());
     }

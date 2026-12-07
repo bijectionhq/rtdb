@@ -110,7 +110,9 @@ fn build_funded_slice(
         }
     }
     let credit = Credit::new(memory);
-    build_in(logical, values, check_precision, &credit, memory)
+    let column = build_in(logical, values, check_precision, &credit, memory)?;
+    credit.flush_unused();
+    Ok(column)
 }
 
 /// Builds a funded column from scalar evaluation results using bounded temporary cell storage.

@@ -96,9 +96,9 @@ impl Fixture {
         let mut cursor = self.session.query_sql(sql, params).await.unwrap();
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            let schema = batch.batch().schema();
-            for row in 0..batch.batch().num_rows() {
-                rows.push(schema.fields().iter().enumerate().map(|(column, field)| read_value(field, batch.batch().column(column).as_ref(), row).unwrap()).collect());
+            let schema = batch.as_record_batch().schema();
+            for row in 0..batch.as_record_batch().num_rows() {
+                rows.push(schema.fields().iter().enumerate().map(|(column, field)| read_value(field, batch.as_record_batch().column(column).as_ref(), row).unwrap()).collect());
             }
         }
         rows
@@ -272,7 +272,7 @@ async fn first_column(cursor: Result<rtdb_query::QueryCursor>) -> std::result::R
     let mut cursor = cursor.map_err(|error| error.code)?;
     let mut values = Vec::new();
     while let Some(batch) = cursor.next_batch().await.map_err(|error| error.code)? {
-        for row in 0..batch.batch().num_rows() { values.push(read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), row).unwrap()); }
+        for row in 0..batch.as_record_batch().num_rows() { values.push(read_value(batch.as_record_batch().schema().field(0), batch.as_record_batch().column(0).as_ref(), row).unwrap()); }
     }
     Ok(values)
 }

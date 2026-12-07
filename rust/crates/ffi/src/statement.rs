@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
-use rtdb_columnar::{DeclaredBatch, DeclaredSchema, OwnedBatch};
+use rtdb_columnar::{DeclaredBatch, DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::connection::NativeSessionService;
@@ -330,7 +330,7 @@ pub(crate) struct CursorHandle {
     schema: DeclaredSchema,
     state: Mutex<Option<CursorInput>>,
 }
-enum CursorInput { Query(QueryCursor), Batch(OwnedBatch) }
+enum CursorInput { Query(QueryCursor), Batch(FundedBatch) }
 impl CursorHandle {
     pub(crate) fn new(region: Arc<EmbeddedRegion>, cursor: QueryCursor, token: CancellationToken) -> Result<Arc<Self>> {
         let mut bound = 4096;
@@ -339,8 +339,8 @@ impl CursorHandle {
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
         Ok(Arc::new(Self { region, token, schema, state: Mutex::new(Some(CursorInput::Query(cursor))) }))
     }
-    pub(crate) fn from_batch(region: Arc<EmbeddedRegion>, batch: OwnedBatch, token: CancellationToken) -> Result<Arc<Self>> {
-        let schema = batch.batch().schema_ref().as_ref();
+    pub(crate) fn from_batch(region: Arc<EmbeddedRegion>, batch: FundedBatch, token: CancellationToken) -> Result<Arc<Self>> {
+        let schema = batch.as_record_batch().schema_ref().as_ref();
         let reservation = region.memory().reserve(crate::arrow::schema_bound(schema)?)?;
         let schema = DeclaredSchema::with_reservation(schema.clone(), reservation);
         Ok(Arc::new(Self { region, token: token.child_token(), schema, state: Mutex::new(Some(CursorInput::Batch(batch))) }))

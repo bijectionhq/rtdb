@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Instant};
 
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::delivery::DeliveryGrant;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
@@ -320,11 +320,11 @@ impl ResultCursor {
         self.0.context().retention_deadline()
     }
 
-    pub async fn next_batch(&mut self) -> Result<Option<OwnedBatch>> {
+    pub async fn next_batch(&mut self) -> Result<Option<FundedBatch>> {
         self.0.next_batch().await
     }
 
-    pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&OwnedBatch) -> T) -> Result<Option<T>> {
+    pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&FundedBatch) -> T) -> Result<Option<T>> {
         self.0.encode_next_batch(encode).await
     }
 

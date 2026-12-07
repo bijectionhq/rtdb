@@ -31,7 +31,7 @@ pub fn document_batch(
             Arc::get_mut(&mut reservation).expect("Apply owns its document reservation").shrink_to(base)?;
             let projection = rtdb_columnar::gather::project_columns(batch, positions, rtdb_columnar::gather::SelectionCustody::Copy, memory)?;
             let output = crate::result::column_batch(schema, memory, projection)?;
-            (output.batch().schema_ref().fields().clone(), output.batch().columns().to_vec(), Some(Arc::clone(output.reservation())))
+            (output.as_record_batch().schema_ref().fields().clone(), output.as_record_batch().columns().to_vec(), output.schema_reservation().cloned())
         }
     };
     let record = StructArray::try_new_with_length(fields, arrays, None, batch.len)
