@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
 use crate::lift::lift_unary;
-use crate::types::CastTarget;
+use crate::types::{CastTarget, CastTimezone};
 use crate::volatility::Volatility;
 
 /// Planned cast decision produced at bind time and executed at run time.
@@ -41,33 +41,48 @@ impl CastPlan {
     /// Validates legality of casting `source` to `target` and computes its [`Volatility`] and
     /// exact result [`LogicalType`].
     pub fn plan(source: &LogicalType, target: &CastTarget) -> Result<Self> {
-        let mut nullable = false;
+        target.validate_source(source)?;
         let mut volatile = Volatility::Immutable;
-        let target_logical = target.logical_type();
-
         for leg in source.legs() {
             if leg == LogicalType::Null {
-                nullable = true;
                 continue;
             }
             let leg_vol = leg_cast_volatility(&leg, target)?;
             volatile = volatile.combine(leg_vol);
         }
-
-        let result_type = if matches!(source, LogicalType::Null | LogicalType::Nothing) {
-            LogicalType::Null
-        } else if nullable {
-            target_logical.maybe()
-        } else {
-            target_logical
-        };
-
+        if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
+            || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
+        {
+            volatile = volatile.combine(Volatility::Stable);
+        }
+        let result_type = target.result_type(source);
         Ok(Self {
             source: source.clone(),
             target: target.clone(),
             result_type,
             volatility: volatile,
         })
+    }
+
+    /// Constructs a [`CastPlan`] without rejecting unknown/deferred parameter source legs.
+    pub fn deferred(source: &LogicalType, target: &CastTarget) -> Self {
+        let mut volatile = Volatility::Immutable;
+        if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
+            || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
+        {
+            volatile = volatile.combine(Volatility::Stable);
+        }
+        for leg in source.legs() {
+            if let Ok(v) = leg_cast_volatility(&leg, target) {
+                volatile = volatile.combine(v);
+            }
+        }
+        Self {
+            source: source.clone(),
+            target: target.clone(),
+            result_type: target.result_type(source),
+            volatility: volatile,
+        }
     }
 
     pub fn volatility(&self) -> Volatility {
@@ -98,18 +113,30 @@ impl CastPlan {
 }
 
 fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
-    if matches!(target, CastTarget::RegClass | CastTarget::RegProc) {
+    if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
+        || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
+    {
         return Ok(Volatility::Stable);
+    }
+    if let CastTarget::List(inner) = target {
+        let inner_src = match leg {
+            LogicalType::List { element, .. } => element.as_ref(),
+            LogicalType::Scalar(ScalarType::Utf8) => &LogicalType::Scalar(ScalarType::Utf8),
+            _ => return Ok(Volatility::Immutable),
+        };
+        let mut vol = Volatility::Immutable;
+        for sub in inner_src.legs() {
+            if sub != LogicalType::Null {
+                vol = vol.combine(leg_cast_volatility(&sub, inner)?);
+            }
+        }
+        return Ok(vol);
     }
     let target_ty = target.logical_type();
     if leg == &target_ty {
         return Ok(Volatility::Immutable);
     }
 
-    // Check session-zone dependence for temporal conversions:
-    // - text/date/local-timestamp -> timestamptz (uses session zone when offset absent or local)
-    // - timestamptz -> date / local-timestamp / time / text (formats or converts in session zone)
-    // - regclass / regproc -> text (formats via CatalogNamePort)
     match (leg, &target_ty) {
         (LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc), LogicalType::Scalar(ScalarType::Utf8)) => {
             return Ok(Volatility::Stable);
@@ -119,9 +146,10 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
                 ScalarType::Utf8
                 | ScalarType::DateDay
                 | ScalarType::DateMilli
+                | ScalarType::Time { .. }
                 | ScalarType::Timestamp { timezone: None, .. },
             ),
-            LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }),
+            LogicalType::Scalar(ScalarType::Timestamp { .. }),
         )
         | (
             LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }),
@@ -136,7 +164,6 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
         _ => {}
     }
 
-    // Reject casting incompatible composite shapes unless target is Utf8 or matching container.
     match (leg, &target_ty) {
         (_, LogicalType::Scalar(ScalarType::Utf8)) => Ok(Volatility::Immutable),
         (LogicalType::Scalar(_), LogicalType::Scalar(_)) => Ok(Volatility::Immutable),
@@ -181,13 +208,53 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             }
             Ok(Value::Utf8(text))
         }
+        CastTarget::DecimalDefault => match value {
+            Value::Decimal(_) => Ok(value.clone()),
+            _ => cast_to_decimal(value, 64, 9, 256),
+        },
         CastTarget::Decimal { precision, scale, bit_width } => {
             cast_to_decimal(value, *precision, *scale, *bit_width)
         }
         CastTarget::Timestamp { unit, timezone, .. } => {
-            cast_to_timestamp(value, *unit, timezone.as_deref(), ctx)
+            let zone_owned: Option<String> = match timezone {
+                CastTimezone::Local => None,
+                CastTimezone::Session => Some(ctx.timezone.to_string()),
+                CastTimezone::Explicit(z) => Some(z.clone()),
+            };
+            cast_to_timestamp(value, *unit, zone_owned.as_deref(), ctx)
         }
         CastTarget::Time { unit, .. } => cast_to_time(value, *unit, ctx),
+        CastTarget::Duration { unit, .. } => {
+            cast_to_scalar(value, &ScalarType::Duration(*unit), ctx)
+        }
+        CastTarget::IntervalDefault | CastTarget::Interval(_) => match value {
+            Value::IntervalYearMonth(_)
+            | Value::IntervalDayTime { .. }
+            | Value::IntervalMonthDayMicro { .. }
+            | Value::IntervalMonthDayNano { .. } => Ok(value.clone()),
+            Value::Utf8(s) => rtdb_value::temporal_text::parse_interval_literal(s)
+                .map_err(|e| cast_err(e.message().unwrap_or("Invalid interval literal"))),
+            Value::Duration { value: ticks, unit } => {
+                let nanos = i64::try_from(rtdb_value::temporal_text::nanos(*ticks, *unit))
+                    .map_err(|_| overflow())?;
+                if matches!(unit, TimeUnit::Nanosecond) {
+                    Ok(Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: nanos })
+                } else {
+                    Ok(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: nanos })
+                }
+            }
+            _ => cast_to_scalar(value, &ScalarType::IntervalMonthDayMicro, ctx),
+        },
+        CastTarget::List(element) => {
+            let Some(view) = value.list_view() else {
+                return Err(cast_err("Expected list value for list cast"));
+            };
+            let mut items = Vec::with_capacity(view.len());
+            for item in view.iter() {
+                items.push(apply_cast_value(item.as_ref(), element, ctx)?);
+            }
+            Ok(Value::list(items))
+        }
         CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
     }
 }
@@ -595,7 +662,7 @@ mod tests {
             &LogicalType::Scalar(ScalarType::Utf8),
             &CastTarget::Timestamp {
                 unit: TimeUnit::Microsecond,
-                timezone: Some("UTC".into()),
+                timezone: CastTimezone::Explicit("UTC".into()),
                 precision: None,
             },
         )

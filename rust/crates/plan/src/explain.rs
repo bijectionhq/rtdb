@@ -708,12 +708,12 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
             for arg in args { values.push(child(arg)?)?; }
             call(work, name.spelling(), &values)
         }
-        Expr::Cast { expr, target } => {
+        Expr::Cast { expr, plan } => {
             let mut args = ScratchVec::new(work);
             args.push(child(expr)?)?;
-            let requested = match target { crate::CastTarget::Checked { requested, .. } => requested.to_edn()?, _ => target.result_type(&expr.data_type()).to_edn()? };
+            let requested = plan.result_type().to_edn()?;
             args.push(work.copy_text(&requested)?)?;
-            if let Some(options) = cast_options(target, work)? { args.push(options)?; }
+            if let Some(options) = cast_options(&plan.target, work)? { args.push(options)?; }
             call(work, "cast", &args)
         }
         Expr::Coalesce(args) => {
@@ -781,26 +781,11 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
 }
 fn cast_options<'work>(target: &crate::CastTarget, work: &'work ExplainWork) -> Result<Option<WorkText<'work>>> {
     Ok(match target {
-        crate::CastTarget::Deferred(target) => match target {
-            crate::DeferredCast::Temporal { precision, .. } => if matches!(precision, crate::CastOption::Null) { None } else {
-                let precision = precision.to_edn();
-                Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::Text(&precision), RenderPiece::Text("}")])?)
-            },
-            crate::DeferredCast::Interval { start, end, leading, fractional } => {
-                let mut values = ScratchVec::new(work);
-                for (name, value) in [("start-field", start), ("end-field", end), ("leading-precision", leading), ("fractional-precision", fractional)] {
-                    if !matches!(value, crate::CastOption::Null) {
-                        let rendered = value.to_edn();
-                        values.push(work.pieces(&[RenderPiece::Text(":"), RenderPiece::Text(name), RenderPiece::Text(" "), RenderPiece::Text(&rendered)])?)?;
-                    }
-                }
-                Some(joined(work, "{", &values, ", ", "}")?)
-            }
-        },
-        crate::CastTarget::Temporal(target) => match target.precision {
-            Some(precision) => Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(precision), RenderPiece::Text("}")])?),
-            None => None,
-        },
+        crate::CastTarget::Timestamp { precision: Some(precision), .. }
+        | crate::CastTarget::Time { precision: Some(precision), .. }
+        | crate::CastTarget::Duration { precision: Some(precision), .. } => {
+            Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(*precision), RenderPiece::Text("}")])?)
+        }
         crate::CastTarget::Interval(target) => {
             let mut values = ScratchVec::new(work);
             values.push(work.pieces(&[RenderPiece::Text(":start-field \""), RenderPiece::Text(target.start.name()), RenderPiece::Text("\"")])?)?;
@@ -809,8 +794,7 @@ fn cast_options<'work>(target: &crate::CastTarget, work: &'work ExplainWork) -> 
             if let Some(fractional) = target.fractional_precision { values.push(work.pieces(&[RenderPiece::Text(":fractional-precision "), RenderPiece::I64(fractional)])?)?; }
             Some(joined(work, "{", &values, ", ", "}")?)
         }
-        crate::CastTarget::IntervalEmptyOptions => Some(work.copy_text("{}")?),
-        crate::CastTarget::Checked { target, .. } | crate::CastTarget::List(target) => cast_options(target, work)?,
+        crate::CastTarget::List(target) => cast_options(target, work)?,
         _ => None,
     })
 }

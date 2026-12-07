@@ -70,15 +70,15 @@ pub fn prepare_static_in(sql: &str, catalog: &dyn Catalog, options: &crate::Prep
 fn static_expressions(output: &StaticMutation) -> bool {
     fn decimal_target(target: &CastTarget) -> bool {
         match target {
-            CastTarget::DecimalDefault | CastTarget::Fixed(LogicalType::Scalar(ScalarType::Decimal { .. })) => true,
-            CastTarget::List(element) | CastTarget::Checked { target: element, .. } => decimal_target(element),
+            CastTarget::DecimalDefault | CastTarget::Decimal { .. } => true,
+            CastTarget::List(element) => decimal_target(element),
             _ => false,
         }
     }
     fn expression(expr: &Expr) -> bool {
         match expr {
             Expr::Literal(_) | Expr::Parameter { .. } | Expr::Column { .. } => true,
-            Expr::Cast { expr, target } => !decimal_target(target) && expression(expr),
+            Expr::Cast { expr, plan } => !decimal_target(&plan.target) && expression(expr),
             Expr::Field { expr, .. } | Expr::Unary { op: UnaryOp::Negate, expr } => expression(expr),
             Expr::List(values) => values.iter().all(expression),
             Expr::Struct(fields) => fields.iter().all(|(_, expr)| expression(expr)),
@@ -229,13 +229,13 @@ fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint
         }
         Expr::Parameter { index, .. } => Ok(PatchEndpoint::parameter(index)),
         Expr::Call { name, args, .. }
-            if (name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) || name.spelling() == "now")
-                && args.is_empty() =>
+            if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty() =>
         {
             Ok(PatchEndpoint::CurrentTime)
         }
-        Expr::Cast { expr, target: CastTarget::Temporal(rtdb_plan::TemporalCast { kind: rtdb_plan::TemporalKind::TimestampZone(_), precision: None, .. }) }
-            if matches!(expr.as_ref(), Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty()) =>
+        Expr::Cast { expr, plan }
+            if matches!(&plan.target, CastTarget::Timestamp { timezone: rtdb_plan::CastTimezone::Session | rtdb_plan::CastTimezone::Explicit(_), precision: None, .. })
+                && matches!(expr.as_ref(), Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty()) =>
         {
             Ok(PatchEndpoint::CurrentTime)
         }
@@ -265,7 +265,7 @@ fn canonical_put_from(input: Arc<Relation>, previous: bool) -> Result<Arc<Relati
     Ok(Arc::new(input.project(expressions)?))
 }
 
-fn instant_cast(expr: Expr) -> Expr { Expr::Cast { expr: Box::new(expr), target: rtdb_plan::CastTarget::fixed(instant_type()) } }
+fn instant_cast(expr: Expr) -> Expr { Expr::cast_target(expr, rtdb_plan::CastTarget::fixed(instant_type())) }
 fn select(input: Arc<Relation>, names: &[&str]) -> Result<Arc<Relation>> {
     let expressions = names.iter().map(|name| {
         let field = input.schema().fields().iter().find(|field| field.name == *name).ok_or_else(|| invalid(format!("Mutation input has no {name}")))?;

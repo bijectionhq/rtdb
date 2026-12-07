@@ -217,37 +217,21 @@ pub fn cast(value: &Value, target: &LogicalType, timezone: &str) -> Result<Value
     if matches!(value, Value::Null | Value::Undefined) {
         return Ok(Value::Null);
     }
-    let zone = parse_zone(timezone)?;
     let target = target.unencoded();
     let inner = match &target {
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
-    let cast_target = match inner {
-        LogicalType::Scalar(ScalarType::Decimal {
-            precision,
-            scale,
-            bit_width,
-        }) => CastTarget::Decimal {
-            precision: *precision,
-            scale: *scale,
-            bit_width: *bit_width,
-        },
-        LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => CastTarget::Timestamp {
-            unit: *unit,
-            timezone: timezone.clone(),
-            precision: None,
-        },
-        LogicalType::Scalar(ScalarType::Time { unit, .. }) => CastTarget::Time {
-            unit: *unit,
-            precision: None,
-        },
-        LogicalType::Scalar(ScalarType::RegClass) => CastTarget::RegClass,
-        LogicalType::Scalar(ScalarType::RegProc) => CastTarget::RegProc,
-        LogicalType::Scalar(ScalarType::Oid) => CastTarget::Oid,
-        other => CastTarget::Logical(other.clone()),
-    };
-    let plan = CastPlan::plan(&value.logical_type(), &cast_target)?;
+    cast_target(value, &CastTarget::fixed(inner.clone()), timezone)
+}
+
+/// Evaluates a [`CastTarget`] against a single [`Value`] in `timezone`.
+pub fn cast_target(value: &Value, target: &CastTarget, timezone: &str) -> Result<Value> {
+    if matches!(value, Value::Null | Value::Undefined) {
+        return Ok(Value::Null);
+    }
+    let zone = parse_zone(timezone)?;
+    let plan = CastPlan::plan(&value.logical_type(), target)?;
     let budget = MemoryBudget::new(64 << 20);
     let scope = AllocationScope::new(&budget)?;
     let path: [String; 0] = [];

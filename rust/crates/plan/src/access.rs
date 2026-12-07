@@ -369,10 +369,7 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
     }
     let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
     let (operand, cast) = match expr {
-        Expr::Cast {
-            expr,
-            target: crate::CastTarget::Fixed(target),
-        } if *target == uuid => (expr.as_ref(), true),
+        Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
         _ => (expr, false),
     };
     if let Expr::Parameter { index, .. } = operand
@@ -403,10 +400,7 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
         };
     }
     let value = match expr {
-        Expr::Cast {
-            expr,
-            target: crate::CastTarget::Fixed(target),
-        } if *target == uuid => match constant(expr, parameters)? {
+        Expr::Cast { expr, plan } if *plan.result_type() == uuid => match constant(expr, parameters)? {
             Value::Utf8(text) => {
                 return match EntityId::uuid(text).ok()? {
                     EntityId::Uuid(bytes) => Some(bytes),
@@ -695,12 +689,10 @@ mod tests {
         assert_eq!(arrow_parameter_id(cell).map(|id| iids.of(&id)), Some(solo));
 
         let uuid = LogicalType::Scalar(ScalarType::Uuid);
-        let typed = Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8(
-                "00000000-0000-0000-0000-00000000000a".into(),
-            ))),
-            target: crate::CastTarget::Fixed(uuid),
-        };
+        let typed = Expr::cast_target(
+            Expr::Literal(Value::Utf8("00000000-0000-0000-0000-00000000000a".into())),
+            crate::CastTarget::fixed(uuid),
+        );
         let selected = iids.of(&EntityId::Uuid(10u128.to_be_bytes()));
         assert_eq!(
             TableKeys::for_scan(&scan(ScalarType::Uuid, typed), &[] as &[Value], &rows).into_iids(),

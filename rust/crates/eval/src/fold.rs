@@ -15,7 +15,7 @@ use rtdb_lang::{EvalContext, FunctionCatalog, Selected, Volatility};
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp, parameters::BoundParameters};
 use rtdb_value::{error::Result, value::Value};
 
-use crate::program::{Program, binary_op_to_scalar, lower_plan_cast, resolve_plan_function};
+use crate::program::{Program, binary_op_to_scalar, resolve_plan_function};
 use crate::run::ProgramRun;
 
 /// Folds unconditional `Immutable` subexpressions whose operands are all literals.
@@ -112,19 +112,17 @@ fn fold_node(
             })
         }
 
-        Expr::Cast { expr: inner, target } => {
+        Expr::Cast { expr: inner, plan } => {
             let inner = fold_node(inner, catalog, ctx, unconditional)?;
-            if unconditional && matches!(inner, Expr::Literal(_)) {
-                let source = inner.data_type();
-                if let Ok(plan) = lower_plan_cast(&source, target)
-                    && plan.volatility() == Volatility::Immutable
-                {
-                    let Expr::Literal(val) = &inner else { unreachable!() };
-                    let cast_val = plan.apply_value(val, ctx)?;
-                    return Ok(Expr::Literal(cast_val));
-                }
+            if unconditional
+                && matches!(inner, Expr::Literal(_))
+                && plan.volatility() == Volatility::Immutable
+            {
+                let Expr::Literal(val) = &inner else { unreachable!() };
+                let cast_val = plan.apply_value(val, ctx)?;
+                return Ok(Expr::Literal(cast_val));
             }
-            Ok(Expr::Cast { expr: Box::new(inner), target: target.clone() })
+            Ok(Expr::Cast { expr: Box::new(inner), plan: plan.clone() })
         }
 
         Expr::Like { expr: inner, pattern, escape, case_insensitive, negated } => {

@@ -28,7 +28,7 @@ pub enum Expr {
     Unary { op: UnaryOp, expr: Box<Expr> },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
     Call { name: crate::FunctionId, args: Vec<Expr>, return_type: LogicalType },
-    Cast { expr: Box<Expr>, target: crate::CastTarget },
+    Cast { expr: Box<Expr>, plan: rtdb_lang::CastPlan },
     Case { branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
     /// Evaluates the operand once before testing ordered equality alternatives, including a null operand.
     SimpleCase { operand: Box<Expr>, branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
@@ -54,6 +54,18 @@ impl Expr {
         Ok(Self::Call { name, args, return_type })
     }
 
+    /// Constructs a validated [`Expr::Cast`] planned through [`rtdb_lang::CastPlan::plan`].
+    pub fn cast(expr: Self, target: rtdb_lang::CastTarget) -> Result<Self> {
+        let plan = rtdb_lang::CastPlan::plan(&expr.data_type(), &target)?;
+        Ok(Self::Cast { expr: Box::new(expr), plan })
+    }
+
+    /// Constructs an [`Expr::Cast`] deferring validation when source legs are unknown/parameters.
+    pub fn cast_target(expr: Self, target: rtdb_lang::CastTarget) -> Self {
+        let plan = rtdb_lang::CastPlan::deferred(&expr.data_type(), &target);
+        Self::Cast { expr: Box::new(expr), plan }
+    }
+
     /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree (Pass I §3.4, M12).
     pub fn volatility(&self) -> rtdb_lang::Volatility {
         fn contains_catalog_type(ty: &LogicalType) -> bool {
@@ -63,15 +75,6 @@ impl Expr {
                 | LogicalType::RunEndEncoded { value: inner, .. }
                 | LogicalType::List { element: inner, .. } => contains_catalog_type(inner),
                 LogicalType::Union(legs) => legs.iter().any(contains_catalog_type),
-                _ => false,
-            }
-        }
-        fn target_is_catalog(target: &crate::CastTarget) -> bool {
-            match target {
-                crate::CastTarget::Fixed(ty) => contains_catalog_type(ty),
-                crate::CastTarget::List(inner) | crate::CastTarget::Checked { target: inner, .. } => {
-                    target_is_catalog(inner)
-                }
                 _ => false,
             }
         }
@@ -87,13 +90,8 @@ impl Expr {
                     level = level.combine(rtdb_lang::Volatility::Stable);
                 }
             }
-            Self::Cast { expr, target } => {
-                if target.requires_current_time(&expr.data_type())
-                    || target_is_catalog(target)
-                    || contains_catalog_type(&expr.data_type())
-                {
-                    level = level.combine(rtdb_lang::Volatility::Stable);
-                }
+            Self::Cast { plan, .. } => {
+                level = level.combine(plan.volatility());
             }
             _ => (),
         });
@@ -127,7 +125,7 @@ impl Expr {
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),
             Self::Subscript { expr, index, .. } => crate::BuiltinFunction::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
-            Self::Cast { expr, target } => target.result_type(&expr.data_type()),
+            Self::Cast { plan, .. } => plan.result_type().clone(),
             Self::Call { return_type, .. } => return_type.clone(),
             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
             Self::Unary { op: U::Not, expr } => {

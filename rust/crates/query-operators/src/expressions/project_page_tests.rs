@@ -97,10 +97,10 @@ async fn utf8_concat_keeps_binary_and_unreached_expressions_on_the_scalar_path()
         Expr::Literal(Value::Binary(vec![0, 255])), Expr::Literal(Value::Binary(vec![128, 0])));
     let nullable = Expr::binary(BinaryOp::Concat,
         Expr::Literal(Value::Null),
-        Expr::Cast {
-            expr: Box::new(Expr::binary(BinaryOp::Divide, int(1), int(0))),
-            target: rtdb_plan::CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)),
-        });
+        Expr::cast_target(
+            Expr::binary(BinaryOp::Divide, int(1), int(0)),
+            rtdb_plan::CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)),
+        ));
     let mut cursor = cursor(Some(vec![1]), vec![binary, nullable], &execution);
     let output = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(output.columns[0].value(0).unwrap(), Value::Binary(vec![0, 255, 128, 0]));
@@ -111,7 +111,7 @@ async fn utf8_concat_keeps_binary_and_unreached_expressions_on_the_scalar_path()
 async fn projection_evaluates_every_row_of_the_first_column_before_the_second_column() {
     let execution = execution();
     let first = Expr::binary(BinaryOp::Divide,int(10),Expr::column(ColumnId(0),LogicalType::Scalar(ScalarType::I64)));
-    let second = Expr::Cast { expr: Box::new(Expr::Literal(Value::Utf8("invalid integer".into()))),target: rtdb_plan::CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)) };
+    let second = Expr::cast_target(Expr::Literal(Value::Utf8("invalid integer".into())), rtdb_plan::CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)));
     let baseline = execution.context.memory().used_bytes();
     let mut cursor = cursor(Some(vec![1,0]),vec![first,second],&execution);
     assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");

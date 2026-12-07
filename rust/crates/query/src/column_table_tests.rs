@@ -150,10 +150,10 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
     let source = Arc::new(ColumnBatch::from_owned(OwnedBatch::new(record, &source_memory).unwrap()).unwrap());
     let expression = Expr::Case {
         branches: vec![(Expr::Literal(Value::Bool(true)), field.expression())],
-        otherwise: Box::new(Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8("invalid array".into()))),
-            target: rtdb_plan::CastTarget::fixed(ty),
-        }),
+        otherwise: Box::new(Expr::cast_target(
+            Expr::Literal(Value::Utf8("invalid array".into())),
+            rtdb_plan::CastTarget::fixed(ty),
+        )),
     };
     let schema = Schema::new(vec![field]).unwrap();
     let schema = RuntimeSchema::fixed(&schema, &execution.context.memory).unwrap();
@@ -210,10 +210,10 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
     };
     let expression = Expr::Case {
         branches: vec![(Expr::Literal(Value::Bool(true)), field.expression())],
-        otherwise: Box::new(Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8("invalid array".into()))),
-            target: rtdb_plan::CastTarget::fixed(ty),
-        }),
+        otherwise: Box::new(Expr::cast_target(
+            Expr::Literal(Value::Utf8("invalid array".into())),
+            rtdb_plan::CastTarget::fixed(ty),
+        )),
     };
     let schema = RuntimeSchema::fixed(&Schema::new(vec![field]).unwrap(), &execution.context.memory).unwrap();
     let arguments = ApplyArguments::new(schema, vec![(0, expression)]);
@@ -298,10 +298,10 @@ async fn binary_list_cast_keeps_null_elements_and_one_column_table_page() {
     let input = OwnedBatch::new(record, &memory).unwrap();
     let parameters = BoundParameters::from_arrow(input, 0, vec![ty.clone()], &memory).unwrap();
     let original = std::mem::replace(&mut execution.parameters, Arc::new(parameters));
-    let expr = Expr::Cast {
-        expr: Box::new(Expr::Parameter { index: 0, data_type: ty }),
-        target: rtdb_plan::CastTarget::fixed(LogicalType::list(LogicalType::Scalar(ScalarType::Binary))),
-    };
+    let expr = Expr::cast_target(
+        Expr::Parameter { index: 0, data_type: ty },
+        rtdb_plan::CastTarget::fixed(LogicalType::list(LogicalType::Scalar(ScalarType::Binary))),
+    );
     let mut cursor = crate::column_table::open_columns(&execution, expr).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());

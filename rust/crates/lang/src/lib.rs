@@ -45,13 +45,14 @@ pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
 pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
-    CastTarget, TemporalField, boolean_type, is_float_scalar, is_integer_scalar, is_null_only,
+    CastTarget, CastTimezone, IntervalField, IntervalQualifier, TemporalField, boolean_type,
+    default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only,
     is_numeric_scalar, is_temporal_scalar, least_upper_bound, numeric_promotion, promote_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types,
 };
 pub use value_ops::{
     CosineVector, arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
-    cast_date_timestamp_ticks, decimal_sum, decimal_to_f64, infer_decimal, is_true,
+    cast_date_timestamp_ticks, cast_target, decimal_sum, decimal_to_f64, infer_decimal, is_true,
     normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant, scalar_call,
     search_corpus_scorer, sql_eq, sql_eq_in_timezone, timestamp_micros,
 };

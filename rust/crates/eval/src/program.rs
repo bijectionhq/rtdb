@@ -10,12 +10,10 @@
 
 use regex::Regex;
 use rtdb_lang::{
-    CastPlan, CastTarget as LangCastTarget, ComputeDispatch, FunctionCatalog, Resolved, ScalarId,
-    Selected, Volatility,
+    CastPlan, ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, Volatility,
 };
 use rtdb_plan::{
-    BinaryOp, CastTarget as PlanCastTarget, CastTimezone, ColumnId, Expr, FunctionId, Schema,
-    TemporalKind, UnaryOp, parameters::ParameterIndex,
+    BinaryOp, ColumnId, Expr, FunctionId, Schema, UnaryOp, parameters::ParameterIndex,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -688,9 +686,15 @@ impl<'a> ProgramBinder<'a> {
                 Ok(self.wrap_run_const(node, facts))
             }
 
-            Expr::Cast { expr: inner, target } => {
+            Expr::Cast { expr: inner, plan } => {
                 let (inner_node, inner_facts) = self.bind_node(inner)?;
-                let plan = lower_plan_cast(inner_node.data_type(), target)?;
+                let plan = if matches!(plan.source, LogicalType::Nothing)
+                    && !matches!(inner_node.data_type(), LogicalType::Nothing)
+                {
+                    CastPlan::plan(inner_node.data_type(), &plan.target)?
+                } else {
+                    plan.clone()
+                };
                 let facts = NodeFacts {
                     has_column_ref: inner_facts.has_column_ref,
                     volatility: inner_facts.volatility.combine(plan.volatility()),
@@ -987,77 +991,4 @@ pub(crate) fn resolve_plan_function(name: &FunctionId, catalog: &FunctionCatalog
         "||" => Some(ScalarId::Concat),
         _ => None,
     }
-}
-
-/// Converts a `rtdb_plan::CastTarget` into a `rtdb_lang::CastPlan`.
-pub(crate) fn lower_plan_cast(source: &LogicalType, target: &PlanCastTarget) -> Result<CastPlan> {
-    let lang_target = match target {
-        PlanCastTarget::Fixed(ty) => match ty {
-            LogicalType::Scalar(ScalarType::RegClass) => LangCastTarget::RegClass,
-            LogicalType::Scalar(ScalarType::RegProc) => LangCastTarget::RegProc,
-            LogicalType::Scalar(ScalarType::Oid) => LangCastTarget::Oid,
-            LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) => {
-                LangCastTarget::Decimal {
-                    precision: *precision,
-                    scale: *scale,
-                    bit_width: *bit_width,
-                }
-            }
-            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => {
-                LangCastTarget::Timestamp {
-                    unit: *unit,
-                    timezone: timezone.clone(),
-                    precision: None,
-                }
-            }
-            LogicalType::Scalar(ScalarType::Time { unit, .. }) => LangCastTarget::Time {
-                unit: *unit,
-                precision: None,
-            },
-            other => LangCastTarget::Logical(other.clone()),
-        },
-        PlanCastTarget::DecimalDefault => LangCastTarget::Decimal {
-            precision: 38,
-            scale: 9,
-            bit_width: 128,
-        },
-        PlanCastTarget::IntervalDefault | PlanCastTarget::IntervalEmptyOptions | PlanCastTarget::Interval(_) => {
-            LangCastTarget::Logical(LogicalType::Scalar(ScalarType::IntervalMonthDayMicro))
-        }
-        PlanCastTarget::Temporal(tc) => {
-            let prec = tc.precision.and_then(|p| u8::try_from(p).ok());
-            match &tc.kind {
-                TemporalKind::Time => LangCastTarget::Time {
-                    unit: tc.unit,
-                    precision: prec,
-                },
-                TemporalKind::TimestampLocal => LangCastTarget::Timestamp {
-                    unit: tc.unit,
-                    timezone: None,
-                    precision: prec,
-                },
-                TemporalKind::TimestampZone(tz) => {
-                    let zone = match tz {
-                        CastTimezone::Explicit(z) => Some(z.clone()),
-                        CastTimezone::Session => Some("UTC".to_owned()),
-                    };
-                    LangCastTarget::Timestamp {
-                        unit: tc.unit,
-                        timezone: zone,
-                        precision: prec,
-                    }
-                }
-                TemporalKind::Duration => {
-                    LangCastTarget::Logical(LogicalType::Scalar(ScalarType::Duration(tc.unit)))
-                }
-            }
-        }
-        PlanCastTarget::Checked { target, .. } => return lower_plan_cast(source, target),
-        PlanCastTarget::List(elem) => {
-            let inner = lower_plan_cast(&LogicalType::Null, elem)?;
-            LangCastTarget::Logical(LogicalType::list(inner.result_type().clone()))
-        }
-        PlanCastTarget::Deferred(_) => LangCastTarget::Logical(target.result_type(source)),
-    };
-    CastPlan::plan(source, &lang_target)
 }

@@ -445,7 +445,7 @@ fn keyed_collection(
     let joined = Arc::new(Relation::join(numbered, grouped, JoinKind::Left, Some(Expr::binary(BinaryOp::Eq, capture, group.expression())))?);
     let collected = joined.schema().get(aggregate.field.id).expect("Joined schema includes the collection").expression();
     let collected = if vector {
-        let empty = Expr::Cast { target: CastTarget::Fixed(list_type), expr: Box::new(Expr::List(Vec::new())) };
+        let empty = Expr::cast_target(Expr::List(Vec::new()), CastTarget::fixed(list_type));
         Expr::Case { branches: vec![(Expr::unary(UnaryOp::IsNull, collected.clone()), empty)], otherwise: Box::new(collected) }
     } else { collected };
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
@@ -640,7 +640,7 @@ fn outer_column_table(input: &Arc<Relation>, source: &Arc<Relation>, correlation
     })?);
     if let Some(ordinality) = ordinality {
         let field = Field { data_type: ordinality.data_type.clone().maybe(), ..ordinality.clone() };
-        let cast = Expr::Cast { expr: Box::new(position.expression()), target: CastTarget::Fixed(field.data_type.clone()) };
+        let cast = Expr::cast_target(position.expression(), CastTarget::fixed(field.data_type.clone()));
         rows = Arc::new(rows.extend(vec![NamedExpr { field, expr: cast }])?);
     }
     let base_ids = rows.schema().ids();
@@ -1096,7 +1096,7 @@ fn plain_unnest_cell(expr: &Expr) -> bool {
         Expr::List(items) => i32::try_from(items.len()).is_ok()
             && (plain_unnest_list(&expr.data_type()) || mixed_unnest_list(&expr.data_type()))
             && items.iter().all(|item| matches!(item, Expr::Literal(value) if plain_unnest_scalar(&value.logical_type()))),
-        Expr::Cast { target: CastTarget::Fixed(ty), .. } => plain_unnest_scalar(ty),
+        Expr::Cast { plan, .. } => plain_unnest_scalar(plan.result_type()),
         _ => false,
     }
 }
@@ -1127,7 +1127,7 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
     let (Some(ordinality), Some(position)) = (ordinality, position) else { return Ok(unnested) };
     let target = if outer { ordinality.data_type.clone().maybe() } else { ordinality.data_type.clone() };
     let field = Field { data_type: target.clone(), ..ordinality.clone() };
-    let cast = Expr::Cast { expr: Box::new(position.expression()), target: CastTarget::Fixed(target) };
+    let cast = Expr::cast_target(position.expression(), CastTarget::fixed(target));
     Ok(Arc::new(unnested.extend(vec![NamedExpr { field, expr: cast }])?))
 }
 

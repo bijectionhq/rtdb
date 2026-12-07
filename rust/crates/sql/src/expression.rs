@@ -263,12 +263,12 @@ impl ExpressionBinder<'_, '_> {
                         }
                         ast::DataType::Time { precision: None, with_time_zone: false } => {
                             let admitted = self.state.literals.temporal(*value_span, Temporal::Time, value);
-                            Expr::Cast { expr: Box::new(Expr::Literal(admitted)), target: self.cast_target(data_type)? }
+                            Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)
                         }
-                        ast::DataType::Uuid => Expr::Cast {
-                            expr: Box::new(Expr::Literal(Value::Utf8(value.clone()))),
-                            target: self.cast_target(data_type)?,
-                        },
+                        ast::DataType::Uuid => Expr::cast_target(
+                            Expr::Literal(Value::Utf8(value.clone())),
+                            self.cast_target(data_type)?,
+                        ),
                         ast::DataType::Uri => {
                             rtdb_value::uri::UriParts::parse(value).map_err(|failure| {
                                 error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
@@ -399,10 +399,10 @@ impl ExpressionBinder<'_, '_> {
                 let right = self.expr_bound(right, input, replacements)?;
                 crate::period::predicate(period_predicate_name(*kind), left, right)?
             }
-            ast::ExprKind::Cast { expr, data_type } => Expr::Cast {
-                expr: Box::new(self.expr_bound(expr, input, replacements)?),
-                target: self.cast_target(data_type)?,
-            },
+            ast::ExprKind::Cast { expr, data_type } => Expr::cast_target(
+                self.expr_bound(expr, input, replacements)?,
+                self.cast_target(data_type)?,
+            ),
             ast::ExprKind::AtTimeZone { expr, zone } => {
                 let left = self.expr_bound(expr, input, replacements)?;
                 let right = self.expr_bound(zone, input, replacements)?;
@@ -487,10 +487,11 @@ impl ExpressionBinder<'_, '_> {
                 match scalar {
                     ScalarName::PgSleep | ScalarName::PgSleepFor => {
                         let source = bound_args.into_iter().next().expect("validated PG_SLEEP arity");
-                        let target = CastTarget::Fixed(LogicalType::Scalar(ScalarType::Duration(
-                            rtdb_value::logical::TimeUnit::Millisecond,
-                        )));
-                        call(B::Sleep.into(), vec![Expr::Cast { expr: Box::new(source), target }])?
+                        let target = CastTarget::Duration {
+                            unit: rtdb_value::logical::TimeUnit::Millisecond,
+                            precision: None,
+                        };
+                        call(B::Sleep.into(), vec![Expr::cast_target(source, target)])?
                     }
                     ScalarName::Series(series) => self.series(series, bound_args)?,
                     ScalarName::Builtin(name) => match name.builtin() {

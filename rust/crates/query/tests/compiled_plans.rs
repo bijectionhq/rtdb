@@ -19,7 +19,7 @@ fn cast_filter() -> Arc<Relation> {
     let a = Field { id: ColumnId(0), name: "a".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: text.clone() };
     let values = Arc::new(Relation::new(Schema::new(vec![a.clone()]).unwrap(),
         RelationNode::Values { rows: vec![vec![Expr::Parameter { index: 0, data_type: text }]] }).unwrap());
-    let cast = Expr::Cast { expr: Box::new(a.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::I64)) };
+    let cast = Expr::cast_target(a.expression(), CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)));
     Arc::new(values.filter(Expr::binary(BinaryOp::Eq, cast, Expr::Literal(Value::I64(1)))).unwrap())
 }
 

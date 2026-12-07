@@ -33,45 +33,541 @@ pub enum TemporalField {
     TimezoneMinute,
 }
 
-/// Explicit cast target type shared by `rtdb-lang::cast` and `rtdb-plan::Expr::Cast`.
+/// Zone metadata for a cast target.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CastTimezone {
+    Local,
+    Session,
+    Explicit(String),
+}
+
+/// SQL interval qualifier field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IntervalField {
+    Year,
+    Month,
+    Day,
+    Hour,
+    Minute,
+    Second,
+}
+
+impl IntervalField {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Year => "YEAR",
+            Self::Month => "MONTH",
+            Self::Day => "DAY",
+            Self::Hour => "HOUR",
+            Self::Minute => "MINUTE",
+            Self::Second => "SECOND",
+        }
+    }
+
+    pub fn parse(name: &str) -> Result<Self> {
+        match name {
+            "YEAR" => Ok(Self::Year),
+            "MONTH" => Ok(Self::Month),
+            "DAY" => Ok(Self::Day),
+            "HOUR" => Ok(Self::Hour),
+            "MINUTE" => Ok(Self::Minute),
+            "SECOND" => Ok(Self::Second),
+            _ => Err(Anomaly::incorrect(
+                "xtdb.expression/invalid-interval-units",
+                format!("Unknown interval field: {name}"),
+            )),
+        }
+    }
+}
+
+/// SQL interval qualifier metadata for interval casts and constructors.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct IntervalQualifier {
+    pub start: IntervalField,
+    pub end: Option<IntervalField>,
+    pub leading_precision: Option<i64>,
+    pub fractional_precision: Option<i64>,
+}
+
+impl IntervalQualifier {
+    pub fn year_month(&self) -> bool {
+        matches!(self.start, IntervalField::Year | IntervalField::Month)
+    }
+
+    pub fn result_type(&self, source: &LogicalType) -> LogicalType {
+        let is_int = matches!(
+            source,
+            LogicalType::Scalar(
+                ScalarType::I8
+                    | ScalarType::I16
+                    | ScalarType::I32
+                    | ScalarType::I64
+                    | ScalarType::U8
+                    | ScalarType::U16
+                    | ScalarType::U32
+                    | ScalarType::U64
+            )
+        );
+        let scalar = if self.year_month() {
+            ScalarType::Interval(IntervalUnit::YearMonth)
+        } else if (self.end.is_none() && matches!(source, LogicalType::Scalar(ScalarType::Utf8)))
+            || is_int
+            || self.fractional_precision.unwrap_or(0) <= 6
+        {
+            ScalarType::IntervalMonthDayMicro
+        } else {
+            ScalarType::Interval(IntervalUnit::MonthDayNano)
+        };
+        LogicalType::Scalar(scalar)
+    }
+
+    pub fn validate_units(&self) -> Result<()> {
+        use IntervalField as F;
+        let Some(end) = self.end else { return Ok(()); };
+        let valid = matches!(
+            (self.start, end),
+            (F::Year, F::Month)
+                | (F::Day, F::Hour | F::Minute | F::Second)
+                | (F::Hour, F::Minute | F::Second)
+                | (F::Minute, F::Second)
+        );
+        if valid {
+            return Ok(());
+        }
+        let message = match self.start {
+            F::Year => "If YEAR specified as the interval start field, MONTH must be the end field.",
+            F::Month => "MONTH is not permitted as the interval start field.",
+            _ => "Interval end field must have less significance than the start field.",
+        };
+        Err(Anomaly::incorrect("xtdb.expression/invalid-interval-units", message)
+            .with_context("start-unit", self.start.name().into())
+            .with_context("end-unit", end.name().into()))
+    }
+
+    pub fn validate_source(&self, source: &LogicalType) -> Result<()> {
+        use IntervalField as F;
+        for leg in source
+            .legs()
+            .into_iter()
+            .filter(|leg| !matches!(leg, LogicalType::Null | LogicalType::Nothing))
+        {
+            let is_int = matches!(
+                leg,
+                LogicalType::Scalar(
+                    ScalarType::I8
+                        | ScalarType::I16
+                        | ScalarType::I32
+                        | ScalarType::I64
+                        | ScalarType::U8
+                        | ScalarType::U16
+                        | ScalarType::U32
+                        | ScalarType::U64
+                )
+            );
+            if is_int {
+                if let Some(end) = self.end {
+                    return Err(Anomaly::unsupported(
+                        "xtdb.expression/attempting-to-cast-int-to-multi-field-interval",
+                        "Cannot cast integer to a multi field interval",
+                    )
+                    .with_context("start-field", self.start.name().into())
+                    .with_context("end-field", end.name().into()));
+                }
+                continue;
+            }
+            if matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))) && self.year_month() {
+                return Err(Anomaly::incorrect(
+                    "xtdb.expression/unsupported-cast",
+                    "Cannot cast a duration to a year-month interval",
+                ));
+            }
+            if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
+                self.validate_units()?;
+            }
+            let leading = self.leading_precision.ok_or_else(|| {
+                Anomaly::incorrect(
+                    "xtdb.expression/invalid-interval-precision",
+                    "Interval cast requires leading-precision",
+                )
+            })?;
+            if !(1..=8).contains(&leading) {
+                return Err(Anomaly::incorrect(
+                    "xtdb.expression/invalid-interval-precision",
+                    if leading < 1 {
+                        "The minimum leading field precision is 1."
+                    } else {
+                        "The maximum leading field precision is 8."
+                    },
+                )
+                .with_context("precision", leading.into()));
+            }
+            if !matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
+                self.validate_units()?;
+            }
+            if self.end == Some(F::Second)
+                || self.start == F::Second && matches!(leg, LogicalType::Scalar(ScalarType::Utf8))
+            {
+                let fraction = self.fractional_precision.ok_or_else(|| {
+                    Anomaly::incorrect(
+                        "xtdb.expression/invalid-interval-fractional-precision",
+                        "Interval cast requires fractional-precision",
+                    )
+                })?;
+                fractional_precision(fraction, true)?;
+            }
+            if matches!(
+                &leg,
+                LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro)
+            ) {
+                let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
+                if self.year_month() != source_ym {
+                    return Err(Anomaly::unsupported(
+                        "xtdb.expression/unsupported-cast",
+                        if source_ym {
+                            "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
+                        } else {
+                            "Cannot cast a non Year-Month interval with a Year-Month interval qualifier"
+                        },
+                    ));
+                }
+            }
+            let needs_fraction = !self.year_month()
+                && (self.end.is_some()
+                    || !matches!(leg, LogicalType::Scalar(ScalarType::Utf8))
+                    || self.start == F::Second);
+            if needs_fraction && self.fractional_precision.is_none() {
+                return Err(Anomaly::incorrect(
+                    "xtdb.expression/invalid-interval-fractional-precision",
+                    "Interval cast requires fractional-precision",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Checks a fractional-second precision in 0..=9.
+pub fn fractional_precision(precision: i64, interval: bool) -> Result<u32> {
+    if !(0..=9).contains(&precision) {
+        return Err(Anomaly::incorrect(
+            if interval {
+                "xtdb.expression/invalid-interval-fractional-precision"
+            } else {
+                "xtdb.expression/invalid-fractional-precision"
+            },
+            if precision < 0 {
+                "The minimum fractional seconds precision is 0."
+            } else {
+                "The maximum fractional seconds precision is 9."
+            },
+        )
+        .with_context("fractional-precision", precision.into()));
+    }
+    Ok(precision as u32)
+}
+
+/// Default decimal type when precision is unspecified.
+pub fn default_decimal_type() -> LogicalType {
+    LogicalType::Scalar(ScalarType::Decimal {
+        precision: 64,
+        scale: 9,
+        bit_width: 256,
+    })
+}
+
+/// Explicit cast target type shared by `rtdb-lang::cast`, `rtdb-plan::Expr::Cast`, SQL, and XTQL.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastTarget {
     Logical(LogicalType),
+    DecimalDefault,
+    Decimal { precision: i32, scale: i32, bit_width: u16 },
     Varchar { max_len: Option<u32> },
     Char { len: Option<u32> },
-    Timestamp { unit: TimeUnit, timezone: Option<String>, precision: Option<u8> },
-    Time { unit: TimeUnit, precision: Option<u8> },
-    Decimal { precision: i32, scale: i32, bit_width: u16 },
+    Timestamp { unit: TimeUnit, timezone: CastTimezone, precision: Option<i64> },
+    Time { unit: TimeUnit, precision: Option<i64> },
+    Duration { unit: TimeUnit, precision: Option<i64> },
+    IntervalDefault,
+    Interval(IntervalQualifier),
+    List(Box<CastTarget>),
     RegClass,
     RegProc,
     Oid,
 }
 
 impl CastTarget {
+    /// Normalizes a fixed logical type into the canonical [`CastTarget`] representation.
+    pub fn fixed(data_type: LogicalType) -> Self {
+        match data_type {
+            LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro) => {
+                Self::IntervalDefault
+            }
+            LogicalType::Scalar(ScalarType::RegClass) => Self::RegClass,
+            LogicalType::Scalar(ScalarType::RegProc) => Self::RegProc,
+            LogicalType::Scalar(ScalarType::Oid) => Self::Oid,
+            LogicalType::Scalar(ScalarType::Decimal {
+                precision,
+                scale,
+                bit_width,
+            }) => Self::Decimal {
+                precision,
+                scale,
+                bit_width,
+            },
+            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => Self::Timestamp {
+                unit,
+                timezone: match timezone {
+                    Some(z) => CastTimezone::Explicit(z),
+                    None => CastTimezone::Local,
+                },
+                precision: None,
+            },
+            LogicalType::Scalar(ScalarType::Time { unit, .. }) => Self::Time {
+                unit,
+                precision: None,
+            },
+            LogicalType::Scalar(ScalarType::Duration(unit)) => Self::Duration {
+                unit,
+                precision: None,
+            },
+            LogicalType::List {
+                kind: ListKind::List,
+                element,
+            } => Self::List(Box::new(Self::fixed(*element))),
+            other => Self::Logical(other),
+        }
+    }
+
+    /// Constructs a decimal cast target, checking RTDB's 64-digit precision limit.
+    pub fn decimal(precision: Option<i64>, scale: Option<i64>) -> Result<Self> {
+        let Some(precision) = precision else {
+            return Ok(Self::DecimalDefault);
+        };
+        if precision > 64 {
+            return Err(Anomaly::incorrect(
+                "xtdb.expression/unsupported-precision",
+                format!("Unsupported precision: {precision}"),
+            ));
+        }
+        let precision = i32::try_from(precision).map_err(|_| {
+            Anomaly::incorrect(
+                "xtdb.expression/overflow-error",
+                "Decimal precision exceeds signed 32 bits",
+            )
+        })?;
+        let scale = i32::try_from(scale.unwrap_or(0)).map_err(|_| {
+            Anomaly::incorrect(
+                "xtdb.expression/overflow-error",
+                "Decimal scale exceeds signed 32 bits",
+            )
+        })?;
+        Ok(Self::Decimal {
+            precision,
+            scale,
+            bit_width: if precision <= 32 { 128 } else { 256 },
+        })
+    }
+
+    /// Binds a `CastTimezone::Session` target to an explicit zone string.
+    pub fn bind_timezone(&self, timezone: &str) -> Self {
+        match self {
+            Self::Timestamp {
+                unit,
+                timezone: CastTimezone::Session,
+                precision,
+            } => Self::Timestamp {
+                unit: *unit,
+                timezone: CastTimezone::Explicit(timezone.to_owned()),
+                precision: *precision,
+            },
+            Self::List(element) => Self::List(Box::new(element.bind_timezone(timezone))),
+            other => other.clone(),
+        }
+    }
+
     pub fn logical_type(&self) -> LogicalType {
         match self {
             Self::Logical(ty) => ty.clone(),
+            Self::DecimalDefault => default_decimal_type(),
+            Self::Decimal {
+                precision,
+                scale,
+                bit_width,
+            } => LogicalType::Scalar(ScalarType::Decimal {
+                precision: *precision,
+                scale: *scale,
+                bit_width: *bit_width,
+            }),
             Self::Varchar { .. } | Self::Char { .. } => LogicalType::Scalar(ScalarType::Utf8),
             Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp {
                 unit: *unit,
-                timezone: timezone.clone(),
+                timezone: match timezone {
+                    CastTimezone::Local => None,
+                    CastTimezone::Session => Some("UTC".to_owned()),
+                    CastTimezone::Explicit(z) => Some(z.clone()),
+                },
             }),
             Self::Time { unit, .. } => {
                 let bit_width = match unit {
                     TimeUnit::Second | TimeUnit::Millisecond => 32,
                     TimeUnit::Microsecond | TimeUnit::Nanosecond => 64,
                 };
-                LogicalType::Scalar(ScalarType::Time { unit: *unit, bit_width })
+                LogicalType::Scalar(ScalarType::Time {
+                    unit: *unit,
+                    bit_width,
+                })
             }
-            Self::Decimal { precision, scale, bit_width } => LogicalType::Scalar(ScalarType::Decimal {
-                precision: *precision,
-                scale: *scale,
-                bit_width: *bit_width,
-            }),
+            Self::Duration { unit, .. } => LogicalType::Scalar(ScalarType::Duration(*unit)),
+            Self::IntervalDefault => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
+            Self::Interval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
+            Self::List(element) => LogicalType::list(element.logical_type()),
             Self::RegClass => LogicalType::Scalar(ScalarType::RegClass),
             Self::RegProc => LogicalType::Scalar(ScalarType::RegProc),
             Self::Oid => LogicalType::Scalar(ScalarType::Oid),
         }
+    }
+
+    /// Computes each source leg's result type, preserving nullability, decimal defaults, and interval units.
+    pub fn result_type(&self, source: &LogicalType) -> LogicalType {
+        if *source == LogicalType::Nothing {
+            return LogicalType::Nothing;
+        }
+        let results: Vec<LogicalType> = source
+            .legs()
+            .into_iter()
+            .map(|leg| {
+                if leg == LogicalType::Null {
+                    return leg;
+                }
+                match self {
+                    Self::DecimalDefault => {
+                        if matches!(leg, LogicalType::Scalar(ScalarType::Decimal { .. })) {
+                            leg
+                        } else {
+                            default_decimal_type()
+                        }
+                    }
+                    Self::Interval(q) => q.result_type(&leg),
+                    Self::IntervalDefault => match leg {
+                        LogicalType::Scalar(
+                            ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro,
+                        ) => leg,
+                        LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)) => {
+                            LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano))
+                        }
+                        _ => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
+                    },
+                    Self::List(element) => {
+                        let inner_src = match leg {
+                            LogicalType::List { element, .. } => *element,
+                            LogicalType::Scalar(ScalarType::Utf8) => {
+                                LogicalType::Scalar(ScalarType::Utf8).maybe()
+                            }
+                            _ => LogicalType::Nothing,
+                        };
+                        LogicalType::list(element.result_type(&inner_src))
+                    }
+                    _ => self.logical_type(),
+                }
+            })
+            .collect();
+        LogicalType::join_all(&results)
+    }
+
+    /// Validates source-leg precision and temporal/interval compatibility.
+    pub fn validate_source(&self, source: &LogicalType) -> Result<()> {
+        match self {
+            Self::Time { precision, .. } => {
+                for leg in source.legs() {
+                    if matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)) {
+                        return Err(Anomaly::incorrect(
+                            "xtdb.expression/cast-error",
+                            format!("Unsupported cast: {leg:?} -> {:?}", self.logical_type()),
+                        ));
+                    }
+                    if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
+                        if let Some(p) = precision {
+                            fractional_precision(*p, false)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            Self::Timestamp { precision, .. } => {
+                for leg in source.legs() {
+                    if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
+                        if let Some(p) = precision {
+                            fractional_precision(*p, false)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            Self::Duration { precision, .. } => {
+                for leg in source.legs() {
+                    if let LogicalType::Scalar(ScalarType::Interval(
+                        unit @ (IntervalUnit::YearMonth | IntervalUnit::DayTime),
+                    )) = leg
+                    {
+                        let name = if unit == IntervalUnit::YearMonth {
+                            "year-month"
+                        } else {
+                            "day-time"
+                        };
+                        return Err(Anomaly::incorrect(
+                            "xtdb.expression/invalid-cast",
+                            format!("Cannot cast a {name} interval to a duration"),
+                        )
+                        .with_context("interval-unit", name.into()));
+                    }
+                    if matches!(
+                        leg,
+                        LogicalType::Scalar(
+                            ScalarType::Utf8
+                                | ScalarType::Interval(_)
+                                | ScalarType::IntervalMonthDayMicro
+                        )
+                    ) {
+                        if let Some(p) = precision {
+                            fractional_precision(*p, false)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            Self::Interval(q) => q.validate_source(source),
+            Self::List(element) => {
+                for leg in source.legs() {
+                    match leg {
+                        LogicalType::List {
+                            kind: ListKind::List,
+                            element: inner,
+                        } => element.validate_source(&inner)?,
+                        LogicalType::Scalar(ScalarType::Utf8) => {
+                            element.validate_source(&LogicalType::Scalar(ScalarType::Utf8).maybe())?
+                        }
+                        _ => (),
+                    }
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn retained_bytes(&self) -> Result<usize> {
+        let base = std::mem::size_of::<Self>();
+        let extra = match self {
+            Self::Logical(ty) => ty.retained_bytes()?,
+            Self::Timestamp {
+                timezone: CastTimezone::Explicit(z),
+                ..
+            } => z.capacity(),
+            Self::List(inner) => inner.retained_bytes()?,
+            _ => 0,
+        };
+        base.checked_add(extra).ok_or_else(|| {
+            Anomaly::fault("rtdb.lang/allocation-overflow", "CastTarget exceeds addressable memory")
+        })
     }
 }
 

@@ -281,7 +281,7 @@ mod tests {
         let text = Expr::Parameter { index: 0, data_type: L::Scalar(ScalarType::Utf8) };
         let column = Expr::Column { id: ColumnId(0), data_type: L::Scalar(ScalarType::Utf8) };
         let call = Expr::Call { name: "upper".into(), args: vec![text.clone()], return_type: L::Scalar(ScalarType::Utf8) };
-        let cast = Expr::Cast { expr: Box::new(text.clone()), target: rtdb_plan::CastTarget::Fixed(L::Scalar(ScalarType::I64)) };
+        let cast = Expr::cast_target(text.clone(), rtdb_plan::CastTarget::fixed(L::Scalar(ScalarType::I64)));
         for expression in [call, cast] {
             let admission = Admission::of(&expression);
             admission.admit();

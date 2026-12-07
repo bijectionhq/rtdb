@@ -135,11 +135,11 @@ mod equality_allocation_tests {
 
     #[test]
     fn packed_temporal_lists_share_the_hash_of_equivalent_scalar_lists() {
-        let target = rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::Fixed(
+        let target = rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::fixed(
             LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay),
         )));
         let source = Value::list(vec![Value::Utf8("1970-01-02".into())]);
-        let packed = [rtdb_eval::cast_target(&source, &target, "UTC").unwrap()];
+        let packed = [rtdb_lang::cast_target(&source, &target, "UTC").unwrap()];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
         assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
         assert_eq!(equality_hash(&packed, "UTC"), equality_hash(&scalar, "UTC"));

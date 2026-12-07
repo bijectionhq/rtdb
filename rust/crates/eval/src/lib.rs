@@ -38,41 +38,6 @@ pub fn evaluate(
     run.eval_row(ExpressionRow::Values(row), ctx)
 }
 
-/// Evaluates a plan [`rtdb_plan::CastTarget`] against a single value in `timezone`.
-pub fn cast_target(
-    value: &rtdb_value::value::Value,
-    target: &rtdb_plan::CastTarget,
-    timezone: &str,
-) -> rtdb_value::error::Result<rtdb_value::value::Value> {
-    if matches!(
-        value,
-        rtdb_value::value::Value::Null | rtdb_value::value::Value::Undefined
-    ) {
-        return Ok(rtdb_value::value::Value::Null);
-    }
-    let plan = program::lower_plan_cast(&value.logical_type(), target)?;
-    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
-    let budget = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-    let scope = rtdb_budget::allocation::AllocationScope::new(&budget)?;
-    let path: [String; 0] = [];
-    let ctx = rtdb_lang::EvalContext {
-        timezone: zone,
-        statement_instant: rtdb_lang::StatementInstant::pinned(
-            rtdb_value::instant_text::Instant::default(),
-        ),
-        entropy: &rtdb_lang::UnsupportedEntropy,
-        budget: &budget,
-        allocation: &scope,
-        cancellation: &rtdb_lang::NeverCancelled,
-        names: &rtdb_lang::EmptyCatalogNames,
-        principal: "",
-        database: "",
-        search_path: &path,
-        server_version: "",
-    };
-    plan.apply_value(value, &ctx)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

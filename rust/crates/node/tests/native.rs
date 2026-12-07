@@ -611,16 +611,16 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
-    let relation = Expr::Cast {
-        expr: Box::new(Expr::Literal(Value::Utf8("pg_class".into()))),
-        target: CastTarget::fixed(LogicalType::Scalar(ScalarType::RegClass)),
-    };
+    let relation = Expr::cast_target(
+        Expr::Literal(Value::Utf8("pg_class".into())),
+        CastTarget::fixed(LogicalType::Scalar(ScalarType::RegClass)),
+    );
     let statement = ControlStatement::SetParameter {
         name: "application_name".into(),
-        value: Expr::Cast {
-            expr: Box::new(relation),
-            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)),
-        },
+        value: Expr::cast_target(
+            relation,
+            CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)),
+        ),
     };
     drop(session.execute_control(&statement, &[], &token).await.unwrap());
     assert_eq!(session.state().parameter("application_name"), Some("pg_class"));

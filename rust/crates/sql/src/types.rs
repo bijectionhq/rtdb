@@ -29,43 +29,33 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
         }
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
         D::Time { precision, with_time_zone } => {
-            use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
-            let kind = if *with_time_zone {
-                TemporalKind::TimestampZone(
-                    timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into())),
-                )
+            use rtdb_plan::CastTimezone;
+            let prec = precision.map(|p| i64::try_from(p).map_err(error)).transpose()?;
+            let unit = precision_unit(*precision);
+            if *with_time_zone {
+                let tz = timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into()));
+                Ok(rtdb_plan::CastTarget::Timestamp { unit, timezone: tz, precision: prec })
             } else {
-                TemporalKind::Time
-            };
-            Ok(rtdb_plan::CastTarget::Temporal(TemporalCast {
-                kind,
-                unit: precision_unit(*precision),
-                precision: precision.map(|p| i64::try_from(p).map_err(error)).transpose()?,
-            }))
+                Ok(rtdb_plan::CastTarget::Time { unit, precision: prec })
+            }
         }
         D::Timestamp { precision, with_time_zone, .. } => {
-            use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
-            let kind = if *with_time_zone {
-                TemporalKind::TimestampZone(
-                    timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into())),
-                )
+            use rtdb_plan::CastTimezone;
+            let tz = if *with_time_zone {
+                timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into()))
             } else {
-                TemporalKind::TimestampLocal
+                CastTimezone::Local
             };
-            Ok(rtdb_plan::CastTarget::Temporal(TemporalCast {
-                kind,
+            Ok(rtdb_plan::CastTarget::Timestamp {
                 unit: precision_unit(*precision),
+                timezone: tz,
                 precision: precision.map(|p| i64::try_from(p).map_err(error)).transpose()?,
-            }))
+            })
         }
-        D::Duration(precision) => {
-            use rtdb_plan::{TemporalCast, TemporalKind};
-            Ok(rtdb_plan::CastTarget::Temporal(TemporalCast {
-                kind: TemporalKind::Duration,
-                unit: precision_unit(*precision),
-                precision: precision.map(|p| i64::try_from(p).map_err(error)).transpose()?,
-            }))
-        }
+        D::Duration(precision) => Ok(rtdb_plan::CastTarget::Duration {
+            unit: precision_unit(*precision),
+            precision: precision.map(|p| i64::try_from(p).map_err(error)).transpose()?,
+        }),
         D::Interval { leading, trailing, precision } => {
             use rtdb_plan::{IntervalField as F, IntervalQualifier};
             let Some(start) = leading else {

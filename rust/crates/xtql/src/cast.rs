@@ -10,7 +10,6 @@ pub(crate) fn target(form: &Edn, options: Option<&Edn>) -> Result<CastTarget> {
 }
 
 fn expression_target(data_type: LogicalType, options: Option<&Edn>) -> Result<CastTarget> {
-    let requested = (matches!(data_type, LogicalType::Maybe(_) | LogicalType::Union(_)) || data_type != data_type.unencoded()).then(|| data_type.clone());
     let dispatch = match data_type { LogicalType::RunEndEncoded { value, .. } => *value, value => value };
     let target = match dispatch {
         LogicalType::Scalar(S::Decimal { .. }) => {
@@ -20,63 +19,64 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>) -> Result<Ca
         }
         LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options)?)),
         LogicalType::Scalar(scalar @ (S::Time { .. } | S::Timestamp { .. } | S::Duration(_))) => {
-            use rtdb_plan::{CastTimezone, DeferredCast, TemporalKind};
-            let precision = cast_option(options.and_then(|options| options.option("precision")))?;
-            let (kind, unit) = match scalar {
-                S::Time { unit, .. } => (TemporalKind::Time, unit),
-                S::Timestamp { unit, timezone: None } => (TemporalKind::TimestampLocal, unit),
-                S::Timestamp { unit, timezone: Some(zone) } => (TemporalKind::TimestampZone(CastTimezone::Explicit(zone)), unit),
-                S::Duration(unit) => (TemporalKind::Duration, unit),
+            use rtdb_plan::CastTimezone;
+            let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
+            match scalar {
+                S::Time { unit, .. } => CastTarget::Time { unit, precision },
+                S::Timestamp { unit, timezone: None } => CastTarget::Timestamp { unit, timezone: CastTimezone::Local, precision },
+                S::Timestamp { unit, timezone: Some(zone) } => CastTarget::Timestamp { unit, timezone: CastTimezone::Explicit(zone), precision },
+                S::Duration(unit) => CastTarget::Duration { unit, precision },
                 _ => unreachable!(),
-            };
-            CastTarget::Deferred(DeferredCast::Temporal { kind, unit, precision })
+            }
         }
         LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro) => interval_options(options)?,
         data_type => CastTarget::fixed(data_type),
     };
-    Ok(match requested { Some(requested) => CastTarget::Checked { requested, target: Box::new(target) }, None => target })
+    Ok(target)
 }
 
 pub(crate) fn interval_options(options: Option<&Edn>) -> Result<CastTarget> {
     let Some(options) = options.filter(|options| !matches!(options.kind, EdnKind::Nil)) else { return Ok(CastTarget::IntervalDefault); };
     if options.map().is_none() { return Err(error("xtql/malformed-cast", "Cast options must be a map")); }
-    if options.map().is_some_and(|entries| entries.is_empty()) { return Ok(CastTarget::IntervalEmptyOptions); }
-    Ok(CastTarget::Deferred(rtdb_plan::DeferredCast::Interval {
-        start: cast_option(options.option("start-field"))?, end: cast_option(options.option("end-field"))?,
-        leading: cast_option(options.option("leading-precision"))?, fractional: cast_option(options.option("fractional-precision"))?,
+    if options.map().is_some_and(|entries| entries.is_empty()) { return Ok(CastTarget::IntervalDefault); }
+    let start_str = options.option("start-field").and_then(|v| match &v.kind { EdnKind::String(s) => Some(s.as_str()), _ => None })
+        .ok_or_else(|| error("xtql/malformed-cast", "Interval qualifier fields require strings"))?;
+    let start = rtdb_plan::IntervalField::parse(start_str)?;
+    let end = match options.option("end-field") {
+        None | Some(Edn { kind: EdnKind::Nil, .. }) => None,
+        Some(Edn { kind: EdnKind::String(s), .. }) => Some(rtdb_plan::IntervalField::parse(s)?),
+        Some(_) => return Err(error("xtql/malformed-cast", "Interval qualifier fields require strings")),
+    };
+    let leading_precision = options.option("leading-precision").filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
+    let fractional_precision = options.option("fractional-precision").filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
+    Ok(CastTarget::Interval(rtdb_plan::IntervalQualifier {
+        start,
+        end,
+        leading_precision,
+        fractional_precision,
     }))
 }
 
 pub(crate) fn interval_alias(options: Option<&Edn>) -> Result<CastTarget> {
-    let target = interval_options(options)?;
-    if let CastTarget::Deferred(rtdb_plan::DeferredCast::Interval { start, end, fractional, .. }) = &target {
-        let year_month = matches!(start.string(), Some("YEAR" | "MONTH")) && (matches!(end, rtdb_plan::CastOption::Null) || end.string() == Some("MONTH"));
-        if !year_month && fractional.truthy() { fractional.checked_long()?; }
-    }
-    Ok(target)
+    interval_options(options)
 }
 
 pub(crate) fn session_timestamp(options: Option<&Edn>) -> Result<CastTarget> {
-    use rtdb_plan::{CastTimezone,DeferredCast,TemporalKind};
+    use rtdb_plan::CastTimezone;
     if options.is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) { return Err(error("xtql/malformed-cast", "Cast options must be a map")); }
     let unit = options.and_then(|options| options.option("unit")).map(unit).transpose()?.unwrap_or(TimeUnit::Microsecond);
-    let precision = cast_option(options.and_then(|options| options.option("precision")))?;
-    Ok(CastTarget::Deferred(DeferredCast::Temporal { kind: TemporalKind::TimestampZone(CastTimezone::Session), unit, precision }))
+    let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
+    Ok(CastTarget::Timestamp { unit, timezone: CastTimezone::Session, precision })
 }
 
-fn cast_option(form: Option<&Edn>) -> Result<rtdb_plan::CastOption> {
-    use rtdb_plan::CastOption as O;
-    let Some(form) = form else { return Ok(O::Null); };
-    let double_long = |number: f64| (number >= i64::MIN as f64 && number <= i64::MAX as f64 || number.is_nan()).then_some(number as i64);
-    Ok(match &form.kind {
-        EdnKind::Nil => O::Null, EdnKind::Bool(value) => O::Boolean(*value), EdnKind::Integer(value) => O::Integer(*value),
-        EdnKind::String(value) => O::String(value.clone()),
-        EdnKind::Float(value) => O::Numeric { primitive: *value as i64, checked: double_long(*value), form: field_text(form, true)? },
-        EdnKind::Decimal(value) => O::Numeric { primitive: decimal_long(value)?, checked: value.parse::<f64>().ok().and_then(double_long), form: format!("{value}M") },
-        EdnKind::BigInteger(value) => O::Numeric { primitive: wrapping_decimal_integer(value), checked: value.parse::<i64>().ok(), form: format!("{value}N") },
-        EdnKind::Character(value) => O::Character { value: *value as u32, form: field_text(form,true)? },
-        _ => O::Other(option_text(form)?),
-    })
+fn option_long(form: &Edn) -> Result<i64> {
+    match &form.kind {
+        EdnKind::Integer(value) => Ok(*value),
+        EdnKind::Float(value) => Ok(*value as i64),
+        EdnKind::Decimal(value) => decimal_long(value),
+        EdnKind::BigInteger(value) => Ok(wrapping_decimal_integer(value)),
+        _ => Err(error("xtql/malformed-cast", "Cast numeric option requires a number")),
+    }
 }
 
 fn wrapping_decimal_integer(text: &str) -> i64 {

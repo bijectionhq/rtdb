@@ -460,7 +460,7 @@ impl Compiler<'_, '_> {
             Expr::Cast { expr, target } => {
                 let expr = self.expr(expr, bound, parameters)?;
                 target.validate_source(&expr.data_type())?;
-                PExpr::Cast { expr: Box::new(expr), target: target.bind_timezone(self.timezone) }
+                PExpr::cast_target(expr, target.bind_timezone(self.timezone))
             }
             Expr::Variable(name) => {
                 let parameter = match self.symbols {

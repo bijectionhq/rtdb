@@ -97,8 +97,8 @@ pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
     if !name.is(crate::BuiltinFunction::CurrentTimestamp) { return Ok(expr); }
     let L::Scalar(S::Timestamp { unit,.. }) = return_type else { return Ok(expr); };
     let zone = match timezone { Some(zone) => { rtdb_value::zone::ZoneId::parse(zone)?;crate::CastTimezone::Explicit(zone.into()) },None => crate::CastTimezone::Session };
-    let target = crate::TemporalCast { kind: crate::TemporalKind::TimestampZone(zone),unit: *unit,precision: None };
-    Ok(Expr::Cast { expr: Box::new(expr),target: crate::CastTarget::Temporal(target) })
+    let target = crate::CastTarget::Timestamp { unit: *unit, timezone: zone, precision: None };
+    Ok(Expr::cast_target(expr, target))
 }
 pub fn truncation_zone(timezone: &str) -> Result<ZoneId> {
     ZoneId::parse(timezone).map_err(|mut error| {
@@ -140,7 +140,7 @@ pub(crate) fn temporal_type(function: B, args: &[L]) -> Result<L> {
             }
             B::RangeBins => {
                 if !matches!(&row[0],L::Scalar(source) if interval(source)) || !row[1..].iter().all(|ty|matches!(ty,L::Scalar(source) if date_time(source))) { return Err(mismatch(function.name())); }
-                crate::TemporalCast { kind: crate::TemporalKind::Duration,unit: TimeUnit::Microsecond,precision: None }.validate_source(&row[0])?;
+                crate::CastTarget::Duration { unit: TimeUnit::Microsecond, precision: None }.validate_source(&row[0])?;
                 if row[1..].iter().all(|ty|matches!(ty,L::Scalar(S::Timestamp { timezone: Some(_),.. }))) && row[1..].iter().any(|ty|!matches!(ty,L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond,.. }))) {
                     return Err(Anomaly::unsupported("xtdb.expression/range-bins-unit","Zoned RANGE_BINS inputs require microsecond units"));
                 }
@@ -161,7 +161,7 @@ fn arithmetic(op: BinaryOp,left: &L,right: &L) -> Result<L> {
         let (L::Scalar(a),L::Scalar(b)) = (&left,&right) else { return Err(mismatch("date_bin")); };
         if crate::temporal_arithmetic_type(op,a,b).is_none() && !(numeric(a) && numeric(b)) { return Err(mismatch("date_bin")); }
         if op == BinaryOp::Divide && matches!(a,S::Duration(_)) && interval(b) {
-            crate::TemporalCast { kind: crate::TemporalKind::Duration,unit: TimeUnit::Microsecond,precision: None }.validate_source(&right)?;
+            crate::CastTarget::Duration { unit: TimeUnit::Microsecond, precision: None }.validate_source(&right)?;
         }
         out = out.join(&crate::arithmetic_type(op,&left,&right));
     } }

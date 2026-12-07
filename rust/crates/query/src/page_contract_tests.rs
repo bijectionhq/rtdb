@@ -495,7 +495,7 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
     let param = |index: usize| Expr::Parameter { index, data_type: types[index].clone() };
     let int = LogicalType::Scalar(ScalarType::I64);
     let num = |offset| Expr::binary(BinaryOp::Add,
-        Expr::Cast { expr: Box::new(param(3)), target: CastTarget::Fixed(int.clone()) },
+        Expr::cast_target(param(3), CastTarget::fixed(int.clone())),
         Expr::Literal(Value::I64(offset)),
     );
     let rows = vec![

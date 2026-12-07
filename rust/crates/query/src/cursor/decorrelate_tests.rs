@@ -843,7 +843,7 @@ async fn left_unnest_gate_preserves_parent_order_and_null_element_positions() {
 #[tokio::test]
 async fn a_limit_can_consume_a_left_unnest_fallback_without_reading_later_input_pages() {
     let divide = Expr::binary(BinaryOp::Divide, literal(1), literal(0));
-    let divide = Expr::Cast { expr: Box::new(divide), target: rtdb_plan::CastTarget::Fixed(int()) };
+    let divide = Expr::cast_target(divide, rtdb_plan::CastTarget::fixed(int()));
     let list = Expr::Literal(Value::list(vec![Value::I64(11)]));
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags()]).unwrap(), RelationNode::LiteralPages {
         pages: vec![vec![vec![literal(1), list.clone()]], vec![vec![divide, list]]],

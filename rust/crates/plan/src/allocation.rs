@@ -22,7 +22,7 @@ fn expression_bound_at(expr: &Expr) -> Result<usize> {
         Expr::DurationLiteral(_) => {},
         Expr::Column { data_type, .. } | Expr::Parameter { data_type, .. } | Expr::Correlated { data_type, .. } => bytes = add(bytes, multiply(data_type.retained_bytes()?, 4)?)?,
         Expr::Unary { expr, .. } => bytes = add(bytes, expression_allocation_bound(expr)?)?,
-        Expr::Cast { expr, target } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, cast_bound(target)?)?; }
+        Expr::Cast { expr, plan } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, cast_bound(&plan.target)?)?; }
         Expr::Field { expr, name, data_type } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, add(multiply(name.len(), 8)?, multiply(data_type.retained_bytes()?, 4)?)?)?; }
         Expr::Binary { left, right, .. } => { bytes = add(bytes, expression_allocation_bound(left)?)?; bytes = add(bytes, expression_allocation_bound(right)?)?; }
         Expr::Call { name, args, return_type } => { bytes = add(bytes, add(multiply(name.spelling().len(), 8)?, multiply(return_type.retained_bytes()?, 4)?)?)?; for arg in args { bytes = add(bytes, expression_allocation_bound(arg)?)?; } }
@@ -39,14 +39,7 @@ fn expression_bound_at(expr: &Expr) -> Result<usize> {
     Ok(bytes)
 }
 fn cast_bound(target: &crate::CastTarget) -> Result<usize> {
-    Ok(match target {
-        crate::CastTarget::Fixed(ty) => multiply(ty.retained_bytes()?, 4)?,
-        crate::CastTarget::List(element) => add(2048, cast_bound(element)?)?,
-        crate::CastTarget::Checked { requested, target } => add(multiply(requested.retained_bytes()?, 4)?, cast_bound(target)?)?,
-        crate::CastTarget::Temporal(target) => add(2048, match &target.kind { crate::TemporalKind::TimestampZone(crate::CastTimezone::Explicit(zone)) => multiply(zone.capacity(), 32)?, _ => 0 })?,
-        crate::CastTarget::Deferred(target) => add(2048, multiply(target.retained_bytes()?, 4)?)?,
-        _ => 2048,
-    })
+    add(2048, multiply(target.retained_bytes()?, 4)?)
 }
 pub fn local_relation_allocation_bound(relation: &Relation) -> Result<usize> {
     let mut bytes = schema_allocation_bound(relation.schema())?;
