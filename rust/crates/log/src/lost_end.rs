@@ -1,4 +1,4 @@
-use logkeeper_contract::{EndCause, Head};
+use logkeeper_contract::{DurablePoint, EndCause, Head, RootBasis};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -16,6 +16,7 @@ pub struct LostEnd {
     db: Uuid,
     successor: Uuid,
     end: u64,
+    durable: Option<u64>,
 }
 
 impl LostEnd {
@@ -28,8 +29,13 @@ impl LostEnd {
     /// other head, and for a loss that names no successor: nothing then reads the lost database's files in its place.
     pub fn checked(db: Uuid, head: &Head) -> Result<Self> {
         match head {
-            Head::End { end, cause: EndCause::Lost { successor: Some(successor) }, .. } => {
-                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0 })
+            Head::End { end, basis, cause: EndCause::Lost { successor: Some(successor) }, .. } => {
+                // The durable point comes only from the checked head's loss evidence; any other basis names none.
+                let durable = match basis {
+                    RootBasis::Lost { durable, .. } => Some(durable_position(durable)),
+                    _ => None,
+                };
+                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0, durable })
             }
             _ => Err(Anomaly::incorrect(NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
         }
@@ -40,6 +46,18 @@ impl LostEnd {
     pub fn successor(self) -> Uuid { self.successor }
 
     pub fn end(self) -> u64 { self.end }
+
+    /// The position that survived the loss, as its checked `RootBasis::Lost` names it: the newest durable checkpoint,
+    /// a fork child's inherited cap, or zero for a database lost empty. `None` when the head carries no loss evidence.
+    pub fn durable(self) -> Option<u64> { self.durable }
+}
+
+fn durable_position(durable: &DurablePoint) -> u64 {
+    match durable {
+        DurablePoint::Empty => 0,
+        DurablePoint::Fork { cap, .. } => cap.0,
+        DurablePoint::Checkpoint(checkpoint) => checkpoint.through.0,
+    }
 }
 
 #[cfg(test)]

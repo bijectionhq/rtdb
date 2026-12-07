@@ -9,7 +9,8 @@
 //!   pack, or past the archive's retired prefix when no pack is left either.
 //!
 //! [`StoredGenerations::stored`] covers what is still stored; [`StoredGenerations::through_end`] covers a checked
-//! ending's whole range. Both are [`CertifiedGenerations::project`]: any gap projects to `Coverage::Unknown`, which the
+//! ending's whole range, and [`StoredGenerations::through_loss`] a declared loss's range through its durable point.
+//! All are [`CertifiedGenerations::project`]: any gap projects to `Coverage::Unknown`, which the
 //! kernel always keeps ([`rtdb_reclaim::decide_object_removal`]) and on which it awaits disposal
 //! ([`rtdb_reclaim::disposal_verdict`]).
 
@@ -73,5 +74,20 @@ impl StoredGenerations {
     /// Coverage of a checked ending's range, through its `end` position.
     pub(crate) fn through_end(&self, end: u64) -> Coverage {
         self.certified.project(self.certified.certified_prefix, end.max(self.sealed_through))
+    }
+
+    /// Coverage of a declared loss's range. With checked loss evidence naming the `durable` point, only the
+    /// generations through it must be certified: those above it, up to the volatile `end`, will never be, and the
+    /// checked loss evidence itself certifies them dead (Known-unreachable). Without that evidence the whole range
+    /// through `end` must be certified, as for any other ending.
+    pub(crate) fn through_loss(&self, durable: Option<u64>, end: u64) -> Coverage {
+        match durable {
+            Some(durable) => {
+                let live_through = rtdb_reclaim::kernel_step::loss_live_through(durable, end);
+                let after = self.certified.certified_prefix;
+                self.certified.project(after, live_through.max(after))
+            }
+            None => self.through_end(end),
+        }
     }
 }

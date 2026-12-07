@@ -5,7 +5,7 @@
         "rust/crates/log/src/lost_end.rs"
       ],
       "require": {
-        "the loss witness requires a checked loss naming a successor": "impl\\s+LostEnd\\s+\\{[\\s\\S]*?match\\s+head\\s+\\{\\s+Head::End\\s+\\{\\s+end,\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+successor:\\s+Some\\(successor\\)\\s+\\},\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Self\\s+\\{\\s+db,\\s+successor:\\s+crate::log_address::successor\\(successor\\)\\.1,\\s+end:\\s*end\\.0\\s+\\}\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(Anomaly::incorrect\\(NOT_LOST,"
+        "the loss witness requires a checked loss naming a successor": "impl\\s+LostEnd\\s+\\{[\\s\\S]*?match\\s+head\\s+\\{\\s+Head::End\\s+\\{\\s+end,\\s+basis,\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+successor:\\s+Some\\(successor\\)\\s+\\},\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?Ok\\(Self\\s+\\{\\s+db,\\s+successor:\\s+crate::log_address::successor\\(successor\\)\\.1,\\s+end:\\s+end\\.0,\\s+durable\\s+\\}\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(Anomaly::incorrect\\(NOT_LOST,"
       }
     },
     {

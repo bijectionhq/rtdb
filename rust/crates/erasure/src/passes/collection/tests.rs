@@ -306,3 +306,45 @@ fn without_roots_the_stored_generations_start_at_the_first_pack() {
 fn a_root_past_the_checked_end_is_unknown() {
     assert_eq!(super::coverage::StoredGenerations::from_evidence(Some(9), 0, &[]).through_end(5), rtdb_reclaim::Coverage::Unknown);
 }
+
+/// A declared loss whose volatile end lies past everything it sealed completes its disposal: the checked loss
+/// evidence certifies the generations above its durable point dead, so the orphan its lost tail named is deleted. A
+/// drop of the same shape keeps waiting for its range to be archived.
+#[tokio::test]
+async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
+    use bytes::Bytes;
+    use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, PoolId, RootBasis};
+    use rtdb_store::directory::log_ended::{EndWitness, LogEnded};
+    use rtdb_unit_store::collection::Claimant;
+
+    const DROPPED: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    cell.create(DROPPED).await;
+    let store_ref = store.as_ref();
+    let collection = CollectionRecords::new(store_ref);
+    collection.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+    let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
+    store_ref.put(&tail, Bytes::from_static(b"lost tail")).await.unwrap();
+    collection.claim(CHILD, Claimant::LogTail(7), None, tail.clone()).await.unwrap();
+
+    let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), DATABASE);
+    let lost = Head::End {
+        end: Lsn(7), root: None, chain: [0; 32],
+        basis: RootBasis::Lost { durable: DurablePoint::Empty, evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() } },
+        cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
+    };
+    let lost = LostEnd::checked(CHILD, &lost).unwrap();
+    let erasure = crate::tests::erasure_storage(cell.storage());
+    Reclamation::over(&erasure, cell.keeper_time(CHILD)).release_lost(lost).await.unwrap();
+    assert!(collection.has_final_retirement(CHILD).await.unwrap() || !collection.is_disposed(CHILD).await.unwrap());
+    assert!(store_ref.head_fresh(&tail).await.is_err(), "the dead tail's orphan is collected");
+
+    let dropped = Head::End {
+        end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
+        cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
+    };
+    let dropped = LogEnded::checked(DROPPED, EndWitness::Drop(&dropped)).unwrap();
+    assert_eq!(cell.collector().dispose(dropped).await.unwrap_err().code, "rtdb.reclaim/uncertified-coverage");
+    assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
+}

@@ -329,6 +329,12 @@ pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &
     }
 }
 
+/// The highest generation a declared loss must have certified: its durable point, which its checked loss evidence
+/// names, never past its volatile end. Generations above it will never be certified and are dead by that evidence.
+pub fn loss_live_through(durable: u64, end: u64) -> u64 {
+    if durable < end { durable } else { end }
+}
+
 /// A checked ending's kind; `S` names a declared loss's successor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EndingStep<S> {
@@ -545,6 +551,13 @@ mod tests {
         assert_eq!(reach_step(&mut frontier, &mut visited, &[0, 1, 2]), None);
         assert_eq!(visited, vec![0, 2, 1]);
         assert!(is_visited(&visited, 2) && !is_visited(&visited, 3));
+    }
+
+    #[test]
+    fn a_loss_is_certified_only_through_its_durable_point() {
+        assert_eq!(loss_live_through(4, 9), 4);
+        assert_eq!(loss_live_through(9, 9), 9);
+        assert_eq!(loss_live_through(12, 9), 9, "never past the volatile end");
     }
 
     #[test]

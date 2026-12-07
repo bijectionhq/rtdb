@@ -80,7 +80,7 @@ impl SuccessorRooted {
         let successor_rooted_or_ended = CollectionRecords::new(store).has_registered_root(lost.successor()).await?;
         let ending = CheckedEnding::lost(lost.db(), lost.end(), Some(lost.successor()))
             .ok_or_else(|| Anomaly::fault("rtdb.reclaim/lost-ending", "LostEnd must name a successor"))?;
-        let coverage = super::coverage::StoredGenerations::read(store, domain, lost.db()).await?.through_end(lost.end());
+        let coverage = super::coverage::StoredGenerations::read(store, domain, lost.db()).await?.through_loss(lost.durable(), lost.end());
         let evidence = DisposalEvidence {
             ending,
             witness: None,
@@ -151,6 +151,36 @@ mod tests {
         assert_eq!(rooted.lost(), lost_db);
     }
 
+    #[tokio::test]
+    async fn checked_loss_evidence_certifies_the_range_above_its_durable_point_as_dead() {
+        let store = MemoryStore::default();
+        let lost_db = Uuid::from_u128(12);
+        let successor = Uuid::from_u128(22);
+        let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
+        let head = Head::End {
+            end: Lsn(5),
+            root: Some(Bytes::new()),
+            chain: [0; 32],
+            basis: RootBasis::Lost {
+                durable: logkeeper_contract::DurablePoint::Empty,
+                evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+            },
+            cause: EndCause::Lost { successor: Some(named) },
+            last_masking: Lsn(0),
+        };
+        let witness = LostEnd::checked(lost_db, &head).unwrap();
+        assert_eq!(witness.durable(), Some(0));
+        CollectionRecords::new(&store)
+            .write_root_register(successor, 1, [(1, [9; 32])], None)
+            .await
+            .unwrap();
+
+        // Generations 1 to 5 were never durable; the checked loss evidence certifies them dead.
+        let rooted = SuccessorRooted::read(&store, "test", witness).await.unwrap();
+        assert_eq!(rooted.lost(), lost_db);
+    }
+
+    /// The same loss shape without loss evidence in its head certifies nothing past its root and waits.
     #[tokio::test]
     async fn uncertified_loss_range_refuses_with_uncertified_coverage() {
         let store = MemoryStore::default();
