@@ -1233,11 +1233,11 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: key the decision's read at the home iid of a placed row, stage a put before the record's `Effect::Place`, or let a delete by `_id` alone of a table placed by another column stage.
 - note (RT-A): the `ordered_effect_composition` and `ordinary_store_selection` Lean bindings were deleted with the ordered-Store engine (cfe4648e61); the obligation is proved in `RTDB.Writer.PlacedKeys` and bound in `shells/placed-row-keys.json`.
 - ruling: defect. Candidate::write must emit DeletePlaced at the keyed iid, as delete_at does; routed to source.
-- status (placed-ttl-delete): blocked: source
+- status (placed-ttl-delete): claimed RT-A 2026-12-07 (source landed in 602ba54be7)
 
 ## Anchored receipts are read where they are written
 
-- status: claimed RT-A 2026-12-07
+- status: written 017ce9d628
 - files: `rust/crates/tx/src/transact.rs` (`ANCHOR_CANONICAL`, `split_anchor`, `canonical_request`, `decode_canonical_request`, `ResolvedTransact::anchor`), `rust/crates/tx/src/transact/db_writer.rs` (`ReceiptRow::{id, from_cells, append}`, `Reads::receipt_at`), `rust/crates/tx/src/transact/receipts.rs` (`StoredReceipt::{of, row}`), `rust/crates/fold-core/src/temporal/time_map.rs` (`anchored_receipt_id`, `receipt_anchor`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::Receipt`), and the `ordered_effect_composition` Lean binding.
 - obligation: the iid a decision reads a request's receipt under (`ReadKey::Receipt` at the request's anchor) is the iid staging writes its row under (`ReceiptRow::append` at the anchor `from_cells` recovers from `_id`), for every anchor; a record's anchor is recovered from its canonical request alone, so replay keys the row as the leader did; at `Home` both reduce to today's `receipt_id` and `TableIids::of`, and a home request's canonical bytes are unchanged.
 - maps-to: SHARD-v1 §11 F8.
@@ -1886,7 +1886,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## A TTL put to a column-placed table deletes its row at the placed iid
 
-- status: todo
+- status: claimed RT-A 2026-12-07 (as placed-ttl-delete)
 - files: `rust/crates/tx/src/transact/candidate.rs` (`Candidate::write`).
 - obligation: the delete `write` splits off a put at its TTL's expiry is `Effect::DeletePlaced` at the iid the decision keyed the row at when the table is placed by a column other than `_id` (as `delete_at` stages it), so a put the decision accepts never fails staging with `rtdb.place/locality`; for an unplaced table and a table placed by `_id` it stays `Effect::Delete` by `_id`, so such a request encodes and stages as before (N = 1).
 - maps-to: SHARD-v1 §7 (iid row), "A placed row is deleted at its place".
