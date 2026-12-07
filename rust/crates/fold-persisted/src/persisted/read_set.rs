@@ -23,6 +23,10 @@ pub enum ReadKey {
     Point { table: TableRef, iid: Iid },
     /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
+    /// The visible versions of the entities whose binary `_id` key lies in `lo..hi`, walked through the ordered key
+    /// index, so that only the pages the bounds meet are read; an empty `hi` leaves the seek unbounded above.
+    /// Erased versions are not read, and an entity with no visible put is not found.
+    Seek { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
     /// How many visible rows a count constraint sees: an aggregate, not rows.
     Count { table: TableRef, range: CountRange },
     /// The receipt row of `(namespace, key)` at `anchor`, `Home` unless its request named an anchor place.
@@ -39,7 +43,7 @@ impl ReadKey {
     /// The table whose files the key reads.
     pub fn table(&self) -> TableRef {
         match self {
-            Self::Point { table, .. } | Self::Range { table, .. } | Self::Count { table, .. } => table.clone(),
+            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } => table.clone(),
             Self::Receipt { .. } => receipts_table(),
             Self::BatchTime { .. } | Self::CutTime { .. } => batches_table(),
         }
@@ -93,6 +97,7 @@ pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
@@ -105,7 +110,7 @@ pub struct ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), across: None, bytes: 0 }
     }
 
@@ -129,6 +134,7 @@ impl ReadSet {
         match key {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
             ReadKey::Receipt { anchor, namespace, key } => self.receipts.contains_key(&(*anchor, *namespace, key.clone())),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
@@ -143,6 +149,7 @@ impl ReadSet {
         }
         self.points.extend(other.points);
         self.ranges.extend(other.ranges);
+        self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
@@ -165,6 +172,12 @@ impl ReadSet {
         }
         for (key, entries) in other.ranges {
             let merged = self.ranges.entry(key).or_default();
+            merged.extend(entries);
+            merged.sort_by(|left, right| left.0.cmp(&right.0));
+            merged.dedup_by(|later, earlier| later.0 == earlier.0);
+        }
+        for (key, entries) in other.seeks {
+            let merged = self.seeks.entry(key).or_default();
             merged.extend(entries);
             merged.sort_by(|left, right| left.0.cmp(&right.0));
             merged.dedup_by(|later, earlier| later.0 == earlier.0);
@@ -221,6 +234,12 @@ impl ReadSet {
     pub fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
         self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
     }
+
+    /// The [`ReadKey::Seek`] of `[lo, hi)` of `table`: every key with a visible put there, with its visible events newest
+    /// first, ascending by key.
+    pub fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.seeks.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
+    }
 }
 
 fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a key its read set does not hold") }
@@ -274,6 +293,21 @@ pub async fn prefetch(
                 let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
                 for ((lo, hi), entries) in bounds.into_iter().zip(results) {
                     set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+                }
+            }
+            ReadKey::Seek { table, lo, hi } => {
+                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
+                while let Some(ReadKey::Seek { table: next, lo, hi }) = keys.peek().copied() {
+                    if next != table { break; }
+                    bounds.push((lo.as_slice(), hi.as_slice()));
+                    keys.next();
+                }
+                let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
+                let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
+                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, &mut |event| charge.event(event)).await?;
+                for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
+                    let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
+                    set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
                 }
             }
             ReadKey::Count { table, range } => {
@@ -1234,6 +1268,21 @@ pub const UNORDERED_ID: &str = "rtdb/unordered-id";
 fn unordered_id(table: &TableRef) -> Anomaly {
     Anomaly::unsupported(UNORDERED_ID,
         format!("The table {table} holds an entity whose id is not bytes or a string, so a key range over it has no order"))
+}
+
+/// The binary ids in `[lo, hi)`, an empty `hi` unbounded above.
+fn byte_range(lo: &[u8], hi: &[u8]) -> Result<TypedRange> {
+    let end = (!hi.is_empty()).then(|| EntityId::Binary(hi.to_vec()));
+    TypedRange::between(&EntityId::Binary(lo.to_vec()), end.as_ref())
+}
+
+/// The key bytes a seek's entry names its entity by, as [`key_bytes`] reads them off `_id`.
+fn id_bytes(id: EntityId) -> Vec<u8> {
+    match id {
+        EntityId::Binary(bytes) => bytes,
+        EntityId::String(text) => text.into_bytes(),
+        other => other.handle_bytes(),
+    }
 }
 
 fn key_bytes(value: &Value) -> Option<&[u8]> {

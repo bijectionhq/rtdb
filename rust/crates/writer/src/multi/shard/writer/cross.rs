@@ -136,7 +136,7 @@ fn not_running(shard: ShardId) -> Anomaly {
 }
 
 /// The shard each key of `keys` is read on by `head`'s placement map (§6.3 step 3): a point at its row's place, a
-/// receipt at its anchor's, a range or a count of a placed table on every shard, since its `_id` keys lie at every
+/// receipt at its anchor's, a range, a seek or a count of a placed table on every shard, since its `_id` keys lie at every
 /// place, and anything of a home table, and a batch time of this stream's own, on the shard that owns it. The time of
 /// a claim's cut is read on every shard (§13 A4), so the database's time at it is the newest of theirs.
 fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
@@ -151,11 +151,11 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
                 prefix.copy_from_slice(&iid.0[..4]);
                 vec![placement.owner(rtdb_value::id::Place::At(prefix)).shard]
             }
-            ReadKey::Range { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
+            ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
             ReadKey::Receipt { anchor, .. } => vec![placement.owner(*anchor).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
-            ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Count { .. } => vec![placement.owner(rtdb_value::id::Place::Home).shard],
+            ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } => vec![placement.owner(rtdb_value::id::Place::Home).shard],
         };
         for shard in shards {
             split.entry(shard).or_default().insert(key.clone());
