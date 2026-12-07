@@ -9,7 +9,10 @@
         "the commitment binds the encoded header and opaque record leaf": "pub\\s+fn\\s+commitment\\(\\&self,\\s+record_leaf:\\s+\\&\\[u8;\\s+32\\]\\)\\s+\\->\\s+Result<\\[u8;\\s+32\\]>\\s+\\{\\s+let\\s+header_leaf\\s+=\\s+hash\\(b\"logkeeper/plain\\-header/v1\\\\0\",\\s+\\&\\[\\&self\\.encode\\(\\)\\?\\]\\);\\s+Ok\\(hash\\(b\"rtdb/plain\\-commit/v1\\\\0\",\\s+\\&\\[\\&header_leaf,\\s+record_leaf\\]\\)\\)\\s+\\}",
         "the retained opening encodes only the leaf and public header": "pub\\s+fn\\s+encode\\(\\&self\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+let\\s+mut\\s+bytes\\s+=\\s+self\\.record_leaf\\.to_vec\\(\\);\\s+bytes\\.extend\\(self\\.header\\.encode\\(\\)\\?\\);\\s+Ok\\(bytes\\)\\s+\\}",
         "a fork header appends only the filter digest": "if\\s+let\\s+Some\\(birth\\)\\s+=\\s+self\\.birth\\(\\)\\s+\\{\\s+if\\s+let\\s+Birth::Created\\s+\\{\\s+database,\\s+writer_epoch\\s+\\}\\s+=\\s+birth\\s+\\&\\&\\s+\\(database\\s+==\\s+DatabaseId::default\\(\\)\\s+\\|\\|\\s+writer_epoch\\.0\\s+==\\s+0\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+bytes\\.extend\\(birth\\.canonical_bytes\\(\\)\\);\\s+\\}\\s+Ok\\(bytes\\)\\s+\\}",
-        "restore openings hash a domain-separated sub-salt, never the record salt": "pub fn restore_open_salt\\(record_salt: &\\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s+hash\\(b\"rtdb/restore-open-salt/v1\\\\0\", &\\[record_salt\\]\\)\\s+\\}\\s+pub fn restore_digest\\(salt_r: &\\[u8; 32\\], fields: &RestoredControlFields\\) -> Result<\\[u8; 32\\]> \\{\\s+Ok\\(hash\\(b\"rtdb/restore-open/v1\\\\0\", &\\[salt_r, &fields\\.encode_canonical\\(\\)\\?\\]\\)\\)\\s+\\}"
+        "restore openings hash a domain-separated sub-salt, never the record salt": "pub fn restore_open_salt\\(record_salt: &\\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s+hash\\(b\"rtdb/restore-open-salt/v1\\\\0\", &\\[record_salt\\]\\)\\s+\\}\\s+pub fn restore_digest\\(salt_r: &\\[u8; 32\\], fields: &RestoredControlFields\\) -> Result<\\[u8; 32\\]> \\{\\s+Ok\\(hash\\(b\"rtdb/restore-open/v1\\\\0\", &\\[salt_r, &fields\\.encode_canonical\\(\\)\\?\\]\\)\\)\\s+\\}",
+        "the canonical restore encoding is closed: valid fields only, no trailing bytes": "pub fn encode_canonical\\(&self\\) -> Result<Vec<u8>> \\{\\s+if !self\\.valid\\(\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}[\\s\\S]*?pub fn decode_canonical\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{\\s+let mut cursor = bytes\\.strip_prefix\\(&\\[CANONICAL_RESTORE_VERSION\\]\\)\\.ok_or_else\\(malformed\\)\\?;[\\s\\S]*?if !cursor\\.is_empty\\(\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}[\\s\\S]*?if !fields\\.valid\\(\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+Ok\\(fields\\)",
+        "a restore opening parses canonically and verifies only an untimed continuing header's digest": "pub fn from_plaintext\\(salt: \\[u8; 32\\], plaintext: &\\[u8\\]\\) -> Result<Self> \\{\\s+let fields = RestoredControlFields::decode_canonical\\(plaintext\\)\\?;\\s+Ok\\(Self \\{ fields, salt \\}\\)\\s+\\}[\\s\\S]*?pub fn verifies\\(&self, header: &FrameHeader\\) -> Result<bool> \\{\\s+if !self\\.fields\\.valid\\(\\) \\|\\| !matches!\\(header, FrameHeader::Continuing\\(next\\) if next\\.time == ContinuingTime::Untimed\\) \\{\\s+return Ok\\(false\\);\\s+\\}\\s+Ok\\(header\\.restore_digest\\(\\) == Some\\(self\\.digest\\(\\)\\?\\)\\)\\s+\\}",
+        "the restore digest of a plaintext decodes it canonically first": "pub fn restore_digest_from_plaintext\\(salt_r: &\\[u8; 32\\], plaintext: &\\[u8\\]\\) -> Result<\\[u8; 32\\]> \\{\\s+let fields = RestoredControlFields::decode_canonical\\(plaintext\\)\\?;\\s+restore_digest\\(salt_r, &fields\\)\\s+\\}"
       }
     },
     {
@@ -76,7 +79,8 @@
       ],
       "require": {
         "log entry metadata must match the opened record": "let\\s+framed\\s+=\\s+rtdb_log::segment_log::unframe_payload\\(plain\\)\\?;\\s+Ok\\(\\(framed\\.epoch,\\s+decode_body\\(\\&framed\\.record,\\s+header\\)\\?\\)\\)\\s+\\}[\\s\\S]*?if\\s+let\\s+FrameHeader::Continuing\\(next\\)\\s+=\\s+header\\s+\\{\\s+if\\s+next\\.time\\s+!=\\s+frame_time\\(record\\)\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+if\\s+let\\s+Some\\(fields\\)\\s+=\\s+restored_control_fields\\(at,\\s+record\\)\\s+\\{\\s+return\\s+Ok\\(next\\.restore_digest\\s+==\\s+Some\\(restore_digest\\(\\&fields\\)\\?\\)\\);\\s+\\}\\s+if\\s+next\\.restore_digest\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+\\}\\s+match\\s+\\(record,\\s+header\\.birth\\(\\)\\)\\s+\\{[\\s\\S]*?\\(Record::Forked\\s+\\{\\s+\\.\\.\\s+\\},\\s+None\\)\\s+\\|\\s+\\(_,\\s+Some\\(_\\)\\)\\s+=>\\s+Ok\\(false\\),\\s+\\(_,\\s+None\\)\\s+=>\\s+Ok\\(true\\),",
-        "the decrypted fork filter must open the header commitment": "\\(Record::Forked\\s+\\{\\s+parent,\\s+at,\\s+cap,\\s+filter,\\s+\\.\\.\\s+\\},\\s+Some\\(Birth::Forked\\(birth\\)\\)\\)\\s+=>\\s+\\{\\s+let\\s+Some\\(point\\)\\s+=\\s+birth\\.point\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\};\\s+Ok\\(birth\\.child\\(\\)\\.0\\s+==\\s+database\\.into_bytes\\(\\)\\s+\\&\\&\\s+point\\.cut\\.basis\\.database\\.0\\s+==\\s+parent\\.into_bytes\\(\\)\\s+\\&\\&\\s+point\\.cut\\.basis\\.version\\.0\\s+<=\\s+at\\.0\\s+\\&\\&\\s+cap\\.is_none_or\\(\\|cap\\|\\s+Some\\(cap\\)\\s+==\\s+point\\.time_micros\\(\\)\\)\\s+\\&\\&\\s+filter\\.as_ref\\(\\)\\.map\\(filter_digest\\)\\.transpose\\(\\)\\?\\s+==\\s+point\\.filter\\.map\\(\\|digest\\|\\s+digest\\.0\\)\\)\\s+\\}"
+        "the decrypted fork filter must open the header commitment": "\\(Record::Forked\\s+\\{\\s+parent,\\s+at,\\s+cap,\\s+filter,\\s+\\.\\.\\s+\\},\\s+Some\\(Birth::Forked\\(birth\\)\\)\\)\\s+=>\\s+\\{\\s+let\\s+Some\\(point\\)\\s+=\\s+birth\\.point\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\};\\s+Ok\\(birth\\.child\\(\\)\\.0\\s+==\\s+database\\.into_bytes\\(\\)\\s+\\&\\&\\s+point\\.cut\\.basis\\.database\\.0\\s+==\\s+parent\\.into_bytes\\(\\)\\s+\\&\\&\\s+point\\.cut\\.basis\\.version\\.0\\s+<=\\s+at\\.0\\s+\\&\\&\\s+cap\\.is_none_or\\(\\|cap\\|\\s+Some\\(cap\\)\\s+==\\s+point\\.time_micros\\(\\)\\)\\s+\\&\\&\\s+filter\\.as_ref\\(\\)\\.map\\(filter_digest\\)\\.transpose\\(\\)\\?\\s+==\\s+point\\.filter\\.map\\(\\|digest\\|\\s+digest\\.0\\)\\)\\s+\\}",
+        "restored control fields bind the shared restore cap time": "let restore_time_micros = if position\\.0 == 0 \\{\\s+None\\s+\\} else \\{\\s+rtdb_format::log_record::restore::restore_cap_time_micros\\(\\*cap, scope_change\\.as_ref\\(\\)\\)\\s+\\};\\s+Some\\(rtdb_log::frame_header::RestoredControlFields \\{\\s+marker_position,\\s+cap_position: position\\.0,\\s+cap_time_micros: restore_time_micros,\\s+previous_marker: previous_marker\\.map\\(\\|marker\\| marker\\.0\\),\\s+restore_time_micros,\\s+\\}\\)"
       }
     },
     {
@@ -118,6 +122,46 @@
       ],
       "require": {
         "the arrow event schema uses event fields": "let\\s+mut\\s+fields\\s+=\\s+vec!\\[\\s+Field::new\\(\"_iid\",\\s+iid,\\s+false\\),\\s+Field::new\\(\"_system_from\",\\s+time_type\\.clone\\(\\),\\s+false\\),\\s+Field::new\\(\"_valid_from\",\\s+time_type\\.clone\\(\\),\\s+false\\),\\s+Field::new\\(\"_valid_to\",\\s+time_type,\\s+false\\),\\s+Field::new\\(\"op\",\\s+op,\\s+false\\),\\s+\\];\\s+if\\s+recency\\s+\\{\\s+fields\\.push\\(recency_field\\(\\)\\);\\s+\\}\\s+fields"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "a keyless restore opening matches its signed fields and the committed header digest": "let parsed = RestoredRecordOpening::from_plaintext\\(salt, &opening\\.plaintext\\)\\s+\\.map_err\\(\\|_\\| SealRefused::Malformed\\)\\?;\\s+if parsed\\.fields != expected_fields \\{\\s+return Err\\(SealRefused::Malformed\\);\\s+\\}[\\s\\S]*?if !parsed\\.verifies\\(&header\\)\\.map_err\\(\\|_\\| SealRefused::Malformed\\)\\? \\{\\s+return Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+Ok\\(\\(parsed\\.fields, genesis\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/restore.rs"
+      ],
+      "require": {
+        "one restore cap time function": "pub fn restore_cap_time_micros\\(cap_micros: i64, scope_change: Option<&RestoreScopeChange>\\) -> Option<i64> \\{\\s+if let Some\\(scope\\) = scope_change \\{\\s+scope\\.cut_time_micros\\s+\\} else \\{\\s+\\(cap_micros != i64::MIN\\)\\.then_some\\(cap_micros\\)\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "heads report the shared restore cap time": "return Ok\\(rtdb_format::log_record::restore::restore_cap_time_micros\\(restore\\.cap\\.0, restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/reclaim.rs"
+      ],
+      "require": {
+        "a replica frame is a restore by its decoded record kind": "let is_restore = matches!\\(decoded, Record::Restored \\{ \\.\\. \\}\\);\\s+Ok\\(\\(ReplicaFrame \\{ digest, seal, objects, is_restore \\}, decoded\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection/placed.rs"
+      ],
+      "require": {
+        "the clip excludes restore frames from puncture": "pub fn excludes_from_puncture\\(&self, position: u64\\) -> bool \\{\\s+self\\.history\\.frames\\.get\\(&position\\)\\.is_some_and\\(\\|frame\\| frame\\.is_restore\\)\\s+\\}"
       }
     }
   ]

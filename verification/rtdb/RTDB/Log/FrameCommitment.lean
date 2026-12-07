@@ -440,4 +440,264 @@ theorem swapped_domains_make_the_restore_and_filter_sub_salts_coincide
     (restoredOpeningUnderTheFilterDomain hashes payload canonical).salt =
       (forkFilterOpening hashes payload filter).salt := rfl
 
+/-! RESTORE-OPEN: a `Record::Restored` control record opens keylessly through `FrameHeader.restore_digest`
+(`frame_header.rs` `RestoredControlFields`, `RestoredRecordOpening`; `log_entry.rs` `restored_control_fields`,
+`agrees_with_header`; `record_protection.rs` `LogRecordProtection::{open_payload, puncture}`;
+`reclaim.rs`/`placed.rs` `ReplicaFrame::is_restore`, `Clip::excludes_from_puncture`). -/
+
+/-- `RestoredControlFields`: `{marker, cap, cap_time, previous_marker, restore_time}`; u64 and i64 words as `Int`. -/
+structure RestoredFields where
+  marker : Int
+  cap : Int
+  capTime : Option Int
+  previous : Option Int
+  restoreTime : Option Int
+  deriving DecidableEq
+
+/-- `RestoredControlFields::valid`. -/
+def RestoredFields.valid (fields : RestoredFields) : Bool :=
+  decide (0 < fields.marker) && decide (fields.cap < fields.marker) &&
+    (decide (0 < fields.cap) || (fields.capTime.isNone && fields.restoreTime.isNone)) &&
+    (match fields.previous with
+      | none => true
+      | some previous => decide (0 < previous) && decide (previous < fields.marker)) &&
+    decide (fields.restoreTime = fields.capTime)
+
+/-- The canonical encoding at the granularity `take` reads it: a one-byte tag (the version, or an option's
+presence flag) or a fixed-width big-endian word. -/
+inductive Token where
+  | tag (value : Nat)
+  | word (value : Int)
+  deriving DecidableEq
+
+def encodeOption : Option Int → List Token
+  | none => [.tag 0]
+  | some value => [.tag 1, .word value]
+
+/-- `encode_canonical` of valid fields (version 1). -/
+def encodeCanonical (fields : RestoredFields) : List Token :=
+  [.tag 1, .word fields.marker, .word fields.cap] ++ encodeOption fields.capTime ++
+    encodeOption fields.previous ++ encodeOption fields.restoreTime
+
+/-- `decode_canonical`: the version tag, two words, three presence-tagged options, nothing after them (`cursor`
+must be empty), and `valid`. Each arm is one sequence of `take` calls the Rust decoder accepts. -/
+def decodeCanonical : List Token → Option RestoredFields
+  | [.tag 1, .word m, .word c, .tag 0, .tag 0, .tag 0] =>
+    if RestoredFields.valid ⟨m, c, none, none, none⟩ then some ⟨m, c, none, none, none⟩ else none
+  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 0, .tag 0] =>
+    if RestoredFields.valid ⟨m, c, (some t), none, none⟩ then some ⟨m, c, (some t), none, none⟩ else none
+  | [.tag 1, .word m, .word c, .tag 0, .tag 1, .word q, .tag 0] =>
+    if RestoredFields.valid ⟨m, c, none, (some q), none⟩ then some ⟨m, c, none, (some q), none⟩ else none
+  | [.tag 1, .word m, .word c, .tag 0, .tag 0, .tag 1, .word r] =>
+    if RestoredFields.valid ⟨m, c, none, none, (some r)⟩ then some ⟨m, c, none, none, (some r)⟩ else none
+  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 1, .word q, .tag 0] =>
+    if RestoredFields.valid ⟨m, c, (some t), (some q), none⟩ then some ⟨m, c, (some t), (some q), none⟩ else none
+  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 0, .tag 1, .word r] =>
+    if RestoredFields.valid ⟨m, c, (some t), none, (some r)⟩ then some ⟨m, c, (some t), none, (some r)⟩ else none
+  | [.tag 1, .word m, .word c, .tag 0, .tag 1, .word q, .tag 1, .word r] =>
+    if RestoredFields.valid ⟨m, c, none, (some q), (some r)⟩ then some ⟨m, c, none, (some q), (some r)⟩ else none
+  | [.tag 1, .word m, .word c, .tag 1, .word t, .tag 1, .word q, .tag 1, .word r] =>
+    if RestoredFields.valid ⟨m, c, (some t), (some q), (some r)⟩ then some ⟨m, c, (some t), (some q), (some r)⟩ else none
+  | _ => none
+
+theorem decoding_the_canonical_encoding_of_valid_fields_returns_them
+    (fields : RestoredFields) (valid : fields.valid = true) :
+    decodeCanonical (encodeCanonical fields) = some fields := by
+  cases fields with
+  | mk marker cap capTime previous restoreTime =>
+    cases capTime <;> cases previous <;> cases restoreTime <;>
+      simp [encodeCanonical, encodeOption, decodeCanonical, valid]
+
+/-- `canonical(4)` is closed: whatever decodes is exactly the canonical encoding of valid fields, with no extra
+or trailing token. -/
+theorem a_decoded_restore_plaintext_is_exactly_its_canonical_encoding
+    {tokens : List Token} {fields : RestoredFields} (decoded : decodeCanonical tokens = some fields) :
+    encodeCanonical fields = tokens ∧ fields.valid = true := by
+  unfold decodeCanonical at decoded
+  split at decoded
+  all_goals first
+    | (cases decoded)
+    | (split at decoded
+       · cases decoded
+         subst_vars
+         exact ⟨rfl, by assumption⟩
+       · cases decoded)
+
+theorem the_canonical_encoding_is_injective {fields other : RestoredFields}
+    (valid : fields.valid = true) (otherValid : other.valid = true)
+    (same : encodeCanonical fields = encodeCanonical other) : fields = other := by
+  have left := decoding_the_canonical_encoding_of_valid_fields_returns_them fields valid
+  have right := decoding_the_canonical_encoding_of_valid_fields_returns_them other otherValid
+  rw [same, right] at left
+  exact (Option.some.inj left).symm
+
+theorem trailing_tokens_never_decode (fields : RestoredFields) (extra : Token) (rest : List Token) :
+    decodeCanonical (encodeCanonical fields ++ extra :: rest) = none := by
+  cases decoding : decodeCanonical (encodeCanonical fields ++ extra :: rest) with
+  | none => rfl
+  | some decodedFields =>
+    have canonical := (a_decoded_restore_plaintext_is_exactly_its_canonical_encoding decoding).1
+    cases decodedFields with
+    | mk marker cap capTime previous restoreTime =>
+      cases fields with
+      | mk marker' cap' capTime' previous' restoreTime' =>
+        cases capTime <;> cases previous <;> cases restoreTime <;>
+          cases capTime' <;> cases previous' <;> cases restoreTime' <;>
+          simp [encodeCanonical, encodeOption] at canonical
+
+/-- The serialized bytes of a canonical token list; `Layout` is the fixed-width premise on that layout. -/
+structure Layout where
+  serialize : List Token → Bytes
+  injective : ∀ left right, serialize left = serialize right → left = right
+
+/-- `restore_digest(salt_r, fields) = H("rtdb/restore-open/v1\0" || salt_r || canonical(fields))`. -/
+def restoreFieldsDigest (hashes : Hashes) (layout : Layout) (saltR : Bytes32) (fields : RestoredFields) : Bytes32 :=
+  hashes.restoreDigest saltR (layout.serialize (encodeCanonical fields))
+
+/-- A verified opening determines its control fields uniquely: two valid openings with the header's digest open
+the same `{marker, cap, previous_marker, restore_time}`. -/
+theorem a_verified_restore_opening_determines_its_fields
+    {hashes : Hashes} (separated : Separated hashes) (layout : Layout) {saltR saltR' : Bytes32}
+    {fields other : RestoredFields} (valid : fields.valid = true) (otherValid : other.valid = true)
+    (same : restoreFieldsDigest hashes layout saltR fields = restoreFieldsDigest hashes layout saltR' other) :
+    saltR = saltR' ∧ fields = other := by
+  have parts := separated.domainDigest_injective .restoreOpen .restoreOpen saltR saltR'
+    (layout.serialize (encodeCanonical fields)) (layout.serialize (encodeCanonical other)) same
+  exact ⟨parts.2.1, the_canonical_encoding_is_injective valid otherValid (layout.injective _ _ parts.2.2)⟩
+
+/-- `restore_cap_time_micros`: the scoped restore's recorded cut time, else the awake cap time unless it is
+`i64::MIN`. `Heads` (`MultiDatabase::restore_cap_time`) and `restored_control_fields` call this one function. -/
+def restoreCapTime (minimum capMicros : Int) (scopeCutTime : Option (Option Int)) : Option Int :=
+  match scopeCutTime with
+  | some cutTime => cutTime
+  | none => if capMicros = minimum then none else some capMicros
+
+/-- `restored_control_fields`: a cap at position 0 has no time; otherwise both times are `restoreCapTime`. -/
+def restoredControlFields (minimum : Int) (marker capPosition capMicros : Int)
+    (scopeCutTime : Option (Option Int)) (previous : Option Int) : RestoredFields :=
+  let time := if capPosition = 0 then none else restoreCapTime minimum capMicros scopeCutTime
+  ⟨marker, capPosition, time, previous, time⟩
+
+theorem the_opened_restore_time_is_the_heads_cap_time (minimum marker capPosition capMicros : Int)
+    (scopeCutTime : Option (Option Int)) (previous : Option Int) (positioned : capPosition ≠ 0) :
+    (restoredControlFields minimum marker capPosition capMicros scopeCutTime previous).restoreTime =
+        restoreCapTime minimum capMicros scopeCutTime ∧
+      (restoredControlFields minimum marker capPosition capMicros scopeCutTime previous).capTime =
+        restoreCapTime minimum capMicros scopeCutTime := by
+  simp [restoredControlFields, positioned]
+
+inductive RecordKind where
+  | restored
+  | other
+  deriving DecidableEq
+
+/-- `agrees_with_header` on a continuing header: a `Restored` record agrees only when the header's digest is the
+one recomputed from the decrypted entry; any other record agrees only without a restore digest. -/
+def restoreAgrees (kind : RecordKind) (headerDigest : Option Bytes32) (recomputed : Bytes32) : Bool :=
+  match kind with
+  | .restored => decide (headerDigest = some recomputed)
+  | .other => headerDigest.isNone
+
+/-- `open_payload` releases a record only when it agrees, and otherwise faults the writer
+(`rtdb.log/plain-commitment`). -/
+inductive OpenAnswer where
+  | released (kind : RecordKind)
+  | writerFault
+
+def openPayload (kind : RecordKind) (headerDigest : Option Bytes32) (recomputed : Bytes32) : OpenAnswer :=
+  if restoreAgrees kind headerDigest recomputed then .released kind else .writerFault
+
+theorem a_released_restore_record_carries_the_recomputed_digest {kind : RecordKind}
+    {headerDigest : Option Bytes32} {recomputed : Bytes32}
+    (released : openPayload kind headerDigest recomputed = .released .restored) :
+    kind = .restored ∧ headerDigest = some recomputed := by
+  unfold openPayload at released
+  by_cases agrees : restoreAgrees kind headerDigest recomputed = true
+  · rw [if_pos agrees] at released
+    cases released
+    have recomputedDigest : decide (headerDigest = some recomputed) = true := agrees
+    exact ⟨rfl, of_decide_eq_true recomputedDigest⟩
+  · rw [if_neg agrees] at released
+    cases released
+
+theorem a_mismatched_restore_digest_is_a_writer_fault {headerDigest : Option Bytes32} {recomputed : Bytes32}
+    (mismatch : headerDigest ≠ some recomputed) :
+    openPayload .restored headerDigest recomputed = .writerFault := by
+  have refused : restoreAgrees .restored headerDigest recomputed = false := by
+    simp [restoreAgrees, mismatch]
+  simp [openPayload, refused]
+
+theorem another_record_with_a_restore_digest_is_a_writer_fault (digest recomputed : Bytes32) :
+    openPayload .other (some digest) recomputed = .writerFault := rfl
+
+/-- `LogRecordProtection::puncture`: with a restore digest it opens the frame and skips only a decoded
+`Restored` record (or one already punctured); a frame whose open fails otherwise is still punctured. -/
+def keyPunctured (hasRestoreDigest : Bool) (opened : Option (Option RecordKind)) : Bool :=
+  if hasRestoreDigest then
+    match opened with
+    | some none => false
+    | some (some .restored) => false
+    | some (some .other) => true
+    | none => true
+  else true
+
+/-- `puncture_segment_records`: a frame the clip marks as a restore (`ReplicaFrame::is_restore`, taken from the
+decoded record) is never handed to `puncture_frame`. -/
+def segmentPunctures (excluded : RecordKind → Bool) (kind : RecordKind) : Bool :=
+  !excluded kind
+
+def isRestore : RecordKind → Bool
+  | .restored => true
+  | .other => false
+
+theorem a_restored_record_is_never_punctured (hasRestoreDigest : Bool) :
+    segmentPunctures isRestore .restored = false ∧
+      (hasRestoreDigest = true → keyPunctured hasRestoreDigest (some (some .restored)) = false) := by
+  refine ⟨rfl, ?_⟩
+  intro digest
+  simp [keyPunctured, digest]
+
+theorem a_non_restored_frame_carrying_a_restore_digest_is_still_punctured (hasRestoreDigest : Bool) :
+    keyPunctured hasRestoreDigest (some (some .other)) = true ∧ keyPunctured hasRestoreDigest none = true := by
+  cases hasRestoreDigest <;> exact ⟨rfl, rfl⟩
+
+/-! Mutation controls: each mutant breaks a law above. -/
+
+/-- A decoder that ignores trailing tokens after the three options. -/
+def decodeIgnoringTrailing (tokens : List Token) : Option RestoredFields :=
+  match tokens with
+  | .tag 1 :: .word m :: .word c :: .tag 0 :: .tag 0 :: .tag 0 :: _ =>
+    if RestoredFields.valid ⟨m, c, none, none, none⟩ then some ⟨m, c, none, none, none⟩ else none
+  | _ => decodeCanonical tokens
+
+theorem ignoring_trailing_bytes_accepts_a_non_canonical_plaintext :
+    decodeIgnoringTrailing [.tag 1, .word 1, .word 0, .tag 0, .tag 0, .tag 0, .tag 7] = some ⟨1, 0, none, none, none⟩ ∧
+      encodeCanonical ⟨1, 0, none, none, none⟩ ≠ [.tag 1, .word 1, .word 0, .tag 0, .tag 0, .tag 0, .tag 7] := by
+  decide
+
+/-- Skipping the recomputation releases a record whose header digest names other fields. -/
+def restoreAgreesWithoutRecomputing (kind : RecordKind) (headerDigest : Option Bytes32) : Bool :=
+  match kind with
+  | .restored => headerDigest.isSome
+  | .other => headerDigest.isNone
+
+theorem skipping_the_recomputation_admits_a_mismatched_digest (digest recomputed : Bytes32)
+    (differs : digest ≠ recomputed) :
+    restoreAgreesWithoutRecomputing .restored (some digest) = true ∧
+      restoreAgrees .restored (some digest) recomputed = false := by
+  refine ⟨rfl, ?_⟩
+  simp [restoreAgrees, differs]
+
+/-- Keying the exemption on the header's restore digest alone skips a non-`Restored` frame carrying one. -/
+def keyPuncturedByDigest (hasRestoreDigest : Bool) (_opened : Option (Option RecordKind)) : Bool :=
+  !hasRestoreDigest
+
+theorem keying_the_exemption_on_the_digest_spares_a_non_restored_frame :
+    keyPuncturedByDigest true (some (some .other)) = false ∧ keyPunctured true (some (some .other)) = true :=
+  ⟨rfl, rfl⟩
+
+theorem puncturing_every_segment_frame_punctures_a_restored_record :
+    segmentPunctures (fun _ => false) .restored = true ∧ segmentPunctures isRestore .restored = false :=
+  ⟨rfl, rfl⟩
+
 end RTDB.Log.FrameCommitment

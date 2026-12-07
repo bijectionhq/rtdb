@@ -1497,6 +1497,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
+    def test_restored_records_open_canonically_and_are_never_punctured(self):
+        closed = "the canonical restore encoding is closed: valid fields only, no trailing bytes"
+        for law, original, replacement in (
+            (closed, "        if !cursor.is_empty() {\n            return Err(malformed());\n        }\n", ""),
+            (closed, "        if !fields.valid() {\n            return Err(malformed());\n        }\n        Ok(fields)",
+             "        Ok(fields)"),
+            ("the restore digest of a plaintext decodes it canonically first",
+             "    let fields = RestoredControlFields::decode_canonical(plaintext)?;\n    restore_digest(salt_r, &fields)",
+             '    Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r, plaintext]))'),
+            ("a restore opening parses canonically and verifies only an untimed continuing header's digest",
+             "Ok(header.restore_digest() == Some(self.digest()?))", "Ok(header.restore_digest().is_some())"),
+            ("a keyless restore opening matches its signed fields and the committed header digest",
+             "if parsed.fields != expected_fields {", "if false {"),
+            ("log entry metadata must match the opened record",
+             "return Ok(next.restore_digest == Some(restore_digest(&fields)?));", "return Ok(next.restore_digest.is_some());"),
+            ("the read adapter releases only plaintext that agrees with the header",
+             "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
+            ("segment puncture takes each original record with its batch",
+             "if !clip.excludes_from_puncture(at.0) {", "if true {"),
+            ("puncture uses the same record position", "Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),", ""),
+            ("puncture uses the same record position", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
+            ("a replica frame is a restore by its decoded record kind",
+             "let is_restore = matches!(decoded, Record::Restored { .. });",
+             "let is_restore = stored.opening.header.restore_digest().is_some();"),
+            ("the clip excludes restore frames from puncture", ".is_some_and(|frame| frame.is_restore)", ".is_some_and(|_| false)"),
+            ("restored control fields bind the shared restore cap time",
+             "rtdb_format::log_record::restore::restore_cap_time_micros(*cap, scope_change.as_ref())", "Some(*cap)"),
+            ("one restore cap time function", "(cap_micros != i64::MIN).then_some(cap_micros)", "Some(cap_micros)"),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
     def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
         if self.logkeeper_root is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
