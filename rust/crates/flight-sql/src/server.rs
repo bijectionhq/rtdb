@@ -81,7 +81,7 @@ impl ServerDriver {
     /// Binds the private TLS listener for the installed native database.
     pub async fn bind_standalone(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
         if !config.address.ip().is_loopback()
-            || config.forwarded_peer.is_some() || config.playground
+            || config.forwarded_peer.is_some()
         {
             return Err(Anomaly::incorrect("rtdb.flight-sql/standalone", "Installed Flight requires a private native listener"));
         }

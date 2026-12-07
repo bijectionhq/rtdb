@@ -25,7 +25,7 @@ BANDS = {
     'Ingestion': 'source source-kafka source-postgres',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api adapter-server flight-sql native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-server cell-api data-api flight-sql native-api pgwire xtdb-wire',
     'Roots': 'cloud-identity conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation source-import testkit xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}

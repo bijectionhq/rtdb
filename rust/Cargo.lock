@@ -4499,6 +4499,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-cell-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "http 1.5.0",
+ "prost",
+ "rtdb-auth",
+ "rtdb-budget",
+ "rtdb-cell",
+ "rtdb-value",
+ "rtdb-wire",
+ "tonic",
+ "tonic-prost",
+ "tower",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-cloud-identity"
 version = "0.1.0"
 dependencies = [
@@ -4589,6 +4609,26 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-data-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "http 1.5.0",
+ "prost",
+ "rtdb-auth",
+ "rtdb-budget",
+ "rtdb-session",
+ "rtdb-value",
+ "rtdb-wire",
+ "tonic",
+ "tonic-prost",
+ "tower",
+ "uuid",
 ]
 
 [[package]]
@@ -4812,6 +4852,7 @@ dependencies = [
  "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",
+ "rtdb-wire",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5294,6 +5335,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "http 1.5.0",
  "lz4_flex",
  "prost",
  "prost-types",
@@ -5314,6 +5356,8 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tonic",
+ "tonic-prost",
+ "tower",
  "uuid",
 ]
 
@@ -5832,7 +5876,6 @@ dependencies = [
  "chrono",
  "ciborium",
  "futures",
- "hmac 0.12.1",
  "parking_lot",
  "rand_core 0.6.4",
  "rtdb-auth",

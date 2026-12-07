@@ -89,7 +89,6 @@ pub struct FlightConfig {
     pub sweep_interval: Duration,
     pub maximum_message_bytes: usize,
     pub maximum_concurrent_calls: usize,
-    pub playground: bool,
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
     /// Installed by the trusted deployment host for checkpoint administration.
@@ -103,7 +102,7 @@ pub struct FlightConfig {
 }
 impl Default for FlightConfig {
     fn default() -> Self {
-        Self { address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839), transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), page_token_ttl: Duration::from_secs(900), sweep_interval: Duration::from_secs(10), maximum_message_bytes: 64 * 1024 * 1024, maximum_concurrent_calls: 256, playground: false, forwarded_peer: None, exact_replicas: None,
+        Self { address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839), transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), page_token_ttl: Duration::from_secs(900), sweep_interval: Duration::from_secs(10), maximum_message_bytes: 64 * 1024 * 1024, maximum_concurrent_calls: 256, forwarded_peer: None, exact_replicas: None,
             #[cfg(feature = "multi")]
             deployment_admin: None,
             #[cfg(feature = "multi")]

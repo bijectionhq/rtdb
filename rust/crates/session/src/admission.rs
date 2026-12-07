@@ -37,6 +37,42 @@ pub enum AdmittedStatus {
     Workload(NativeReceipt),
 }
 
+/// Passive admission gate installed once across gRPC services (Pass N §2, §3.3).
+/// Maps `(principal, verb, database)` to an admitted database attachment using live access checks.
+#[derive(Clone)]
+pub struct ServiceAdmission {
+    node: Node,
+}
+
+impl ServiceAdmission {
+    pub fn new(node: Node) -> Self {
+        Self { node }
+    }
+
+    pub fn admit_database<'a>(
+        &'a self,
+        caller: &'a Caller<Principal>,
+        database: &'a Arc<Database>,
+        verb: Verb,
+        cancellation: &'a CancellationToken,
+    ) -> Result<Admitted<'a>> {
+        admit(caller, database, verb, &self.node, cancellation)
+    }
+
+    pub fn resolve_and_check(
+        &self,
+        principal: &Principal,
+        database_name: &str,
+        verb: Verb,
+        cancellation: &CancellationToken,
+    ) -> Result<Arc<Database>> {
+        let database = self.node.catalog().database(database_name)?;
+        let _ = principal.permits(verb, Some(database.name()))?;
+        check_attachment(principal, &database, &self.node, cancellation)?;
+        Ok(database)
+    }
+}
+
 pub fn admit<'a>(
     caller: &'a Caller<Principal>, database: &'a Arc<Database>, verb: Verb,
     node: &'a Node, cancellation: &'a CancellationToken,

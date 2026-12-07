@@ -6,7 +6,7 @@ pub mod deployment;
 pub mod grant_roots;
 
 pub mod error;
-pub mod tokens;
+pub mod grpc;
 pub mod transact;
 pub mod action;
 

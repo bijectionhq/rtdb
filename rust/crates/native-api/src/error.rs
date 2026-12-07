@@ -106,6 +106,10 @@ struct FlightAnomaly {
     data: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
+pub fn cursor_expired() -> Status {
+    not_found("rtdb/cursor-expired", "Resume from a fresh query")
+}
+
 pub fn map_read_status(status: Status) -> Status {
     if status.code() != Code::Unauthenticated {
         return map_status(status);
