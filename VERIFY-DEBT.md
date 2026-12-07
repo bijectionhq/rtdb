@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `fix(writer): keyed retries join the in-flight decision` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_retry_and_conflicting_body_wait_for_the_original_receipt`.
+- `refactor(writer,cell): add SeatGrant, restrict(Narrowing)->Drained, DueSet/Release/ReportPosition, derive, and DueReporter` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer due`, `cargo test --locked -p rtdb-writer grant`, and `cargo check --locked -p rtdb-cell --all-targets`.
 
 - `fix(cell): a suspended erase seat parks on release` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due` and exercise a suspended erase on the placed adapter, waiting for the cold head after the reply.
 

@@ -23,6 +23,7 @@ impl Writes<'_> {
         if !rtdb_format::raises_format_floor(self.database.state().transactions.head().meta.format_floor()) {
             return Ok(());
         }
+        self.database.seat.grant.admits_format(version)?;
         if let Some(gate) = &self.database.options.format_gate {
             let reads = gate.pool_reads().await?;
             if !admits(reads, version) {

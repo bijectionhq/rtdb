@@ -1,4 +1,5 @@
 mod acknowledged;
+pub mod due;
 pub mod flush_cut;
 pub mod domain;
 mod multi;
@@ -11,7 +12,7 @@ pub use domain::{
     WorkerDirectory,
 };
 pub use multi::{
-    FORMAT_GATE_CLOSED, FormatGate, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiDatabase, MultiOptions, Parked, PlannedPublisher, ReclaimedKeys, Role, WritePipeline, WriterStatus,
+    Drained, EquivocationReport, FORMAT_GATE_CLOSED, FormatGate, Narrowing, SeatGrant, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiDatabase, MultiOptions, Parked, PlannedPublisher, ReclaimedKeys, Role, WritePipeline, WriterStatus,
 };
 pub use multi::{PREDICATE_READ_BYTES, page_cache};
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkHistory, ForkPoint, Forks};

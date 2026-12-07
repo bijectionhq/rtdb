@@ -49,6 +49,11 @@ impl MultiDatabase {
                 genesis: seat.segment().genesis.bytes(), held: held.map(bytes), sent: bytes(sent),
                 status: QuarantineStatus::Pending,
             };
+            self.seat.equivocation = Some(super::EquivocationReport {
+                genesis: incident.genesis.clone(),
+                held: incident.held.clone(),
+                sent: incident.sent.clone(),
+            });
             let prefix = self.seat.health.take_ready();
             self.seat.health = Health::Quarantined { incident, prefix };
         }

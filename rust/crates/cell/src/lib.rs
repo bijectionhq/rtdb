@@ -41,7 +41,7 @@ pub mod custody_retirement;
 pub mod database_handle;
 pub mod databases;
 pub mod decide;
-pub(crate) mod due;
+pub mod due;
 pub mod edge;
 pub(crate) mod format_gate;
 pub(crate) mod fresh;

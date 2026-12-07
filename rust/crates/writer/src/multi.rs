@@ -28,6 +28,8 @@ use rtdb_tx::replay::{Committed, StreamMap};
 pub(crate) mod flush;
 mod format_gate;
 pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
+mod grant;
+pub use grant::{Drained, EquivocationReport, Narrowing, SeatGrant};
 mod funded;
 mod reclaim;
 mod custody;
@@ -130,6 +132,8 @@ pub struct MultiOptions {
     pub domain: String,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
     pub obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
+    /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` (Pass C §1.4, T16).
+    pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// The pool's format gate, which a writer's format may not run past.
     pub format_gate: Option<Arc<dyn FormatGate>>,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.

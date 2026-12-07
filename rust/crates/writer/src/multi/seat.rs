@@ -91,6 +91,10 @@ pub(super) struct WriterState {
     pub(super) follower_shards: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, rtdb_tx::replay::Committed>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: rtdb_store::directory::registers::suspension::WriterAdmission,
+    /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
+    pub(super) grant: super::SeatGrant,
+    /// Equivocation evidence captured for the acting side to record in `Standing` (Pass C T40).
+    pub(super) equivocation: Option<super::EquivocationReport>,
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
     /// drops ([`MultiDatabase::drop_limit`](super::MultiDatabase)).
     pub(super) segments_read: u64,
@@ -109,6 +113,8 @@ impl WriterState {
             epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
             follower_shards: std::collections::BTreeMap::new(),
             admission: rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through: 0 },
+            grant: super::SeatGrant::default(),
+            equivocation: None,
             segments_read: 0,
         }
     }
@@ -264,6 +270,77 @@ impl SeatLifecycle<'_> {
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
+    }
+
+    pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
+
+    /// Installs `grant` and opens the writer seat, reporting the initial `DueSet` before returning
+    /// to the serving region (Pass C §1.4, §3.4, T11a-S). A failed seat report withdraws the writer.
+    pub async fn open_writer_with_grant(&mut self, won: Won, grant: super::SeatGrant) -> Result<Version> {
+        let head_version = won.version.0;
+        self.database.seat.grant = grant;
+        self.database.seat.admission = match grant {
+            super::SeatGrant::Serving { retired_through, .. } => {
+                rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through }
+            }
+            super::SeatGrant::ErasureOnly { retired_through, .. } => {
+                rtdb_store::directory::registers::suspension::WriterAdmission::Suspended {
+                    scope: rtdb_store::directory::registers::suspension::ScopeRef {
+                        database_id: rtdb_store::directory::Db(self.database.options.database),
+                        writer_epoch: head_version,
+                    },
+                    fence: None,
+                    retired_through,
+                }
+            }
+        };
+        let opened = self.open_writer(won).await?;
+        if let Some(reporter) = self.database.options.due_reporter.clone() {
+            let obligations = self.database.erasure_view().obligations().await?;
+            let meta = &self.database.state().transactions.head().meta;
+            let input = crate::due::DeriveInput {
+                has_open_erase: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Erase),
+                needs_revoke: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Revoke),
+                needs_closure: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Closure),
+                earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
+                ..crate::due::DeriveInput::default()
+            };
+            let set = crate::due::derive(&input, crate::due::Disposition::Serving);
+            let position = crate::due::ReportPosition::sealed(head_version, obligations.through);
+            if let Err(error) = reporter.report(self.database.options.database, position, &set).await {
+                if let Some(seat) = self.database.db_log.seat().cloned() {
+                    let _ = seat.writer.withdraw().await;
+                }
+                self.database.seat.epoch = None;
+                self.database.seat.seating = Seating::Unseated;
+                return Err(error);
+            }
+        }
+        Ok(opened)
+    }
+
+    /// Narrows the seated grant in place and drains wider-grant commits before returning `Drained`
+    /// (Pass C §1.4, §3.4, T39a).
+    pub fn restrict(&mut self, narrowing: super::Narrowing) -> Result<super::Drained> {
+        let next = self.database.seat.grant.narrow(narrowing);
+        self.database.seat.grant = next;
+        let epoch = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
+        self.database.seat.admission = rtdb_store::directory::registers::suspension::WriterAdmission::Suspended {
+            scope: rtdb_store::directory::registers::suspension::ScopeRef {
+                database_id: rtdb_store::directory::Db(self.database.options.database),
+                writer_epoch: epoch,
+            },
+            fence: None,
+            retired_through: next.retired_through(),
+        };
+        let through = self.database.state().head.0;
+        Ok(super::Drained { through })
+    }
+
+    /// Returns any equivocation report captured by this writer so the acting cell records
+    /// quarantine in `Standing` (Pass C T40).
+    pub fn take_equivocation(&mut self) -> Option<super::EquivocationReport> {
+        self.database.seat.equivocation.take()
     }
 
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
