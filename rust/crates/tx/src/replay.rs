@@ -385,6 +385,7 @@ impl Committed {
                 state.transactions.rebase(HeadState { catalog, ..head })?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
+                state.read_multiplexed_if_sharded();
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -565,9 +566,8 @@ impl Committed {
         // A log home appended for more than one shard reads as home's multiplexed log, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains another shard's frame (SHARD-v1 §8).
         // A log of one stream reads as it always did.
-        if !state.transactions.head().catalog.shard_roots().is_empty()
-            || decoded.iter().any(|decoded| decoded.entry.0.coordinates.stream != FrameStream::Home)
-        {
+        state.read_multiplexed_if_sharded();
+        if decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {
             state.read_multiplexed(FoldScope::Home);
         }
         if let Some(root) = &state.root {
@@ -724,6 +724,32 @@ impl Committed {
     pub fn read_multiplexed(&mut self, scope: FoldScope) {
         self.multiplexed = true;
         self.scope = scope;
+    }
+
+    /// Reads the log as home's multiplexed log when the state it opened from is a database of shards (SHARD-v1 §8): its
+    /// root lists other shards' roots, or its placement map names a shard's own database (stage 2). A root of one
+    /// stream leaves the replay aligned, as it always was.
+    pub fn read_multiplexed_if_sharded(&mut self) {
+        let head = self.transactions.head();
+        if !head.catalog.shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some() {
+            self.read_multiplexed(FoldScope::Home);
+        }
+    }
+
+    /// Turns an aligned home replay into a multiplexed one at the first frame only a multiplexed log holds (SHARD-v1
+    /// §0, §9): another shard's frame, a cross-shard record, or stage 2's `Prepare`, `Stream` or `VersionLease`. A
+    /// replay that opened on the log before its database ran shards, a follower's or a writer's catching up, meets
+    /// them in its tail. Every frame applied so far sat at the one aligned offset, so each is recorded on home's
+    /// stream at the version that offset gave it, and the replay goes on as one opened multiplexed would.
+    fn begin_multiplexed(&mut self) -> Result<()> {
+        let count = u64::try_from(self.records.len()).unwrap_or(u64::MAX);
+        let first = self.head.0.saturating_add(1).saturating_sub(count).max(1);
+        let stream = self.stream;
+        for lsn in first..=self.head.0 {
+            self.streams.push(Lsn(lsn), &stream)?;
+        }
+        self.read_multiplexed(FoldScope::Home);
+        Ok(())
     }
 
     /// The version of the frame `entry` at `lsn`.
@@ -933,6 +959,11 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
+        // A frame only a multiplexed log holds turns an aligned home replay multiplexed before anything of it is read
+        // ahead or applied ([`Committed::begin_multiplexed`]).
+        if !self.multiplexed && self.scope == FoldScope::Home && multiplexes(entry) {
+            self.begin_multiplexed()?;
+        }
         if let Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, census } = &entry.record
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
@@ -1457,6 +1488,13 @@ impl Committed {
 /// Whether `record` is one of the cross-shard protocol's (SHARD-v1 §6), which only home's multiplexed log holds.
 fn cross_shard(record: &ShardRecord) -> bool {
     matches!(record, ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })
+}
+
+/// Whether `entry` is a frame only home's multiplexed log holds: another shard's, a cross-shard record (§6), or one of
+/// stage 2's global records (§9, V7).
+fn multiplexes(entry: &Entry<Record>) -> bool {
+    entry.coordinates.stream != FrameStream::Home
+        || matches!(&entry.record, Record::Shard(record) if cross_shard(record) || stage_2(record))
 }
 
 /// Whether `record` is one of stage 2's global records (SHARD-v1 §9, V7), which only home's multiplexed log holds.

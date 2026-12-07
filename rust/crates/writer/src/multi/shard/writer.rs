@@ -887,8 +887,9 @@ impl ShardWriter {
                 self.pipeline.durable_mut().fold_place(place_effect(places, *shard, *epoch, global.version.0), self.shard)?;
                 self.pipeline.withdraw();
             }
-            // Stage 2: where a shard's stream lives (SHARD-v1 §9), which every shard's placement map holds.
-            Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {
+            // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
+            // every shard's placement map holds, as every replay of home's log folds them.
+            Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
             }
             Record::Restored { .. } => self.apply_restored(global.version, &global.record).await?,

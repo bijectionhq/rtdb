@@ -275,7 +275,7 @@ pub(super) async fn global_records(log: &dyn StreamTail, after: Version, through
     let mut globals = Vec::new();
     for frame in log.tail(ShardId::HOME, after, through).await? {
         // A record that cannot be classified without its settled effects is taken as a global one, as home takes it.
-        if rtdb_tx::log_entry::gates_shard_grants(&frame.record, None).unwrap_or(true) {
+        if super::home::ships_to_shards(&frame.record) {
             globals.push(GlobalRecord { version: frame.version, record: frame.record });
         }
     }

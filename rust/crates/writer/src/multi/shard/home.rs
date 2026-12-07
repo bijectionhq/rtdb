@@ -292,6 +292,15 @@ impl HomeResume {
     }
 }
 
+/// Whether home's record `record` is one every shard folds (V6): a record that gates other shards' grants
+/// ([`rtdb_tx::log_entry::gates_shard_grants`]; one that cannot be classified without its settled effects is taken as
+/// one), or one of stage 2's `Prepare`, `Stream` and `VersionLease`, which every replay of home's log folds into the
+/// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
+pub(super) fn ships_to_shards(record: &Record) -> bool {
+    matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }))
+        || rtdb_tx::log_entry::gates_shard_grants(record, None).unwrap_or(true)
+}
+
 /// Home's timed transactions between their originals and their terminals (SHARD-v1 §5, V6). Home's own timed write
 /// may write a global record, and is a home transaction like any other; but its effects take hold only at its
 /// `Settle`, so it ships to the shards at the `Settle`'s version, as its original's record, and a `Refuse` ships
@@ -306,8 +315,9 @@ impl TimedGlobals {
     /// What the frame of home's stream at `version`, holding `record`, ships to the shards, in version order: a record
     /// of the visible class at its own version, a settled original at its `Settle`'s, and nothing for a timed original
     /// or a `Refuse`. A record that cannot be classified without its settled effects ships as a global one.
+    /// Stage 2's records ship too ([`ships_to_shards`]), though only a `Stream` gates grants.
     fn step(&mut self, version: Version, record: &Record) -> Option<GlobalRecord> {
-        let global = |record: &Record| rtdb_tx::log_entry::gates_shard_grants(record, None).unwrap_or(true);
+        let global = ships_to_shards;
         match record {
             Record::Tx { payload, .. } if rtdb_tx::transact::TransactionRecord::decode(payload)
                 .is_ok_and(|decoded| matches!(decoded, rtdb_tx::transact::TransactionRecord::Tx(tx) if tx.needs_terminal())) =>

@@ -227,10 +227,8 @@ impl SeatLifecycle<'_> {
             Some(opening) => opening,
             None => root.decode()?,
         };
-        let mut state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
-        if !state.transactions.head().catalog.shard_roots().is_empty() {
-            state.read_multiplexed(rtdb_tx::replay::FoldScope::Home);
-        }
+        // A root of roots, or a placement naming a shard's own database, opens home's multiplexed log (`from_cold`).
+        let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log));
         if read_head == ReadHead::Recorded {
