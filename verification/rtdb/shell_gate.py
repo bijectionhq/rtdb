@@ -1241,8 +1241,8 @@ class ShellTests(unittest.TestCase):
     def test_public_fork_birth_does_not_append_the_selection(self):
         self.check_rejected_replacements(
             "frame-commitment", "a fork header appends only the filter digest",
-            "if let Some(digest) = birth.filter_digest { bytes.extend(digest); }",
-            ("if let Some(digest) = birth.filter_digest { bytes.extend(digest); }\n"
+            "if let Some(digest) = birth.filter_digest { bytes.extend(digest.0); }",
+            ("if let Some(digest) = birth.filter_digest { bytes.extend(digest.0); }\n"
              "        if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
         )
 
