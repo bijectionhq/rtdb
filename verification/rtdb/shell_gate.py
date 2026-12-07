@@ -479,6 +479,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
+        shell = "membership"
+        writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
+        node = "pub fn by_node(&self, node: &NodeId, now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
+        for law, original, replacement in (
+            ("a displaced agent returns before it writes, and a write expects its own last observed tag",
+             "PresenceState::Displaced => return PresenceState::Displaced,", "PresenceState::Displaced => (None, None),"),
+            ("a displaced agent returns before it writes, and a write expects its own last observed tag",
+             "reg.cas(&key, last_tag.as_ref(), &record)", "reg.cas(&key, None, &record)"),
+            ("a conflicting write displaces the agent",
+             "*self.state.lock() = PresenceState::Displaced;\n                PresenceState::Displaced", "self.state()"),
+            ("a failed write lapses only an expired advertisement and never displaces",
+             "_ if prior_expiry.is_some_and(|exp| now >= exp) => {", "_ if prior_expiry.is_some() => {"),
+            ("both the TTL and the displaced park deadline are non-zero",
+             "if ttl.is_zero() || displaced_park_deadline.is_zero() {", "if ttl.is_zero() {"),
+            ("a displaced agent drains under its park deadline and exits",
+             "let _ = tokio::time::timeout(\n                    self.config.displaced_park_deadline,\n                    self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),\n                )\n                .await;",
+             "self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline).await;"),
+            ("a snapshot replaces the held one only at an equal or higher version",
+             "snapshot.version >= cur.version", "true"),
+            ("a snapshot is fresh only within the staleness bound",
+             "(now_millis.saturating_sub(snap.updated_at_millis) <= self.max_staleness_millis)", "(true)"),
+            ("a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match",
+             writer, writer.replace("MemberStatus::Unknown", "MemberStatus::Absent")),
+            ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
+             node, node.replace("MemberStatus::Unknown", "MemberStatus::Absent")),
+            ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
+             "m.node == *node && m.expires_at_millis > now_millis", "m.node == *node"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_named_or_pinned_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names or pins the child"
         children = " || lineage::has_child(store, parent, child).await?"

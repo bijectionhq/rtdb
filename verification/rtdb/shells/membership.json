@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/membership/agent.rs"
+      ],
+      "require": {
+        "a displaced agent returns before it writes, and a write expects its own last observed tag": "let\\s*\\(last_tag,\\s*prior_expiry\\)\\s*=\\s*match\\s*self\\.state\\(\\)\\s*\\{\\s*PresenceState::Displaced\\s*=>\\s*return\\s*PresenceState::Displaced,\\s*PresenceState::Starting\\s*=>\\s*\\(None,\\s*None\\),\\s*PresenceState::Active\\s*\\{\\s*tag,\\s*expires_at_millis\\s*\\}\\s*=>\\s*\\(Some\\(tag\\),\\s*Some\\(expires_at_millis\\)\\),\\s*PresenceState::Lapsed\\s*\\{\\s*last_tag,\\s*since_millis\\s*\\}\\s*=>\\s*\\(last_tag,\\s*Some\\(since_millis\\)\\),\\s*\\};[\\s\\S]*?match\\s*reg\\.cas\\(\\&key,\\s*last_tag\\.as_ref\\(\\),\\s*\\&record\\)\\.await\\s*\\{",
+        "an applied write is observed as the new tag with the record's expiry": "Ok\\(PutOutcome::Applied\\(tag\\)\\)\\s*=>\\s*\\{\\s*let\\s*next\\s*=\\s*PresenceState::Active\\s*\\{\\s*tag,\\s*expires_at_millis:\\s*record\\.expires_at_millis\\s*\\};\\s*\\*self\\.state\\.lock\\(\\)\\s*=\\s*next\\.clone\\(\\);\\s*next\\s*\\}",
+        "a conflicting write displaces the agent": "Ok\\(PutOutcome::Conflict\\)\\s*=>\\s*\\{[\\s\\S]*?\\*self\\.state\\.lock\\(\\)\\s*=\\s*PresenceState::Displaced;\\s*PresenceState::Displaced\\s*\\}",
+        "a failed write lapses only an expired advertisement and never displaces": "let\\s*next\\s*=\\s*match\\s*self\\.state\\(\\)\\s*\\{\\s*PresenceState::Lapsed\\s*\\{\\s*since_millis,\\s*last_tag\\s*\\}\\s*=>\\s*\\{\\s*PresenceState::Lapsed\\s*\\{\\s*since_millis,\\s*last_tag\\s*\\}\\s*\\}\\s*_\\s*if\\s*prior_expiry\\.is_some_and\\(\\|exp\\|\\s*now\\s*>=\\s*exp\\)\\s*=>\\s*\\{\\s*PresenceState::Lapsed\\s*\\{\\s*since_millis:\\s*prior_expiry\\.unwrap_or\\(now\\),\\s*last_tag\\s*\\}\\s*\\}\\s*other\\s*=>\\s*other,\\s*\\};",
+        "the record expires one TTL after the renewal": "expires_at_millis:\\s*now_millis\\.saturating_add\\(self\\.config\\.ttl\\.as_millis\\(\\)\\s*as\\s*i64\\),",
+        "both the TTL and the displaced park deadline are non-zero": "if\\s*ttl\\.is_zero\\(\\)\\s*\\|\\|\\s*displaced_park_deadline\\.is_zero\\(\\)\\s*\\{\\s*return\\s*Err\\(",
+        "a displaced agent drains under its park deadline and exits": "if\\s*matches!\\(self\\.renew_once\\(\\)\\.await,\\s*PresenceState::Displaced\\)\\s*\\{\\s*let\\s*_\\s*=\\s*tokio::time::timeout\\(\\s*self\\.config\\.displaced_park_deadline,\\s*self\\.drain\\.stop_admitting_and_park_all\\(self\\.config\\.displaced_park_deadline\\),\\s*\\)\\s*\\.await;\\s*return\\s*MembershipExit::Displaced;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership/pool.rs"
+      ],
+      "require": {
+        "a snapshot replaces the held one only at an equal or higher version": "if\\s*guard\\.as_ref\\(\\)\\.is_none_or\\(\\|cur\\|\\s*snapshot\\.version\\s*>=\\s*cur\\.version\\)\\s*\\{\\s*\\*guard\\s*=\\s*Some\\(snapshot\\);\\s*\\}",
+        "a snapshot is fresh only within the staleness bound": "let\\s*snap\\s*=\\s*guard\\.as_ref\\(\\)\\?;\\s*\\(now_millis\\.saturating_sub\\(snap\\.updated_at_millis\\)\\s*<=\\s*self\\.max_staleness_millis\\)\\s*\\.then\\(\\|\\|\\s*snap\\.clone\\(\\)\\)",
+        "a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match": "pub\\s*fn\\s*by_writer_key\\(\\&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*\\->\\s*MemberStatus\\s*\\{\\s*let\\s*Some\\(snap\\)\\s*=\\s*self\\.fresh_snapshot\\(now_millis\\)\\s*else\\s*\\{\\s*return\\s*MemberStatus::Unknown;\\s*\\};\\s*match\\s*snap\\s*\\.members\\s*\\.into_iter\\(\\)\\s*\\.find\\(\\|m\\|\\s*m\\.writer_key\\(\\)\\s*==\\s*Some\\(writer_key\\)\\s*\\&\\&\\s*m\\.expires_at_millis\\s*>\\s*now_millis\\)\\s*\\{\\s*Some\\(record\\)\\s*=>\\s*MemberStatus::Live\\(record\\),\\s*None\\s*=>\\s*MemberStatus::Absent,\\s*\\}",
+        "a node lookup is unknown without a fresh snapshot and live only for an unexpired match": "pub\\s*fn\\s*by_node\\(\\&self,\\s*node:\\s*\\&NodeId,\\s*now_millis:\\s*i64\\)\\s*\\->\\s*MemberStatus\\s*\\{\\s*let\\s*Some\\(snap\\)\\s*=\\s*self\\.fresh_snapshot\\(now_millis\\)\\s*else\\s*\\{\\s*return\\s*MemberStatus::Unknown;\\s*\\};\\s*match\\s*snap\\s*\\.members\\s*\\.into_iter\\(\\)\\s*\\.find\\(\\|m\\|\\s*m\\.node\\s*==\\s*\\*node\\s*\\&\\&\\s*m\\.expires_at_millis\\s*>\\s*now_millis\\)\\s*\\{\\s*Some\\(record\\)\\s*=>\\s*MemberStatus::Live\\(record\\),\\s*None\\s*=>\\s*MemberStatus::Absent,\\s*\\}"
+      }
+    }
+  ]
+}
