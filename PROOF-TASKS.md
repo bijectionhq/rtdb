@@ -1304,6 +1304,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §11 F8 (proto fields approved by Bijection on 2026-12-06).
 - mutation-controls: drop the `adapter_anchored` refusal from `canonical_request` (an anchored adapter request must then encode as its unanchored twin); hash an anchored submission under the unanchored domain; or fold the anchor into the unanchored fingerprint when absent.
 
+- question: (RT-A 2026-12-07) the obligation binds code that no longer exists. `Transact::adapter_anchored` is gone, `Submit` carries no `anchor`, `adapter::fingerprint` hashes under `rtdb.data.v1/submit\0` with no anchored domain, and the `mixed_journal_roundtrip` driver was retired (input deleted at cfe4648e61). `canonical_request` no longer refuses an anchor: it carries it as `ANCHOR_CANONICAL ‖ place ‖ encode(self)` and `decode_canonical_request` splits it back (`split_anchor`), which `shells/anchored-receipts.json` already binds ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding", with its mutant). Recommendation: retire this task as covered by "Anchored receipts are read where they are written" (017ce9d628), or restate it as: `split_anchor ∘ canonical_request` recovers `(anchor, encode(request))` for every request, and a Home request's canonical bytes never begin with `ANCHOR_CANONICAL` (its encoding's first byte is not `0xff`). Not written until re-ruled.
 ## SHARD-v1 V9: stage-1 epoch fencing at home's append
 
 - status: todo
