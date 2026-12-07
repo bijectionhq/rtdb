@@ -74,10 +74,10 @@ impl<'a> AtomRef<'a> {
             Value::I16(value) => Self::Integer((*value).into()),
             Value::I32(value) => Self::Integer((*value).into()),
             Value::I64(value) => Self::Integer((*value).into()),
-            Value::U8(value) => Self::Integer(i128::from(*value as i8)),
-            Value::U16(value) => Self::Integer(i128::from(*value as i16)),
-            Value::U32(value) => Self::Integer(i128::from(*value as i32)),
-            Value::U64(value) => Self::Integer(i128::from(*value as i64)),
+            Value::U8(value) => Self::Integer(i128::from(*value)),
+            Value::U16(value) => Self::Integer(i128::from(*value)),
+            Value::U32(value) => Self::Integer(i128::from(*value)),
+            Value::U64(value) => Self::Integer(i128::from(*value)),
             // SQL equality groups signed zeros and refuses to equate NaNs.
             // A single ordered key cannot witness those equality bounds.
             Value::F32(value) if *value != 0.0 && !value.is_nan() => {
@@ -190,10 +190,10 @@ impl<'a> AtomRef<'a> {
                 }
                 Self::Decimal128(*precision, *scale, coefficient)
             },
-            DataType::UInt8 => Self::Integer(i128::from(value!(UInt8Array) as i8)),
-            DataType::UInt16 => Self::Integer(i128::from(value!(UInt16Array) as i16)),
-            DataType::UInt32 => Self::Integer(i128::from(value!(UInt32Array) as i32)),
-            DataType::UInt64 => Self::Integer(i128::from(value!(UInt64Array) as i64)),
+            DataType::UInt8 => Self::Integer(i128::from(value!(UInt8Array))),
+            DataType::UInt16 => Self::Integer(i128::from(value!(UInt16Array))),
+            DataType::UInt32 => Self::Integer(i128::from(value!(UInt32Array))),
+            DataType::UInt64 => Self::Integer(i128::from(value!(UInt64Array))),
             DataType::Float32 => Self::FloatOrder(float_order(f64::from(value!(Float32Array)))),
             DataType::Float64 => Self::FloatOrder(float_order(value!(Float64Array))),
             DataType::Utf8 => Self::Text(value!(StringArray)),

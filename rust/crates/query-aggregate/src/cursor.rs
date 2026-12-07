@@ -618,12 +618,14 @@ impl AggregateColumn {
 fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork) -> Result<()> {
     if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
         let declared = aggregate.argument.as_ref().map_or(LogicalType::Null, rtdb_plan::Expr::data_type);
-        rtdb_expr::validate_order_type(&declared.join(types.input()))?;
+        let joined = declared.join(types.input());
+        rtdb_plan::validate_comparison_types(&joined, &joined)?;
     }
     if !aggregate.order_by.is_empty() {
         let scope = execution.scope()?;
         for order in &aggregate.order_by {
-            rtdb_expr::validate_order_type(&execution.expression_type(&scope, &order.expr, schema)?)?;
+            let ty = execution.expression_type(&scope, &order.expr, schema)?;
+            rtdb_plan::validate_comparison_types(&ty, &ty)?;
         }
     }
     Ok(())
@@ -806,7 +808,13 @@ impl CollectionVectors {
                     }
                     if let (Some(left), Some(right)) = (key(left), key(right))
                         && let Some(order) = left.ordered_compare(right) { return Ok(order); }
-                    rtdb_expr::ordered_compare_in_timezone(read(left)?.as_ref(), read(right)?.as_ref(), false, context.timezone())
+                    let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
+                    rtdb_value::order::compare_values(
+                        read(left)?.as_ref(),
+                        read(right)?.as_ref(),
+                        rtdb_value::order::Direction::ASC_NULLS_LAST,
+                        zone,
+                    )
                 })?;
                 (rows[indices.values[low as usize]], rows[indices.values[high as usize]])
             };

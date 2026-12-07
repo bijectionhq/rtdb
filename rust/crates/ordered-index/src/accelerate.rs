@@ -1177,10 +1177,10 @@ fn covered_slice(
         ScalarType::I16 => { integer!(Int16Type, i16, i16); None }
         ScalarType::I32 => { integer!(Int32Type, i32, i32); None }
         ScalarType::I64 => { integer!(Int64Type, i64, i64); None }
-        ScalarType::U8 => { integer!(UInt8Type, i8, u8); None }
-        ScalarType::U16 => { integer!(UInt16Type, i16, u16); None }
-        ScalarType::U32 => { integer!(UInt32Type, i32, u32); None }
-        ScalarType::U64 => { integer!(UInt64Type, i64, u64); None }
+        ScalarType::U8 => { integer!(UInt8Type, u8, u8); None }
+        ScalarType::U16 => { integer!(UInt16Type, u16, u16); None }
+        ScalarType::U32 => { integer!(UInt32Type, u32, u32); None }
+        ScalarType::U64 => { integer!(UInt64Type, u64, u64); None }
         _ => None,
     };
     let shares_values = !matches!(scalar, ScalarType::Bool)
@@ -1399,16 +1399,6 @@ fn covered_array<'a>(
             )
         };
     }
-    macro_rules! unsigned_bits {
-        ($array:ty, $signed:ty, $unsigned:ty) => {
-            Arc::new(
-                cells!(Integer, |value| <$signed>::try_from(value)
-                    .map(|value| value as $unsigned)
-                    .map_err(super::format_error)?)
-                .collect::<Result<$array>>()?,
-            )
-        };
-    }
     use ScalarType as S;
     Ok(match scalar {
         S::Utf8 => {
@@ -1443,10 +1433,10 @@ fn covered_array<'a>(
         S::I16 => integer!(Int16Array, i16),
         S::I32 => integer!(Int32Array, i32),
         S::I64 => integer!(Int64Array, i64),
-        S::U8 => unsigned_bits!(UInt8Array, i8, u8),
-        S::U16 => unsigned_bits!(UInt16Array, i16, u16),
-        S::U32 => unsigned_bits!(UInt32Array, i32, u32),
-        S::U64 => unsigned_bits!(UInt64Array, i64, u64),
+        S::U8 => integer!(UInt8Array, u8),
+        S::U16 => integer!(UInt16Array, u16),
+        S::U32 => integer!(UInt32Array, u32),
+        S::U64 => integer!(UInt64Array, u64),
         S::Uuid => {
             let mut builder = FixedSizeBinaryBuilder::with_capacity(cells.len(), 16);
             for cell in cells!(Uuid, |value| value) {
@@ -1576,7 +1566,7 @@ mod tests {
                 let scalar = ScalarType::$scalar;
                 let field = to_field("key", &LogicalType::Scalar(scalar.clone())).unwrap();
                 let sign_bit = <$raw>::MAX / 2 + 1;
-                let input = [sign_bit, <$raw>::MAX, 0, sign_bit - 1];
+                let input = [0, sign_bit - 1, sign_bit, <$raw>::MAX];
                 let array = <$array>::from(input.to_vec());
                 let keys = (0..input.len())
                     .map(|row| AtomRef::from_arrow(&field, &array, row).unwrap())
@@ -1586,11 +1576,11 @@ mod tests {
                     assert_eq!(Some(key.owned()), Atom::of(&Value::$value(raw)));
                 }
                 for (row, pair) in keys.windows(2).enumerate() {
-                    let sql_order = rtdb_expr::ordered_compare_in_timezone(
+                    let sql_order = rtdb_value::order::compare_values(
                         &Value::$value(input[row]),
                         &Value::$value(input[row + 1]),
-                        false,
-                        "UTC",
+                        rtdb_value::order::Direction::ASC_NULLS_LAST,
+                        rtdb_value::zone::ZoneId::utc(),
                     )
                     .unwrap();
                     assert_eq!(pair[0].cmp(&pair[1]), sql_order);

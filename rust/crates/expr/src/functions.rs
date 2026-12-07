@@ -548,7 +548,14 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
         ScalarFunction::GenerateSeries => return crate::series::prepare(args, context)?.materialize(context),
         ScalarFunction::Compare | ScalarFunction::CompareNullsFirst | ScalarFunction::CompareNullsLast => {
             if function == ScalarFunction::Compare && args.iter().any(nullish) { return Ok(Value::Null); }
-            return crate::ordered::scalar_compare(&args[0], &args[1], function == ScalarFunction::CompareNullsFirst, context.timezone).map(Value::I32);
+            let zone = rtdb_value::zone::ZoneId::parse(context.timezone)?;
+            let dir = rtdb_value::order::Direction::new(false, function == ScalarFunction::CompareNullsFirst);
+            let ord = rtdb_value::order::compare_values(&args[0], &args[1], dir, zone)?;
+            return Ok(Value::I32(match ord {
+                std::cmp::Ordering::Less => -1,
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => 1,
+            }));
         }
         ScalarFunction::UriScheme | ScalarFunction::UriUserInfo | ScalarFunction::UriHost | ScalarFunction::UriPort
         | ScalarFunction::UriPath | ScalarFunction::UriQuery | ScalarFunction::UriFragment => {

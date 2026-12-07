@@ -47,7 +47,7 @@ fn uri_extraction_admits_output_before_allocation() {
 
 #[test]
 fn uri_expression_equality_uses_objects_and_ordering_reaches_the_byte_buffer_error() {
-    use rtdb_expr::{compare, ordered_compare_in_timezone, sql_eq, sql_not_eq_in_timezone, strict_eq};
+    use rtdb_expr::{compare, sql_eq, sql_not_eq_in_timezone, strict_eq};
     let left = V::Uri("HTTP://EXAMPLE.com/%ab".into());
     let right = V::Uri("http://example.COM/%AB".into());
     assert_eq!(sql_eq(&left,&right, &equality_scope()).unwrap(),Some(true));
@@ -56,7 +56,6 @@ fn uri_expression_equality_uses_objects_and_ordering_reaches_the_byte_buffer_err
     assert_eq!(sql_eq(&V::list(vec![left.clone()]),&V::list(vec![right.clone()]), &equality_scope()).unwrap(),Some(true));
     assert_eq!(sql_eq(&left,&text("HTTP://EXAMPLE.com/%ab"), &equality_scope()).unwrap(),Some(false));
     assert!(compare(&left,&right,false).is_err());
-    assert!(ordered_compare_in_timezone(&left,&right,false,"UTC").is_err());
     assert!(compare(&left,&V::Null,false).is_ok());
     for name in ["least","greatest"] {
         assert!(scalar_call(name,&[left.clone(),right.clone()],&EvalContext::default()).is_err());

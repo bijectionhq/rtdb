@@ -1,8 +1,13 @@
 use std::{cmp::Ordering, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{
+    error::Result,
+    logical::{LogicalType, ScalarType},
+    order::{Direction, compare_values},
+    value::Value,
+    zone::ZoneId,
+};
 
 mod batches;
 mod select_prefix;
@@ -18,12 +23,8 @@ const MERGE_FAN_IN: usize = 4;
 struct SortPlan { schema: Schema, order: Vec<SortExpr>, limit: u64, work: Arc<dyn SortWork> }
 impl SortPlan {
     fn compare_cell(&self, left: &Value, right: &Value, order: &SortExpr) -> Result<Ordering> {
-        let comparison = ordered_compare_in_timezone(left, right, order.nulls_first, self.work.timezone())?;
-        if order.descending && !matches!(left, Value::Null | Value::Undefined) && !matches!(right, Value::Null | Value::Undefined) {
-            Ok(comparison.reverse())
-        } else {
-            Ok(comparison)
-        }
+        let zone = ZoneId::parse(self.work.timezone())?;
+        compare_values(left, right, Direction::new(order.descending, order.nulls_first), zone)
     }
 }
 
@@ -139,7 +140,7 @@ impl KeyTypes {
         self.seen = seen;
         Ok(())
     }
-    fn validate(&self) -> Result<()> { for ty in &self.values { validate_order_type(ty)?; } Ok(()) }
+    fn validate(&self) -> Result<()> { for ty in &self.values { rtdb_plan::validate_comparison_types(ty, ty)?; } Ok(()) }
 }
 /// Whether comparing keys of these types is a total preorder that never fails.
 /// Only then does the stable sort of a block's first rows and the remaining input place first what a stable sort of everything does.

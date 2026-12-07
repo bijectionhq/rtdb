@@ -1054,6 +1054,9 @@ impl<'a> OrderKey<'a> {
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "arrow")]
+pub use arrow_support::compare_values;
+
+#[cfg(feature = "arrow")]
 mod arrow_support {
     use super::*;
     use crate::calendar::MILLIS_PER_DAY;
@@ -1061,6 +1064,72 @@ mod arrow_support {
     use crate::error::Anomaly;
     use crate::extension::{EXTENSION_NAME_KEY, ExtensionType};
     use crate::value::Value;
+
+    /// Compares two [`Value`]s using [`OrderKey`] under an explicit [`Direction`] and [`ZoneId`].
+    /// Refuses incomparable interval pairs (different units, day-time intervals, or month-day-nano
+    /// intervals with a non-zero month component) with typed anomalies.
+    pub fn compare_values(
+        left: &Value,
+        right: &Value,
+        direction: Direction,
+        zone: ZoneId,
+    ) -> Result<Ordering> {
+        check_interval_comparability(left, right)?;
+        let left_key = OrderKey::from_value(left, zone)?;
+        let right_key = OrderKey::from_value(right, zone)?;
+        Ok(direction.compare_key(&left_key, &right_key))
+    }
+
+    fn interval_unit_name(value: &Value) -> Option<&'static str> {
+        match value {
+            Value::IntervalYearMonth(_) => Some("year-month"),
+            Value::IntervalDayTime { .. } => Some("day-time"),
+            Value::IntervalMonthDayMicro { .. } => Some("month-day-micro"),
+            Value::IntervalMonthDayNano { .. } => Some("month-day-nano"),
+            _ => None,
+        }
+    }
+
+    fn check_interval_comparability(left: &Value, right: &Value) -> Result<()> {
+        let (Some(lu), Some(ru)) = (interval_unit_name(left), interval_unit_name(right)) else {
+            return Ok(());
+        };
+        if lu != ru {
+            return Err(Anomaly::incorrect(
+                "xtdb.expression/cannot-compare-different-unit-intervals",
+                "Cannot compare intervals with different units",
+            )
+            .with_context("x-unit", lu.into())
+            .with_context("y-unit", ru.into()));
+        }
+        if matches!(left, Value::IntervalDayTime { .. }) {
+            return Err(Anomaly::incorrect(
+                "xtdb.expression/function-type-mismatch",
+                "compare is not applicable to day-time intervals",
+            ));
+        }
+        if let Value::IntervalMonthDayNano { months, .. }
+        | Value::IntervalMonthDayMicro { months, .. } = left
+        {
+            if *months != 0 {
+                return Err(Anomaly::incorrect(
+                    "xtdb.expression/cannot-compare-mdn-interval-with-months",
+                    "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
+                ));
+            }
+        }
+        if let Value::IntervalMonthDayNano { months, .. }
+        | Value::IntervalMonthDayMicro { months, .. } = right
+        {
+            if *months != 0 {
+                return Err(Anomaly::incorrect(
+                    "xtdb.expression/cannot-compare-mdn-interval-with-months",
+                    "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
+                ));
+            }
+        }
+        Ok(())
+    }
     use arrow_array::{
         Array, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array,
         Decimal128Array, Decimal256Array, DictionaryArray, DurationMicrosecondArray,

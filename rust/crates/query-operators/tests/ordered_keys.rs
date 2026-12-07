@@ -57,21 +57,13 @@ fn arrow_wave4_native_sort_matches_scalar_order_for_index_key_families() {
         for (left, left_value) in values.iter().enumerate() {
             for (right, right_value) in values.iter().enumerate() {
                 for descending in [false, true] {
-                    let expected = rtdb_expr::ordered_compare_in_timezone(
+                    let expected = rtdb_value::order::compare_values(
                         left_value,
                         right_value,
-                        false,
-                        "UTC",
+                        rtdb_value::order::Direction::new(descending, false),
+                        rtdb_value::zone::ZoneId::utc(),
                     )
                     .unwrap();
-                    let expected = if descending
-                        && !matches!(left_value, Value::Null)
-                        && !matches!(right_value, Value::Null)
-                    {
-                        expected.reverse()
-                    } else {
-                        expected
-                    };
                     assert_eq!(
                         kind.compare((&column, left), (&column, right), descending, false).unwrap(),
                         expected

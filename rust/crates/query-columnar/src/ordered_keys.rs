@@ -177,14 +177,14 @@ impl NativeKeyKind {
     pub fn value<'a>(self, value: &'a Value) -> Option<Key<'a>> {
         Some(match (self, value) {
             (_, Value::Null | Value::Undefined) => Key::Null,
-            (Self::Number, Value::I8(value)) => Key::Integer(i64::from(*value)),
-            (Self::Number, Value::I16(value)) => Key::Integer(i64::from(*value)),
-            (Self::Number, Value::I32(value)) => Key::Integer(i64::from(*value)),
-            (Self::Number, Value::I64(value)) => Key::Integer(*value),
-            (Self::Number, Value::U8(value)) => Key::Integer(i64::from(*value as i8)),
-            (Self::Number, Value::U16(value)) => Key::Integer(i64::from(*value as i16)),
-            (Self::Number, Value::U32(value)) => Key::Integer(i64::from(*value as i32)),
-            (Self::Number, Value::U64(value)) => Key::Integer(*value as i64),
+            (Self::Number, Value::I8(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::I16(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::I32(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::I64(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::U8(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::U16(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::U32(value)) => Key::Integer(i128::from(*value)),
+            (Self::Number, Value::U64(value)) => Key::Integer(i128::from(*value)),
             (Self::Number, Value::F32(value)) => Key::Float(f64::from(*value)),
             (Self::Number, Value::F64(value)) => Key::Float(*value),
             (Self::Text, Value::Utf8(value)) => Key::Text(value.as_bytes()),
@@ -193,14 +193,14 @@ impl NativeKeyKind {
                 Key::Text(value)
             }
             (Self::Uuid, Value::Uuid(value)) => Key::Text(value),
-            (Self::Day, value) => Key::Integer(value.date_days()?),
-            (Self::Bool, Value::Bool(value)) => Key::Integer(i64::from(u8::from(*value))),
+            (Self::Day, value) => Key::Integer(i128::from(value.date_days()?)),
+            (Self::Bool, Value::Bool(value)) => Key::Integer(i128::from(u8::from(*value))),
             (Self::Timestamp(unit, zoned), Value::Timestamp { value, unit: input, timezone })
-                if unit == *input && zoned == timezone.is_some() => Key::Integer(*value),
+                if unit == *input && zoned == timezone.is_some() => Key::Integer(i128::from(*value)),
             (Self::Time(unit), Value::Time { value, unit: input, .. })
             | (Self::Duration(unit), Value::Duration { value, unit: input })
-                if unit == *input => Key::Integer(*value),
-            (Self::YearMonth, Value::IntervalYearMonth(months)) => Key::Integer(i64::from(*months)),
+                if unit == *input => Key::Integer(i128::from(*value)),
+            (Self::YearMonth, Value::IntervalYearMonth(months)) => Key::Integer(i128::from(*months)),
             (Self::MonthDay(false), Value::IntervalMonthDayNano { months, days, nanoseconds })
             | (Self::MonthDay(true), Value::IntervalMonthDayMicro { months, days, nanoseconds }) => {
                 Key::month_day(*months, *days, *nanoseconds)
@@ -243,42 +243,42 @@ impl NativeKeyKind {
             };
         }
         match field.data_type() {
-            DataType::Int8 => Key::Integer(i64::from(value!(Int8Type))),
-            DataType::Int16 => Key::Integer(i64::from(value!(Int16Type))),
-            DataType::Int32 => Key::Integer(i64::from(value!(Int32Type))),
-            DataType::Int64 => Key::Integer(value!(Int64Type)),
-            DataType::UInt8 => Key::Integer(i64::from(value!(UInt8Type) as i8)),
-            DataType::UInt16 => Key::Integer(i64::from(value!(UInt16Type) as i16)),
-            DataType::UInt32 => Key::Integer(i64::from(value!(UInt32Type) as i32)),
-            DataType::UInt64 => Key::Integer(value!(UInt64Type) as i64),
+            DataType::Int8 => Key::Integer(i128::from(value!(Int8Type))),
+            DataType::Int16 => Key::Integer(i128::from(value!(Int16Type))),
+            DataType::Int32 => Key::Integer(i128::from(value!(Int32Type))),
+            DataType::Int64 => Key::Integer(i128::from(value!(Int64Type))),
+            DataType::UInt8 => Key::Integer(i128::from(value!(UInt8Type))),
+            DataType::UInt16 => Key::Integer(i128::from(value!(UInt16Type))),
+            DataType::UInt32 => Key::Integer(i128::from(value!(UInt32Type))),
+            DataType::UInt64 => Key::Integer(i128::from(value!(UInt64Type))),
             DataType::Float32 => Key::Float(f64::from(value!(Float32Type))),
             DataType::Float64 => Key::Float(value!(Float64Type)),
             DataType::Utf8 => Key::Text(array.as_string::<i32>().value(row).as_bytes()),
             DataType::Binary => Key::Text(array.as_binary::<i32>().value(row)),
             DataType::FixedSizeBinary(_) => Key::Text(array.as_fixed_size_binary().value(row)),
-            DataType::Boolean => Key::Integer(i64::from(u8::from(array.as_boolean().value(row)))),
-            DataType::Date32 => Key::Integer(i64::from(value!(Date32Type))),
-            DataType::Date64 => Key::Integer(
+            DataType::Boolean => Key::Integer(i128::from(u8::from(array.as_boolean().value(row)))),
+            DataType::Date32 => Key::Integer(i128::from(value!(Date32Type))),
+            DataType::Date64 => Key::Integer(i128::from(
                 value!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY),
-            ),
-            DataType::Timestamp(unit, _) => Key::Integer(match unit {
+            )),
+            DataType::Timestamp(unit, _) => Key::Integer(i128::from(match unit {
                 ArrowTime::Second => value!(TimestampSecondType),
                 ArrowTime::Millisecond => value!(TimestampMillisecondType),
                 ArrowTime::Microsecond => value!(TimestampMicrosecondType),
                 ArrowTime::Nanosecond => value!(TimestampNanosecondType),
-            }),
-            DataType::Duration(unit) => Key::Integer(match unit {
+            })),
+            DataType::Duration(unit) => Key::Integer(i128::from(match unit {
                 ArrowTime::Second => value!(DurationSecondType),
                 ArrowTime::Millisecond => value!(DurationMillisecondType),
                 ArrowTime::Microsecond => value!(DurationMicrosecondType),
                 ArrowTime::Nanosecond => value!(DurationNanosecondType),
-            }),
-            DataType::Time32(ArrowTime::Second) => Key::Integer(i64::from(value!(Time32SecondType))),
-            DataType::Time32(ArrowTime::Millisecond) => Key::Integer(i64::from(value!(Time32MillisecondType))),
-            DataType::Time64(ArrowTime::Microsecond) => Key::Integer(value!(Time64MicrosecondType)),
-            DataType::Time64(ArrowTime::Nanosecond) => Key::Integer(value!(Time64NanosecondType)),
+            })),
+            DataType::Time32(ArrowTime::Second) => Key::Integer(i128::from(value!(Time32SecondType))),
+            DataType::Time32(ArrowTime::Millisecond) => Key::Integer(i128::from(value!(Time32MillisecondType))),
+            DataType::Time64(ArrowTime::Microsecond) => Key::Integer(i128::from(value!(Time64MicrosecondType))),
+            DataType::Time64(ArrowTime::Nanosecond) => Key::Integer(i128::from(value!(Time64NanosecondType))),
             DataType::Interval(arrow_schema::IntervalUnit::YearMonth) => {
-                Key::Integer(i64::from(value!(IntervalYearMonthType)))
+                Key::Integer(i128::from(value!(IntervalYearMonthType)))
             }
             DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano) => {
                 let value = value!(IntervalMonthDayNanoType);
@@ -301,7 +301,7 @@ fn time_unit(unit: &ArrowTime) -> TimeUnit {
 #[derive(Clone, Copy)]
 pub enum Key<'a> {
     Null,
-    Integer(i64),
+    Integer(i128),
     Float(f64),
     Text(&'a [u8]),
     MonthDay { has_positive_months: bool, nanos: i64 },
@@ -374,9 +374,15 @@ impl Key<'_> {
                 return Ok(if nulls_first { Ordering::Greater } else { Ordering::Less });
             }
             (Self::Integer(left), Self::Integer(right)) => left.cmp(&right),
-            (Self::Float(left), Self::Float(right)) => float_order(left, right),
-            (Self::Integer(left), Self::Float(right)) => float_order(left as f64, right),
-            (Self::Float(left), Self::Integer(right)) => float_order(left, right as f64),
+            (Self::Float(left), Self::Float(right)) => {
+                rtdb_value::order::TotalF64::new(left).cmp(&rtdb_value::order::TotalF64::new(right))
+            }
+            (Self::Integer(left), Self::Float(right)) => rtdb_value::order::OrderKey::Int(left)
+                .cmp(&rtdb_value::order::OrderKey::Float(rtdb_value::order::TotalF64::new(right))),
+            (Self::Float(left), Self::Integer(right)) => rtdb_value::order::OrderKey::Float(
+                rtdb_value::order::TotalF64::new(left),
+            )
+            .cmp(&rtdb_value::order::OrderKey::Int(right)),
             (Self::Text(left), Self::Text(right)) => left.cmp(right),
             (Self::MonthDay { has_positive_months: a, nanos: left },
              Self::MonthDay { has_positive_months: b, nanos: right }) => {
@@ -394,14 +400,6 @@ impl Key<'_> {
     }
 }
 
-fn float_order(left: f64, right: f64) -> Ordering {
-    match (left.is_nan(), right.is_nan()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (false, false) => left.total_cmp(&right),
-    }
-}
 
 pub struct NativeOrder {
     keys: Vec<(usize, NativeKeyKind)>,

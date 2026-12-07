@@ -680,18 +680,22 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
                             Value::Bool(if func == ScalarFunction::DistinctFrom { !equal } else { equal })
                         }
                         _ => {
-                            let comparator_input = |input: Output<'a>| match input {
-                                Output::Decimal(decimal) => decimal.as_f64(frame.context).map(Value::F64),
-                                input => input.into_value().and_then(|value| match value {
+                            let comparator_input = |input: Output<'a>| {
+                                input.into_value().and_then(|value| match value {
                                     EvalValue::Scalar(value) => Ok(value),
                                     _ => Err(invalid("compare")),
-                                }),
+                                })
                             };
                             let left = comparator_input(left)?;
                             let right = comparator_input(right)?;
-                            Value::I32(crate::ordered::scalar_compare(
-                                &left, &right, func == ScalarFunction::CompareNullsFirst, frame.context.timezone,
-                            )?)
+                            let zone = rtdb_value::zone::ZoneId::parse(frame.context.timezone)?;
+                            let dir = rtdb_value::order::Direction::new(false, func == ScalarFunction::CompareNullsFirst);
+                            let ord = rtdb_value::order::compare_values(&left, &right, dir, zone)?;
+                            Value::I32(match ord {
+                                std::cmp::Ordering::Less => -1,
+                                std::cmp::Ordering::Equal => 0,
+                                std::cmp::Ordering::Greater => 1,
+                            })
                         }
                     };
                     return Ok(Output::Value(scalar(value)));

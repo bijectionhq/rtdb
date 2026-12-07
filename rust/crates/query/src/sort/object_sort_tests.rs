@@ -305,17 +305,23 @@ use rtdb_value::value::Value;
             let execution = budgeted(1 << 24, sort_memory_bytes, 64);
             let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
             let mut expected: Vec<_> = (0..rows.len()).collect();
-            expected.sort_by(|&left, &right| rtdb_expr::ordered_compare_in_timezone(&rows[left], &rows[right], false, "UTC").unwrap());
+            expected.sort_by(|&left, &right| {
+                rtdb_value::order::compare_values(
+                    &rows[left],
+                    &rows[right],
+                    rtdb_value::order::Direction::ASC_NULLS_LAST,
+                    rtdb_value::zone::ZoneId::utc(),
+                )
+                .unwrap()
+            });
             assert_eq!(sorted(&execution, key.clone(), &rows, order.clone(), 7).await.unwrap(), expected[..7]);
             assert_eq!(sorted(&execution, key.clone(), &rows, order, u64::MAX).await.unwrap(), expected);
             assert_eq!(execution.context.spill_peak_bytes() > 0, sort_memory_bytes == 1);
         }
 
-        let overflow = [timestamp(i64::MAX, TimeUnit::Millisecond, true), values[3].clone()];
-        let expected = rtdb_expr::ordered_compare_in_timezone(&overflow[1], &overflow[0], false, "UTC").unwrap_err();
+        let wide = [timestamp(i64::MAX, TimeUnit::Millisecond, true), values[3].clone()];
         let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
-        let error = sorted(&execution(usize::MAX), key, &overflow, order, 1).await.unwrap_err();
-        assert_eq!(error.code, expected.code);
+        assert_eq!(sorted(&execution(usize::MAX), key, &wide, order, 2).await.unwrap(), vec![1, 0]);
     }
 
     #[tokio::test]
@@ -523,11 +529,15 @@ use rtdb_value::value::Value;
 }
 
 fn compare_keys(order: &[SortExpr], left: &[Value], right: &[Value], timezone: &str) -> std::cmp::Ordering {
+    let zone = rtdb_value::zone::ZoneId::parse(timezone).unwrap();
     for ((order, left), right) in order.iter().zip(left).zip(right) {
-        let mut comparison = rtdb_expr::ordered_compare_in_timezone(left, right, order.nulls_first, timezone).unwrap();
-        if order.descending && !matches!(left, Value::Null | Value::Undefined) && !matches!(right, Value::Null | Value::Undefined) {
-            comparison = comparison.reverse();
-        }
+        let comparison = rtdb_value::order::compare_values(
+            left,
+            right,
+            rtdb_value::order::Direction::new(order.descending, order.nulls_first),
+            zone,
+        )
+        .unwrap();
         if !comparison.is_eq() { return comparison; }
     }
     std::cmp::Ordering::Equal
