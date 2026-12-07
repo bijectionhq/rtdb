@@ -666,9 +666,15 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
+    // Each is requested after the one before: a requested time not after the database's last is refused unrecorded.
+    let later = |mut submit: adapter::Submit, by: i64| {
+        submit.requested = Timestamp(submit.requested.0 + by);
+        cell.reach(submit.requested.0);
+        submit
+    };
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
-    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
+    let second = later(submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]), 1);
+    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, later(submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]), 2));
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
@@ -703,7 +709,13 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
-    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, key)| submission(&cell, &writer, retry, vec![], vec![put_value(key, b"v")]));
+    // Each is requested after the one before: a requested time not after the database's last is refused unrecorded.
+    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, key)| {
+        let mut submit = submission(&cell, &writer, retry, vec![], vec![put_value(key, b"v")]);
+        submit.requested = Timestamp(submit.requested.0 + i64::from(retry) - 1);
+        cell.reach(submit.requested.0);
+        submit
+    });
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;

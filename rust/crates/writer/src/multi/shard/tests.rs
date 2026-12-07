@@ -624,7 +624,8 @@ async fn a_lost_timed_original_is_refused_with_no_witness_or_releases_its_termin
 }
 
 /// Home's port holding every submission of frames until `barrier`'s parties all submit: only writers that run at once
-/// get past it.
+/// get past it. An idle writer's marker (SHARD-v1 §13 A7) passes straight through: it is no request's batch, and
+/// holding it would let it take a writer's place at the barrier.
 struct Together {
     home: Arc<Home>,
     barrier: Arc<tokio::sync::Barrier>,
@@ -635,7 +636,7 @@ impl ShardPort for Together {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
-        if !batch.frames.is_empty() {
+        if batch.frames.iter().any(|frame| !matches!(frame.record, Record::Beacon)) {
             self.barrier.wait().await;
         }
         self.home.submit(batch).await
@@ -656,22 +657,43 @@ impl ShardPort for Together {
 async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_frames_in_stream_order() {
     use super::lane::{Job, Lane, Reply, Routes};
     use super::ShardRequest;
+    use rtdb_value::id::PlacementClass;
 
     const ROUNDS: u8 = 8;
     let database = Database::new();
     for (shard, first) in [(1, 0x40), (2, 0x80), (3, 0xc0)] {
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
     }
+    // Each shard deletes rows only it holds: `docs` is placed by `_id`, a global record every shard applies before its
+    // first decision (V6). A row of a home table would make a shard read home at the version below its own (SHARD-v1
+    // §13 A4) while home's batch waits at the barrier.
+    let docs = TableRef::new("public", "docs");
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
     let barrier = Arc::new(tokio::sync::Barrier::new(4));
     let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
     let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, rtdb_value::coord::Lsn(1))));
     let due = Arc::new(tokio::sync::Notify::new());
-    let mut lanes = Vec::new();
+    let mut writers = Vec::new();
     for shard in 0..4 {
         let epoch = if shard == 0 { HOME_EPOCH.0 } else { 1 };
-        let port = Arc::new(Together { home: Arc::clone(&database.home), barrier: Arc::clone(&barrier) });
-        let writer = database.writer_on(ShardId(shard), epoch, port).await;
-        let queue = routes.open(ShardId(shard));
+        writers.push(database.writer_on(ShardId(shard), epoch, Arc::clone(&database.home) as Arc<dyn ShardPort>).await);
+    }
+    let declare = Transact {
+        ops: vec![Op::Declare { table: docs.clone(), change: rtdb_tx::transact::Declaration::Place(class.clone()) }],
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    // The ids each shard's rounds delete: the first `ROUNDS` whose place it owns.
+    let ids: Vec<Vec<i64>> = {
+        let head = writers[0].head();
+        (0..4).map(|shard| (0..).filter(|id| {
+            head.meta.shard_placement().owner(head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == ShardId(shard)
+        }).take(usize::from(ROUNDS)).collect()).collect()
+    };
+    let mut lanes = Vec::new();
+    for (shard, mut writer) in writers.into_iter().enumerate() {
+        writer.submit_through(Arc::new(Together { home: Arc::clone(&database.home), barrier: Arc::clone(&barrier) }));
+        let queue = routes.open(ShardId(u32::try_from(shard).unwrap()));
         lanes.push(Lane::spawn(writer, queue, Arc::clone(&routes), Arc::clone(&trim), Arc::clone(&due)));
     }
     let anchors = [Place::Home, ONE, TWO, Place::At([0xd0, 0, 0, 0])];
@@ -682,9 +704,11 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
         let mut answers = Vec::new();
         for (shard, anchor) in anchors.iter().enumerate() {
             let (reply, answer) = tokio::sync::oneshot::channel();
-            routes.dispatch(Job {
-                request: ShardRequest::Plain(delete(&[u8::try_from(shard).unwrap(), round], *anchor)), hops: 0, reply: Reply::Receipt(reply),
-            });
+            let request = Transact {
+                ops: vec![Op::Delete { table: docs.clone(), ids: vec![EntityId::Integer(ids[shard][usize::from(round)])], valid: None }],
+                ..delete(&[u8::try_from(shard).unwrap(), round], *anchor)
+            };
+            routes.dispatch(Job { request: ShardRequest::Plain(request), hops: 0, reply: Reply::Receipt(reply) });
             answers.push(answer);
         }
         let answered = tokio::time::timeout(std::time::Duration::from_secs(10), futures::future::join_all(answers)).await
@@ -698,7 +722,8 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     all.sort_unstable();
     all.dedup();
     assert_eq!(all.len(), 4 * usize::from(ROUNDS), "every write has a version of its own (V1)");
-    let frames: Vec<_> = database.log.frames().into_iter().skip(before).collect();
+    // An idle shard's marker (SHARD-v1 §13 A7) may land between the rounds; it is no request's frame.
+    let frames: Vec<_> = database.log.frames().into_iter().skip(before).filter(|(_, frame)| !matches!(frame.record, Record::Beacon)).collect();
     assert_eq!(frames.len(), 4 * usize::from(ROUNDS));
     let mut last = std::collections::BTreeMap::new();
     for (lsn, frame) in &frames {
@@ -712,7 +737,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     }
     for (shard, lane) in lanes.into_iter().enumerate() {
         let (writer, _) = lane.rest().await.unwrap();
-        assert_eq!(writer.applied_through().0, *versions[shard].iter().max().unwrap(), "shard {shard} wrote its own places");
+        assert!(writer.applied_through().0 >= *versions[shard].iter().max().unwrap(), "shard {shard} wrote its own places");
     }
 }
 

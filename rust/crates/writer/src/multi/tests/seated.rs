@@ -2259,7 +2259,8 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
 fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
     use rtdb_value::id::{EntityId, TableRef};
     rtdb_tx::transact::Transact {
-        key: key.to_vec(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
+        // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
+        key: [b"rtdb-shard-test/".as_slice(), key].concat(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
         ops: vec![rtdb_tx::transact::Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }],
         otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor,
     }
