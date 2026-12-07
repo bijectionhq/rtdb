@@ -29,8 +29,8 @@ Deadline judged at ordering (Pass E item 6, `DeadlineJudgedAtOrdering`, RTDB e91
 `before` is judged on its assigned time `t = assign(predecessor, hi)` (`decide_request`'s `decision_time`, the later of
 `lo` and the grant's time, which is `t` for a well-formed witness). `t < before` commits and `t ≥ before` decides
 `Refused(rtdb/window-expired)` (`decide_ops`, a caller error `decide_request` receipts), either way in one record at the
-grant's own position: `Transact::takes_terminal` reserves a terminal slot only for a workload cutoff, and
-`grant_witnessed_timed` is deleted. Both outcomes are `decidedReceipt`, staged by `step` at one position.
+grant's own position: no request takes a terminal slot (`Transact::takes_terminal` is `false` and `decide_request`'s
+`before` is `None`; the workload and funded paths are deleted, RTDB 3006f24173), and `grant_witnessed_timed` is deleted. Both outcomes are `decidedReceipt`, staged by `step` at one position.
 
 The assignment `assign` is `system_time::assign` over the witnessed upper bound with exhaustion elided (Pass E-assign,
 `verification/verus/system_time/laws.rs`); times are integers.
