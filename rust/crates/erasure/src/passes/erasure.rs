@@ -581,6 +581,14 @@ impl Collector {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
+            // The purge receipt sums each surface's work over these records: every pass names its own, so an erase
+            // whose work a failed or unfinished audit split across passes counts every part of it.
+            if outcome.patched + outcome.punctured + outcome.sketch_pages > 0 {
+                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &crate::progress::EraseProgress::Swept {
+                    pass: Uuid::new_v4().into_bytes(),
+                    patched: outcome.patched as u64, punctured: outcome.punctured as u64, sketch_pages: outcome.sketch_pages as u64,
+                }).await?;
+            }
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
                 incident.raise(self.storage.incidents());
@@ -604,12 +612,10 @@ impl Collector {
                 outcome.audit = Some(audit);
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
-                // The purge receipt counts each surface's work from these records.
-                if outcome.patched + outcome.punctured + outcome.sketch_pages > 0 {
-                    crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &crate::progress::EraseProgress::Swept {
-                        patched: outcome.patched as u64, punctured: outcome.punctured as u64, sketch_pages: outcome.sketch_pages as u64,
-                    }).await?;
-                }
+                // The purge receipt dates each settled surface from this record.
+                let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
+                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
+                    .write(issuer, position, &crate::progress::EraseProgress::Settled { at_micros }).await?;
                 record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached).await?;
                 if let Some(request) = entry.predicate {
                     plan.spend_predicate_key(issuer, position, &entry, request, &members).await?;

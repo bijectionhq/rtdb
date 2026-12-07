@@ -30,9 +30,13 @@ pub enum EraseProgress {
     Landed { landing: String },
     /// A later pass's keeper witness judged the earlier unjudged landing `landing`.
     Judged { landing: String },
-    /// A pass whose audit passed patched `patched` files, punctured `punctured` objects and `sketch_pages` sketch
-    /// pages of an erased table.
-    Swept { patched: u64, punctured: u64, sketch_pages: u64 },
+    /// The pass named `pass` patched `patched` files, punctured `punctured` objects and `sketch_pages` sketch pages of
+    /// an erased table, recorded once its swaps landed and whatever its audit then found. Each pass records its own
+    /// work under its own name, so the passes of an erase split across attempts add up.
+    Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64 },
+    /// A pass whose audit passed settled the erase's store surfaces by `at_micros`, the upper bound of a
+    /// keeper-witnessed time read after the audit; `None` where no witness answered.
+    Settled { at_micros: Option<i64> },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -42,10 +46,12 @@ pub struct EraseEvidence {
     pub covered: BTreeMap<Uuid, u64>,
     /// The digest names of the objects the audit read clean.
     pub audited: BTreeSet<String>,
-    /// The files patched, objects punctured and sketch pages punctured, the largest any pass recorded.
+    /// The files patched, objects punctured and sketch pages punctured, summed over every pass that recorded its work.
     pub patched: u64,
     pub punctured: u64,
     pub sketch_pages: u64,
+    /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase, where one was witnessed.
+    pub settled: Option<i64>,
     /// The puncture landings recorded without a keeper witness, and those a later witness judged.
     pub landed: BTreeSet<String>,
     pub judged: BTreeSet<String>,
@@ -174,12 +180,14 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Audited { object } => { out.audited.insert(object); }
                 EraseProgress::Landed { landing } => { out.landed.insert(landing); }
                 EraseProgress::Judged { landing } => { out.judged.insert(landing); }
-                EraseProgress::Swept { patched, punctured, sketch_pages } => {
-                    // A retried pass records again what it swept; the largest sweep stands for the erase.
-                    out.patched = out.patched.max(patched);
-                    out.punctured = out.punctured.max(punctured);
-                    out.sketch_pages = out.sketch_pages.max(sketch_pages);
+                EraseProgress::Swept { pass: _, patched, punctured, sketch_pages } => {
+                    // Each pass names its own record, and a pass that writes it again writes the same unit, so every
+                    // record read is one pass's distinct work.
+                    out.patched = out.patched.saturating_add(patched);
+                    out.punctured = out.punctured.saturating_add(punctured);
+                    out.sketch_pages = out.sketch_pages.saturating_add(sketch_pages);
                 }
+                EraseProgress::Settled { at_micros } => out.settled = out.settled.max(at_micros),
             }
         }
         Ok(out)
