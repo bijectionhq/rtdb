@@ -1633,6 +1633,37 @@ class ShellTests(unittest.TestCase):
             resume, (resume.replace("collection.delete_root_register(db_id).await?;", ""),),
         )
 
+    def test_a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots(self):
+        law = "a fork child's objects stay claimed until the child publishes its own roots"
+        self.check_rejected_replacements(
+            "lost-roots", law,
+            "Claimant::WriterEpoch(0) => has_live_roots && 0 < registered,",
+            (
+                "Claimant::WriterEpoch(0) => 0 < registered,",
+                "Claimant::WriterEpoch(0) => true,",
+            ),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", law,
+            "let has_live_roots = collection.has_registered_root(db).await?;",
+            ("let has_live_roots = true;",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", law,
+            "Claimant::WriterEpoch(epoch) => epoch < registered,",
+            ("Claimant::WriterEpoch(epoch) => epoch <= registered,",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", law,
+            ".filter(|(_, claims)| claims.iter().all(collectable))",
+            (".filter(|(_, claims)| claims.iter().any(collectable))",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "unregistered databases report writer epoch zero",
+            "self.read_root_register(database).await?.map_or(0, |register| register.epoch)",
+            ("self.read_root_register(database).await?.map_or(1, |register| register.epoch)",),
+        )
+
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if !lineage.has_live_children() && lineage.edges.is_empty() {"
         absent = "Disposal::Absent => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"

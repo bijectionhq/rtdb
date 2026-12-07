@@ -349,3 +349,30 @@ async fn certified_leaf_birth_release_withholds_until_disposal_is_certified_and_
         "a member with a pending live root registry never enters leaf birth release"
     );
 }
+
+#[tokio::test]
+async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
+    use rtdb_unit_store::collection::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let store = store.as_ref();
+    let collection = CollectionRecords::new(store);
+    let object = ObjectKey::new(format!("~objects/{}/fork-birth-object", CHILD.simple())).unwrap();
+    store.put(&object, Bytes::from_static(b"birth-object")).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
+
+    let reclamation = Reclamation::over(cell.storage());
+    assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
+    assert!(store.head_fresh(&object).await.is_ok());
+    assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
+
+    collection.write_root_register(CHILD, 1, [], None).await.unwrap();
+    assert!(!collection.has_registered_root(CHILD).await.unwrap());
+    assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
+    assert!(store.head_fresh(&object).await.is_ok());
+    assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
+
+    collection.write_root_register(CHILD, 1, [(1, [7; 32])], None).await.unwrap();
+    assert!(collection.has_registered_root(CHILD).await.unwrap());
+}

@@ -848,6 +848,7 @@ impl Reclamation<'_> {
         let tags = collection.claims(db).await?;
         let ended = family.disposed || collection.has_final_retirement(db).await?;
         let registered = collection.registered_epoch(db).await?;
+        let has_live_roots = collection.has_registered_root(db).await?;
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
         let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?
             .map_or(0, |floor| floor.position);
@@ -866,6 +867,7 @@ impl Reclamation<'_> {
             }
         }
         let collectable = |claim: &Claim| ended || match claim.claimant {
+            Claimant::WriterEpoch(0) => has_live_roots && 0 < registered,
             Claimant::WriterEpoch(epoch) => epoch < registered,
             Claimant::EraseJob { issuer, position } => !active_erases.contains(&(issuer, position)),
             Claimant::LogTail(_) | Claimant::Rewrite(_) => false,
