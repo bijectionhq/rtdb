@@ -1971,7 +1971,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Fork birth evidence survives disposal and pool moves (coordinator, 681517affd)
 
-- status: claimed RT-B 2026-12-07T20:22Z
+- status: written 52e49f3ea7 (`RTDB.Serve.ForkBirthRetention` laws and controls; the adoption birth-carry shell rule and its three mutants added to `shells/inherited-restore.json`; the disposal and `Ok(None)` shell controls came with 681517affd)
 - source: RTDB 681517affd (ruling on f0f3047c39): `ensure_durable_fork_birth` in `keep_segment_evidence`, `require_durable_fork_birth` in `puncture_segment_records`, `ScopedHeadRegisters::for_adoption` / `AdoptedHead::verify`, and `ForkHistory::fork_birth_proof -> Result<SealedBirth>`.
 - obligation:
   - A forked or SucceedsLoss database's genesis segment is never disposed while neither a scoped birth slot nor a seal Archive copy of its signed birth exists.
