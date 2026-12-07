@@ -16,7 +16,7 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
-    'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec seal sql-syntax text value',
+    'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec seal source-state sql-syntax text value',
     'Storage and log': 'azure gcs identity identity-aws keys log s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',

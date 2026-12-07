@@ -6599,6 +6599,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-source-state"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
+ "rtdb-format",
+ "rtdb-history",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "rtdb-spatial"
 version = "0.1.0"
 dependencies = [
