@@ -12,6 +12,7 @@ mod execution;
 pub mod funded;
 mod iid;
 mod interleave;
+pub mod kernel;
 mod hash;
 mod memory;
 mod read_allocation;

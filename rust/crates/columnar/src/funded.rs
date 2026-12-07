@@ -330,7 +330,7 @@ impl FundedColumn {
             return Ok(Self { array, owners: Arc::from([]) });
         }
         let owner = FundedAllocation::adopt_group(retained, reservation, custody);
-        let wrapped = rewrap_array_data(data, &|buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
+        let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
         Ok(Self::from_parts(make_array(wrapped), [owner]))
     }
 
@@ -460,7 +460,7 @@ impl FundedBatch {
                 }
             });
             if col_has_backing {
-                let wrapped = rewrap_array_data(data, &|buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
+                let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
                 columns.push(FundedColumn::from_parts(make_array(wrapped), [Arc::clone(&owner)]));
             } else {
                 columns.push(FundedColumn {
@@ -571,6 +571,11 @@ impl FundedBatch {
         columns[index] = column;
         Self::from_columns(Arc::clone(&self.schema), columns, self.num_rows())
     }
+
+    /// Selects rows through the bounded kernel boundary (`Selection::All` and `Selection::Range` stay zero-copy).
+    pub fn select(&self, selection: &crate::Selection, budget: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
+        crate::kernel::select_batch(self, selection, budget)
+    }
 }
 
 pub(crate) fn visit_data_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffer)) {
@@ -587,9 +592,9 @@ pub(crate) fn visit_data_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffe
 
 pub(crate) fn rewrap_array_data(
     data: ArrayData,
-    wrap: &impl Fn(&Buffer) -> Buffer,
+    wrap: &mut impl FnMut(&Buffer) -> Buffer,
 ) -> Result<ArrayData> {
-    let buffers = data.buffers().iter().map(wrap).collect::<Vec<_>>();
+    let buffers = data.buffers().iter().map(&mut *wrap).collect::<Vec<_>>();
     let nulls = data.nulls().map(|nulls| {
         let buffer = wrap(nulls.buffer());
         NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len()))
