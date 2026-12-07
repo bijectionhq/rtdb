@@ -1784,7 +1784,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
-- status: todo
+- status: claimed RT-B 2026-12-07T17:29
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`) (lane cx-control).
 - obligation: `MembershipAgent` conditional own-tag writes entering terminal `Displaced` with bounded park-all drain on foreign tag conflict, and `PoolMembership` three-valued `Live | Absent | Unknown` liveness.
