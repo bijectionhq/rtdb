@@ -4724,3 +4724,32 @@ async fn a_database_of_two_shards_answers_a_workload_request_on_home_s_writer_as
     }
     assert_eq!(answers[0], answers[1], "N = 2 answers the workload request as N = 1 does");
 }
+
+/// At N = 2 a scoped transaction, funded or not, is refused definitely before any shard decides it: its receipt is
+/// projected by counting the `rtdb$batches` rows that write a label the scope reads up to its cut, which at N > 1 are
+/// every shard's, so it is never inside one place until cross-shard transactions (SHARD-v1 §6). Nothing reaches home's
+/// log, and the shards go on writing.
+#[tokio::test]
+async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_appends_nothing() {
+    use rtdb_tx::transact::FundingCommand;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "row")).await.unwrap();
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let log = writer.db_log.clone();
+    let before = log.head().await.unwrap();
+    let pipeline = crate::WritePipeline::new(writer);
+    let labels = || rtdb_budget::kernel::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
+
+    let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();
+    assert_eq!(scoped.code, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");
+    let funded = pipeline.transact_funded(put(3, 3, "funded"), Some((labels(), [7; 32])), [3; 32],
+        FundingCommand::Consume { booking: [7; 16] }).await.unwrap_err();
+    assert_eq!(funded.code, super::shard::SHARD_UNSUPPORTED, "{funded:?}");
+    assert_eq!(log.head().await.unwrap(), before, "neither reached home's log");
+
+    let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
+    assert!(unscoped.basis.position() > 0, "the refusals left the shards writing");
+}

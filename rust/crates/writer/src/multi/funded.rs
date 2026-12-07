@@ -163,8 +163,9 @@ impl super::MultiDatabase {
     /// A funded transaction for the shard writer that owns it, at N > 1 (SHARD-v1 §3): the route checks what the
     /// database holds as today's writer does (the funded offers, the armed erasure, the keepers' time), and the writer
     /// verifies the funding and the appointment at the head it decides at. A scoped funded transaction is refused
-    /// [`SHARD_UNSUPPORTED`](super::shard::SHARD_UNSUPPORTED): its receipt is projected into its scope by the database,
-    /// which a shard writer's answer does not pass through in stage 1.
+    /// [`SHARD_UNSUPPORTED`](super::shard::SHARD_UNSUPPORTED) definitely, before any shard decides it: its receipt's
+    /// projection counts the `rtdb$batches` rows of every shard's stream, so it is never inside one place until
+    /// cross-shard transactions (SHARD-v1 §6).
     pub(super) async fn shard_funded(
         &self, transact: Transact, scoped: bool, owner: [u8; 32], command: FundingCommand,
         managed: Option<Box<workload::ManagedAppointment>>,

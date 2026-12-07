@@ -837,8 +837,10 @@ async fn run(
         // is running and every command takes today's path.
         let command = if database.sharded.is_some() {
             match command {
-                // A scoped transaction's receipt is projected into its scope by the database, which a shard writer's
-                // answer does not pass through in stage 1.
+                // A scoped transaction's receipt is projected into its scope by counting the `rtdb$batches` rows up to
+                // its cut that write a label the scope reads, which at N > 1 every shard's stream holds: it is never
+                // inside one place, so it is refused definitely, before any shard decides it, until cross-shard
+                // transactions (SHARD-v1 §6).
                 Command::Transact(work) if work.scope.is_some() => {
                     let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
                         "A database of shards runs no scoped transaction in stage 1")));
