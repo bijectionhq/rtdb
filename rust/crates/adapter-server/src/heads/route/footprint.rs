@@ -132,7 +132,7 @@ impl BoundHeads {
     async fn census(
         &self, query: &proto::LogicalCensusQuery, grant: &Reply<Option<FootprintGrant<'_>>>,
     ) -> Reply<proto::logical_census_entry::Outcome> {
-        use proto::{logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome, SuspensionIdentity}};
+        use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome}};
 
         let access = self.footprint_access(&query.database_id, grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
         let Binding { pool, database, .. } = &access.binding;

@@ -130,7 +130,9 @@ impl CellLifecycle {
     /// found not to be erasure refuses [`rtdb_writer::SUSPENSION_NON_ERASE_RECORD`] with its position, and a tail the park
     /// could not read refuses the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes
     /// the database here, and records `Resumed` with the epoch that wake installed.
-    pub async fn resume(&self, name: &str, scope: ScopeRef, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
+    pub async fn resume(
+        &self, name: &str, scope: ScopeRef, retry_key: Vec<u8>, expected_head: TerminalCut,
+    ) -> Result<(Outcome, Option<SuspensionAnswer>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
@@ -139,10 +141,11 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let current = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?;
-        let resuming = match SuspensionRecord::resume_step(current.as_ref().map(|record| &record.value), scope, &retry_key) {
+        let resuming = match SuspensionRecord::resume_step(current.as_ref().map(|record| &record.value), scope, &retry_key, expected_head) {
             ResumeStep::Answer { resume, successor_epoch } => {
                 return Ok((Outcome::Done, Some(SuspensionAnswer::Resumed { resume, successor_epoch })));
             }
+            ResumeStep::KeyConflict => return refused(SuspensionRefusal::KeyConflict),
             ResumeStep::Suspended { scope, fence } => return refused(SuspensionRefusal::Suspended { scope, fence }),
             ResumeStep::Retired => return refused(SuspensionRefusal::Retired),
             ResumeStep::Nothing => return refused(SuspensionRefusal::Nothing),
@@ -165,6 +168,11 @@ impl CellLifecycle {
                                 time_micros: if through == 0 { None } else { self.storage.parked.cold_cut_time(db, through).await? },
                             }
                         };
+                        let observed = current.ok_or_else(busy)?;
+                        if resumed != expected_head {
+                            let held = observed.value.held_identity(db, version.0, resumed.position);
+                            return refused(SuspensionRefusal::HeadMoved { db, cut: resumed, head_version: version.0, held });
+                        }
                         let sealed = if through == 0 {
                             None
                         } else if through == suspension.fence.position && suspension.sealed.is_some() {
@@ -175,7 +183,6 @@ impl CellLifecycle {
                         if through > 0 && sealed.is_none() {
                             return Err(unsealed());
                         }
-                        let observed = current.ok_or_else(busy)?;
                         let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
                         let after = self.head(db).await?.ok_or_else(busy)?;
                         if after.version != version {
@@ -204,6 +211,10 @@ impl CellLifecycle {
                                 "{name}: the records between the suspension's verified head and its head at {} were not read; retry", resumed.position,
                             ))),
                         };
+                        if resumed != expected_head {
+                            let held = read.held_identity(db, parked.head.version.0, resumed.position);
+                            return refused(SuspensionRefusal::HeadMoved { db, cut: resumed, head_version: parked.head.version.0, held });
+                        }
                         let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
                         if resumed.position > 0 && !has_sealed {
                             return Err(unsealed());

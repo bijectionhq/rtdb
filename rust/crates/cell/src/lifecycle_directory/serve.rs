@@ -86,14 +86,14 @@ pub enum Command<'a> {
     SealTerminal { db: Result<Db>, decision: Result<TerminalDecision>, order: ServingResult<Order> },
     Suspend { scope: Scope },
     ReadSuspension { scope: Scope },
-    Resume { scope: Scope },
+    Resume { scope: Scope, expected_head: Result<TerminalCut> },
 }
 
 impl Command<'_> {
     fn subject(&self) -> Option<Db> {
         let db = match self {
             Self::Drop { scope, .. } | Self::Restore { scope, .. } | Self::Suspend { scope }
-            | Self::ReadSuspension { scope } | Self::Resume { scope } => &scope.database,
+            | Self::ReadSuspension { scope } | Self::Resume { scope, .. } => &scope.database,
             Self::Fork { parent, .. } | Self::DiscardFork { parent, .. } => parent,
             Self::BindSource { db, .. } | Self::UnbindSource { db } | Self::EditDeadline { db, .. } | Self::SealTerminal { db, .. } => db,
             Self::Create { .. } | Self::Attach { .. } | Self::DeleteDeployment { .. } => return None,
@@ -166,7 +166,7 @@ enum Mutation<'a> {
     BindSource { db: Result<Db>, source: Result<SourceBinding> },
     UnbindSource { db: Result<Db> },
     EditDeadline { db: Result<Db>, role: &'a str, edit: Result<DeadlineEdit> },
-    Resume { scope: Scope, retry_key: &'a [u8] },
+    Resume { scope: Scope, retry_key: &'a [u8], expected_head: Result<TerminalCut> },
 }
 
 impl CellLifecycle {
@@ -238,7 +238,7 @@ impl CellLifecycle {
             Command::ReadSuspension { scope } => {
                 return self.suspension_status(caller, scope.reference()?).await.map(Served::Fresh);
             }
-            Command::Resume { scope } => (id, fingerprint, Plan::Unneeded, Mutation::Resume { scope, retry_key }),
+            Command::Resume { scope, expected_head } => (id, fingerprint, Plan::Unneeded, Mutation::Resume { scope, retry_key, expected_head }),
         };
         self.decide(caller, &id, &fingerprint, plan, &mutation, format).await
     }
@@ -357,7 +357,9 @@ impl CellLifecycle {
                 self.answer(&target.pool, &target.name, Some(&target), &acted).await??;
                 Ok(Outcome::DeadlineEdited { db: target.db, role: (*role).to_owned(), event: (edit != DeadlineEdit::Cancel).then_some(token) })
             }
-            Mutation::Resume { scope, retry_key } => self.suspension(caller, scope.reference()?, SuspensionCommand::Resume(retry_key)).await,
+            Mutation::Resume { scope, retry_key, expected_head } => {
+                self.suspension(caller, scope.reference()?, SuspensionCommand::Resume(retry_key, expected_head.clone()?)).await
+            }
         }
     }
 
@@ -669,7 +671,7 @@ impl CellLifecycle {
         let name = resolved.name.clone();
         let act = match command {
             SuspensionCommand::Suspend(key) => Act::Suspend { name, scope, retry_key: key.to_vec() },
-            SuspensionCommand::Resume(key) => Act::Resume { name, scope, retry_key: key.to_vec() },
+            SuspensionCommand::Resume(key, expected_head) => Act::Resume { name, scope, retry_key: key.to_vec(), expected_head },
         };
         let mut acted = self.act(&resolved.pool, Some(resolved.db), &act).await?;
         let pool = resolved.pool.clone();
@@ -678,7 +680,7 @@ impl CellLifecycle {
             (SuspensionCommand::Suspend(_), Some(SuspensionAnswer::Suspended { suspension })) => {
                 Ok(Outcome::Suspended { pool, cell, suspension })
             }
-            (SuspensionCommand::Resume(_), Some(SuspensionAnswer::Resumed { resume, successor_epoch })) => {
+            (SuspensionCommand::Resume(..), Some(SuspensionAnswer::Resumed { resume, successor_epoch })) => {
                 Ok(Outcome::Resumed { pool, cell, resume, successor_epoch })
             }
             (_, Some(SuspensionAnswer::Refused { refusal })) => Err(LifecycleRefusal::Suspension { pool, cell, refusal }),
@@ -706,7 +708,7 @@ impl CellLifecycle {
 #[derive(Clone, Copy)]
 enum SuspensionCommand<'a> {
     Suspend(&'a [u8]),
-    Resume(&'a [u8]),
+    Resume(&'a [u8], TerminalCut),
 }
 
 pub enum CutRefusal { Retired, Unsealable, SealUnavailable }
@@ -729,7 +731,7 @@ impl LifecycleRefusal {
     fn settled(&self) -> bool {
         match self {
             Self::Unavailable | Self::Redirect(_) | Self::Cut { reason: CutRefusal::SealUnavailable, .. }
-            | Self::Suspension { refusal: SuspensionRefusal::Suspended { .. }, .. } => false,
+            | Self::Suspension { refusal: SuspensionRefusal::Suspended { .. } | SuspensionRefusal::HeadMoved { .. }, .. } => false,
             Self::Anomaly(error) => {
                 if error.overload_cause().is_some() || error.is(AnomalyKind::NoWriter) { return false; }
                 if error.is_gone() || error.category == AnomalyCategory::Unsupported { return true; }

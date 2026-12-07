@@ -375,9 +375,24 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     assert_eq!(receipt.fence_head_version, fence.version.0);
     assert_eq!(receipt.fence_cut.as_ref().unwrap().position, fence.value.recorded().0);
     assert_eq!(backend.suspend(suspend.clone()).await.unwrap(), receipt);
-    assert_eq!(backend.read_suspension(read.clone()).await.unwrap(), SuspensionRead::Suspended(receipt));
+    assert_eq!(backend.read_suspension(read.clone()).await.unwrap(), SuspensionRead::Suspended(receipt.clone()));
 
-    let resumed = backend.resume(proto::ResumeRequest { scope, retry_key: retry_key(3) }).await.unwrap();
+    let stale_cut = Some(proto::Cut { database_id: created.database_id.clone(), position: 99, time_micros: Some(9_900) });
+    let moved = backend.resume(proto::ResumeRequest {
+        scope: scope.clone(), retry_key: retry_key(5), expected_head: stale_cut,
+    }).await.unwrap_err();
+    assert_eq!(moved, Reason::HeadMoved(proto::refusal::HeadMoved {
+        head: receipt.fence_cut.clone(),
+        head_version: fence.version.0,
+        held: Some(proto::SuspensionIdentity { retry_key: retry_key(2), scope: receipt.scope.clone() }),
+    }));
+    assert_eq!(head(&local.node.log, db).await, fence, "a stale resume leaves the parked head and suspension untouched");
+
+    let resume_request = proto::ResumeRequest {
+        scope, retry_key: retry_key(3), expected_head: receipt.fence_cut.clone(),
+    };
+    let resumed = backend.resume(resume_request.clone()).await.unwrap();
+    assert_eq!(backend.resume(resume_request).await.unwrap(), resumed, "an exact replay returns the original receipt");
     assert_scope(&resumed.successor, db, head(&local.node.log, db).await.version.0);
     assert!(matches!(backend.read_suspension(read).await, Err(Reason::Gone(_))));
     assert!(matches!(backend.suspend(suspend).await, Err(Reason::Gone(_))));
@@ -1676,7 +1691,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let (api, _) = api_answering(Some(wire::TerminalAnswer::HeadMoved { position: 9, time_micros: Some(900) }));
     let moved = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 9, time_micros: Some(900) };
     assert_eq!(api.bind("a").seal_terminal(order.clone()).await,
-        Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(moved) })), "a moved head carries its recorded time");
+        Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(moved), head_version: 0, held: None })), "a moved head carries its recorded time");
 
     let other_db = Db(uuid::Uuid::from_u128(3));
     let other = TerminalDecision::successor(other_db, decision.expected, decision.capture_digest);

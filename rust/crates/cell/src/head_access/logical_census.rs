@@ -1,7 +1,8 @@
 use rtdb_fold_persisted::{census::Aggregate, placed_roots::{ColdImage, ColdRoot}};
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
-use rtdb_store::directory::registers::{suspension::{ScopeRef, SuspensionRecord}, terminal::TerminalCut};
+pub use rtdb_store::directory::registers::suspension::HeldSuspension;
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 
 use super::*;
@@ -32,12 +33,6 @@ pub struct CensusHead {
     pub cut: TerminalCut,
     pub held: Option<HeldSuspension>,
     pub register: CensusRegister,
-}
-
-#[derive(Debug)]
-pub struct HeldSuspension {
-    pub scope: ScopeRef,
-    pub retry_key: Vec<u8>,
 }
 
 impl HeadAccess {
@@ -93,13 +88,8 @@ impl HeadAccess {
             if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
             let version = observed.head.version.0;
             let cut = recorded_cut(&observed);
-            let held = match suspensions.suspension(&self.cell, db).await?.map(|record| record.value) {
-                Some(SuspensionRecord::Suspended { suspension, verified_through, non_erase_at: None, .. })
-                    if suspension.scope.database_id == db && version >= suspension.fence_head_version
-                        && cut.position >= suspension.fence.position && cut.position <= verified_through =>
-                    Some(HeldSuspension { scope: suspension.scope, retry_key: suspension.retry_key }),
-                _ => None,
-            };
+            let held = suspensions.suspension(&self.cell, db).await?
+                .and_then(|record| record.value.held_identity(db, version, cut.position));
             let register = census_at(&pool.database(db.0), &observed, inventory, false).await;
             observed = head_evidence::observe(pool, db).await?;
             if observed.head.version.0 == version {

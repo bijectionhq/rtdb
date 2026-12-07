@@ -31,6 +31,13 @@ pub struct ScopeRef {
     pub writer_epoch: u64,
 }
 
+/// The identity of a held suspension, shared by logical census `HeadChanged` and CAS `HeadMoved`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldSuspension {
+    pub scope: ScopeRef,
+    pub retry_key: Vec<u8>,
+}
+
 /// A decided suspension: what every answer to it carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Suspension {
@@ -166,6 +173,8 @@ pub enum ResumeStep {
     Busy,
     /// A resume under another retry key retired the scope's epoch.
     Retired,
+    /// This retry key decided a resume for a different expected head.
+    KeyConflict,
 }
 
 impl SuspensionRecord {
@@ -203,7 +212,34 @@ impl SuspensionRecord {
         }
     }
 
-    pub fn resume_step(current: Option<&SuspensionRecord>, scope: ScopeRef, retry_key: &[u8]) -> ResumeStep {
+    /// The suspension identity covering a recorded head at `(version, cut_position)`, matching census `HeadChanged`.
+    pub fn held_identity(&self, db: Db, version: u64, cut_position: u64) -> Option<HeldSuspension> {
+        match self {
+            Self::Suspended { suspension, verified_through, non_erase_at: None, .. }
+                if suspension.scope.database_id == db
+                    && version >= suspension.fence_head_version
+                    && cut_position >= suspension.fence.position
+                    && cut_position <= *verified_through =>
+            {
+                Some(HeldSuspension { scope: suspension.scope, retry_key: suspension.retry_key.clone() })
+            }
+            _ => None,
+        }
+    }
+
+    /// The suspension identity held on an active erase-only writer running under this suspension.
+    pub fn active_suspension_identity(&self, db: Db) -> Option<HeldSuspension> {
+        match self {
+            Self::Suspended { suspension, non_erase_at: None, .. } if suspension.scope.database_id == db => {
+                Some(HeldSuspension { scope: suspension.scope, retry_key: suspension.retry_key.clone() })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn resume_step(
+        current: Option<&SuspensionRecord>, scope: ScopeRef, retry_key: &[u8], expected_head: TerminalCut,
+    ) -> ResumeStep {
         let retired_through = current.map_or(0, SuspensionRecord::retired_through);
         match current {
             Some(Self::Suspended { suspension, non_erase_at: Some(position), .. }) if suspension.scope == scope => {
@@ -216,10 +252,14 @@ impl SuspensionRecord {
             Some(Self::Suspending { scope: suspending, .. }) if *suspending == scope => ResumeStep::Busy,
             Some(Self::Suspending { scope: suspending, .. }) => ResumeStep::Suspended { scope: *suspending, fence: None },
             Some(Self::Resuming { resume, .. }) if resume.suspension.scope == scope && resume.retry_key == retry_key => {
-                ResumeStep::Install(resume.clone())
+                if resume.resumed == expected_head { ResumeStep::Install(resume.clone()) } else { ResumeStep::KeyConflict }
             }
             Some(Self::Resumed { resume, successor_epoch, .. }) if resume.suspension.scope == scope && resume.retry_key == retry_key => {
-                ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }
+                if resume.resumed == expected_head {
+                    ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }
+                } else {
+                    ResumeStep::KeyConflict
+                }
             }
             _ if scope.writer_epoch <= retired_through => ResumeStep::Retired,
             Some(Self::Resuming { .. }) => ResumeStep::Busy,
@@ -390,12 +430,13 @@ mod tests {
         let found = found.non_erase(20).unwrap();
         assert!(matches!(found, SuspensionRecord::Suspended { verified_through: 12, non_erase_at: Some(15), .. }), "the earliest stands");
         assert_eq!(found.verified(12, 30), None, "no reading moves the verified head past it");
-        assert_eq!(SuspensionRecord::resume_step(Some(&found), scope(4), &[8; 16]), ResumeStep::NonErase { position: 15 });
+        assert_eq!(SuspensionRecord::resume_step(Some(&found), scope(4), &[8; 16], TerminalCut { position: 12, time_micros: Some(12) }), ResumeStep::NonErase { position: 15 });
         assert_eq!(found.resuming(resume(suspension(4, 9, 7), 12), 6), None);
     }
 
     #[test]
     fn a_retried_suspend_or_resume_answers_its_own_decision_and_any_other_is_refused() {
+        let cut = |position| TerminalCut { position, time_micros: Some(position as i64) };
         let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
         assert_eq!(SuspensionRecord::suspend_step(None, scope(4), &[9; 16]), SuspendStep::Decide { retired_through: 0 });
         assert_eq!(SuspensionRecord::suspend_step(Some(&suspending), scope(4), &[9; 16]), SuspendStep::Carry);
@@ -404,20 +445,22 @@ mod tests {
         let suspended = suspending.suspended(suspension(4, 9, 7)).unwrap();
         assert_eq!(SuspensionRecord::suspend_step(Some(&suspended), scope(4), &[9; 16]), SuspendStep::Answer(suspension(4, 9, 7)));
         assert!(matches!(SuspensionRecord::suspend_step(Some(&suspended), scope(4), &[1; 16]), SuspendStep::Suspended { fence: Some(_), .. }));
-        assert_eq!(SuspensionRecord::resume_step(Some(&suspending), scope(4), &[8; 16]), ResumeStep::Busy);
-        assert_eq!(SuspensionRecord::resume_step(None, scope(4), &[8; 16]), ResumeStep::Nothing);
-        assert!(matches!(SuspensionRecord::resume_step(Some(&suspended), scope(4), &[8; 16]), ResumeStep::Clear { verified_through: 7, .. }));
+        assert_eq!(SuspensionRecord::resume_step(Some(&suspending), scope(4), &[8; 16], cut(7)), ResumeStep::Busy);
+        assert_eq!(SuspensionRecord::resume_step(None, scope(4), &[8; 16], cut(7)), ResumeStep::Nothing);
+        assert!(matches!(SuspensionRecord::resume_step(Some(&suspended), scope(4), &[8; 16], cut(7)), ResumeStep::Clear { verified_through: 7, .. }));
         let resuming = suspended.resuming(resume(suspension(4, 9, 7), 7), 6).unwrap();
-        assert!(matches!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[8; 16]), ResumeStep::Install(_)));
-        assert_eq!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[1; 16]), ResumeStep::Retired);
+        assert!(matches!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[8; 16], cut(7)), ResumeStep::Install(_)));
+        assert_eq!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[8; 16], cut(8)), ResumeStep::KeyConflict);
+        assert_eq!(SuspensionRecord::resume_step(Some(&resuming), scope(4), &[1; 16], cut(7)), ResumeStep::Retired);
         assert_eq!(SuspensionRecord::suspend_step(Some(&resuming), scope(7), &[1; 16]), SuspendStep::Busy);
         let resumed = resuming.resumed(7).unwrap();
-        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[8; 16]),
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[8; 16], cut(7)),
             ResumeStep::Answer { resume: resume(suspension(4, 9, 7), 7), successor_epoch: 7 });
-        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[1; 16]), ResumeStep::Retired);
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[8; 16], cut(8)), ResumeStep::KeyConflict);
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[1; 16], cut(7)), ResumeStep::Retired);
         assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(4), &[9; 16]), SuspendStep::Retired, "the old epoch is retired");
         assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(7), &[2; 16]), SuspendStep::Decide { retired_through: 6 });
-        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(7), &[2; 16]), ResumeStep::Nothing);
+        assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(7), &[2; 16], cut(7)), ResumeStep::Nothing);
     }
 
     #[test]

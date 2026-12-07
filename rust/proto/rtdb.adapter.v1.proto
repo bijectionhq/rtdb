@@ -1078,6 +1078,11 @@ message LogicalCensus {
   }
 }
 
+message SuspensionIdentity {
+  bytes retry_key = 1;
+  ServingScope scope = 2;
+}
+
 message LogicalCensusEntry {
   message HeadChanged {
     uint64 current_head_version = 1;
@@ -1085,10 +1090,6 @@ message LogicalCensusEntry {
     SuspensionIdentity held = 3;
     uint32 register_version = 4;
     bytes register_digest = 5;
-  }
-  message SuspensionIdentity {
-    bytes retry_key = 1;
-    ServingScope scope = 2;
   }
   oneof outcome {
     LogicalCensus census = 1;
@@ -2353,11 +2354,14 @@ message ReadSuspensionReply {
 // The Resuming decision retires every epoch through the head version it
 // observed after parking, including a suspended wake visible in that head.
 // A writer-scoped call naming a retired epoch is refused Gone.
-// Idempotent under the retry key: a retry answers the same receipt. A scope
-// with no suspension to resume is refused NoDecision.
+// Idempotent under the retry key: an exact retry answers the same receipt. A
+// scope with no suspension to resume is refused NoDecision. expected_head is
+// mandatory and compared under the held suspension before committing the new
+// epoch; a mismatch is refused HeadMoved.
 message ResumeRequest {
   ScopeRef scope = 1;
   bytes retry_key = 2;
+  Cut expected_head = 3;
 }
 
 message ResumptionReceipt {
@@ -2513,9 +2517,13 @@ message Refusal {
   // holds or is moving. This is not an authorization refusal: the caller may
   // choose another name. Nothing was applied.
   message NameTaken { string name = 1; }
-  // seal_terminal: the database's head is not the expected cut. Nothing was
-  // applied.
-  message HeadMoved { Cut head = 1; }
+  // seal_terminal, erase, resume: the database's head is not the expected cut.
+  // Nothing was applied.
+  message HeadMoved {
+    Cut head = 1;
+    uint64 head_version = 2;
+    SuspensionIdentity held = 3;
+  }
   // seal_terminal: the successor is not a direct fork of the database at the
   // expected cut. fork_cut is the successor's actual parent cut in this
   // database, absent when it is not a fork of this database. Nothing was

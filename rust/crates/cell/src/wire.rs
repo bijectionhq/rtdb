@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension};
+use rtdb_store::directory::registers::suspension::{HeldSuspension, Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_store::directory::{Cell, Db, Millis, Pool};
 use crate::registers::route::Tier;
@@ -152,8 +152,8 @@ pub enum Act {
     ReplayTerminal { name: String, db: Db, decision: TerminalDecision },
     /// Suspend the database under `writer_epoch` on its suspension register and park it ([`CellLifecycle::suspend`]).
     Suspend { name: String, scope: ScopeRef, retry_key: Vec<u8> },
-    /// Clear the suspension of the database under `writer_epoch` and admit a new writer epoch ([`CellLifecycle::resume`]).
-    Resume { name: String, scope: ScopeRef, retry_key: Vec<u8> },
+    /// Clear the suspension of the database under `writer_epoch` at `expected_head` and admit a new writer epoch ([`CellLifecycle::resume`]).
+    Resume { name: String, scope: ScopeRef, retry_key: Vec<u8>, expected_head: TerminalCut },
 }
 
 /// A suspend's or a resume's answer, as [`Acted::suspension`] carries it to the control process.
@@ -169,7 +169,7 @@ pub enum SuspensionAnswer {
 }
 
 /// Why a suspend or a resume decided nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "refusal", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SuspensionRefusal {
     /// Another suspension stands, or is being decided while `fence` is absent.
@@ -181,6 +181,16 @@ pub enum SuspensionRefusal {
     Retired,
     /// Nothing suspends the scope.
     Nothing,
+    /// The database's head cut does not match `expected_head`.
+    HeadMoved {
+        db: Db,
+        cut: TerminalCut,
+        head_version: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        held: Option<HeldSuspension>,
+    },
+    /// This retry key belongs to another resume request.
+    KeyConflict,
 }
 
 /// A terminal seal's answer, as [`Acted::terminal`] carries it to the control process.
@@ -525,8 +535,8 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             let (outcome, suspension) = lifecycle.suspend(&name, scope, retry_key).await?;
             Acted { suspension, ..plain(outcome) }
         }
-        Act::Resume { name, scope, retry_key } => {
-            let (outcome, suspension) = lifecycle.resume(&name, scope, retry_key).await?;
+        Act::Resume { name, scope, retry_key, expected_head } => {
+            let (outcome, suspension) = lifecycle.resume(&name, scope, retry_key, expected_head).await?;
             Acted { suspension, ..plain(outcome) }
         }
     };
@@ -606,5 +616,23 @@ mod tests {
     #[test]
     fn a_time_based_restore_act_is_refused() {
         assert!(serde_json::from_str::<Act>(r#"{"act":"restore","name":"orders","as_of_micros":10}"#).is_err());
+    }
+
+    #[test]
+    fn a_resume_act_without_expected_head_is_refused_and_head_moved_round_trips() {
+        assert!(serde_json::from_str::<Act>(
+            r#"{"act":"resume","name":"orders","scope":{"database_id":"00000000-0000-0000-0000-000000000001","writer_epoch":4},"retry_key":[]}"#
+        ).is_err());
+        let db = Db(uuid::Uuid::from_u128(1));
+        let answer = SuspensionAnswer::Refused {
+            refusal: SuspensionRefusal::HeadMoved {
+                db,
+                cut: TerminalCut { position: 7, time_micros: Some(700) },
+                head_version: 9,
+                held: Some(HeldSuspension { scope: ScopeRef { database_id: db, writer_epoch: 4 }, retry_key: vec![3; 16] }),
+            },
+        };
+        let wire = serde_json::to_value(&answer).unwrap();
+        assert_eq!(serde_json::from_value::<SuspensionAnswer>(wire).unwrap(), answer);
     }
 }

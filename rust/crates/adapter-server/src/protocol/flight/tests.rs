@@ -2481,7 +2481,7 @@ async fn logical_census_uses_the_directory_exchange_without_rows() {
     )));
     assert!(output.next().await.is_none());
 
-    use proto::logical_census_entry::{HeadChanged, Outcome, SuspensionIdentity};
+    use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
     let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: 2 };
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };

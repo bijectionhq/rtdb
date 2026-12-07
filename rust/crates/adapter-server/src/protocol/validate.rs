@@ -1471,8 +1471,12 @@ pub(super) fn read_suspension(request: &proto::ReadSuspensionRequest) -> Result<
 }
 
 pub(super) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
-    scope(request.scope.as_ref())?;
-    retry_key(&request.retry_key)
+    let scope = scope(request.scope.as_ref())?;
+    retry_key(&request.retry_key)?;
+    require(
+        request.expected_head.as_ref().is_some_and(|cut| cut.database_id == scope.database_id),
+        "adapter resume requires the expected head of the same database",
+    )
 }
 
 /// A receipt answers the scope asked, under the retry key asked when one was, and fixes its fence cut in the scope's
@@ -1502,8 +1506,9 @@ pub(super) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &pro
     let scope = scope(asked.scope.as_ref())?;
     let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let fence = suspension.fence_cut.as_ref().map_or(0, |cut| cut.position);
+    let expected = asked.expected_head.as_ref().ok_or_else(|| Status::internal("adapter resume names no expected head"))?;
     if receipt.retry_key != asked.retry_key || successor.writer_epoch <= scope.writer_epoch
-        || receipt.resumed_cut.as_ref().is_none_or(|cut| cut.position < fence)
+        || receipt.resumed_cut.as_ref().is_none_or(|cut| cut.position < fence || cut != expected)
     {
         return Err(Status::internal("adapter resume answered another scope, key or cut"));
     }
@@ -1981,17 +1986,21 @@ mod suspension_tests {
     #[test]
     fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
         let writer = Signer::generate();
-        let asked = proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![8; 16].into() };
+        let asked_at = |at: u64| proto::ResumeRequest {
+            scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(cut(at)),
+        };
+        let asked = asked_at(7);
         let resumed = |successor: u64, at: u64, sealed| proto::ResumptionReceipt {
             suspension: Some(receipt(7, Some(exact(&writer, 3, 7)))),
             successor: Some(placed(successor)), retry_key: asked.retry_key.clone(), resumed_cut: Some(cut(at)), sealed,
         };
         assert!(resumption_receipt(&resumed(6, 7, Some(exact(&writer, 3, 7))), &asked).is_ok());
-        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 7, 9))), &asked).is_ok(), "erases moved the head past the fence");
+        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 7, 9))), &asked_at(9)).is_ok(), "erases moved the head past the fence");
+        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 7, 9))), &asked).is_err(), "resumed cut must match expected_head");
         assert!(resumption_receipt(&resumed(4, 7, Some(exact(&writer, 3, 7))), &asked).is_err(), "the suspended epoch is retired");
         assert!(resumption_receipt(&resumed(6, 6, Some(exact(&writer, 3, 7))), &asked).is_err(), "a head below the fence");
-        assert!(resumption_receipt(&resumed(6, 9, None), &asked).is_err(), "the resumed head is sealed exactly");
-        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 3, 7))), &asked).is_err(), "a seal of the fence is not one of the resumed head");
+        assert!(resumption_receipt(&resumed(6, 9, None), &asked_at(9)).is_err(), "the resumed head is sealed exactly");
+        assert!(resumption_receipt(&resumed(6, 9, Some(exact(&writer, 3, 7))), &asked_at(9)).is_err(), "a seal of the fence is not one of the resumed head");
     }
 
     #[test]
@@ -2000,7 +2009,12 @@ mod suspension_tests {
         assert!(suspend(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
         assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
         assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
-        assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
+        assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(cut(7)) }).is_ok());
+        assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: None }).is_err());
+        assert!(resume(&proto::ResumeRequest {
+            scope: Some(scope(4)), retry_key: vec![9; 16].into(),
+            expected_head: Some(proto::Cut { database_id: vec![9; 16].into(), position: 7, time_micros: Some(700) }),
+        }).is_err());
     }
 
     #[test]

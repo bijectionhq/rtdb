@@ -118,7 +118,7 @@ fn command(request: &Request) -> Command<'_> {
         },
         Request::Suspend(request) => Command::Suspend { scope: scope_ref(request.scope.as_ref()) },
         Request::ReadSuspension(request) => Command::ReadSuspension { scope: scope_ref(request.scope.as_ref()) },
-        Request::Resume(request) => Command::Resume { scope: scope_ref(request.scope.as_ref()) },
+        Request::Resume(request) => Command::Resume { scope: scope_ref(request.scope.as_ref()), expected_head: resume_target(request) },
     }
 }
 
@@ -159,6 +159,13 @@ fn restore_target(request: &proto::RestoreRequest) -> Result<TerminalCut> {
     let to = request.to.as_ref().filter(|to| to.database_id == scope.database_id)
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/restore-cut", "Restore requires a cut of the scoped database"))?;
     Ok(TerminalCut { position: to.position, time_micros: to.time_micros })
+}
+
+fn resume_target(request: &proto::ResumeRequest) -> Result<TerminalCut> {
+    let scope = request.scope.as_ref().ok_or_else(missing_scope)?;
+    let expected = request.expected_head.as_ref().filter(|cut| cut.database_id == scope.database_id)
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/resume-head", "Resume requires the expected head of the scoped database"))?;
+    Ok(TerminalCut { position: expected.position, time_micros: expected.time_micros })
 }
 
 fn source_binding(request: &proto::BindSourceRequest) -> Result<SourceBinding> {
@@ -325,7 +332,9 @@ fn terminal_reply(db: Db, answer: &TerminalAnswer) -> Result<Reply<proto::Termin
             Err(Reason::Terminal(proto::refusal::Terminal { successor_database_id: wire(*successor), r#final: Some(final_cut) }))
         }
         TerminalAnswer::HeadMoved { position, time_micros } => {
-            Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(cut(*position, *time_micros)) }))
+            Err(Reason::HeadMoved(proto::refusal::HeadMoved {
+                head: Some(cut(*position, *time_micros)), head_version: 0, held: None,
+            }))
         }
         TerminalAnswer::NotForkedAt { fork_cut } => Err(Reason::NotForkedAt(proto::refusal::NotForkedAt {
             fork_cut: fork_cut.map(|at| cut(at.position, at.time_micros)),
@@ -519,6 +528,15 @@ fn suspension_refusal(refusal: &SuspensionRefusal, pool: &Pool, cell: &Cell) -> 
         SuspensionRefusal::Fenced { epoch } => Reason::Fenced(proto::refusal::Fenced { epoch: *epoch }),
         SuspensionRefusal::Retired => gone(GoneCause::Unspecified),
         SuspensionRefusal::Nothing => Reason::NoDecision(Empty {}),
+        SuspensionRefusal::HeadMoved { db, cut, head_version, held } => Reason::HeadMoved(proto::refusal::HeadMoved {
+            head: Some(suspended_cut(*db, cut)),
+            head_version: *head_version,
+            held: held.as_ref().map(|held| proto::SuspensionIdentity {
+                retry_key: Bytes::copy_from_slice(&held.retry_key),
+                scope: Some(placed_scope(held.scope, pool, cell)),
+            }),
+        }),
+        SuspensionRefusal::KeyConflict => Reason::KeyConflict(Empty {}),
     }
 }
 
@@ -585,6 +603,21 @@ mod tests {
         assert_eq!(refusal(&SuspensionRefusal::Fenced { epoch: Some(5) }), Reason::Fenced(proto::refusal::Fenced { epoch: Some(5) }));
         assert!(matches!(refusal(&SuspensionRefusal::Retired), Reason::Gone(_)));
         assert_eq!(refusal(&SuspensionRefusal::Nothing), Reason::NoDecision(Empty {}));
+        assert_eq!(refusal(&SuspensionRefusal::KeyConflict), Reason::KeyConflict(Empty {}));
+        let moved = refusal(&SuspensionRefusal::HeadMoved {
+            db: scope.database_id,
+            cut: TerminalCut { position: 9, time_micros: Some(900) },
+            head_version: 12,
+            held: Some(rtdb_store::directory::registers::suspension::HeldSuspension { scope, retry_key: vec![3; 16] }),
+        });
+        assert_eq!(moved, Reason::HeadMoved(proto::refusal::HeadMoved {
+            head: Some(suspended_cut(scope.database_id, &TerminalCut { position: 9, time_micros: Some(900) })),
+            head_version: 12,
+            held: Some(proto::SuspensionIdentity {
+                retry_key: Bytes::from_static(&[3; 16]),
+                scope: Some(placed_scope(scope, &Pool::new("p"), &Cell::new("c"))),
+            }),
+        }));
     }
 
 
