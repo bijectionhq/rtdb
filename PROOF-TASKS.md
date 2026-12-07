@@ -1695,7 +1695,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## RESTORE-CHAIN: authenticated restore chain walk to birth or RestorableFloor
 
-- status: todo
+- status: blocked: source — verify_restore_chain_page accepts entries after a None previous_marker; fix routed to RTDB owners
 - files: `rust/crates/cell/src/seal_history.rs` (`SealHistory::restore_chain`, `ChainEnd`, `RestoreChainPage`), `rust/crates/cell/src/head_access.rs` (`HeadAccess::restore_chain`), `rust/crates/adapter-server/src/heads/route/seal_history.rs` (`BoundHeads::restore_chain_page`), `rust/crates/adapter-server/src/protocol/seal_evidence.rs` (`verify_restore_chain_page`, `verify_restorable_floor`), `rust/crates/adapter-server/src/protocol/validate.rs` (`restore_chain_request`, `restore_chain_reply`) (lane moved-restore-opening, RESTORE-OPEN-v2).
 - obligation: each link's `previous_marker` equals its predecessor's `marker_position`; the walk ends either at `Birth` (oldest link has `previous_marker == None`) or at `Floor` carrying valid authenticated `RestorableFloor` evidence whose floor lies strictly above the retired predecessor marker, never silent truncation; `restore_chain` and `last_restore` enforce exactly `HeadEvidence` read authorization.
 - maps-to: `allium/rtdb-multi.allium` restore chain and restorable floor; `rust/proto/rtdb.adapter.v1.proto` `RestoreChainPage`.
@@ -1728,7 +1728,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C — control-plane models and retirement (I13-78, I13-79, I13-80, I13-91)
 
-- status: todo
+- status: blocked: spec missing (Pass P-format, RECONCILED.md, DEVIATIONS.md amendments not in repo)
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`, `suspend`, `resume`), `rust/crates/cell/src/due_runner.rs` (`DueRunner::apply_report`, `fire_purpose`, `sample_source_entry`, `record_failure`), `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`), `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - retire (Pass P / proof lanes): delete `RTDBTakeover` (and its composition into `RTDB.tla`), `RTDBTakeoverReceipts`, `ActiveLogletReadIndex`, `ForkPublication`, `HostedForkStage`, lease parts of `RTDBDeletion`, and `RTDBGatewayPaths`.
 - obligation: replace the retired TLA models with Pass P-format models proving:
@@ -1741,14 +1741,24 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - mutation-controls: allow an event after `Standing::Ended`; let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`; collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
 - question: (RT-B 2026-12-07) the target format is undefined here. "Pass P-format models" is not described anywhere in the repo (`git grep 'Pass P'` finds only this line), and the cited `passes/C-control-plane/RECONCILED.md` and `DEVIATIONS.md` Amendments 6, 7, 8, 11 are not in the repo either. Without them it is unclear whether the replacements are TLA+ (and which cfgs and invariants), Lean under `verification/rtdb`, or Verus contracts in place, and what counts as retiring `RTDB.tla`'s `RTDBTakeover` composition. The task also bundles five independent models with a retirement. Please name the format and the location of RECONCILED.md, and ideally split it into one task per numbered item.
 
-## Pass E — keeper-witnessed row write admission
+## Pass E-assign — keeper-witnessed row write admission: the assignment half
 
 - status: todo
+- split: coordinator ruling 2026-12-07; the original Pass E task is divided into E-assign and E-window.
+- files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/transact/pipeline.rs` (`assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`).
+- obligation: For ordinary row and catalog writes without a deadline, the proposed position is the next log position in the active stream, and assigned system time is at least the witnessed upper bound and strictly later than the speculative predecessor when one exists.
+- maps-to: Pass E §3.2 and §3.3, X1, X1f, `dev/doc/tx.allium`.
+- mutation-controls: Use the durable predecessor while decisions are staged.
+
+## Pass E-window — keeper-witnessed row write admission: the window half
+
+- status: blocked: source — no writer path reads window.not_before; land the lo < not_before window-pending check first
+- split: coordinator ruling 2026-12-07; the original Pass E task is divided into E-assign and E-window.
 - files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/transact/pipeline.rs` (`assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`).
 - binding update: In `verification/verus/temporal_admission/proof.rs`, extend `CORRESPONDENCE` after the `transact/state.rs` entry with `../../../rust/crates/tx/src/time.rs` and `../../../rust/crates/writer/src/multi/writer.rs` when the window law is connected to the installed writer.
-- obligation: For ordinary row and catalog writes without a deadline, the proposed position is the next log position in the active stream, and assigned system time is at least the witnessed upper bound and strictly later than the speculative predecessor when one exists. If `lo < not_before`, an unseen retry key changes neither the append position nor the durable receipt ledger. A matching durable receipt bypasses the window check and a different body conflicts only after the original is durable.
+- obligation: If `lo < not_before`, an unseen retry key changes neither the append position nor the durable receipt ledger. A matching durable receipt bypasses the window check and a different body conflicts only after the original is durable.
 - maps-to: Pass E §3.2 and §3.3, X1, X1f, `dev/doc/tx.allium`.
-- mutation-controls: Use the writer wall clock for `not_before`; use `hi` to open a lower window end; take a log position for `window-pending`; check the window before a durable receipt; use the durable predecessor while decisions are staged.
+- mutation-controls: Use the writer wall clock for `not_before`; use `hi` to open a lower window end; take a log position for `window-pending`; check the window before a durable receipt.
 - question: (RT-B 2026-12-07) the window half of this obligation has no source to bind. No writer path reads `request.window.not_before` for a deadline-free row or catalog write: `WriteView::write_witness` witnesses whenever `window.before` is `None` and ignores `not_before`, `Writes::decide_one`/`decide_group` go straight from `write_witness` to `grant_witnessed` with no `lo < not_before` test and no `window-pending` refusal, and `not_before` is read only by the funded/timed paths (`transact/funding.rs`, `funding/appointment.rs`). The binding update itself says "when the window law is connected to the installed writer". The assignment half (`tx/src/time.rs` `assign`: result `>= witnessed.upper()` and `> predecessor`; `Speculation::grant_witnessed` takes the speculative predecessor through `TransactPipeline::assign_witnessed_time`) is provable now, but proving only it would weaken the task. Either land the `not_before` window check in `write_witness`/`decide_one`/`decide_group` (position untouched, receipt ledger untouched, after `retry_receipt`), or split the task so the assignment half can be written alone.
 
 ## RTDB.Erase.ReverseBirth — two-phase leaf birth-reference release
