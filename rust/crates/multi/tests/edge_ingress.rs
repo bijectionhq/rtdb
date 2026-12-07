@@ -9,7 +9,7 @@ use rtdb_store::directory::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::{TestHostClock, memory_store::MemoryStore};
 use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
-use rtdb_cell::registers::name::NameRecord;
+use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -25,7 +25,7 @@ impl Cluster {
 
     async fn bind(&self, pool: &str) {
         let pool = Pool::new(pool);
-        self.registers.names().put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
+        self.registers.control_records().put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
         let node = NodeId::new(format!("{pool}-node"));
         let now = TestHostClock.wall_millis();
         let record = MemberRecord {
@@ -194,8 +194,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(!cell.admits_pool_node(&peer).await);
 
-    let observed = cluster.registers.names().name(&pool, "orders").await.unwrap().unwrap();
+    let observed = cluster.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
     let moved = NameRecord::Moved { db: observed.value.serving().unwrap(), pool: Pool::new("pool-b") };
-    cluster.registers.names().put_name(&pool, "orders", Some(&observed), &moved).await.unwrap();
+    cluster.registers.control_records().put_name(&pool, "orders", Some(&observed), &moved).await.unwrap();
     assert_eq!(cell.serving_database("orders").await.unwrap(), None);
 }

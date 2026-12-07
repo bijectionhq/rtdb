@@ -92,7 +92,7 @@ impl DisposalRunner {
 async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Pool, domain: &Domain, db: Db) -> Result<()> {
     let shared = registers.shared();
     shared.parked_seals().forget(cell, db).await?;
-    shared.census_fences().forget(cell, db).await?;
+    registers.control_records().forget_census_fence(cell, db).await?;
     shared.masking_marks().forget(domain.as_str(), db).await?;
     shared.suspensions().forget(cell, db).await?;
     shared.quarantines().forget(cell, db).await?;

@@ -18,7 +18,7 @@ use rtdb_cell::registers::due::{DueKind, DueMarker};
 use rtdb_cell::records::{MemberRecord, MemberRole};
 use rtdb_store::directory::registers::named::SurvivingCut;
 #[cfg(test)]
-use rtdb_cell::registers::name::NameRecord;
+use rtdb_cell::records::NameRecord;
 #[cfg(test)]
 use rtdb_cell::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::WriterAdmission;

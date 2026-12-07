@@ -184,7 +184,7 @@ impl CellLifecycle {
         };
         let name = name.or(provisioned_name.as_deref());
         if let Some(name) = name
-            && let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
+            && let Some(observed) = self.registers.control_records().name(&self.options.pool, name).await?
             && observed.value.serving() == Some(db)
         {
             return Ok(Outcome::Done);

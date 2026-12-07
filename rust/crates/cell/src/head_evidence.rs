@@ -5,7 +5,7 @@ use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloo
 use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::{named::{LossStage, NamedRecord, TenantAccess}, parked_seal::ParkedSeal};
-use crate::registers::{name::NameRecord};
+use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
     rtdb_log::{scoped_head::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
@@ -226,7 +226,7 @@ pub(crate) async fn binding_for(
         return Ok(Err(BindingRefusal::Gone(NameGone::Dropped)));
     };
     let pool = route.value.pool;
-    let state = registers.names().name(&pool, &named.name).await?.map(|observed| observed.value);
+    let state = registers.control_records().name(&pool, &named.name).await?.map(|observed| observed.value);
     if state.as_ref().and_then(NameRecord::serving) != Some(db) {
         return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
     }

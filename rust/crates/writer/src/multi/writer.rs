@@ -646,6 +646,7 @@ pub(super) struct Append {
 pub(super) struct Authority {
     db_log: SegmentLog,
     quarantine_registers: Option<Registers>,
+    census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
@@ -745,13 +746,15 @@ impl Authority {
                 Some((*at, trace_digest(&record.bytes), fields))
             }).collect::<Vec<_>>()
         });
-        if let (Some(registers), Some(seat)) = (&self.quarantine_registers, self.db_log.seat()) {
+        if let Some(seat) = self.db_log.seat() {
             let cell = Cell::new(seat.log.db.cell.as_str());
             let db = Db(self.db_log.database);
-            registers.quarantines().require_clear(&cell, db)
-                .await.map_err(AttemptError::BeforeAppend)?;
-            if let Some(fence) = registers.census_fences().read(&cell, db)
-                .await.map_err(AttemptError::BeforeAppend)?
+            if let Some(registers) = &self.quarantine_registers {
+                registers.quarantines().require_clear(&cell, db)
+                    .await.map_err(AttemptError::BeforeAppend)?;
+            }
+            if let Some(reader) = &self.census_fence_reader
+                && let Some(fence) = reader.read(&cell, db).await.map_err(AttemptError::BeforeAppend)?
             {
                 let fence = Timestamp(fence);
                 if writes.iter().any(|write| record_min_commit_ts(&write.entry.record).is_some_and(|ts| ts < fence)) {
@@ -2561,6 +2564,7 @@ impl WriteView<'_> {
             db_log: self.database.db_log.clone(),
             clock: Arc::clone(&self.database.clock),
             quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
+            census_fence_reader: self.database.options.domain_storage.census_fence_reader().cloned(),
             memory: Arc::clone(&self.database.options.memory),
             obligation_sink: self.database.options.obligation_sink.clone(),
             writer_epoch,

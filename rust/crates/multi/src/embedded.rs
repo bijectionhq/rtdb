@@ -11,7 +11,7 @@ use rtdb_cell::wire::ServingScope;
 use rtdb_value::lineage::LineageDbId;
 use rtdb_store::directory::Pool;
 use rtdb_cell::registers::Registers;
-use rtdb_cell::registers::name::NameRecord;
+use rtdb_cell::records::NameRecord;
 use rtdb_native_api::deployment::DeploymentLifecycle;
 use rtdb_native_api::admin::v1 as admin;
 use crate::ServerHandle;
@@ -87,7 +87,7 @@ async fn attach(node: &StartedNode, name: &str) -> Result<Attached> {
 
 /// The database `name` binds in `pool`.
 async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<LineageDbId>> {
-    Ok(match registers.names().name(pool, name).await?.map(|observed| observed.value) {
+    Ok(match registers.control_records().name(pool, name).await?.map(|observed| observed.value) {
         Some(NameRecord::Bound { db, .. }) => Some(LineageDbId(db.0)),
         _ => None,
     })

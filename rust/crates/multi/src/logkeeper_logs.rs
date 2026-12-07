@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs, pool_watch, registers::log::LogRegisters};
+use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs, log_registers::LogRegisters, pool_watch};
 use rtdb_fold_persisted::placed_roots::ColdRoot;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};

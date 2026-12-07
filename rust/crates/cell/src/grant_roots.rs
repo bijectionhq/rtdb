@@ -105,7 +105,7 @@ impl GrantRoots {
     pub fn new(store: Arc<dyn ObjectStore>, clock: &'static dyn HostClock) -> Self {
         Self {
             registers: Registers::new(store.clone()),
-            feed: HeadFeed::new(Arc::new(crate::registers::log::LogRegisters::new(RegisterObjects::new(store), clock))),
+            feed: HeadFeed::new(Arc::new(crate::log_registers::LogRegisters::new(RegisterObjects::new(store), clock))),
         }
     }
 

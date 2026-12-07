@@ -622,11 +622,11 @@ impl RowFeedReader for DomainRowFeedReader {
         let mut matched = Vec::new();
         let mut after: Option<String> = None;
         loop {
-            let names = self.registers.names().page(&self.pool, after.as_deref(), 1000).await?;
+            let names = self.registers.control_records().name_page(&self.pool, after.as_deref(), 1000).await?;
             let done = names.len() < 1000;
             after = names.last().cloned();
             for name in names {
-                let Some(record) = self.registers.names().name(&self.pool, &name).await? else {
+                let Some(record) = self.registers.control_records().name(&self.pool, &name).await? else {
                     continue;
                 };
                 let Some(db) = record.value.serving() else {

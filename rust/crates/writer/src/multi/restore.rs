@@ -303,8 +303,8 @@ impl Forks<'_> {
                     kept: None, scope_change: Some(record_scope.clone()),
                     previous_marker,
                 };
-                let fence = match self.database.options.domain_storage.directory_registers() {
-                    Some(registers) => registers.census_fences()
+                let fence = match self.database.options.domain_storage.census_fence_reader() {
+                    Some(reader) => reader
                         .read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?
                         .map_or(Timestamp::MIN, Timestamp),
                     None => Timestamp::MIN,

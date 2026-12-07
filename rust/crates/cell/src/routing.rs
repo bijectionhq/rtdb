@@ -21,10 +21,9 @@ use crate::membership::Membership;
 use crate::membership::pool::{MemberStatus, PoolMembership};
 use crate::name::DatabaseName;
 use crate::rank::{Candidate, K};
-use crate::records::{ControlRecords, MemberRecord};
+use crate::records::{ControlRecords, MemberRecord, NameRecord};
 use crate::registers::{
     Registers,
-    name::NameRecord,
     route::{RouteRecord as LegacyRouteRecord, Tier},
 };
 use crate::seam::Fut;
@@ -172,7 +171,7 @@ impl CellRouter {
     pub async fn resolve(&self, name: &str) -> Result<Resolved> {
         for _ in 0..2 {
             let pool = self.route(name).await?;
-            match self.registers.names().name(&pool, name).await?.map(|observed| observed.value) {
+            match self.registers.control_records().name(&pool, name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { db, .. }) => {
                     let candidates = self.ring(&pool, db);
                     return Ok(Resolved { pool, db, candidates });
@@ -350,7 +349,7 @@ impl RouteControl {
         let observed = self.registers.routes().route(&self.cell, name).await?;
         if self
             .registers
-            .names()
+            .control_records()
             .name(pool, name)
             .await?
             .and_then(|observed| observed.value.serving())
@@ -396,7 +395,7 @@ impl RouteControl {
         };
         if self
             .registers
-            .names()
+            .control_records()
             .name(to, name)
             .await?
             .and_then(|observed| observed.value.serving())
@@ -494,12 +493,12 @@ impl RouteControl {
         a: &(impl PoolSide + ?Sized),
         b: &(impl PoolSide + ?Sized),
     ) -> Result<()> {
-        let db = match self.registers.names().name(a.pool(), name).await?.map(|observed| observed.value) {
+        let db = match self.registers.control_records().name(a.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => db,
             Some(NameRecord::Moved { db: moved, pool }) if pool == *b.pool() => {
                 let Some(db) = self
                     .registers
-                    .names()
+                    .control_records()
                     .name(b.pool(), name)
                     .await?
                     .and_then(|observed| observed.value.serving())

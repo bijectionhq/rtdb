@@ -16,7 +16,8 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_store::directory::registers::{named::NamedRecord};
-use rtdb_cell::registers::{name::NameRecord, route::{RouteRecord, Tier}};
+use rtdb_cell::records::NameRecord;
+use rtdb_cell::registers::route::{RouteRecord, Tier};
 use rtdb_cell::PoolLogs;
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
@@ -268,7 +269,7 @@ impl Fixture {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
         self.registers.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         self.registers.routes().put_route(&cell, name, None, &RouteRecord::new(pool.clone(), Tier::default())).await.unwrap();
-        self.registers.names().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        self.registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         db
     }
 
@@ -1622,8 +1623,8 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
         durable: Some(checkpoint),
         successor: Some((pool_id(), address(successor).db)),
     })).await.unwrap().into_head();
-    let observed = fixture.registers.names().name(&pool, "orders").await.unwrap().unwrap();
-    fixture.registers.names().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
+    let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
+    fixture.registers.control_records().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
 
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
     assert!(matches!(answered.head, Some(Kind::Parked(_))));
@@ -2257,7 +2258,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let dest_pool = Pool::new("dest");
     fixture.registers.shared().named_records().create_named(&cell, born_in_dest, &NamedRecord::new("born-dest")).await.unwrap();
     fixture.registers.routes().put_route(&cell, "born-dest", None, &RouteRecord::new(dest_pool.clone(), Tier::default())).await.unwrap();
-    fixture.registers.names().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
+    fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
 
     for db in [moved, other] {
         let image = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
@@ -2294,7 +2295,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     // Rebind the directory to destination pool before the source reads the head.
     let prior_route = fixture.registers.routes().route(&cell, "moved").await.unwrap().unwrap();
     fixture.registers.routes().put_route(&cell, "moved", Some(&prior_route.tag), &RouteRecord::new(dest_pool.clone(), Tier::default())).await.unwrap();
-    fixture.registers.names().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
+    fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
 
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);

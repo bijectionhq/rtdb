@@ -1,7 +1,8 @@
 use rtdb_store::directory::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{Db, Registers, cas_at, component, due::{DueKind, DueMarker}, name::NameRecord};
+use super::{Db, Registers, cas_at, component, due::{DueKind, DueMarker}};
+use crate::records::NameRecord;
 
 const BINDING_FORMAT: u32 = 1;
 const PAGE_SIZE: usize = 128;
@@ -77,7 +78,7 @@ impl Registers {
     }
 
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
-        let names = self.names();
+        let names = self.control_records();
         let routes = self.routes();
         loop {
             let route = routes.entry(cell, name).await?.filter(|route| route.value.route.pool == *pool);
@@ -90,7 +91,7 @@ impl Registers {
             if observed.value.database() != db { return Ok(()); }
             if let NameRecord::Retiring { route, .. } = &observed.value {
                 if let Some(generation) = route { routes.forget(cell, name, *generation).await?; }
-                if names.forget(pool, name, &observed).await? { return Ok(()); }
+                if names.forget_name(pool, name, &observed).await? { return Ok(()); }
                 continue;
             }
             let retiring = NameRecord::Retiring { db, route: route.map(|route| route.value.generation) };
@@ -123,7 +124,7 @@ mod tests {
         let next = Db(uuid::Uuid::from_u128(2));
         let name = "orders";
         let routes = node.routes();
-        let names = node.names();
+        let names = node.control_records();
         node.index_name(&cell, db, &pool, name).await.unwrap();
         routes.claim(&cell, name, &pool, Tier::Standard, Some(db), true).await.unwrap();
         names.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();

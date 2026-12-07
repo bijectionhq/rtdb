@@ -10,7 +10,6 @@ use crate::directory::RegisterObjects;
 use crate::{Condition, PutOutcome, Tag};
 
 
-pub mod census_fence;
 pub mod masking_mark;
 pub mod placed_reclaim;
 pub mod fork_staging;
@@ -38,12 +37,7 @@ impl fmt::Display for Db {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
 }
 
-/// A register as read, with the tag a CAS over it expects.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Tagged<T> {
-    pub value: T,
-    pub tag: Tag,
-}
+pub use crate::register::Tagged;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -138,10 +132,6 @@ impl Registers {
 
     pub fn masking_marks(&self) -> masking_mark::MaskingMarkRegisters<'_> {
         masking_mark::MaskingMarkRegisters { store: &self.store }
-    }
-
-    pub fn census_fences(&self) -> census_fence::CensusFenceRegisters<'_> {
-        census_fence::CensusFenceRegisters { store: &self.store }
     }
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {

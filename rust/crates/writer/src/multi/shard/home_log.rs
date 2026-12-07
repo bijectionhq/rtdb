@@ -89,7 +89,7 @@ pub struct SegmentHomeLog {
     db_log: SegmentLog,
     epoch: WriterEpoch,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    registers: Option<rtdb_store::directory::Registers>,
+    census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     /// The log position the next append starts at: one past the acknowledged head.
     next: Mutex<Lsn>,
 }
@@ -98,12 +98,12 @@ impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`. `clock` is the
     /// recorded time a control frame's header carries.
     pub fn new(db_log: SegmentLog, epoch: WriterEpoch, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, head: Lsn) -> Result<Self> {
-        Ok(Self { db_log, epoch, clock, registers: None, next: Mutex::new(next(head)?) })
+        Ok(Self { db_log, epoch, clock, census_fence_reader: None, next: Mutex::new(next(head)?) })
     }
 
-    /// Attaches directory registers so grants and appends honor the database's durable census read fence.
-    pub fn with_registers(self, registers: Option<rtdb_store::directory::Registers>) -> Self {
-        Self { registers, ..self }
+    /// Attaches a census fence reader so grants and appends honor the database's durable census read fence.
+    pub fn with_census_fence_reader(self, census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>) -> Self {
+        Self { census_fence_reader, ..self }
     }
 
     fn set_next(&self, at: Lsn) {
@@ -129,11 +129,11 @@ impl HomeLog for SegmentHomeLog {
     }
 
     async fn census_fence(&self) -> Result<Option<Timestamp>> {
-        let Some(registers) = &self.registers else { return Ok(None); };
+        let Some(reader) = &self.census_fence_reader else { return Ok(None); };
         let Some(seat) = self.db_log.seat() else { return Ok(None); };
         let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
         let db = rtdb_store::directory::Db(self.db_log.database);
-        Ok(registers.census_fences().read(&cell, db).await?.map(Timestamp))
+        Ok(reader.read(&cell, db).await?.map(Timestamp))
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {

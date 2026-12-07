@@ -142,7 +142,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::registers::log::LogRegisters;
+    use crate::log_registers::LogRegisters;
 
     struct FireStore {
         inner: LogRegisters,
@@ -705,7 +705,8 @@ mod tests {
 
         let storage = cell.storage().clone()
             .with_obligation_sink(TimerSink::new(registers.clone(), pool.clone(), "test"))
-            .with_directory_registers(registers.shared().clone());
+            .with_directory_registers(registers.shared().clone())
+            .with_census_fence_reader(Arc::new(registers.control_records()));
         let writer_logs = cell.logs().with_storage(storage.clone());
 
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();

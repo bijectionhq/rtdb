@@ -863,7 +863,11 @@ mod writer_scope {
             NodeOptions::default(),
         ).await;
         cell.create(DATABASE).await;
-        let logs = cell.logs().with_storage(cell.storage().clone().with_directory_registers(registers.shared().clone()));
+        let logs = cell.logs().with_storage(
+            cell.storage().clone()
+                .with_directory_registers(registers.shared().clone())
+                .with_census_fence_reader(Arc::new(registers.control_records())),
+        );
         let writer = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap()), Arc::clone(&cell.memory)));
         let epoch = writer.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();

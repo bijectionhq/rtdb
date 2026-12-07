@@ -17,13 +17,9 @@ use sha2::{Digest, Sha256};
 
 mod disposal;
 pub mod due;
-pub mod log;
-pub mod name;
 pub mod retry;
 pub mod route;
 pub(crate) mod timer_notices;
-
-const NAME_FORMAT: u32 = 3;
 
 fn routing_hash(name: &str) -> u8 { Sha256::digest(name.as_bytes())[0] }
 
@@ -69,10 +65,6 @@ impl Registers {
             self.timer_notices.topology().notify_one();
         }
         Ok(())
-    }
-
-    pub fn names(&self) -> name::NameRegisters<'_> {
-        name::NameRegisters { store: self.shared.objects() }
     }
 
     pub fn routes(&self) -> route::RouteRegisters<'_> {

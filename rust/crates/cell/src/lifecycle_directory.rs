@@ -13,7 +13,7 @@ pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut,
 
 use crate::registers::Registers;
 use rtdb_store::directory::registers::dropped::DropRecord;
-use crate::registers::name::NameRecord;
+use crate::records::NameRecord;
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock, rtdb_store::directory::registers::named::TenantAccess};
 
@@ -279,7 +279,7 @@ impl CellLifecycle {
             return Ok(Err(LifecycleRefusal::Gone(NameGone::Dropped)));
         };
         if !caller.admits(&route.value.pool) { return Ok(Err(LifecycleRefusal::Forbidden)); }
-        let state = self.registers.names().name(&route.value.pool, &name).await?.map(|observed| observed.value);
+        let state = self.registers.control_records().name(&route.value.pool, &name).await?.map(|observed| observed.value);
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             return Ok(Err(LifecycleRefusal::Gone(name_gone(Some((db, &named)), state))));
         }
@@ -296,7 +296,7 @@ impl CellLifecycle {
             Outcome::Redirect { writer } => Err(LifecycleRefusal::Redirect(self.acts.writer(pool, writer).await?)),
             Outcome::Elsewhere { pool } => Err(LifecycleRefusal::Gone(NameGone::Moved(pool.to_string()))),
             Outcome::Gone => {
-                let state = self.registers.names().name(pool, name).await?.map(|observed| observed.value);
+                let state = self.registers.control_records().name(pool, name).await?.map(|observed| observed.value);
                 Err(LifecycleRefusal::Gone(name_gone(subject.map(|target| (target.db, &target.named)), state)))
             }
         })
@@ -309,7 +309,7 @@ impl CellLifecycle {
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(Err(LifecycleRefusal::Gone(NameGone::Unknown))) };
         let pool = route.value.pool;
         if !caller.admits(&pool) { return Ok(Err(LifecycleRefusal::Forbidden)) }
-        Ok(match self.registers.names().name(&pool, name).await?.map(|observed| observed.value) {
+        Ok(match self.registers.control_records().name(&pool, name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => {
                 name_database(&self.registers, &self.cell, &pool, db, name).await?;
                 Ok(db)

@@ -721,6 +721,7 @@ The register of formats:
 | 249 | Erase-job progress moves out of `erase-ledger/` into its own sealed `KeyFamily::EraseProgress` (`data/<domain>/erase-progress/<issuer>/<position:016x>/<sha256-digest>`) with closed CBOR `EraseProgress` values verified against their key digest, and `erase_ledger::unlogged_punctures` opens every base and asking-database sibling through a strict typed key codec. Readers refuse format 248 stores. |
 | 250 | Beacons encode an empty history entry and advance the version and witnessed lower bound. Readers refuse format 249 and the retired beacon body tag 36. |
 | 251 | Removes `ScalarType::Transit` (`Type::Simple(12)`) and `Value::Transit` from persisted column metadata and encodes `RetainedAnomaly` as JSON instead of Transit MessagePack. Readers refuse format 250 stores and `Type::Simple(12)`. |
+| 252 | Pool name registers (`name/<pool>/v2/*`) and cell census read fences (`census-fence/<cell>/*`) cut over to `ControlFamily::Name` and `ControlFamily::CensusFence` under `rtdb/<scope-kind>/<scope>/<class>/rtdb-cell/<family>/...`; legacy `cell::registers::{log,name}` and `store::directory::registers::census_fence` are deleted. Readers refuse format 251 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

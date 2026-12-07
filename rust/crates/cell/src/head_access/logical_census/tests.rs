@@ -402,7 +402,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use crate::{
         decide::Outcome,
         lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
-        registers::log::LogRegisters,
+        log_registers::LogRegisters,
         seam::{Fut, ParkedStorage},
     };
 
@@ -529,7 +529,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let Census::At(CensusAt { as_of: after_as_of, contents: CensusContents::Exact(ref after_aggregate), .. }) = after
         else { panic!("expected the adopted census") };
     assert!(after_as_of >= before_as_of);
-    assert_eq!(registers.shared().census_fences().read(&Cell::new("cell"), db).await.unwrap(), Some(after_as_of.0));
+    assert_eq!(registers.control_records().read_census_fence(&Cell::new("cell"), db).await.unwrap(), Some(after_as_of.0));
     assert_eq!(after_aggregate, &before_aggregate);
     assert_eq!(assert_docs(after, &adopted, 2), before_totals);
 
@@ -766,7 +766,9 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let shared_logs = fixture.cell.logs().with_storage(
-        fixture.cell.storage().clone().with_directory_registers(fixture.access.registers.shared().clone()),
+        fixture.cell.storage().clone()
+            .with_directory_registers(fixture.access.registers.shared().clone())
+            .with_census_fence_reader(Arc::new(fixture.access.registers.control_records())),
     );
 
     // 1. Initial write at keeper time 10_000 and park.

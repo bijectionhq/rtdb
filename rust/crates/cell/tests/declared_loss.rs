@@ -6,7 +6,7 @@ use rtdb_cell::PoolLogs;
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_log::PoolLog;
-use rtdb_cell::registers::name::NameRecord;
+use rtdb_cell::records::NameRecord;
 use rtdb_store::directory::{Cell, Db, NodeId, Pool};
 use rtdb_store::PutOutcome;
 use rtdb_testkit::cell::{FakeStorage, SharedLog, evidence, key, registers};
@@ -47,7 +47,7 @@ async fn lost_database(
         let db = Db(uuid::Uuid::new_v4());
         let log = writer.database(db.0);
         log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
-        let bound = lifecycle.registers().names().put_name(lifecycle.pool(), name, None, &NameRecord::bound(db)).await.unwrap();
+        let bound = lifecycle.registers().control_records().put_name(lifecycle.pool(), name, None, &NameRecord::bound(db)).await.unwrap();
         assert!(matches!(bound, PutOutcome::Applied(_)));
         db
     };

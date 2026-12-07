@@ -3,7 +3,8 @@ use std::sync::Arc;
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, PoolId, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperWitness, WitnessSource as _, head_feed::{HeadFeed, notifier::FeedListener}, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::directory::{Cell, Db, Pool};
-use crate::registers::{Registers, name::NameRecord};
+use crate::records::NameRecord;
+use crate::registers::Registers;
 use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters}, terminal::TerminalEvidence};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
@@ -272,7 +273,7 @@ impl HeadAccess {
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(None) };
-        let observed = self.registers.names().name(&route.value.pool, name).await?;
+        let observed = self.registers.control_records().name(&route.value.pool, name).await?;
         Ok(observed.and_then(|held| held.value.serving()).map(|db| db.0))
     }
 
@@ -353,7 +354,7 @@ impl HeadAccess {
         }
         let birth_key = rtdb_log::feed_key::at_birth(&named.feed_key, database);
         let source = Pool::new(source_pool);
-        if let Some(observed) = self.registers.names().name(&source, &named.name).await?
+        if let Some(observed) = self.registers.control_records().name(&source, &named.name).await?
             && let NameRecord::Moved { db: moved, pool } = observed.value
             && moved == db
         {

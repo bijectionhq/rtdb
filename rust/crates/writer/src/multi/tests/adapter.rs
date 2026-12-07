@@ -220,11 +220,31 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
 
 #[tokio::test]
 async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
-    use rtdb_store::directory::{Cell as DirectoryCell, Db, Registers};
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+    use rtdb_store::directory::{Cell as DirectoryCell, Db};
+
+    #[derive(Default)]
+    struct TestCensusFence(Mutex<BTreeMap<(DirectoryCell, Db), i64>>);
+
+    impl TestCensusFence {
+        fn advance(&self, cell: DirectoryCell, db: Db, at: i64) {
+            let mut map = self.0.lock().unwrap();
+            let entry = map.entry((cell, db)).or_insert(at);
+            *entry = (*entry).max(at);
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl crate::CensusFenceReader for TestCensusFence {
+        async fn read(&self, cell: &DirectoryCell, db: Db) -> Result<Option<i64>> {
+            Ok(self.0.lock().unwrap().get(&(cell.clone(), db)).copied())
+        }
+    }
 
     let cell = Cell::new();
-    let registers = Registers::new(Arc::new(MemoryStore::default()));
-    let shared_logs = cell.logs.with_storage(cell.storage.clone().with_directory_registers(registers.clone()));
+    let fence = Arc::new(TestCensusFence::default());
+    let shared_logs = cell.logs.with_storage(cell.storage.clone().with_census_fence_reader(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>));
     shared_logs.create(DATABASE).await.unwrap();
     shared_logs.log().lock().unwrap().set_time(10_000);
     let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
@@ -242,7 +262,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
-    registers.census_fences().advance(&DirectoryCell::new("cell"), Db(DATABASE), 75_000).await.unwrap();
+    fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
     let refused = writer.writes().commit_one(writer_epoch, write).await.unwrap_err();
     assert_eq!(refused.code, crate::multi::writer::CENSUS_FENCE_ADVANCED);
     writer.writes().recover_after_failure().await;

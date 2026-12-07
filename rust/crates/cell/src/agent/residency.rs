@@ -355,11 +355,11 @@ impl Residency {
     }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_store::directory::registers::named::TenantAccess>> {
-        use crate::registers::name::NameRecord;
+        use crate::records::NameRecord;
         use rtdb_store::directory::registers::named::TenantAccess;
         let Some(named) = self.cell.registers().shared().named_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
         let Some(provisioned) = named.provisioned else { return Ok(None); };
-        let bound = self.cell.registers().names().name(self.cell.pool(), &named.name).await?
+        let bound = self.cell.registers().control_records().name(self.cell.pool(), &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
         Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
     }

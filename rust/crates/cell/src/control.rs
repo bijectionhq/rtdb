@@ -35,7 +35,7 @@ use rtdb_store::directory::{Cell, Db, Domain, Pool};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord};
-use crate::registers::name::NameRecord;
+use crate::records::NameRecord;
 use crate::registers::route::Tier;
 use rtdb_identity::Certified;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -349,7 +349,7 @@ impl ControlPlane {
 
     /// The database `name` binds in `pool`, if any: the act is ranked for it, so it usually reaches the writer first.
     async fn bound(&self, pool: &Pool, name: &str) -> Result<Option<Db>> {
-        Ok(match self.registers().names().name(pool, name).await?.map(|observed| observed.value) {
+        Ok(match self.registers().control_records().name(pool, name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => Some(db),
             _ => None,
         })
@@ -541,7 +541,7 @@ impl Handler for ControlHandler {
 
 /// Records a birth hint once the name binds the database. A reserved fork uses its pool's attachment instead.
 pub async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
-    if registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
+    if registers.control_records().name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
         tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
         return Ok(());
     }
@@ -556,7 +556,7 @@ pub async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: 
 }
 
 pub async fn drop_named(registers: &Registers, acts: &dyn Acts, pool: &Pool, name: &str) -> Result<Outcome> {
-    let state = registers.names().name(pool, name).await?.map(|observed| observed.value);
+    let state = registers.control_records().name(pool, name).await?.map(|observed| observed.value);
     acts.act(pool, state.as_ref().and_then(NameRecord::serving), &Act::Drop { name: name.to_owned() }).await?.outcome.outcome()
 }
 
@@ -583,7 +583,7 @@ pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, p
         name: name.to_owned(), keepers: claim.keepers.clone(), terminated: claim.terminated.clone(),
         statement: claim.statement.clone(), confirmed: claim.confirmed, successor, step,
     };
-    let Some(db) = registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
+    let Some(db) = registers.control_records().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
         let acted = acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?;
         return Ok((acted.outcome.outcome()?, acted.scope));
     };

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use crate::registers::name::NameRecord;
+use crate::records::NameRecord;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Tagged};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
@@ -219,7 +219,7 @@ impl CellLifecycle {
     pub fn log(&self) -> &PoolLog { &self.own }
 
     pub async fn serving_database(&self, name: &str) -> Result<Option<LineageDbId>> {
-        let observed = self.registers.names().name(self.pool(), name).await?;
+        let observed = self.registers.control_records().name(self.pool(), name).await?;
         Ok(observed.and_then(|name| name.value.serving()).map(|db| LineageDbId(db.0)))
     }
 
@@ -371,7 +371,7 @@ impl CellLifecycle {
 
     /// What `name` binds in this pool.
     async fn bound(&self, name: &str) -> Result<std::result::Result<(Db, Tagged<NameRecord>), Outcome>> {
-        match self.registers.names().name(&self.options.pool, name).await? {
+        match self.registers.control_records().name(&self.options.pool, name).await? {
             Some(observed) => match &observed.value {
                 NameRecord::Bound { db, .. } => Ok(Ok((*db, observed.clone()))),
                 NameRecord::Moved { pool, .. } => Ok(Err(Outcome::Elsewhere { pool: pool.clone() })),
@@ -385,7 +385,7 @@ impl CellLifecycle {
     /// it, or another create won the put.
     async fn bind(&self, name: &str, db: Db, tier: Option<crate::registers::route::Tier>) -> Result<()> {
         let pool = self.pool();
-        let observed = self.registers.names().name(pool, name).await?;
+        let observed = self.registers.control_records().name(pool, name).await?;
         if observed.as_ref().is_some_and(|observed| matches!(observed.value, NameRecord::Retiring { .. })
             || observed.value.serving().is_some_and(|bound| bound != db))
         {
@@ -396,7 +396,7 @@ impl CellLifecycle {
             self.registers.routes().claim(self.cell(), name, pool, tier, Some(db), observed.is_none()).await?;
         }
         if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
-            && self.registers.names().put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == PutOutcome::Conflict
+            && self.registers.control_records().put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == PutOutcome::Conflict
         {
             return Err(name_taken(name));
         }
@@ -408,17 +408,17 @@ impl CellLifecycle {
 
     /// `Bound{db} → Dropped{db}`, if `name` still binds `db`.
     async fn unbind(&self, name: &str, db: Db) -> Result<()> {
-        if let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
+        if let Some(observed) = self.registers.control_records().name(&self.options.pool, name).await?
             && observed.value.serving() == Some(db)
         {
-            self.registers.names().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Dropped { db }).await?;
+            self.registers.control_records().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Dropped { db }).await?;
         }
         Ok(())
     }
 
     /// A planned create's or fork's earlier attempt that finished: `Created` when `name` binds `db` already.
     async fn planned_done(&self, name: &str, db: Db) -> Result<Option<Outcome>> {
-        Ok(match self.registers.names().name(&self.options.pool, name).await? {
+        Ok(match self.registers.control_records().name(&self.options.pool, name).await? {
             Some(observed) if observed.value.serving() == Some(db) => Some(Outcome::Created { db }),
             _ => None,
         })
@@ -975,7 +975,7 @@ impl CellLifecycle {
             Loss::Declared => {
                 self.keep_declared_loss(db, successor, &current.value).await?;
                 self.registers.index_name(self.cell(), successor, self.pool(), name).await?;
-                self.registers.names().put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
+                self.registers.control_records().put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
                 return Ok(Outcome::Created { db: successor });
             }
             Loss::SealedOnward => {
@@ -1014,10 +1014,10 @@ impl CellLifecycle {
         self.keep_declared_loss(db, successor, &ended.value).await?;
         self.drop_writer(db).await;
         // Step 4.
-        let observed = self.registers.names().name(&self.options.pool, name).await?;
+        let observed = self.registers.control_records().name(&self.options.pool, name).await?;
         if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(db) {
             self.registers.index_name(self.cell(), successor, self.pool(), name).await?;
-            self.registers.names().put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
+            self.registers.control_records().put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
         }
         self.clear_fork_timer(successor).await;
         Ok(Outcome::Created { db: successor })

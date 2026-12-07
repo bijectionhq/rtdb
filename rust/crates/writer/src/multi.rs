@@ -684,9 +684,9 @@ impl MultiDatabase {
         rtdb_log::signed_time::fresh(&keepers).await
     }
 
-    /// Reads this database's durable census read fence, if directory registers are attached.
+    /// Reads this database's durable census read fence, if a census fence reader is attached.
     pub(super) async fn read_census_fence(&self) -> Result<Timestamp> {
-        let Some(registers) = self.options.domain_storage.directory_registers() else {
+        let Some(reader) = self.options.domain_storage.census_fence_reader() else {
             return Ok(Timestamp::MIN);
         };
         let Some(seat) = self.db_log.seat() else {
@@ -694,7 +694,7 @@ impl MultiDatabase {
         };
         let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
         let db = rtdb_store::directory::Db(self.options.database);
-        Ok(registers.census_fences().read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
+        Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
     }
 
     /// Keeper-witnessed commit timestamp for the next batch, monotonic across census moments and the durable read fence.

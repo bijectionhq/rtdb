@@ -10,7 +10,8 @@ use rtdb_writer::{DomainStorage, MultiDatabase};
 use uuid::Uuid;
 
 use super::*;
-use crate::registers::{due::DueMarker, name::{NameRecord, NameRegisters}, retry::{RetryId, RetryRecord, RetryTimer}, route::{RouteRegisters, Tier}};
+use crate::records::NameRecord;
+use crate::registers::{due::DueMarker, retry::{RetryId, RetryRecord, RetryTimer}, route::{RouteRegisters, Tier}};
 
 struct TestDatabases(DomainStorage);
 
@@ -48,8 +49,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let operation = Uuid::from_u128(4);
     let retry = RetryTimer { pool: pool.clone(), at: 20, id: RetryId::new("user", &[1]) };
     let current_route = RouteRegisters::route_key(&cell, name).unwrap();
-    let former_name = NameRegisters::name_key(&former, name).unwrap();
-    let local_name = NameRegisters::name_key(&pool, name).unwrap();
+    let former_name = registers.control_records().name_key(&former, name).unwrap().into_string();
+    let local_name = registers.control_records().name_key(&pool, name).unwrap().into_string();
     let retry_key = retry.id.record_key(&pool).unwrap();
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
     let source = SourceBinding {
@@ -70,15 +71,15 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     }
     for location in [&former, &pool] {
         registers.index_name(&cell, db, location, name).await.unwrap();
-        registers.names().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
+        registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
         shared.named_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
             binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,
         }).await.unwrap();
         let marker = DueMarker::of_db(location.clone(), 50, DueKind::Sweep, db);
         registers.timers().arm(&marker, "node").await.unwrap();
     }
-    let old_name = registers.names().name(&former, name).await.unwrap().unwrap();
-    registers.names().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
+    let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();
+    registers.control_records().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
     registers.timers().arm(&retry.marker(), "node").await.unwrap();
     registers.retries().put_retry(&pool, &retry.id, None, &RetryRecord {
         request: "create".into(), planned: Some(db), outcome: None, expires_at: retry.at, fork: None,
@@ -110,6 +111,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let after = keys(&store).await;
     assert!(shared.quarantines().quarantine(&cell, neighbour).await.unwrap().is_some());
     assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));
+    assert!(before.contains(&former_name) && !after.contains(&former_name));
+    assert!(before.contains(&local_name) && !after.contains(&local_name));
 
     let db = db.to_string();
     let catalog = include_str!("../../registers.rs").lines()

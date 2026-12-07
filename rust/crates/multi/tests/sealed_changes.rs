@@ -26,7 +26,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{
     PoolLogs,
     head_access::{HeadAccess, SealedChangesReader},
-    registers::{Registers, name::NameRecord, route::{RouteRecord, Tier}},
+    records::NameRecord,
+    registers::{Registers, route::{RouteRecord, Tier}},
 };
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW, FoldMetaView as _}, placed_roots::ForkCut};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::VerifiedSeal};
@@ -113,7 +114,7 @@ async fn register_database(registers: &Registers, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     registers.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     registers.routes().put_route(&cell, name, None, &RouteRecord::new(pool.clone(), Tier::default())).await.unwrap();
-    registers.names().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+    registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
 }
 
 async fn seal_with_hold(

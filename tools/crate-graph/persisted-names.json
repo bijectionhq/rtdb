@@ -1,5 +1,5 @@
 {
- "format_version": 251,
+ "format_version": 252,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1373,7 +1373,6 @@
    "adapter-seals/",
    "blocks/",
    "catalog/",
-   "census-fence/",
    "collection/",
    "custody-due/",
    "data/",
@@ -1401,7 +1400,6 @@
    "memory/",
    "meta/",
    "name-bindings/",
-   "name/",
    "named/",
    "oversized/",
    "packs/",

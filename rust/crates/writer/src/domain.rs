@@ -140,6 +140,7 @@ pub struct DomainStorage {
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
     directory_registers: Option<Registers>,
+    census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     terminal_cell: Option<Cell>,
     reclaim_registers: Registers,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
@@ -161,6 +162,13 @@ pub enum DisposalStep {
     Gone,
     Deferred,
     Remaining { until: Timestamp },
+}
+
+/// Narrow port for reading a database's monotone keeper-witnessed census read fence
+/// (`ControlFamily::CensusFence`, owned by `rtdb-cell`).
+#[async_trait::async_trait]
+pub trait CensusFenceReader: Send + Sync {
+    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;
 }
 
 /// The domain's collection and erase passes, as its writers and timers ask for them.
@@ -223,7 +231,7 @@ impl DomainStorage {
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock, format_gate: None,
-            directory_registers: None, terminal_cell: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
+            directory_registers: None, census_fence_reader: None, terminal_cell: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
             reclaim_observer: None, reclaim_registers,
         })
     }
@@ -295,6 +303,15 @@ impl DomainStorage {
 
     pub(crate) fn directory_registers(&self) -> Option<&Registers> {
         self.directory_registers.as_ref()
+    }
+
+    /// The same domain, whose writers honor the census read fence served by `reader`.
+    pub fn with_census_fence_reader(self, reader: Arc<dyn CensusFenceReader>) -> Self {
+        Self { census_fence_reader: Some(reader), ..self }
+    }
+
+    pub(crate) fn census_fence_reader(&self) -> Option<&Arc<dyn CensusFenceReader>> {
+        self.census_fence_reader.as_ref()
     }
 
     pub fn with_terminal_cell(self, cell: Cell) -> Self {

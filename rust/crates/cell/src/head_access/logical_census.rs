@@ -67,7 +67,7 @@ impl HeadAccess {
         let (register, aggregate, as_of) = match (data, quarantined) {
             (Ok((register, Some((aggregate, moment_time)))), false) => {
                 let target = read_time.max(moment_time);
-                let fenced = Timestamp(self.registers.shared().census_fences().advance(&self.cell, db, target.0).await?);
+                let fenced = Timestamp(self.registers.control_records().advance_census_fence(&self.cell, db, target.0).await?);
                 (register, Some(aggregate), fenced)
             }
             (Err(_), true) => {

@@ -3,7 +3,7 @@ mod order;
 use logkeeper_contract::{EndCause, Head};
 use order::{TerminalMode, TerminalReply};
 use rtdb_store::directory::Db;
-use crate::registers::name::NameRecord;
+use crate::records::NameRecord;
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -21,7 +21,7 @@ impl CellLifecycle {
     /// Parks the parent at a confirmed cut and checks its children before ordering the end.
     pub async fn seal_terminal(&self, name: &str, decision: TerminalDecision, replay: bool) -> Result<(Outcome, Option<TerminalAnswer>)> {
         if replay {
-            let (db, dropped) = match self.registers.names().name(self.pool(), name).await?.map(|observed| observed.value) {
+            let (db, dropped) = match self.registers.control_records().name(self.pool(), name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { db, .. }) => (db, false),
                 Some(NameRecord::Dropped { db }) => (db, true),
                 Some(NameRecord::Moved { pool, .. }) => return Ok((Outcome::Elsewhere { pool }, None)),

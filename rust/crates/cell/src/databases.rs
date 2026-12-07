@@ -84,6 +84,7 @@ pub fn writer_storage(
     storage.with_obligation_sink(obligations)
         .with_masking_marks(registers.shared().clone())
         .with_directory_registers(registers.shared().clone())
+        .with_census_fence_reader(Arc::new(registers.control_records()))
         .with_terminal_cell(cell)
         .with_reclaim_registers(registers.shared().clone())
         .with_format_gate(gate)

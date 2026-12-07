@@ -8,7 +8,7 @@ mod source_ingest;
 pub use source_ingest::{IngestActivity, run_source_ingest};
 
 pub use domain::{
-    Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,
+    CensusFenceReader, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,
     WorkerDirectory,
 };
 pub use multi::{

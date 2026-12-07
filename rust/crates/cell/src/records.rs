@@ -218,6 +218,49 @@ pub struct RouteRecord {
     pub claimant: Option<Db>,
 }
 
+/// Pool-scoped name state (`ControlFamily::Name`): what a name is in that pool.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum NameRecord {
+    Bound {
+        /// The fork depth is not here: its only copy is the root encoding, which storage's `fork_cold` checks.
+        db: Db,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        share: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read_fanout: Option<u32>,
+    },
+    Dropped { db: Db },
+    /// The database moved to `pool`; the route says so too once the control plane updates it.
+    Moved { db: Db, pool: Pool },
+    Retiring { db: Db, route: Option<Uuid> },
+}
+
+impl NameRecord {
+    pub fn bound(db: Db) -> Self { Self::Bound { db, share: None, read_fanout: None } }
+
+    /// The database a bound name serves.
+    pub fn serving(&self) -> Option<Db> {
+        match self {
+            Self::Bound { db, .. } => Some(*db),
+            _ => None,
+        }
+    }
+
+    pub fn database(&self) -> Db {
+        match self {
+            Self::Bound { db, .. } | Self::Dropped { db } | Self::Moved { db, .. } | Self::Retiring { db, .. } => *db,
+        }
+    }
+}
+
+/// Monotone keeper-witnessed census read fence per database (`ControlFamily::CensusFence`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CensusFenceRecord {
+    pub as_of_micros: i64,
+}
+
 /// Create-only name/birth binding record (`ControlFamily::NameBinding`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -603,6 +646,7 @@ impl ControlRecords {
     pub fn store(&self) -> &RegisterStore { &self.store }
 
     pub fn routes(&self) -> Register<RouteRecord> { self.store.family(ControlFamily::Route.declaration()) }
+    pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
     pub fn name_bindings(&self) -> Register<NameBindingRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
     pub fn drops(&self) -> Register<DropEvidenceRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
@@ -615,10 +659,111 @@ impl ControlRecords {
     pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
     pub fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(ControlFamily::PoolDomain.declaration()) }
+    pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
         let hash = format!("{:02x}", Sha256::digest(name.as_str().as_bytes())[0]);
         ControlFamily::Route.key(cell.as_str(), &[&hash, name.as_str()])
+    }
+
+    pub fn name_key(&self, pool: &Pool, name: &str) -> Result<RegisterKey> {
+        let hash = format!("{:02x}", Sha256::digest(name.as_bytes())[0]);
+        ControlFamily::Name.key(pool.as_str(), &[&hash, name])
+    }
+
+    pub async fn name(&self, pool: &Pool, name: &str) -> Result<Option<Tagged<NameRecord>>> {
+        let key = self.name_key(pool, name)?;
+        self.names().read(&key).await
+    }
+
+    /// Names in hashed-key order, including dropped names and names that moved.
+    pub async fn name_page(&self, pool: &Pool, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+        let prefix = ControlFamily::Name.prefix(pool.as_str(), &[])?;
+        let after = after.map(|name| self.name_key(pool, name)).transpose()?;
+        let keys = self.store.list(prefix.as_str(), after.as_ref().map(RegisterKey::as_str), limit).await?;
+        Ok(keys
+            .into_iter()
+            .filter_map(|key| {
+                key.strip_prefix(prefix.as_str())
+                    .and_then(|suffix| suffix.split_once('/'))
+                    .map(|(_, name)| name.to_owned())
+            })
+            .collect())
+    }
+
+    /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only).
+    pub async fn put_name(
+        &self,
+        pool: &Pool,
+        name: &str,
+        observed: Option<&Tagged<NameRecord>>,
+        record: &NameRecord,
+    ) -> Result<PutOutcome> {
+        use NameRecord::*;
+        let legal = match (observed.map(|observed| &observed.value), record) {
+            (None, Bound { .. }) => true,
+            (Some(Dropped { db: was }), Bound { db, .. }) => was != db,
+            (Some(Moved { .. }), Bound { .. }) => true,
+            (Some(Bound { db: was, .. }), Dropped { db }) => was == db,
+            (Some(Bound { db: was, .. }), Moved { db, pool: to }) => was == db && to != pool,
+            (Some(Bound { db: was, .. }), Bound { db, .. }) => was != db,
+            (Some(prior), Retiring { db, .. }) => !matches!(prior, Retiring { .. }) && prior.database() == *db,
+            _ => false,
+        };
+        if !legal {
+            return Err(Anomaly::incorrect(
+                "rtdb.directory/name-transition",
+                format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value)),
+            ));
+        }
+        let key = self.name_key(pool, name)?;
+        self.names().cas(&key, observed.map(|observed| &observed.tag), record).await
+    }
+
+    pub async fn forget_name(&self, pool: &Pool, name: &str, observed: &Tagged<NameRecord>) -> Result<bool> {
+        let key = self.name_key(pool, name)?;
+        self.names().delete_tagged(&key, &observed.tag).await
+    }
+
+    pub fn census_fence_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
+        let id = db.to_string();
+        ControlFamily::CensusFence.key(cell.as_str(), &[&id])
+    }
+
+    pub async fn read_census_fence(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
+        let key = self.census_fence_key(cell, db)?;
+        Ok(self.census_fences().read(&key).await?.map(|tagged| tagged.value.as_of_micros))
+    }
+
+    pub async fn forget_census_fence(&self, cell: &Cell, db: Db) -> Result<()> {
+        let key = self.census_fence_key(cell, db)?;
+        self.census_fences().delete(&key).await
+    }
+
+    /// Advances `db`'s census read fence to at least `at` by bounded monotone CAS and returns the resulting fence.
+    pub async fn advance_census_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
+        let key = self.census_fence_key(cell, db)?;
+        match self
+            .census_fences()
+            .cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
+                let next = current.map_or(at, |observed| observed.as_of_micros.max(at));
+                if current.is_some_and(|observed| observed.as_of_micros >= next) {
+                    Ok(None)
+                } else {
+                    Ok(Some(CensusFenceRecord { as_of_micros: next }))
+                }
+            })
+            .await?
+        {
+            UpdateOutcome::Applied(tagged) => Ok(tagged.value.as_of_micros),
+            UpdateOutcome::Unchanged(Some(tagged)) => Ok(tagged.value.as_of_micros),
+            UpdateOutcome::Unchanged(None) => Ok(at),
+            UpdateOutcome::Contended => Err(Anomaly::new(
+                AnomalyCategory::Busy,
+                "rtdb.directory/census-fence-contended",
+                format!("{key} kept changing under its advance"),
+            )),
+        }
     }
 
     pub fn member_key(&self, pool: &Pool, node: &NodeId) -> Result<RegisterKey> {
@@ -934,6 +1079,13 @@ impl ControlRecords {
     }
 }
 
+#[async_trait::async_trait]
+impl rtdb_writer::CensusFenceReader for ControlRecords {
+    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
+        self.read_census_fence(cell, db).await
+    }
+}
+
 /// Outcome of [`ControlRecords::apply_due_report`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApplyReportOutcome {
@@ -1121,5 +1273,52 @@ mod tests {
         let finished = records.finish_receipt(&pool, &rkey, [3; 32], outcome.clone()).await.unwrap();
         assert!(matches!(finished, UpdateOutcome::Applied(Tagged { value, .. }) if value.outcome == Some(outcome)));
         assert!(matches!(records.advance_receipt_watermark(&pool, 500).await.unwrap(), UpdateOutcome::Applied(_)));
+    }
+
+    #[tokio::test]
+    async fn control_names_enforce_transitions_paging_and_envelope_format() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let db1 = Db(Uuid::from_u128(1));
+        let db2 = Db(Uuid::from_u128(2));
+        let db3 = Db(Uuid::from_u128(3));
+
+        for name in ["alpha", "beta", "gamma"] {
+            records.put_name(&pool, name, None, &NameRecord::bound(db1)).await.unwrap().applied().unwrap();
+        }
+        let mut expected = ["alpha", "beta", "gamma"];
+        expected.sort_by_key(|name| records.name_key(&pool, name).unwrap());
+        let first = records.name_page(&pool, None, 1).await.unwrap();
+        assert_eq!(first, vec![expected[0]]);
+        assert_eq!(records.name_page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
+
+        let old_key = records.name_key(&pool, "old").unwrap();
+        let bad_bytes = rtdb_store::register::encode_envelope(99, &NameRecord::bound(db2)).unwrap();
+        records.store().put_if(old_key.as_str(), bad_bytes, rtdb_store::Condition::Absent).await.unwrap();
+        assert_eq!(records.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
+
+        assert!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap().applied().is_some());
+        assert_eq!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap(), PutOutcome::Conflict);
+        let bound = records.name(&pool, "orders").await.unwrap().unwrap();
+        assert!(records.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db2 }).await.is_err());
+        records.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db1 }).await.unwrap().applied().unwrap();
+        let dropped = records.name(&pool, "orders").await.unwrap().unwrap();
+        assert!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db1)).await.is_err());
+        records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db2)).await.unwrap().applied().unwrap();
+        assert_eq!(records.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db3)).await.unwrap(), PutOutcome::Conflict);
+    }
+
+    #[tokio::test]
+    async fn control_census_fence_only_moves_forward_and_forgets() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("cell");
+        let db = Db(Uuid::from_u128(1));
+        assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
+        assert_eq!(records.advance_census_fence(&cell, db, 500).await.unwrap(), 500);
+        assert_eq!(records.advance_census_fence(&cell, db, 300).await.unwrap(), 500);
+        assert_eq!(records.advance_census_fence(&cell, db, 900).await.unwrap(), 900);
+        assert_eq!(rtdb_writer::CensusFenceReader::read(&records, &cell, db).await.unwrap(), Some(900));
+        records.forget_census_fence(&cell, db).await.unwrap();
+        assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
     }
 }
