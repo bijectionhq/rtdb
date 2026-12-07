@@ -86,11 +86,7 @@ impl TimerHost {
             self.run_head_repair(cancellation.clone(), HeadRepair::Publication),
             self.run_head_repair(cancellation.clone(), HeadRepair::Summary),
             self.run_head_merges(cancellation.clone()),
-            self.run_audit(cancellation.clone()),
-            crate::source_watch::run(
-                self.runner.registers.clone(), self.residency.cell().cell().clone(), self.runner.pool.clone(), self.runner.me.clone(),
-                self.sources.clone(), self.clock, &self.runner.log, self.presence.membership(), cancellation,
-            ),
+            self.run_audit(cancellation),
         );
     }
 

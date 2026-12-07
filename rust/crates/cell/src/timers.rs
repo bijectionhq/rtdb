@@ -192,7 +192,6 @@ pub trait Requests: Send + Sync {
     }
     /// Whether storage has tombstoned `db` (`DisposalStorage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
-    fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
     fn expire_retry<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")) })
     }
@@ -265,7 +264,6 @@ impl Requests for LocalRequests {
 
     fn disposed(&self, db: Db) -> Fut<'_, bool> { self.disposal.disposed(db) }
 
-    fn source_due(&self, db: Db, epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(self.lifecycle.source_due(db, epoch)) }
     fn expire_retry<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async move {
             let service = self.retries.as_ref().ok_or_else(|| {
@@ -463,11 +461,6 @@ impl DueTimers {
             // An expired pin is inert: collection treats it as absent once keeper-witnessed time is past its expiry.
             // The timer judges that from a fresh witness, never the node's clock, and never wakes or writes.
             DueKind::PinExpiry => self.fire_pin_expiry(marker, subject()?, now).await?,
-            DueKind::Source => {
-                let name = self.registers.timers().marker_name(marker).await?;
-                let epoch = name.as_deref().and_then(|name| name.strip_prefix(crate::source_watch::EPOCH)?.parse().ok());
-                self.requests.source_due(subject()?, epoch).await?;
-            }
             // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed. The
             // woken writer's tick advances a Store closure scan it owes.
             DueKind::Sweep => match self.head(subject()?).await? {

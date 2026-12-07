@@ -477,28 +477,6 @@ impl CellLifecycle {
         Ok(Outcome::Writing { db })
     }
 
-    pub async fn source_due(&self, db: Db, epoch: Option<u64>) -> Result<()> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        let head = self.scoped_head(db).await?;
-        if let Some(expected) = epoch {
-            if head.as_ref().is_none_or(|(_, epoch)| *epoch < expected) {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
-                    format!("{db} has not reached the subscribed park")));
-            }
-            if head.is_some_and(|(head, epoch)| epoch == expected && matches!(head.value, Head::Cold(..))) {
-                self.wake_parked_version(db, expected).await?;
-            }
-        } else {
-            let (head, epoch) = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
-                format!("{db} has not arrived in this pool")))?;
-            if matches!(head.value, Head::Cold(..)) && let Some(watch) = &self.storage.source_watch {
-                watch.restore_source_watch(db, epoch).await?;
-            }
-        }
-        Ok(())
-    }
-
     /// Park under the turn: the parked head, or an error with the writer dropped (its segment is fenced, so the head
     /// stays `Hot{me}` and the next request or the `awake` timer seals it onward). Once the `Cold` head is confirmed,
     /// the parker drops the segment the `Hot` head named ([`CellLifecycle::drop_parked_segment`]).
@@ -520,7 +498,6 @@ impl CellLifecycle {
         let log = self.db_log(db);
         let observed = log.head().await.ok();
         let segment = observed.as_ref().and_then(|read| decide::parked_segment(&read.value, self.options.me));
-        let parked_epoch = observed.as_ref().and_then(|read| read.version.0.checked_add(1));
         let suspension = writer.suspension.as_ref();
         let before = self.read_recorded(db, suspension, ReadTo::Head).await?;
         if let Some(reading) = &before && reading.from() < reading.end() {
@@ -528,12 +505,6 @@ impl CellLifecycle {
         }
         let parked: Result<_> = async {
             let PreparedPark { owed, settled_head, seal } = writer.park.prepare_park().await?;
-            if let (Some(watch), Some(source)) = (&self.storage.source_watch, &writer.parked_source)
-                && let Some((binding, cursor)) = source.parked_source().await?
-            {
-                let epoch = parked_epoch.ok_or_else(|| Anomaly::fault("rtdb/source-watch", "The park has no successor version"))?;
-                watch.watch_source(db, epoch, binding, cursor).await?;
-            }
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &owed, self.options.node.as_str()).await?;
             let after = match before {

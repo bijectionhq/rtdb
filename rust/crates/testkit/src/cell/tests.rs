@@ -27,50 +27,6 @@ fn drop_expiry_marker(pool: &Pool, db: Db, record: &rtdb_store::directory::regis
     DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db)
 }
 
-#[tokio::test]
-async fn a_cold_source_timer_reinstalls_the_watch_at_the_observed_epoch() {
-    use rtdb_cell::seam::SourceWatch;
-    use rtdb_format::source::{SourceBinding, SourceCursor};
-
-    #[derive(Default)]
-    struct Watch(Mutex<Vec<(Db, u64)>>);
-
-    impl SourceWatch for Watch {
-        fn watch_source(&self, _: Db, _: u64, _: SourceBinding, _: Option<SourceCursor>) -> Fut<'_, ()> {
-            panic!("source restoration must read the cold root through its port")
-        }
-
-        fn restore_source_watch(&self, db: Db, epoch: u64) -> Fut<'_, ()> {
-            self.0.lock().push((db, epoch));
-            ok(())
-        }
-    }
-
-    let storage = Arc::new(FakeStorage::default());
-    let pool = pool("p");
-    let me = key(1);
-    let log = SharedLog::default().as_writer(me).pool_log(&pool, &storage);
-    let logs = LifecycleLogs {
-        pools: Arc::new(Pools { logs: HashMap::from([(pool.clone(), log)]) }),
-        head_feed: None,
-        parent_roots: None,
-    };
-    let watch = Arc::new(Watch::default());
-    let mut ports = storage.lifecycle_ports();
-    ports.source_watch = Some(watch.clone());
-    let lifecycle = CellLifecycle::new(registers(), logs, ports, Options {
-        cell: Cell::new("c"), pool, node: NodeId::new("x"), me, timing: Timing::default(),
-    }, &crate::TestHostClock).unwrap();
-    let Outcome::Created { db } = lifecycle.create("source", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap()
-        else { panic!("expected birth") };
-    let (_, epoch) = lifecycle.log().database(db.0).head_with_epoch().await.unwrap();
-
-    lifecycle.source_due(db, None).await.unwrap();
-
-    assert_eq!(*watch.0.lock(), vec![(db, epoch)]);
-    assert!(lifecycle.writer(db).is_none());
-}
-
 // -------------------------------------------------------------------------------------------------
 // Gate 1: one winning seal
 
@@ -680,31 +636,6 @@ async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
     assert!(blind.lifecycle.due_timers(100).fire(&hot, expires).await.is_err(), "no witness, no judgement");
     assert_eq!(markers(&registers, &p, db, DueKind::PinExpiry).await.len(), 1, "the marker stays");
     assert_eq!(storage.collected.lock().len(), 2, "nothing more collected");
-}
-
-#[tokio::test]
-async fn a_source_timer_wakes_only_its_observed_parked_epoch() {
-    let registers = registers();
-    let storage = Arc::new(FakeStorage::default());
-    let pool = pool("p");
-    let node = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let db = created(&node, "source").await;
-    assert_eq!(node.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
-    assert_eq!(node.lifecycle.park(db).await.unwrap(), Outcome::Done);
-    let (parked, epoch) = node.db(db).head_with_epoch().await.unwrap();
-    let timers = registers.timers();
-    let runner = node.lifecycle.due_timers(100);
-
-    let stale = DueMarker::of_db(pool.clone(), epoch as i64 - 1, DueKind::Source, db);
-    timers.arm_named(&stale, "source-watch", Some(&format!("source-epoch:{}", epoch - 1))).await.unwrap();
-    runner.fire(&stale, stale.at).await.unwrap();
-    assert_eq!(head(&node.log, db).await, parked);
-
-    let ready = DueMarker::of_db(pool.clone(), epoch as i64, DueKind::Source, db);
-    timers.arm_named(&ready, "source-watch", Some(&format!("source-epoch:{epoch}"))).await.unwrap();
-    runner.fire(&ready, ready.at).await.unwrap();
-    assert!(matches!(head(&node.log, db).await.value, Head::Hot { .. }));
-    assert!(markers(&registers, &pool, db, DueKind::Source).await.is_empty());
 }
 
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
@@ -1985,7 +1916,6 @@ mod suspension {
         assert_eq!(x.lifecycle.wake(db, true).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(x.lifecycle.set_history_window("n", Duration::from_secs(60)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
-        assert_eq!(x.lifecycle.source_due(db, Some(parked.version.0)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         let sweep = DueMarker::of_db(pool("p"), SystemClock.unix_millis(), DueKind::Sweep, db);
         assert_eq!(x.lifecycle.due_timers(4).fire(&sweep, SystemClock.unix_millis()).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(head(&x.log, db).await, parked);

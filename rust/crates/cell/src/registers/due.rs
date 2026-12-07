@@ -83,17 +83,15 @@ pub enum DueKind {
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
     /// fold past the expiry drops the pin and the next root and collection let its history go.
     PinExpiry,
-    /// A durable wake request for the parked head whose upstream offset advanced, or a request to restore its watch.
-    Source,
     RetryExpiry,
     RegisterDisposal,
     RowDeadline,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 15] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RetryExpiry, Self::RegisterDisposal, Self::RowDeadline,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::RetryExpiry, Self::RegisterDisposal, Self::RowDeadline,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -110,7 +108,6 @@ impl DueKind {
             Self::Collect => "collect",
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
-            Self::Source => "source",
             Self::RetryExpiry => "retry_expiry",
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
@@ -888,7 +885,7 @@ mod tests {
     async fn disposal_removes_a_pending_invitation_even_after_its_queue_row_was_deleted() {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Source, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         let timers = registers.timers();
         timers.arm(&marker, "node").await.unwrap();
         let shard = marker.prefix();

@@ -17,9 +17,9 @@ use crate::{
     database_handle::DatabaseHandle, databases::WriterDatabases, registers::Registers,
     seam::{
         BirthStorage, ChildWindow, DisposalWriter, ForkAt, ForkPoint, ForkSelection, ForkStorage, ForkWriter, Fut,
-        LossStorage, MaintenanceWriter, Owed, ParkWriter, ParkedSource, ParkedStorage, PreparedPark, ReadableFloor,
+        LossStorage, MaintenanceWriter, Owed, ParkWriter, ParkedStorage, PreparedPark, ReadableFloor,
         RestorableRange, RestoreCheck, RestorePoints, RestoreStorage, RestoreWriter, RetainedForkSeals, SeatStorage,
-        SeatWriter, SettledHead, SourceDeclaration, SourceWatch, SourceWriter, SuspensionWriter, WriterPorts,
+        SeatWriter, SettledHead, SourceDeclaration, SourceWriter, SuspensionWriter, WriterPorts,
     },
 };
 
@@ -315,25 +315,6 @@ impl LossStorage for NodeStorage {
     }
 }
 
-impl SourceWatch for NodeStorage {
-    fn watch_source(&self, db: Db, epoch: u64, binding: SourceBinding, cursor: Option<SourceCursor>) -> Fut<'_, ()> {
-        Box::pin(async move {
-            crate::source_watch::subscribe(&self.registers, &self.pool, &self.sources, db, epoch, &binding, cursor.as_ref()).await
-        })
-    }
-
-    fn restore_source_watch(&self, db: Db, epoch: u64) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
-            let handle = crate::database_handle::DatabaseHandle::open(database);
-            if let Some((binding, cursor)) = handle.source_at_newest_root().await? {
-                self.watch_source(db, epoch, binding, cursor).await?;
-            }
-            Ok(())
-        })
-    }
-}
-
 impl RetainedForkSeals for NodeStorage {
     fn kept_fork_seal(&self, db: Db, at: logkeeper_contract::Lsn) -> Fut<'_, Option<rtdb_log::writer_seal::WriterSeal>> {
         Box::pin(async move {
@@ -405,7 +386,7 @@ impl NodeWriter {
         Arc::new(WriterPorts {
             seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
             disposal: writer.clone(), source: writer.clone(), suspension: writer.clone(),
-            maintenance: Some(writer.clone()), parked_source: Some(writer),
+            maintenance: Some(writer),
         })
     }
 
@@ -569,11 +550,5 @@ impl MaintenanceWriter for NodeWriter {
 
     fn witness_beacon(&self) -> Fut<'_, ()> {
         Box::pin(async move { self.serving.writer().witness_beacon().await })
-    }
-}
-
-impl ParkedSource for NodeWriter {
-    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>> {
-        Box::pin(async move { Ok(self.serving.source_at_head().await) })
     }
 }

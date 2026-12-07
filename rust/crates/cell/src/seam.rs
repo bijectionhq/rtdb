@@ -174,7 +174,6 @@ pub struct WriterPorts {
     pub source: Arc<dyn SourceWriter>,
     pub suspension: Arc<dyn SuspensionWriter>,
     pub maintenance: Option<Arc<dyn MaintenanceWriter>>,
-    pub parked_source: Option<Arc<dyn ParkedSource>>,
 }
 
 pub trait SeatWriter: Send + Sync {
@@ -293,10 +292,6 @@ pub trait MaintenanceWriter: Send + Sync {
     fn witness_beacon(&self) -> Fut<'_, ()>;
 }
 
-pub trait ParkedSource: Send + Sync {
-    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>>;
-}
-
 pub struct LifecycleStorage {
     pub birth: Arc<dyn BirthStorage>,
     pub seat: Arc<dyn SeatStorage>,
@@ -305,7 +300,6 @@ pub struct LifecycleStorage {
     pub restore: Arc<dyn RestoreStorage>,
     pub loss: Arc<dyn LossStorage>,
     pub disposal: Arc<dyn DisposalStorage>,
-    pub source_watch: Option<Arc<dyn SourceWatch>>,
     pub fork_seals: Option<Arc<dyn RetainedForkSeals>>,
 }
 
@@ -438,12 +432,6 @@ pub trait DisposalStorage: Send + Sync {
 
     /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
-}
-
-pub trait SourceWatch: Send + Sync {
-    fn watch_source(&self, db: Db, epoch: u64, binding: SourceBinding, cursor: Option<SourceCursor>) -> Fut<'_, ()>;
-
-    fn restore_source_watch(&self, db: Db, epoch: u64) -> Fut<'_, ()>;
 }
 
 pub trait RetainedForkSeals: Send + Sync {

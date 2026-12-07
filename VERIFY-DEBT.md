@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell,store): delete legacy source_watch, SourceWatch/ParkedSource seam traits, and DueKind::Source` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format format_235_predates_source_watch_projection_cutover`, `cargo test --locked -p rtdb-cell due_runner`, `cargo test --locked -p rtdb-cell registers::due`, and `cargo check --locked -p rtdb-store -p rtdb-cell -p rtdb-testkit --all-targets`.
+
 - `refactor(multi,cell): cut over multi control and worker membership to MembershipAgent` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell membership::agent` and `cargo check --locked -p rtdb-multi -p rtdb-multi-cli --all-targets`.
 
 - `refactor(cell,edge,multi): replace cell::edge with rtdb-cell::routing and delete edge.rs` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell routing`, `cargo check --locked -p rtdb-edge -p rtdb-multi -p rtdb-testkit -p rtdb-adapter-server --all-targets`.

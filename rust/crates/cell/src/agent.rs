@@ -145,7 +145,7 @@ impl Agent {
                 birth: storage.clone(),
                 seat: Arc::new(NodeSeat { residency: me.clone(), storage: databases.storage().clone() }),
                 parked: storage.clone(), forks: storage.clone(), restore: storage.clone(), loss: storage.clone(),
-                disposal: disposal.clone(), source_watch: Some(storage.clone()), fork_seals: Some(storage),
+                disposal: disposal.clone(), fork_seals: Some(storage),
             };
             let cell = CellLifecycle::with_pool_log(registers.clone(), logs, ports, CellOptions {
                 cell: cell_id, pool, node: presence.node().clone(), me: writer_key, timing: options.timing,

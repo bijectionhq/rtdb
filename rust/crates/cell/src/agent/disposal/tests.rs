@@ -71,11 +71,10 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     for location in [&former, &pool] {
         registers.index_name(&cell, db, location, name).await.unwrap();
         registers.names().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
-        shared.source_watches().subscribe(location, "source", &source, db, 1, 0).await.unwrap();
         shared.named_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
             binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,
         }).await.unwrap();
-        let marker = DueMarker::of_db(location.clone(), 50, DueKind::Source, db);
+        let marker = DueMarker::of_db(location.clone(), 50, DueKind::Sweep, db);
         registers.timers().arm(&marker, "node").await.unwrap();
     }
     let old_name = registers.names().name(&former, name).await.unwrap().unwrap();

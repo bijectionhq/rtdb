@@ -554,7 +554,7 @@ impl FakeStorage {
         LifecycleStorage {
             birth: self.clone(), seat: self.clone(), parked: self.clone(),
             forks: self.clone(), restore: self.clone(), loss: self.clone(), disposal: self.clone(),
-            source_watch: None, fork_seals: None,
+            fork_seals: None,
         }
     }
 
@@ -575,7 +575,7 @@ impl FakeStorage {
         Arc::new(WriterPorts {
             seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
             disposal: writer.clone(), source: writer.clone(), suspension: writer,
-            maintenance: None, parked_source: None,
+            maintenance: None,
         })
     }
 

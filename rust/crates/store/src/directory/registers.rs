@@ -16,7 +16,6 @@ pub mod masking_mark;
 pub mod placed_reclaim;
 pub mod fork_staging;
 pub mod named;
-pub mod source_watch;
 pub mod terminal;
 pub mod suspension;
 pub mod quarantine;
@@ -133,10 +132,6 @@ impl Registers {
     pub fn on(store: RegisterObjects) -> Self { Self { store } }
 
     pub fn objects(&self) -> &RegisterObjects { &self.store }
-
-    pub fn source_watches(&self) -> source_watch::SourceWatchRegisters<'_> {
-        source_watch::SourceWatchRegisters { store: &self.store }
-    }
 
     pub fn named_records(&self) -> named::NamedRegisters<'_> {
         named::NamedRegisters { store: &self.store }

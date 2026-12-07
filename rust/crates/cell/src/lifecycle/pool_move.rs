@@ -86,7 +86,6 @@ impl CellLifecycle {
             if !decide::owed_after_move(marker.kind) { continue; }
             self.registers.timers().copy_to(&marker, &self.options.pool).await?;
         }
-        self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
         if self.head(db).await?.is_none() {
             let through = moved.cut.through.0;

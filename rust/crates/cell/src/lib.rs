@@ -68,7 +68,6 @@ pub mod routing;
 pub mod membership;
 pub mod seam;
 pub(crate) mod timers;
-pub(crate) mod source_watch;
 pub mod wire;
 pub mod zone_peers;
 
