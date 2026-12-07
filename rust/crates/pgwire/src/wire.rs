@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
-use rtdb_value::{error::{Anomaly, Result}, pg::PgType};
+use rtdb_pg_codec::PgType;
+use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::error::{cancelled, network, protocol};
 

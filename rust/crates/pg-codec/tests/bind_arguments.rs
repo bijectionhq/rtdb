@@ -2,8 +2,8 @@ use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, 
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{Format, decode, decode_argument};
-use rtdb_value::{pg::PgType, value::Value};
+use rtdb_pg_codec::{CellEncoder, Format, PgType, decode, decode_argument};
+use rtdb_value::value::Value;
 
 #[test]
 fn text_float_arguments_accept_jvm_spellings_at_their_declared_width() {
@@ -148,7 +148,7 @@ fn bind_fixed_layouts_match_decoded_value_arrays_and_keep_their_charge() {
         (PgType::Time, Format::Text, b"23:59:59.999999999"),
         (PgType::Time, Format::Binary, &86_399_999_999i64.to_be_bytes()),
         (PgType::Timestamp, Format::Text, b"1969-12-31T23:59:59.999999"),
-        (PgType::Timestamp, Format::Binary, &i64::MAX.to_be_bytes()),
+        (PgType::Timestamp, Format::Binary, &(i64::MAX - 946_684_800_000_000i64).to_be_bytes()),
         (PgType::TimestampTz, Format::Text, b"1969-12-31T23:59:59.999999-04:00"),
         (PgType::TimestampTz, Format::Binary, &(-946_684_800_000_001i64).to_be_bytes()),
         (PgType::Interval, Format::Text, b"P2Y"),
@@ -189,6 +189,7 @@ fn bind_fixed_layouts_keep_parse_and_range_errors() {
         (PgType::Date, Format::Binary, &i32::MAX.to_be_bytes()),
         (PgType::Time, Format::Binary, &86_400_000_000i64.to_be_bytes()),
         (PgType::Timestamp, Format::Text, b"1970-01-01T00:00:00Z"),
+        (PgType::Timestamp, Format::Binary, &i64::MAX.to_be_bytes()),
         (PgType::TimestampTz, Format::Text, b"1970-01-01T00:00:00"),
         (PgType::TimestampTz, Format::Binary, &[0; 9]),
         (PgType::Interval, Format::Binary, &i64::MAX.to_be_bytes()),
@@ -202,7 +203,7 @@ fn bind_fixed_layouts_keep_parse_and_range_errors() {
         assert_eq!(memory.used_bytes(), 0);
     }
     let error = decode_argument("?_0", PgType::Date, Format::Text, b"+999999999-12-31", &memory).err().unwrap();
-    assert_eq!(error.code, "xtdb/date-out-of-range");
+    assert_eq!(error.code, "rtdb.pg-codec/date-out-of-range");
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -218,6 +219,10 @@ fn binary_float_arrow_output_preserves_same_width_bits() {
         let cell = rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 0 };
         let encoded = rtdb_pg_codec::encode_arrow(ty, Format::Binary, &logical, cell, &environment, &memory)
             .unwrap().unwrap();
+        let encoder = CellEncoder::new(ty, Format::Binary, &logical, &environment);
+        let mut streamed = Vec::new();
+        assert!(encoder.write_cell(cell, &memory, &mut streamed).unwrap());
+        assert_eq!(streamed.as_slice(), encoded.as_slice());
         assert_eq!(encoded.as_slice(), payload);
     }
 }

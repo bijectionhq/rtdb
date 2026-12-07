@@ -32,6 +32,7 @@ rtdb-effects.workspace = true
 rtdb-observe.workspace = true
 sha2.workspace = true
 rtdb-testkit.workspace = true
+rtdb-pg-codec.workspace = true
 rtdb-query.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tokio-util.workspace = true

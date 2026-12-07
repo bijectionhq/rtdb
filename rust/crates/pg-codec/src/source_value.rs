@@ -10,9 +10,9 @@ use rtdb_record_decode::{
     admit::{admit_decimal_str, admit_utf8, admit_uuid_str},
 };
 use rtdb_source_state::RefusalCode;
-use rtdb_value::{pg::PgType, value::Value};
+use rtdb_value::value::Value;
 
-use crate::Format;
+use crate::{Format, PgType};
 
 /// Schema-qualified PostgreSQL column type identity from the catalog or pgoutput `Type` message.
 #[derive(Clone, Debug, PartialEq, Eq)]

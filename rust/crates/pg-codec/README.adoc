@@ -1,11 +1,10 @@
 = PostgreSQL value codecs
 
 Encodes and decodes PostgreSQL values for the server and source.
-Its band is `serve`.
+Its layer is `Foundation`.
 
-`rtdb-pg-codec` supplies native PostgreSQL text and binary conversions for the `rtdb_value::pg::PgType` registry.
+`rtdb-pg-codec` owns the `PgType` catalog and OID helpers and supplies exact, checked native PostgreSQL text and binary conversions (`CellEncoder`, `decode`, `encode`, `read_text`).
 The frontend and PostgreSQL CDC source share the text decoder.
-No source or test in this crate has been compiled or executed during Phase 1.
 
 == Ownership
 
@@ -23,8 +22,8 @@ Text input follows `core/src/main/kotlin/xtdb/pgwire/PgType.kt`, `PgTypes.kt`, a
 Text Bind accepts JVM hexadecimal floating-point literals and type suffixes for `real` and `double precision` scalars and arrays.
 Binary `text[]` Bind accepts null elements with either the nullable header flag or the legacy zero flag.
 Text `integer[]` and `bigint[]` Bind preserve null elements through execution.
-Binary numerics follow `core/src/main/kotlin/xtdb/pg/codec/NumericBin.kt`, including the pinned sign bit for zero.
-The signed-short fields wrap on output, and a zero digit count returns zero before reading the remaining header.
+Binary numerics follow `NumericBin` framing, including the pinned sign bit for zero.
+All signed-short header fields and scale/weight calculations are checked and return an error on overflow rather than wrapping; a zero digit count returns zero before reading the remaining header.
 Numeric text retains the signed 32-bit scale and Java's bounded canonical scientific notation.
 Negative-scale binary output reserves its expanded base-10000 representation before encoding; the minimum signed scale fails like the pinned power conversion.
 Timestamp and date binary values use PostgreSQL's 2000 epoch.
@@ -34,7 +33,7 @@ Binary date output accepts day vectors; the pinned millisecond vector has no int
 Timestamp output, local and zoned, floors submicrosecond fractions, so binary sends the microsecond the text form shows.
 Numeric conversion preserves decimal coefficients without a floating-point intermediate.
 Interval text follows the pinned `Time.kt/asInterval` grammar, including ordered components, nine fractional digits, checked Java period/duration arithmetic and empty `P`/`PT` values.
-Duration text uses Java's separate case-insensitive grammar with optional plus signs and comma fractions, then enters the microsecond vector with the pinned wrapping conversion.
+Duration text uses Java's separate case-insensitive grammar with optional plus signs and comma fractions, then enters the microsecond vector with checked arithmetic (returning `rtdb.pg-codec/temporal-overflow` on overflow).
 The reference accepts a day component followed by bare lowercase `t`, while bare uppercase `T` fails.
 Both parsers borrow their input and use fixed-width component storage without decimal-power allocation.
 Transit period-duration values parse their two components independently, retain wrapping month/day admission, and normalize oversized durations into days after the reference vector-type selection.

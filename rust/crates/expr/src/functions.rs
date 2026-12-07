@@ -581,7 +581,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             if nullish(&args[0]) { return Ok(Value::Null); }
             let oid = match &args[0] { Value::Oid(oid) => *oid, value => i32::try_from(integer(value).ok_or_else(|| inapplicable("format_type", &[value]))?).map_err(|_| overflow())? };
             let modifier = if nullish(&args[1]) { -1 } else { i32::try_from(integer(&args[1]).ok_or_else(|| inapplicable("format_type", &[&args[1]]))?).map_err(|_| overflow())? };
-            return Ok(Value::Utf8(rtdb_value::pg::PgType::format_oid(oid, modifier)));
+            return Ok(Value::Utf8(rtdb_pg_codec::PgType::format_oid(oid, modifier)));
         }
         ScalarFunction::Patch => {
             let Value::Struct(right) = &args[1] else { return Err(inapplicable("_patch", &[&args[0], &args[1]])); };

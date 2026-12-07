@@ -49,9 +49,9 @@ pub(crate) fn relation_oid(name: &str, context: &EvalContext<'_>) -> Result<i32>
     catalog.relation_oid(schema, table, context.allocation())?.ok_or_else(|| unknown_relation(name))
 }
 fn unknown_relation(name: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression.pg/unknown-relation", format!("Relation {name} does not exist")) }
-pub(crate) fn proc_text(oid: i32) -> String { if oid == rtdb_value::pg::pg_name_oid("array_in") { "array_in".into() } else { oid.to_string() } }
+pub(crate) fn proc_text(oid: i32) -> String { if oid == rtdb_pg_codec::pg_name_oid("array_in") { "array_in".into() } else { oid.to_string() } }
 pub(crate) fn proc_oid(name: &str) -> Result<i32> {
-    if matches!(name, "array_in" | "pg_catalog.array_in") { Ok(rtdb_value::pg::pg_name_oid("array_in")) }
+    if matches!(name, "array_in" | "pg_catalog.array_in") { Ok(rtdb_pg_codec::pg_name_oid("array_in")) }
     else { Err(Anomaly::incorrect("xtdb.expression.pg/unknown-proc", format!("Procedure {name} does not exist"))) }
 }
 

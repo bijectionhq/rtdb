@@ -1,21 +1,25 @@
 mod binary;
 mod bind;
+pub mod errors;
 mod float_array;
 mod interval;
 mod numeric;
 mod output;
+pub mod pg_type;
 pub mod source_value;
 mod text;
 
 pub use binary::read_source_binary_column;
-pub use output::{ArrowWrite, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, to_transit, write_arrow_cell};
+pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, to_transit, write_arrow_cell};
+pub use pg_type::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
 pub use text::{decode_transit_msgpack, decode_transit_sequence, decode_transit_transaction, visit_transit_sequence, from_transit, read_source_text_column, read_text, read_text_column, read_vector_column};
 pub use text::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
 pub use text::{read_snapshot_transit_column, read_tstzrange, text_value_reader, tstzrange_field};
 
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, pg::PgType, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
+pub(crate) use crate::errors::{LIST_OFFSET_OVERFLOW, invalid, size_error};
 
 pub struct DecodedValue { value: Value, _reservation: Arc<MemoryReservation> }
 impl DecodedValue {
@@ -151,7 +155,7 @@ fn array_argument(child: arrow_array::ArrayRef) -> Result<arrow_array::ArrayRef>
     use arrow_schema::{DataType, Field};
 
     let len = child.len();
-    let end = i32::try_from(len).map_err(|_| rtdb_value::error::Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+    let end = i32::try_from(len).map_err(|_| Anomaly::from_code(LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?;
     let (field, child) = if child.null_count() == len {
         (Field::new("$data$", DataType::Null, len != 0), Arc::new(NullArray::new(len)) as arrow_array::ArrayRef)
     } else {
@@ -164,6 +168,3 @@ fn fixed_binary<const N: usize>(bytes: &[u8]) -> Result<[u8; N]> {
     if bytes.len() < N { return Err(invalid("Truncated PostgreSQL binary value")); }
     bytes.try_into().map_err(|_| invalid("Trailing bytes in PostgreSQL binary value"))
 }
-
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.pgwire/invalid-arg-representation", error.to_string()) }
-fn size_error() -> Anomaly { Anomaly::incorrect("xtdb.pgwire/value-size", "PostgreSQL value exceeds the supported allocation size") }

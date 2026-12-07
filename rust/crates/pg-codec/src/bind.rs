@@ -7,12 +7,13 @@ use arrow_array::{
 };
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, pg::PgType};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 use rtdb_value::calendar::CivilDate;
 
 use crate::{
-    Format,
+    Format, PgType,
     binary::{Input, read_fixed},
+    errors::DATE_OUT_OF_RANGE,
     invalid, text,
 };
 
@@ -45,8 +46,8 @@ pub(super) fn read_scalar(
                 Format::Text => {
                     let date = CivilDate::parse_iso(utf8()?)?;
                     i32::try_from(date.epoch_day()).map_err(|_| {
-                        Anomaly::incorrect(
-                            "xtdb/date-out-of-range",
+                        Anomaly::from_code(
+                            DATE_OUT_OF_RANGE,
                             format!("Date {date} is outside the range of its Arrow date type"),
                         )
                     })?

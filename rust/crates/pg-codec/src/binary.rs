@@ -3,8 +3,12 @@ use std::{io::Write, sync::Arc};
 use arrow_array::{ArrayRef, Int32Array, Int64Array, NullArray, builder::StringBuilder};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
-use rtdb_value::{error::{Anomaly, Result}, pg::PgType, logical::TimeUnit, value::Value};
-use crate::invalid;
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use crate::PgType;
+use crate::errors::{
+    UNSUPPORTED_BINARY_TYPE, UNSUPPORTED_JSONB_VERSION, invalid, numeric_overflow, size_error,
+    temporal_overflow,
+};
 use crate::numeric::Numeric;
 use crate::output::write_bytes;
 
@@ -34,9 +38,9 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
         PgType::Uuid => Value::Uuid(input.uuid()?),
         PgType::Float4s | PgType::Float8s => return crate::float_array::read_value(ty, crate::Format::Binary, bytes),
         PgType::Int4s | PgType::Int8s | PgType::Texts => array_read(ty, &mut input)?,
-        PgType::Jsonb => { if input.take(1)?[0] != 1 { return Err(Anomaly::incorrect("xtdb.pgwire/unsupported-jsonb-version", "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0).map_err(invalid)?); },
+        PgType::Jsonb => { if input.take(1)?[0] != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0).map_err(invalid)?); },
         PgType::Json | PgType::JsonLd | PgType::Transit | PgType::TsTzRange => return crate::text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
-        PgType::Duration | PgType::Oid | PgType::RegClass | PgType::RegProc => return Err(Anomaly::unsupported("xtdb.pgwire/unsupported-binary-type", "This PostgreSQL type has no binary reader")),
+        PgType::Duration | PgType::Oid | PgType::RegClass | PgType::RegProc => return Err(Anomaly::from_code(UNSUPPORTED_BINARY_TYPE, "This PostgreSQL type has no binary reader")),
     };
     if !matches!(ty, PgType::Default | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword | PgType::Bytes | PgType::Numeric) { input.end()?; }
     Ok(value)
@@ -163,7 +167,7 @@ fn numeric_read(input: &mut Input<'_>) -> Result<Numeric> {
 pub(crate) fn numeric_allocation_bound(unscaled: &[u8], scale: i32) -> Result<usize> {
     if scale == i32::MIN { return Err(invalid("PostgreSQL numeric scale magnitude exceeds signed integer range")); }
     let zero_groups = if scale < 0 && unscaled.iter().any(|byte| *byte != 0) { scale.unsigned_abs() as usize / 4 } else { 0 };
-    zero_groups.checked_add(unscaled.len()).and_then(|groups| groups.checked_mul(2)).and_then(|bytes| bytes.checked_add(8)).ok_or_else(crate::size_error)
+    zero_groups.checked_add(unscaled.len()).and_then(|groups| groups.checked_mul(2)).and_then(|bytes| bytes.checked_add(8)).ok_or_else(size_error)
 }
 
 pub(crate) fn numeric_write(unscaled: &[u8], scale: i32) -> Result<Vec<u8>> {
@@ -191,7 +195,14 @@ impl NumericPayload {
         let signed = BigInt::from_signed_bytes_be(unscaled);
         let sign = if signed <= BigInt::zero() { 0x4000 } else { 0 };
         let mut coefficient = signed.abs();
-        let fraction_groups = if scale > 0 { scale.wrapping_add(3) / 4 } else { 0 };
+        let fraction_groups = if scale > 0 {
+            scale
+                .checked_add(3)
+                .ok_or_else(|| numeric_overflow("PostgreSQL binary numeric scale overflow"))?
+                / 4
+        } else {
+            0
+        };
         let zero_groups = if scale < 0 && !coefficient.is_zero() { scale.unsigned_abs() as usize / 4 } else { 0 };
         let mut digits = Vec::<u16>::new();
         let digit_overflow = || invalid("Numeric digit overflow");
@@ -207,10 +218,18 @@ impl NumericPayload {
             digits.push((&coefficient % 10000u32).to_u16().ok_or_else(digit_overflow)?);
             coefficient /= 10000u32;
         }
-        let count = digits.len().checked_add(zero_groups).ok_or_else(crate::size_error)?;
-        let len = count.checked_mul(2).and_then(|bytes| bytes.checked_add(8)).ok_or_else(crate::size_error)?;
-        let weight = (count as i32).wrapping_sub(fraction_groups).wrapping_sub(1);
-        let header = [count as i16, weight as i16, sign, scale.max(0) as i16];
+        let count = digits.len().checked_add(zero_groups).ok_or_else(size_error)?;
+        let len = count.checked_mul(2).and_then(|bytes| bytes.checked_add(8)).ok_or_else(size_error)?;
+        let ndigits = i16::try_from(count)
+            .map_err(|_| numeric_overflow("PostgreSQL binary numeric digit count exceeds i16"))?;
+        let dscale = i16::try_from(scale.max(0))
+            .map_err(|_| numeric_overflow("PostgreSQL binary numeric scale exceeds i16"))?;
+        let weight = i32::from(ndigits)
+            .checked_sub(fraction_groups)
+            .and_then(|w| w.checked_sub(1))
+            .and_then(|w| i16::try_from(w).ok())
+            .ok_or_else(|| numeric_overflow("PostgreSQL binary numeric weight exceeds i16"))?;
+        let header = [ndigits, weight, sign, dscale];
         Ok(Self { header, digits, zero_groups, len })
     }
 
@@ -254,7 +273,9 @@ impl<'a> Input<'a> {
     }
 
     pub(super) fn timestamp_micros(&mut self) -> Result<i64> {
-        Ok(self.i64()?.wrapping_add(PG_EPOCH_MICROS))
+        self.i64()?
+            .checked_add(PG_EPOCH_MICROS)
+            .ok_or_else(|| temporal_overflow("Timestamp exceeds Arrow microsecond range"))
     }
 
     pub(super) fn date_days(&mut self) -> Result<i32> {

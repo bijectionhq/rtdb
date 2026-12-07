@@ -1,6 +1,6 @@
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{Format, decode, read_text};
-use rtdb_value::{pg::PgType, logical::TimeUnit, value::Value};
+use rtdb_pg_codec::{Format, PgType, decode, read_text};
+use rtdb_value::{logical::TimeUnit, value::Value};
 
 #[test]
 fn interval_text_preserves_java_period_and_duration_component_grammar() {
@@ -25,10 +25,10 @@ fn interval_component_overflow_is_checked_before_cancellation_between_fields() {
 
 #[test]
 fn duration_text_uses_its_own_java_grammar_and_microsecond_vector_admission() {
-    for (text, value) in [("+p1dt+2h-3m4,5s", 93_424_500_000), ("P1Dt", 86_400_000_000), ("p1dt", 86_400_000_000), ("PT-0.000000001S", -1), ("-PT-0.000000001S", 0), ("P1000000D", 86_400_000_000_000_000), ("PT9223372036854775807S", i64::MAX.wrapping_mul(1_000_000))] {
+    for (text, value) in [("+p1dt+2h-3m4,5s", 93_424_500_000), ("P1Dt", 86_400_000_000), ("p1dt", 86_400_000_000), ("PT-0.000000001S", -1), ("-PT-0.000000001S", 0), ("P1000000D", 86_400_000_000_000_000)] {
         assert_eq!(read_text(11112, text).unwrap(), Value::Duration { value, unit: TimeUnit::Microsecond }, "{text}");
     }
-    for text in ["P", "PT", "Pt", "pt", "P1DT", "p1dT", "P1Y", "P1M", "P1W", "PT1S1M", "PT1.1234567890S", "PT-9223372036854775808.1S", "-PT-9223372036854775808S"] {
+    for text in ["P", "PT", "Pt", "pt", "P1DT", "p1dT", "P1Y", "P1M", "P1W", "PT1S1M", "PT1.1234567890S", "PT-9223372036854775808.1S", "-PT-9223372036854775808S", "PT9223372036854775807S"] {
         assert!(read_text(11112, text).is_err(), "{text}");
     }
 }

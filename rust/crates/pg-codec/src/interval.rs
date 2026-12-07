@@ -1,5 +1,5 @@
 use rtdb_value::{error::Result, value::Value};
-use crate::invalid;
+use crate::errors::{invalid, temporal_overflow};
 
 pub(crate) fn parse(text: &str) -> Result<(i32, i32, i64)> {
     let (negative, text) = text.strip_prefix('-').map_or((false, text), |text| (true, text));
@@ -39,7 +39,10 @@ fn period_parts(period: &str, negative: bool, period_syntax: bool) -> Result<(i6
 
 pub(crate) fn duration_micros(text: &str) -> Result<i64> {
     let (seconds, nanos) = duration(text)?;
-    Ok(seconds.wrapping_mul(1_000_000).wrapping_add(i64::from(nanos / 1000)))
+    seconds
+        .checked_mul(1_000_000)
+        .and_then(|micros| micros.checked_add(i64::from(nanos / 1000)))
+        .ok_or_else(|| temporal_overflow("Duration microseconds overflow"))
 }
 
 pub(crate) fn period_duration(period: &str, text: &str) -> Result<Value> {

@@ -7,14 +7,14 @@ use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
 use rtdb_session::{connection::{CommitResult, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
-use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
+use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_columnar::copy_format::CopyOutFormat;
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
 use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, pg::PgType, value::Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, value::Value};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_observe::storage_trace;
 use tokio::io::AsyncWrite;
@@ -931,18 +931,17 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
                 grant.deliver(crate::wire::while_sending(token, async {
                     let result: Result<()> = async {
+                        let encoders: Vec<_> = columns.iter().enumerate()
+                            .map(|(index, column)| CellEncoder::new(column.ty, column.format, &layout.types[index], &environment))
+                            .collect();
                         for row in query.row..query.row + rows {
                             let mut body = DataRow::new(&memory)?;
                             body.reserve(2)?;
                             body.bytes.extend_from_slice(&count.to_be_bytes());
-                            for (index, column) in columns.iter().enumerate() {
+                            for (index, encoder) in encoders.iter().enumerate() {
                                 let array = batch.batch().column(index).as_ref();
                                 let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
-                                if direct_cell(column.ty, column.format, cell, &environment, &memory, &mut body)? { continue; }
-                                match rtdb_pg_codec::encode_arrow(column.ty, column.format, &layout.types[index], cell, &environment, &memory)? {
-                                    None => body.null_cell()?,
-                                    Some(encoded) => body.cell(encoded.as_slice())?,
-                                }
+                                write_cell(encoder, cell, &memory, &mut body)?;
                             }
                             writer.row_body(&body.bytes).await?;
                         }
@@ -1323,129 +1322,18 @@ fn replace_namespace_query<'source>(source: &'source str, (body, suffix): (&str,
     }
 }
 
-fn direct_cell(
-    ty: PgType,
-    format: Format,
+fn write_cell(
+    encoder: &CellEncoder<'_>,
     cell: rtdb_columnar::ArrowCell<'_>,
-    environment: &SessionEnvironment,
     memory: &Arc<MemoryBudget>,
     out: &mut DataRow,
-) -> Result<bool> {
-    let mut payload = DataRowPayload::new(out, ty != PgType::Numeric);
-    match rtdb_pg_codec::write_arrow_cell(ty, format, cell, environment, memory, &mut payload)? {
-        ArrowWrite::Written => { payload.finish()?; Ok(true) }
-        ArrowWrite::Null => { payload.row.null_cell()?; Ok(true) }
-        ArrowWrite::Unsupported => direct_primitive(ty, format, cell.field, cell.array, cell.row, payload.row),
+) -> Result<()> {
+    let mut payload = DataRowPayload::new(out, encoder.pg_type() != PgType::Numeric);
+    if encoder.write_cell(cell, memory, &mut payload)? {
+        payload.finish()
+    } else {
+        payload.row.null_cell()
     }
-}
-
-/// Unsupported layouts leave the row intact for the value codec.
-fn direct_primitive(ty: PgType, format: Format, field: &arrow_schema::Field, array: &dyn arrow_array::Array, row: usize, out: &mut DataRow) -> Result<bool> {
-    use arrow_array::cast::AsArray;
-    use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
-    use arrow_schema::{DataType, UnionMode};
-
-    let data_type = array.data_type();
-    let is_uuid = data_type == &DataType::FixedSizeBinary(16) && field.extension_type_name() == Some("uuid");
-    if !field.metadata().is_empty() && !is_uuid { return Ok(false); }
-    if let DataType::Union(fields, UnionMode::Dense) = data_type {
-        let union = array.as_any().downcast_ref::<arrow_array::UnionArray>().ok_or_else(|| protocol("Invalid result union"))?;
-        let tag = union.type_id(row);
-        let child = fields.iter().find_map(|(id, field)| (id == tag).then_some(field)).ok_or_else(|| protocol("Result union has no active field"))?;
-        return direct_primitive(ty, format, child, union.child(tag).as_ref(), union.value_offset(row), out);
-    }
-    let binary = format == Format::Binary;
-    let fits = match (data_type, ty) {
-        (DataType::Null, _) => field.is_nullable(),
-        (DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64, PgType::Int2 | PgType::Int4 | PgType::Int8) => true,
-        (DataType::Float32 | DataType::Float64, PgType::Float4 | PgType::Float8)
-        | (DataType::Boolean, PgType::Bool) | (DataType::Utf8, PgType::Text | PgType::VarChar | PgType::Keyword)
-        | (DataType::Binary, PgType::Bytes) => true,
-        (DataType::FixedSizeBinary(_), PgType::Bytes) => !is_uuid,
-        (DataType::FixedSizeBinary(16), PgType::Uuid) => is_uuid,
-        _ => false,
-    };
-    if !fits { return Ok(false); }
-    if data_type == &DataType::Null || array.is_null(row) {
-        out.null_cell()?;
-        return Ok(true);
-    }
-    match data_type {
-        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => {
-            let value = match data_type {
-                DataType::Int8 => i64::from(array.as_primitive::<Int8Type>().value(row)),
-                DataType::Int16 => i64::from(array.as_primitive::<Int16Type>().value(row)),
-                DataType::Int32 => i64::from(array.as_primitive::<Int32Type>().value(row)),
-                _ => array.as_primitive::<Int64Type>().value(row),
-            };
-            rtdb_pg_codec::integer_in_range(ty, i128::from(value))?;
-            if binary {
-                match ty {
-                    PgType::Int2 => out.cell(&(value as i16).to_be_bytes())?,
-                    PgType::Int4 => out.cell(&(value as i32).to_be_bytes())?,
-                    _ => out.cell(&value.to_be_bytes())?,
-                }
-            } else {
-                out.cell(value.to_string().as_bytes())?;
-            }
-        }
-        DataType::Float32 if ty == PgType::Float4 => {
-            let value = array.as_primitive::<Float32Type>().value(row);
-            if binary { out.cell(&value.to_be_bytes())?; }
-            else { out.cell(rtdb_value::float_text::java_f32_text(value).as_bytes())?; }
-        }
-        DataType::Float32 | DataType::Float64 => {
-            let value = if data_type == &DataType::Float32 {
-                f64::from(array.as_primitive::<Float32Type>().value(row))
-            } else {
-                array.as_primitive::<Float64Type>().value(row)
-            };
-            match (ty, binary) {
-                (PgType::Float4, true) => out.cell(&(value as f32).to_be_bytes())?,
-                (PgType::Float8, true) => out.cell(&value.to_be_bytes())?,
-                (PgType::Float4, false) => out.cell(rtdb_value::float_text::java_f32_text(value as f32).as_bytes())?,
-                _ => out.cell(rtdb_value::float_text::java_f64_text(value).as_bytes())?,
-            }
-        }
-        DataType::Boolean => {
-            let value = array.as_boolean().value(row);
-            if binary { out.cell(&[u8::from(value)])?; }
-            else { out.cell(if value { b"t" } else { b"f" })?; }
-        }
-        DataType::Utf8 => out.cell(array.as_string::<i32>().value(row).as_bytes())?,
-        DataType::Binary | DataType::FixedSizeBinary(_) if ty == PgType::Bytes => {
-            let bytes = if data_type == &DataType::Binary {
-                array.as_binary::<i32>().value(row)
-            } else {
-                array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>()
-                    .ok_or_else(|| protocol("Invalid result binary array"))?.value(row)
-            };
-            if binary {
-                out.cell(bytes)?;
-            } else {
-                let len = bytes.len().checked_mul(2).and_then(|len| len.checked_add(2)).ok_or_else(|| protocol("Value too large"))?;
-                let length = i32::try_from(len).map_err(|_| protocol("Value too large"))?;
-                out.reserve(len.checked_add(4).ok_or_else(|| protocol("Value too large"))?)?;
-                out.bytes.extend_from_slice(&length.to_be_bytes());
-                out.bytes.extend_from_slice(b"\\x");
-                for &byte in bytes {
-                    let hex = b"0123456789abcdef";
-                    out.bytes.extend_from_slice(&[hex[(byte >> 4) as usize], hex[(byte & 0xf) as usize]]);
-                }
-            }
-        }
-        DataType::FixedSizeBinary(16) => {
-            let bytes = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>()
-                .ok_or_else(|| protocol("Invalid result UUID array"))?.value(row);
-            if binary { out.cell(bytes)?; }
-            else {
-                let uuid = uuid::Uuid::from_slice(bytes).map_err(|_| protocol("Invalid result UUID"))?;
-                out.cell(uuid.hyphenated().encode_lower(&mut uuid::Uuid::encode_buffer()).as_bytes())?;
-            }
-        }
-        _ => unreachable!("The result layout was checked"),
-    }
-    Ok(true)
 }
 
 struct DataRow {
@@ -1640,14 +1528,15 @@ mod tests {
             let field = rtdb_columnar::to_field("result", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, &[Value::Null, value.clone()]).unwrap();
             for format in [Format::Text, Format::Binary] {
+                let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
-                assert!(direct_cell(ty, format, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &environment, &memory, &mut actual).unwrap());
+                write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut actual).unwrap();
                 assert_eq!(actual.bytes, (-1i32).to_be_bytes());
                 actual.bytes.clear();
-                let direct = direct_cell(ty, format, ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &environment, &memory, &mut actual);
+                let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &memory, &mut actual);
                 match rtdb_pg_codec::encode_value(ty, format, &value, &environment) {
                     Ok(payload) => {
-                        assert!(direct.unwrap());
+                        direct.unwrap();
                         assert_eq!(&actual.bytes[..4], &(payload.len() as i32).to_be_bytes());
                         assert_eq!(&actual.bytes[4..], payload.as_slice());
                     }
@@ -1662,8 +1551,9 @@ mod tests {
         let field = rtdb_columnar::to_field("result", &logical).unwrap();
         let array = rtdb_columnar::copy_array(&logical, &[Value::I64(7), Value::I32(-5)]).unwrap();
         let mut output = DataRow::new(&memory).unwrap();
+        let encoder = CellEncoder::new(PgType::Int8, Format::Text, &logical, &environment);
         for row in 0..array.len() {
-            assert!(direct_cell(PgType::Int8, Format::Text, ArrowCell { field: &field, array: array.as_ref(), row }, &environment, &memory, &mut output).unwrap());
+            write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row }, &memory, &mut output).unwrap();
         }
         assert_eq!(&output.bytes, b"\0\0\0\x017\0\0\0\x02-5");
     }
@@ -1687,12 +1577,13 @@ mod tests {
             let value = Value::I64(integer);
             let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
             for format in [Format::Text, Format::Binary] {
+                let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
-                let direct = direct_cell(ty, format, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &environment, &memory, &mut actual);
+                let direct = write_cell(&encoder, ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut actual);
                 let codec = rtdb_pg_codec::encode_value(ty, format, &value, &environment);
                 if fits {
                     let payload = codec.unwrap();
-                    assert!(direct.unwrap());
+                    direct.unwrap();
                     assert_eq!(&actual.bytes[4..], payload.as_slice());
                     let decoded = match format {
                         Format::Text => std::str::from_utf8(&payload).unwrap().parse::<i64>().unwrap(),
@@ -1705,7 +1596,7 @@ mod tests {
                     assert_eq!(decoded, integer, "{ty:?} {format:?}");
                 } else {
                     let error = direct.unwrap_err();
-                    assert_eq!(error.code, "rtdb.pgwire/integer-out-of-range");
+                    assert_eq!(error.code, "rtdb.pg-codec/integer-out-of-range");
                     assert_eq!(crate::error::state(&error), "22003");
                     assert_eq!(codec.unwrap_err(), error);
                 }
@@ -1722,7 +1613,7 @@ mod tests {
             (128, 12345, 4, "1.2345", &[2, 0, 0, 4, 1, 2345], 0),
             (128, 0, 3, "0.000", &[1, -1, 0x4000, 3, 0], 0),
             (256, 3, -4101, "3E+4101", &[1026, 1025, 0, 0, 30], 1025),
-            (256, -123, i32::MAX, "-1.23E-2147483645", &[1, -1, 0x4000, -1, 1230], 0),
+            (256, -123, 129, "-1.23E-127", &[1, -33, 0x4000, 129, 1230], 0),
         ];
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1742,12 +1633,13 @@ mod tests {
             let mut binary = header_and_digits.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<_>>();
             binary.resize(binary.len() + zero_groups * 2, 0);
             for (format, payload) in [(Format::Binary, binary.as_slice()), (Format::Text, text.as_bytes())] {
+                let encoder = CellEncoder::new(PgType::Numeric, format, &logical, &environment);
                 let mut output = DataRow::new(&memory).unwrap();
                 output.cell(b"previous").unwrap();
                 let start = output.bytes.len();
                 for row in 0..2 {
                     let cell = ArrowCell { field: &field, array: array.as_ref(), row };
-                    assert!(direct_cell(PgType::Numeric, format, cell, &environment, &memory, &mut output).unwrap());
+                    write_cell(&encoder, cell, &memory, &mut output).unwrap();
                 }
                 let end = start + 4 + payload.len();
                 assert_eq!(&output.bytes[start..start + 4], &(payload.len() as i32).to_be_bytes());
@@ -1765,7 +1657,8 @@ mod tests {
     fn postgres_numeric_arrow_cells_preserve_scale_and_admission_errors() {
         let environment = SessionEnvironment::default();
         for (scale, limit, code) in [
-            (i32::MIN, 256, "xtdb.pgwire/invalid-arg-representation"),
+            (i32::MIN, 256, "rtdb.pg-codec/invalid-value"),
+            (i32::MAX, 16_384, "rtdb.pg-codec/numeric-overflow"),
             (-4101, 256, "rtdb/memory-budget-exceeded"),
             (-4101, 8192 + 256, "rtdb/memory-budget-exceeded"),
         ] {
@@ -1776,9 +1669,10 @@ mod tests {
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
             let memory = MemoryBudget::new(limit);
             let mut output = DataRow::new(&memory).unwrap();
-            let error = direct_cell(PgType::Numeric, Format::Binary, cell, &environment, &memory, &mut output).unwrap_err();
+            let encoder = CellEncoder::new(PgType::Numeric, Format::Binary, &logical, &environment);
+            let error = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
             assert_eq!(error.code, code);
-            if scale == i32::MIN {
+            if matches!(scale, i32::MIN | i32::MAX) {
                 assert_eq!(error, rtdb_pg_codec::encode_value(PgType::Numeric, Format::Binary, &value, &environment).unwrap_err());
             }
             assert!(output.bytes.is_empty());
@@ -1818,10 +1712,11 @@ mod tests {
         for ty in [PgType::Json, PgType::JsonLd, PgType::Default] {
             for format in [Format::Text, Format::Binary] {
                 let expected = rtdb_pg_codec::encode_value(ty, format, &value, &environment).unwrap();
+                let encoder = CellEncoder::new(ty, format, &logical, &environment);
                 let mut actual = DataRow::new(&memory).unwrap();
                 actual.cell(b"previous").unwrap();
                 let start = actual.bytes.len();
-                assert!(direct_cell(ty, format, cell, &environment, &memory, &mut actual).unwrap());
+                write_cell(&encoder, cell, &memory, &mut actual).unwrap();
                 assert_eq!(&actual.bytes[start..start + 4], &(expected.len() as i32).to_be_bytes());
                 assert_eq!(&actual.bytes[start + 4..], &expected);
                 assert_eq!(memory.used_bytes(), actual.bytes.capacity() + 256);
@@ -1841,7 +1736,8 @@ mod tests {
             let array = rtdb_columnar::copy_array(&logical, &[value.clone()]).unwrap();
             let mut output = DataRow::new(&memory).unwrap();
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
-            let actual = direct_cell(PgType::Json, Format::Text, cell, &environment, &memory, &mut output).unwrap_err();
+            let encoder = CellEncoder::new(PgType::Json, Format::Text, &logical, &environment);
+            let actual = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
             if let Err(expected) = rtdb_pg_codec::encode_value(PgType::Json, Format::Text, &value, &environment) {
                 assert_eq!(actual, expected);
             } else {
@@ -1857,7 +1753,9 @@ mod tests {
         let values = arrow_array::BinaryArray::from(vec![input.as_slice()]);
         let field = arrow_schema::Field::new("b", arrow_schema::DataType::Binary, false);
         let mut output = DataRow::new(&memory).unwrap();
-        assert!(direct_cell(PgType::Bytes, Format::Text, ArrowCell { field: &field, array: &values, row: 0 }, &SessionEnvironment::default(), &memory, &mut output).unwrap());
+        let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary);
+        let encoder = CellEncoder::new(PgType::Bytes, Format::Text, &logical, &SessionEnvironment::default());
+        write_cell(&encoder, ArrowCell { field: &field, array: &values, row: 0 }, &memory, &mut output).unwrap();
         assert_eq!(output.bytes.len(), 6 + input.len() * 2);
         assert!(memory.used_bytes() >= output.bytes.capacity());
         drop(output);
@@ -2623,7 +2521,7 @@ mod argument_tests {
     use rtdb_pg_codec::Format;
     use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};
     use rtdb_tx::transaction_api::submission::SubmitOptions;
-    use rtdb_value::pg::PgType;
+    use rtdb_pg_codec::PgType;
 
     #[test]
     fn canonical_pgwire_arguments_keep_legacy_sql_log_bytes() {

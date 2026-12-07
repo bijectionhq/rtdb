@@ -7,11 +7,18 @@ use rtdb_value::temporal_text::{
     nanos,
 };
 use rtdb_value::transit_value::TransitValue;
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, pg::PgType, logical::TimeUnit, value::Value};
-use crate::{EncodedValue, binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS}, invalid, size_error};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use crate::{
+    EncodedValue, PgType,
+    binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS},
+    errors::{
+        DATE_OUT_OF_RANGE, INCOMPATIBLE_VALUE, INTEGER_OUT_OF_RANGE, JSON_ENCODE,
+        UNSUPPORTED_VALUE_OPERATION, invalid, size_error, temporal_overflow,
+    },
+};
 
 mod arrow;
-pub use arrow::{ArrowWrite, encode_arrow, write_arrow_cell};
+pub use arrow::{ArrowWrite, CellEncoder, encode_arrow, write_arrow_cell};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Text, Binary }
@@ -111,7 +118,10 @@ pub fn encode_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Op
 fn write_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<&str>, zoned: bool, environment: &SessionEnvironment, output: &mut impl Write) -> Result<()> {
     if format == Format::Binary {
         let micros = nanos(value, unit).div_euclid(1000);
-        let value = i64::try_from(micros).map_err(invalid)?.wrapping_sub(PG_EPOCH_MICROS);
+        let value = i64::try_from(micros)
+            .map_err(invalid)?
+            .checked_sub(PG_EPOCH_MICROS)
+            .ok_or_else(|| temporal_overflow("Timestamp is outside the PostgreSQL binary range"))?;
         write_bytes(output, &value.to_be_bytes())
     } else {
         let format = if environment.parameter("datestyle") == Some("iso8601") { TextDialect::Iso8601 } else { TextDialect::Postgres };
@@ -127,8 +137,10 @@ pub fn integer_in_range(ty: PgType, integer: i128) -> Result<()> {
         _ => i64::try_from(integer).is_ok(),
     };
     if fits { return Ok(()); }
-    Err(Anomaly::incorrect("rtdb.pgwire/integer-out-of-range", format!("{} out of range: {integer}", ty.format_name()))
-        .with_kind(AnomalyKind::NumericValueOutOfRange))
+    Err(Anomaly::from_code(
+        INTEGER_OUT_OF_RANGE,
+        format!("{} out of range: {integer}", ty.format_name()),
+    ))
 }
 
 fn integer_bytes(ty: PgType, format: Format, integer: i128) -> Result<Vec<u8>> {
@@ -148,8 +160,10 @@ fn write_integer(ty: PgType, format: Format, integer: i128, output: &mut impl Wr
 }
 
 fn date_binary(days: i64) -> Result<[u8; 4]> {
-    let pg_days = i32::try_from(days - i64::from(PG_EPOCH_DAYS))
-        .map_err(|_| Anomaly::incorrect("xtdb/date-out-of-range", "Date is outside the PostgreSQL binary date range"))?;
+    let pg_days = days
+        .checked_sub(i64::from(PG_EPOCH_DAYS))
+        .and_then(|d| i32::try_from(d).ok())
+        .ok_or_else(|| Anomaly::from_code(DATE_OUT_OF_RANGE, "Date is outside the PostgreSQL binary date range"))?;
     Ok(pg_days.to_be_bytes())
 }
 
@@ -338,8 +352,8 @@ fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String { rtdb
 fn float_text(value: f64, single: Option<f32>) -> String {
     single.map_or_else(|| rtdb_value::float_text::java_f64_text(value), rtdb_value::float_text::java_f32_text)
 }
-fn unsupported(ty: PgType, operation: &str) -> Anomaly { Anomaly::unsupported("xtdb.pgwire/unsupported-value-operation", format!("{} has no {operation}", ty.descriptor().name)) }
-fn incompatible(ty: PgType, value: &Value) -> Anomaly { Anomaly::incorrect("xtdb.pgwire/incompatible-value", format!("Cannot serialize {:?} as {}", value.logical_type(), ty.descriptor().name)) }
+fn unsupported(ty: PgType, operation: &str) -> Anomaly { Anomaly::from_code(UNSUPPORTED_VALUE_OPERATION, format!("{} has no {operation}", ty.descriptor().name)) }
+fn incompatible(ty: PgType, value: &Value) -> Anomaly { Anomaly::from_code(INCOMPATIBLE_VALUE, format!("Cannot serialize {:?} as {}", value.logical_type(), ty.descriptor().name)) }
 
 fn json(value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()> {
     if depth > 128 { return Err(size_error()); }
@@ -373,7 +387,7 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
         Value::Timestamp { value, unit, timezone } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),
         value @ (Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. }) => { let (months, days, nanos) = interval_parts(value)?; ("xt:interval", interval_text(months, days, nanos)) },
-        _ => return Err(Anomaly::incorrect("xtdb/json-encode-error", "Value has no pinned JSON representation")),
+        _ => return Err(Anomaly::from_code(JSON_ENCODE, "Value has no pinned JSON representation")),
     })
 }
 fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_value::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }

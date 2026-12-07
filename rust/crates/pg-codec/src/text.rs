@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
-use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, pg::PgType, value::Value};
-use crate::interval::parse as interval;
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, value::Value};
+use crate::{PgType, interval::parse as interval};
 
 mod column;
 pub use column::{read_snapshot_transit_column, read_source_text_column, read_text_column, read_vector_column, tstzrange_field};

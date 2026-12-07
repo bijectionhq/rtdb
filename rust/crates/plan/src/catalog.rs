@@ -201,7 +201,7 @@ impl TableBinding {
     pub fn catalog(database: &str, source: TableSource, columns: StructFields<LogicalType>) -> Option<Self> {
         let (schema, table) = source.catalog_name()?;
         let table = TableRef::new(schema, table);
-        let oid = Some(rtdb_value::pg::pg_table_oid(None, &table));
+        let oid = Some(rtdb_pg_codec::pg_table_oid(None, &table));
         Some(Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source })
     }
 

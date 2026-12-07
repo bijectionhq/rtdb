@@ -7,12 +7,15 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{connection::{NativeSessionBackend, NativeSessionHost}};
 use rtdb_auth::{AccountIdentity, DatabaseAccess, MethodOutcome, SessionIdentity};
 use rtdb_session::connection::NativeSession;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, pg::PgType};
+use rtdb_pg_codec::PgType;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use crate::{DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_SETTINGS_PARAMETER, ServerConfig, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
-use rtdb_value::pg::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
+const REQUIRED_INSTALLATION_PARAMETER: &str = "rtdb.require_installation";
+const VERIFIED_INSTALLATION_PARAMETER: &str = "rtdb.verified_installation";
+const CAPABILITY_PARAMETER: &str = "rtdb.capability";
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}

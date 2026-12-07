@@ -11,7 +11,7 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::{SqlArguments, TxOp}};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, logical::LogicalType, pg::PgType, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_pg_codec::PgType, rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]

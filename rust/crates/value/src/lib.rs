@@ -33,7 +33,6 @@ pub mod numeric_list;
 pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
-pub mod pg;
 pub mod position;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;

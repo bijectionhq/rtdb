@@ -7,7 +7,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, pg::PgType, id::TableRef, timestamp::Timestamp, value::Value};
+use rtdb_pg_codec::PgType;
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};

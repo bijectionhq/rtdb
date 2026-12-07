@@ -1,24 +1,267 @@
 use arrow_array::{
     FixedSizeBinaryArray,
     cast::AsArray,
-    types::{Float16Type, Float32Type, Float64Type},
+    types::{Float16Type, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
 };
-use arrow_schema::DataType;
+use arrow_schema::{DataType, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_value::logical::{ListKind, LogicalType};
 
 use super::{
-    Anomaly, ArrayElement, EncodedValue, Format, MemoryBudget, MemoryReservation, PgType, Result,
-    SessionEnvironment, TextDialect, Value, Write, array_element_type, array_payload, date_binary,
-    date_text, duration_text, encode, encode_value, float_text, interval_text, invalid, nanos,
-    size_error, time_binary, time_text, timestamp_text, translate_output_error, unsupported,
-    write_array_payload, write_bytes, write_error, write_integer, write_json, write_json_error, write_range,
-    write_timestamp,
+    Anomaly, ArrayElement, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
+    PgType, Result, SessionEnvironment, TextDialect, Value, Write, array_element_type,
+    array_payload, date_binary, date_text, duration_text, encode, encode_value, float_text,
+    integer_in_range, interval_text, invalid, nanos, size_error, time_binary, time_text,
+    timestamp_text, translate_output_error, unsupported, write_array_payload, write_bytes,
+    write_error, write_integer, write_json, write_json_error, write_range, write_timestamp,
 };
 use std::sync::Arc;
 
 mod scalar;
 use scalar::{json_integer, range_bounds, temporal_text, write_scalar};
+
+/// Passive per-column PostgreSQL wire cell encoder.
+///
+/// Replaces the three-tier fallback (`write_arrow_cell` -> `direct_primitive` -> `encode_arrow`)
+/// with a single column-bound encoder.
+pub struct CellEncoder<'a> {
+    ty: PgType,
+    format: Format,
+    logical: &'a LogicalType,
+    environment: &'a SessionEnvironment,
+}
+
+impl<'a> CellEncoder<'a> {
+    pub fn new(
+        ty: PgType,
+        format: Format,
+        logical: &'a LogicalType,
+        environment: &'a SessionEnvironment,
+    ) -> Self {
+        let ty = if ty == PgType::Default {
+            environment.fallback()
+        } else {
+            ty
+        };
+        Self {
+            ty,
+            format,
+            logical,
+            environment,
+        }
+    }
+
+    pub fn pg_type(&self) -> PgType {
+        self.ty
+    }
+
+    pub fn format(&self) -> Format {
+        self.format
+    }
+
+    /// Writes an Arrow cell's PostgreSQL wire payload (without length prefix) into `output`.
+    /// Returns `Ok(false)` for SQL NULL (leaving `output` untouched) and `Ok(true)` when bytes were written.
+    pub fn write_cell(
+        &self,
+        cell: ArrowCell<'_>,
+        memory: &Arc<MemoryBudget>,
+        output: &mut impl Write,
+    ) -> Result<bool> {
+        match write_arrow_cell(self.ty, self.format, cell, self.environment, memory, output)? {
+            ArrowWrite::Written => Ok(true),
+            ArrowWrite::Null => Ok(false),
+            ArrowWrite::Unsupported => {
+                match write_primitive_cell(
+                    self.ty,
+                    self.format,
+                    cell.field,
+                    cell.array,
+                    cell.row,
+                    output,
+                )? {
+                    ArrowWrite::Written => Ok(true),
+                    ArrowWrite::Null => Ok(false),
+                    ArrowWrite::Unsupported => {
+                        match encode_arrow(
+                            self.ty,
+                            self.format,
+                            self.logical,
+                            cell,
+                            self.environment,
+                            memory,
+                        )? {
+                            None => Ok(false),
+                            Some(encoded) => {
+                                write_bytes(output, encoded.as_slice())?;
+                                Ok(true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn write_primitive_cell(
+    ty: PgType,
+    format: Format,
+    field: &arrow_schema::Field,
+    array: &dyn arrow_array::Array,
+    row: usize,
+    output: &mut impl Write,
+) -> Result<ArrowWrite> {
+    let data_type = array.data_type();
+    let is_uuid =
+        data_type == &DataType::FixedSizeBinary(16) && field.extension_type_name() == Some("uuid");
+    if !field.metadata().is_empty() && !is_uuid {
+        return Ok(ArrowWrite::Unsupported);
+    }
+    if let DataType::Union(fields, UnionMode::Dense) = data_type {
+        let union = array
+            .as_any()
+            .downcast_ref::<arrow_array::UnionArray>()
+            .ok_or_else(|| invalid("Invalid result union"))?;
+        let tag = union.type_id(row);
+        let child = fields
+            .iter()
+            .find_map(|(id, field)| (id == tag).then_some(field))
+            .ok_or_else(|| invalid("Result union has no active field"))?;
+        return write_primitive_cell(
+            ty,
+            format,
+            child,
+            union.child(tag).as_ref(),
+            union.value_offset(row),
+            output,
+        );
+    }
+    let binary = format == Format::Binary;
+    let fits = match (data_type, ty) {
+        (DataType::Null, _) => field.is_nullable(),
+        (
+            DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64,
+            PgType::Int2 | PgType::Int4 | PgType::Int8,
+        ) => true,
+        (DataType::Float32 | DataType::Float64, PgType::Float4 | PgType::Float8)
+        | (DataType::Boolean, PgType::Bool)
+        | (DataType::Utf8, PgType::Text | PgType::VarChar | PgType::Keyword)
+        | (DataType::Binary, PgType::Bytes) => true,
+        (DataType::FixedSizeBinary(_), PgType::Bytes) => !is_uuid,
+        (DataType::FixedSizeBinary(16), PgType::Uuid) => is_uuid,
+        _ => false,
+    };
+    if !fits {
+        return Ok(ArrowWrite::Unsupported);
+    }
+    if data_type == &DataType::Null || array.is_null(row) {
+        return Ok(ArrowWrite::Null);
+    }
+    match data_type {
+        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => {
+            let value = match data_type {
+                DataType::Int8 => i64::from(array.as_primitive::<Int8Type>().value(row)),
+                DataType::Int16 => i64::from(array.as_primitive::<Int16Type>().value(row)),
+                DataType::Int32 => i64::from(array.as_primitive::<Int32Type>().value(row)),
+                _ => array.as_primitive::<Int64Type>().value(row),
+            };
+            integer_in_range(ty, i128::from(value))?;
+            if binary {
+                match ty {
+                    PgType::Int2 => write_bytes(output, &(value as i16).to_be_bytes())?,
+                    PgType::Int4 => write_bytes(output, &(value as i32).to_be_bytes())?,
+                    _ => write_bytes(output, &value.to_be_bytes())?,
+                }
+            } else {
+                write!(output, "{value}").map_err(write_error)?;
+            }
+        }
+        DataType::Float32 if ty == PgType::Float4 => {
+            let value = array.as_primitive::<Float32Type>().value(row);
+            if binary {
+                write_bytes(output, &value.to_be_bytes())?;
+            } else {
+                write_bytes(
+                    output,
+                    rtdb_value::float_text::java_f32_text(value).as_bytes(),
+                )?;
+            }
+        }
+        DataType::Float32 | DataType::Float64 => {
+            let value = if data_type == &DataType::Float32 {
+                f64::from(array.as_primitive::<Float32Type>().value(row))
+            } else {
+                array.as_primitive::<Float64Type>().value(row)
+            };
+            match (ty, binary) {
+                (PgType::Float4, true) => write_bytes(output, &(value as f32).to_be_bytes())?,
+                (PgType::Float8, true) => write_bytes(output, &value.to_be_bytes())?,
+                (PgType::Float4, false) => write_bytes(
+                    output,
+                    rtdb_value::float_text::java_f32_text(value as f32).as_bytes(),
+                )?,
+                _ => write_bytes(
+                    output,
+                    rtdb_value::float_text::java_f64_text(value).as_bytes(),
+                )?,
+            }
+        }
+        DataType::Boolean => {
+            let value = array.as_boolean().value(row);
+            if binary {
+                write_bytes(output, &[u8::from(value)])?;
+            } else {
+                write_bytes(output, if value { b"t" } else { b"f" })?;
+            }
+        }
+        DataType::Utf8 => write_bytes(output, array.as_string::<i32>().value(row).as_bytes())?,
+        DataType::Binary | DataType::FixedSizeBinary(_) if ty == PgType::Bytes => {
+            let bytes = if data_type == &DataType::Binary {
+                array.as_binary::<i32>().value(row)
+            } else {
+                array
+                    .as_any()
+                    .downcast_ref::<FixedSizeBinaryArray>()
+                    .ok_or_else(|| invalid("Invalid result binary array"))?
+                    .value(row)
+            };
+            if binary {
+                write_bytes(output, bytes)?;
+            } else {
+                write_bytes(output, b"\\x")?;
+                const HEX: &[u8; 16] = b"0123456789abcdef";
+                let mut chunk = [0u8; 64];
+                for slice in bytes.chunks(32) {
+                    for (i, &byte) in slice.iter().enumerate() {
+                        chunk[i * 2] = HEX[(byte >> 4) as usize];
+                        chunk[i * 2 + 1] = HEX[(byte & 0xf) as usize];
+                    }
+                    write_bytes(output, &chunk[..slice.len() * 2])?;
+                }
+            }
+        }
+        DataType::FixedSizeBinary(16) => {
+            let bytes = array
+                .as_any()
+                .downcast_ref::<FixedSizeBinaryArray>()
+                .ok_or_else(|| invalid("Invalid result UUID array"))?
+                .value(row);
+            if binary {
+                write_bytes(output, bytes)?;
+            } else {
+                let uuid = uuid::Uuid::from_slice(bytes).map_err(invalid)?;
+                write_bytes(
+                    output,
+                    uuid.hyphenated()
+                        .encode_lower(&mut uuid::Uuid::encode_buffer())
+                        .as_bytes(),
+                )?;
+            }
+        }
+        _ => unreachable!("The result layout was checked"),
+    }
+    Ok(ArrowWrite::Written)
+}
 
 pub enum ArrowWrite {
     Unsupported,
@@ -600,8 +843,8 @@ fn validate_unrenderable_leaf(
 }
 
 fn json_representation_error() -> Anomaly {
-    Anomaly::incorrect(
-        "xtdb/json-encode-error",
+    Anomaly::from_code(
+        JSON_ENCODE,
         "Value has no pinned JSON representation",
     )
 }

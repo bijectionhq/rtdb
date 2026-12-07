@@ -9,7 +9,8 @@ use arrow_buffer::{IntervalMonthDayNano, NullBuffer, NullBufferBuilder, OffsetBu
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::BatchBuilder;
 use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::{decode_json, decode_json_in, encode_msgpack, msgpack_allocation_bound}};
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, pg::PgType};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}};
+use crate::{PgType, errors::DATE_OUT_OF_RANGE};
 
 use super::{bytea, invalid, interval, interval_type, local_timestamp_micros, parse_boolean, parse_decimal, parse_uuid, read_tstzrange, float, float32, visit_array, zoned_timestamp_micros};
 
@@ -220,7 +221,7 @@ pub fn read_source_text_column<'a>(
             })?,
         1082 => scalar_column(name, count, cell, output, rtdb_value::calendar::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
             |_, rows| native_array::<Date32Type, _>(rows, |date| i32::try_from(date.epoch_day()).map_err(|_| {
-                Anomaly::incorrect("xtdb/date-out-of-range", format!("Date {date} is outside the range of its Arrow date type"))
+                Anomaly::from_code(DATE_OUT_OF_RANGE, format!("Date {date} is outside the range of its Arrow date type"))
             })))?,
         1114 => scalar_column(name, count, cell, output, local_timestamp_micros,
             |_| ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None }, |_| 0,

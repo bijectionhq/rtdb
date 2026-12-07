@@ -7,7 +7,7 @@ use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
-use crate::invalid;
+use crate::errors::{invalid, numeric_overflow};
 
 pub(crate) struct Numeric {
     scale: i32,
@@ -38,10 +38,19 @@ impl Numeric {
         let mut pair = || limbs.next().unwrap_or_default() | (limbs.next().unwrap_or_default() << 64);
         let magnitude = i256::from_parts(pair(), pair() as i128);
         let narrow_limit = i256::from_i128(narrow_limit);
-        if magnitude >= narrow_limit.wrapping_mul(narrow_limit) {
+        let wide_limit = narrow_limit
+            .checked_mul(narrow_limit)
+            .ok_or_else(|| numeric_overflow("Decimal precision limit overflow"))?;
+        if magnitude >= wide_limit {
             return Err(invalid("Decimal exceeds the pinned value writer precision"));
         }
-        let value = if coefficient.sign() == Sign::Minus { magnitude.wrapping_neg() } else { magnitude };
+        let value = if coefficient.sign() == Sign::Minus {
+            magnitude
+                .checked_neg()
+                .ok_or_else(|| numeric_overflow("Decimal negation overflow"))?
+        } else {
+            magnitude
+        };
         let coefficient = Coefficient::Wide(value);
         Ok(Self { scale, coefficient })
     }

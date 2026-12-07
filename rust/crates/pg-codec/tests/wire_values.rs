@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{Format, SessionEnvironment, decode, encode, encode_value, read_text};
-use rtdb_value::{pg::PgType, logical::TimeUnit, value::Value};
+use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment, decode, encode, encode_value, read_text};
+use rtdb_value::{logical::TimeUnit, value::Value};
 
 fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(ty, format, value, &SessionEnvironment::default()).unwrap() }
 
@@ -77,18 +77,22 @@ fn numeric_reader_keeps_pinned_short_header_and_digit_semantics() {
 }
 
 #[test]
-fn numeric_output_keeps_full_scale_and_wrapped_wire_fields() {
+fn numeric_output_keeps_full_scale_and_checks_binary_wire_fields() {
     let value = read_text(1700, "1E-129").unwrap();
     assert_eq!(output(PgType::Numeric, Format::Binary, &value), [1i16, -33, 0, 129, 1000].into_iter().flat_map(i16::to_be_bytes).collect::<Vec<_>>());
     assert_eq!(output(PgType::Numeric, Format::Text, &value), b"1E-129");
     let value = read_text(1700, "1E-2147483647").unwrap();
-    assert_eq!(output(PgType::Numeric, Format::Binary, &value), [1i16, -1, 0, -1, 10].into_iter().flat_map(i16::to_be_bytes).collect::<Vec<_>>());
+    assert_eq!(
+        encode_value(PgType::Numeric, Format::Binary, &value, &SessionEnvironment::default()).unwrap_err().code,
+        "rtdb.pg-codec/numeric-overflow"
+    );
     assert_eq!(output(PgType::Numeric, Format::Text, &value), b"1E-2147483647");
     let value = read_text(1700, "1E+131072").unwrap();
-    let bytes = output(PgType::Numeric, Format::Binary, &value);
-    assert_eq!(&bytes[..10], [-32767i16, -32768, 0, 0, 1].into_iter().flat_map(i16::to_be_bytes).collect::<Vec<_>>());
-    assert_eq!(bytes.len(), 8 + 2 * 32769);
-    assert!(bytes[10..].iter().all(|byte| *byte == 0));
+    assert_eq!(
+        encode_value(PgType::Numeric, Format::Binary, &value, &SessionEnvironment::default()).unwrap_err().code,
+        "rtdb.pg-codec/numeric-overflow"
+    );
+    assert_eq!(output(PgType::Numeric, Format::Text, &value), b"1E+131072");
 }
 
 #[test]
@@ -187,7 +191,7 @@ fn binary_dates_use_checked_postgres_days_for_both_vector_units() {
         assert_eq!(output(PgType::Date, Format::Binary, &Value::DateDay(unix_day)), bytes);
     }
     let error = encode(PgType::Date, Format::Binary, &Value::DateMilli(i64::MAX), &SessionEnvironment::default(), &memory).err().unwrap();
-    assert_eq!(error.code, "xtdb/date-out-of-range");
+    assert_eq!(error.code, "rtdb.pg-codec/date-out-of-range");
     assert_eq!(memory.used_bytes(), 0);
     assert!(encode(PgType::Date, Format::Binary, &Value::Null, &SessionEnvironment::default(), &memory).unwrap().is_none());
     assert_eq!(memory.used_bytes(), 0);
@@ -258,7 +262,24 @@ fn json_keeps_large_integer_and_decimal_digits_and_jsonb_requires_version_one() 
     let mut binary = vec![1]; binary.extend_from_slice(&json);
     assert_eq!(decode(PgType::Jsonb, Format::Binary, &binary, &memory).unwrap().value(), &Value::Struct(StructFields::from([("n".into(), Value::F64(123456789012345678901234567890.1234))])));
     binary[0] = 2;
-    assert_eq!(decode(PgType::Jsonb, Format::Binary, &binary, &memory).err().unwrap().code, "xtdb.pgwire/unsupported-jsonb-version");
+    assert_eq!(decode(PgType::Jsonb, Format::Binary, &binary, &memory).err().unwrap().code, "rtdb.pg-codec/unsupported-jsonb-version");
+}
+
+#[test]
+fn cell_encoder_streams_primitives_and_nulls_without_fallback_duplication() {
+    let memory = MemoryBudget::new(1 << 20);
+    let env = SessionEnvironment::default();
+    let values = [Value::I64(42), Value::Null];
+    let logical = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64).maybe();
+    let field = rtdb_columnar::to_field("n", &logical).unwrap();
+    let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
+    let encoder = CellEncoder::new(PgType::Int8, Format::Text, &logical, &env);
+    let mut out = Vec::new();
+    assert!(encoder.write_cell(rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 0 }, &memory, &mut out).unwrap());
+    assert_eq!(out, b"42");
+    out.clear();
+    assert!(!encoder.write_cell(rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 1 }, &memory, &mut out).unwrap());
+    assert!(out.is_empty());
 }
 
 #[test]

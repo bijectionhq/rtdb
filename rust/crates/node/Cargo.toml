@@ -44,6 +44,7 @@ arrow-ipc.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 rtdb-columnar.workspace = true
+rtdb-pg-codec.workspace = true
 rtdb-plan.workspace = true
 rtdb-expr.workspace = true
 rtdb-query.workspace = true

@@ -1,11 +1,14 @@
-use crate::{error::{Anomaly, Result}, hash::ValueHash, id::TableRef, logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub const REQUIRED_INSTALLATION_PARAMETER: &str = "rtdb.require_installation";
-pub const VERIFIED_INSTALLATION_PARAMETER: &str = "rtdb.verified_installation";
+use rtdb_value::{
+    error::{Anomaly, Result},
+    hash::ValueHash,
+    id::TableRef,
+    logical::{ListKind, LogicalType, ScalarType, TimeUnit},
+};
+use serde::{Deserialize, Serialize};
 
-pub const CAPABILITY_PARAMETER: &str = "rtdb.capability";
+use crate::errors::UNSUPPORTED_NUMERIC_WIDTH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PgType {
@@ -82,7 +85,8 @@ impl PgType {
             Self::Jsonb => ("jsonb", 3802, -1, 'U', "jsonb_send", "jsonb_recv"),
             Self::Transit => ("transit", 16384, -1, 'U', "transit_send", "transit_recv"),
         };
-        PgTypeDescriptor { name, oid, length, category, send, receive,
+        PgTypeDescriptor {
+            name, oid, length, category, send, receive,
             array_oid: match self { Self::Int8 => Some(1016), Self::Int4 => Some(1007), Self::Text => Some(1009), Self::Float4 => Some(1021), Self::Float8 => Some(1022), _ => None },
             element_oid: match self { Self::Int4s => Some(23), Self::Int8s => Some(20), Self::Texts => Some(25), Self::Float4s => Some(700), Self::Float8s => Some(701), _ => None },
             input: match self { Self::Int4s | Self::Int8s | Self::Texts | Self::Float4s | Self::Float8s => Some("array_in"), Self::Uuid => Some("uuid_in"), _ => None },
@@ -144,8 +148,12 @@ impl PgType {
             L::List { kind: ListKind::TimestampTzRange, .. } => Self::TsTzRange,
             L::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => {
                 let element = match element.as_ref() { L::Maybe(element) => element.as_ref(), element => element };
-                match element { L::Scalar(S::I32 | S::U32) => Self::Int4s, L::Scalar(S::I64 | S::U64) => Self::Int8s, L::Scalar(S::Utf8) => Self::Texts,
-                    L::Scalar(S::F32) => Self::Float4s, L::Scalar(S::F64) => Self::Float8s,
+                match element {
+                    L::Scalar(S::I32 | S::U32) => Self::Int4s,
+                    L::Scalar(S::I64 | S::U64) => Self::Int8s,
+                    L::Scalar(S::Utf8) => Self::Texts,
+                    L::Scalar(S::F32) => Self::Float4s,
+                    L::Scalar(S::F64) => Self::Float8s,
                     L::Union(_) if element.legs().iter().all(|leg| matches!(leg, L::Null | L::Scalar(S::F32 | S::F64))) => Self::Float8s,
                     _ => Self::Default,
                 }
@@ -162,7 +170,7 @@ impl PgType {
                 S::Duration(_) => Self::Duration, S::Uuid => Self::Uuid, S::Keyword => Self::Keyword,
                 S::Oid => Self::Oid, S::RegClass => Self::RegClass, S::RegProc => Self::RegProc,
                 S::Transit => Self::Transit, S::Uri => Self::Default,
-                S::I8 | S::U8 | S::F16 => return Err(Anomaly::fault("rtdb.types/pg-type", "PostgreSQL has no mapping for this numeric width")),
+                S::I8 | S::U8 | S::F16 => return Err(Anomaly::from_code(UNSUPPORTED_NUMERIC_WIDTH, "PostgreSQL has no mapping for this numeric width")),
             },
         })
     }
@@ -176,9 +184,15 @@ impl PgType {
             _ => self.descriptor().name,
         }
     }
+
     pub fn data_type(self) -> &'static str {
-        match self { Self::Int4s | Self::Int8s | Self::Texts | Self::Float4s | Self::Float8s => "ARRAY", Self::Default | Self::Duration | Self::Keyword | Self::Transit => "USER-DEFINED", _ => self.format_name() }
+        match self {
+            Self::Int4s | Self::Int8s | Self::Texts | Self::Float4s | Self::Float8s => "ARRAY",
+            Self::Default | Self::Duration | Self::Keyword | Self::Transit => "USER-DEFINED",
+            _ => self.format_name(),
+        }
     }
+
     pub fn format_type(self, modifier: i32) -> String {
         if modifier < 0 { return self.format_name().into(); }
         match self {
@@ -191,6 +205,7 @@ impl PgType {
             _ => self.format_name().into(),
         }
     }
+
     pub fn format_oid(oid: i32, modifier: i32) -> String {
         if oid == 0 { "-".into() } else { Self::from_oid(oid).map(|ty| ty.format_type(modifier)).unwrap_or_else(|| "???".into()) }
     }

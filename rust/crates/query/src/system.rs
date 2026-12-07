@@ -12,7 +12,8 @@ use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{CatalogUser, Scan, SystemTable, TableBinding, TableSource};
 use rtdb_observe::{CatalogMetric, CatalogRows};
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, pg::{PgType, pg_name_oid, pg_table_oid}, id::TableRef};
+use rtdb_pg_codec::{PgType, pg_name_oid, pg_table_oid};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::TableRef};
 
 use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::{context::{Execution, QueryContext}, invalid}};
 use rtdb_query_operators::system::{CatalogColumns, Cell, checked, definition, instant, scale, size_error, type_scratch_bound};
@@ -548,7 +549,10 @@ fn validate_pg_type(ty: &LogicalType) -> Result<()> {
         LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => validate_pg_type(value),
         LogicalType::Union(legs) => legs.iter().try_for_each(validate_pg_type),
         LogicalType::Scalar(ScalarType::I8 | ScalarType::U8 | ScalarType::F16) => {
-            Err(Anomaly::fault("rtdb.types/pg-type", "PostgreSQL has no mapping for this numeric width"))
+            Err(Anomaly::from_code(
+                rtdb_pg_codec::errors::UNSUPPORTED_NUMERIC_WIDTH,
+                "PostgreSQL has no mapping for this numeric width",
+            ))
         }
         _ => Ok(()),
     }
