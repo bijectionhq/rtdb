@@ -17,6 +17,8 @@
 //! The masks of filters 4 and 5 are one [`LineageErasures`], built once per fold-metadata version, erase set and table
 //! catalog, and shared by every read over them.
 
+pub mod partition_share;
+
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};

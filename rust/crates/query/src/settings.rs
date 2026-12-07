@@ -295,7 +295,7 @@ impl QueryContext {
 
     /// [`Self::with_wire_snapshot_store`] for a read across shards (SHARD-v1 §4): each part with the rows it serves.
     pub fn with_wire_snapshot_parts(
-        mut self: Arc<Self>, parts: Vec<(Read, rtdb_query_scan::PartitionShare)>,
+        mut self: Arc<Self>, parts: Vec<(Read, rtdb_fold_persisted::read::partition_share::PartitionShare)>,
         storage: Option<Arc<rtdb_unit_store::cache::BufferPool>>, system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
         let context = Arc::make_mut(&mut self);

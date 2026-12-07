@@ -6,7 +6,8 @@ use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use rtdb_query_scan::{CandidateIids, PartitionShare};
+use rtdb_fold_persisted::read::partition_share::PartitionShare;
+use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
