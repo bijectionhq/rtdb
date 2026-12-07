@@ -41,7 +41,7 @@ use sha2::{Digest, Sha256};
 use super::super::super::writer::{FEATURES, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
-use super::super::port::{Ask, FrameBatch, ShardFrame, ShardPort, SlotAsk, is_definite, is_stale, moved, stale};
+use super::super::port::{Ask, FrameBatch, Granted, ShardFrame, ShardPort, SlotAsk, is_definite, is_stale, moved, stale};
 use super::super::read::{READ_PATIENCE, SHARD_INCOMPLETE, ShardReader};
 use super::super::slots::SlotEnd;
 use super::entry::{Kind, Ready};
@@ -339,12 +339,23 @@ impl ShardWriter {
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask, transaction,
             participants: participants.iter().map(|shard| (*shard, Hold::default())).collect(),
         }).await?;
-        self.take_granted(&granted).await?;
-        let grant = granted.grants.first().copied()
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
-        self.check_grant(&grant)?;
+        // Every exit from here settles the slot refused (§6): a participant's Slot stays held until its ending lands.
+        if let Err(error) = self.take_granted(&granted).await {
+            return Err(self.refuse_granted(&granted, transaction, error).await);
+        }
+        let grant = match granted.grants.first().copied() {
+            Some(grant) => grant,
+            // No grant names no slot: home granted nothing to settle.
+            None => return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask")),
+        };
+        if let Err(error) = self.check_grant(&grant) {
+            return Err(self.refuse_granted(&granted, transaction, error).await);
+        }
         let slot = grant.version;
-        let settle_at = grant.terminal.ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A cross-shard grant is framed"))?;
+        let Some(settle_at) = grant.terminal else {
+            let error = Anomaly::fault("rtdb/transaction-order", "A cross-shard grant is framed");
+            return Err(self.refuse_granted(&granted, transaction, error).await);
+        };
 
         let decided = self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await;
         // The decision staged nothing this shard keeps: its own share comes back as its `Apply`.
@@ -402,6 +413,34 @@ impl ShardWriter {
             self.fold_own_ending(slot).await;
         }
         attempted
+    }
+
+    /// Settles the slot of `granted` refused before an exit that decided nothing returns `cause` (SHARD-v1 §6: every exit
+    /// after the grant settles its slot), so no participant stays held until a fence or a reseat. A slot is settled once:
+    /// this runs only on those exits, before any decision, and the success path settles through `cross_attempt`'s own
+    /// `Settle`. A `Settle` that does not land is reported and leaves the writer uncertain, so its next request catches
+    /// up; home's installed end (O-M2) stays the backstop. The frame is not noted: a failed fold must not be skipped.
+    async fn refuse_granted(&mut self, granted: &Granted, transaction: [u8; 32], cause: Anomaly) -> Anomaly {
+        let Some(grant) = granted.grants.first().copied() else { return cause };
+        let slot = grant.version;
+        // A framed grant is `(v, v + 1)`: its terminal is the slot's `Settle`'s.
+        let settle_at = grant.terminal.unwrap_or(Version(slot.0 + 1));
+        let refused = Record::Shard(ShardRecord::Settle { slot: slot.0, transaction, outcome: ShardOutcome::Refused, shares: Vec::new() });
+        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
+            frames: vec![ShardFrame::record(settle_at, refused)], released: Vec::new(),
+        };
+        match self.port.submit(batch).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                tracing::warn!(shard = self.shard.0, slot = slot.0, "Home appended no refused Settle of an abandoned slot");
+                self.uncertain = true;
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = self.shard.0, slot = slot.0, "A refused Settle of an abandoned slot did not land");
+                self.uncertain |= !is_definite(&error);
+            }
+        }
+        cause
     }
 
     /// Waits until this shard's own ending of `slot` landed (SHARD-v1 §6.3 step 6), then folds it, so its receipt row

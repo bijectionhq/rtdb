@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "every exit after a cross-shard grant settles its slot": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.take_granted\\(&granted\\)\\.await\\s*\\{\\s*return\\s+Err\\(self\\.refuse_granted\\(&granted,\\s*transaction,\\s*error\\)\\.await\\);\\s*\\}[\\s\\S]*?if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.check_grant\\(&grant\\)\\s*\\{\\s*return\\s+Err\\(self\\.refuse_granted\\(&granted,\\s*transaction,\\s*error\\)\\.await\\);\\s*\\}[\\s\\S]*?let\\s+Some\\(settle_at\\)\\s*=\\s*grant\\.terminal\\s+else\\s*\\{\\s*let\\s+error\\s*=\\s*Anomaly::fault\\([^;]*\\);\\s*return\\s+Err\\(self\\.refuse_granted\\(&granted,\\s*transaction,\\s*error\\)\\.await\\);\\s*\\};[\\s\\S]*?let\\s+decided\\s*=\\s*self\\.decide_cross\\([\\s\\S]*?async\\s+fn\\s+refuse_granted\\(&mut\\s+self,\\s*granted:\\s*&Granted,\\s*transaction:\\s*\\[u8;\\s*32\\],\\s*cause:\\s*Anomaly\\)\\s*->\\s*Anomaly\\s*\\{\\s*let\\s+Some\\(grant\\)\\s*=\\s*granted\\.grants\\.first\\(\\)\\.copied\\(\\)\\s+else\\s*\\{\\s*return\\s+cause\\s*\\};\\s*let\\s+slot\\s*=\\s*grant\\.version;[\\s\\S]*?ShardRecord::Settle\\s*\\{\\s*slot:\\s*slot\\.0,\\s*transaction,\\s*outcome:\\s*ShardOutcome::Refused,\\s*shares:\\s*Vec::new\\(\\)\\s*\\}\\);[\\s\\S]*?match\\s+self\\.port\\.submit\\(batch\\)\\.await\\s*\\{[\\s\\S]*?\\}\\s*cause\\s*\\}"
+      }
+    }
+  ]
+}

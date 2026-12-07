@@ -768,3 +768,88 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
     assert!(admitted.is_ok(), "once the witnessed lower bound reaches not_before it commits: {admitted:?}");
     assert_eq!(writers[1].head().meta.witnessed_lo(), None, "a shard writer other than home folds no witness");
 }
+
+/// Home's port that poisons the first cross-shard grant it answers: the grant ships a global record whose census
+/// register edit carries no snapshot, so the coordinator's `take_granted` fails after home granted its slot.
+struct PoisonedGrant {
+    home: Arc<Home>,
+    armed: std::sync::atomic::AtomicBool,
+    poison: rtdb_history::Entry,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for PoisonedGrant {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.home.submit(batch).await }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.home.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.home.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+
+    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
+        let mut granted = self.home.grant_slot(ask).await?;
+        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            granted.globals.push(GlobalRecord {
+                version: Version(u64::MAX / 2), record: Record::Beacon, sections: self.poison.clone(),
+            });
+        }
+        Ok(granted)
+    }
+
+    async fn slot_durable(&self, slot: Version) -> Result<()> { self.home.slot_durable(slot).await }
+
+    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.home.slot_end(slot).await }
+}
+
+/// SHARD-v1 §6: every exit after the grant settles the slot. A coordinator whose `take_granted` fails after its slot
+/// was granted settles it refused, so home voids it on every participant and a later write to either proceeds, rather
+/// than waiting on a slot only a fence or a reseat would end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_whose_grant_cannot_be_taken_settles_its_slot_refused_and_releases_every_participant() {
+    let poison = {
+        use rtdb_format::schema::Framed;
+        let register = rtdb_format::census::CensusRegister::ungrouped();
+        let edit = Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit { previous: register.version(), declaration: register })
+            .unwrap().into_untyped();
+        rtdb_history::Entry::new(vec![edit]).unwrap()
+    };
+    let (database, mut writers) = placed(2, |database, shard| {
+        if shard == ShardId::HOME {
+            return home_port(database, shard);
+        }
+        Arc::new(PoisonedGrant { home: Arc::clone(&database.home), armed: std::sync::atomic::AtomicBool::new(true), poison: poison.clone() })
+    }, Arc::new(NoClaims)).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    let error = writers[1].transact(&[put(b"poisoned", ONE, &ids)]).await.remove(0)
+        .expect_err("a grant that cannot be taken answers its fault");
+    assert_eq!(error.code, "rtdb.census/missing-snapshot", "{error:?}");
+    let slot = first_slot(&database.log);
+    assert!(cross_frames(&database.log).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
+        && matches!(record, ShardRecord::Settle { slot: settled, outcome: ShardOutcome::Refused, .. } if *settled == slot)),
+        "the coordinator settles the slot it could not take refused");
+    assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
+    let (slots, applies, voids) = streams_of(&database.log, slot);
+    assert_eq!(slots, vec![0, 1]);
+    assert!(applies.is_empty(), "a refused slot applies nothing");
+    assert_eq!(voids, vec![0, 1], "every participant voids its slot");
+    // Neither participant waits on the slot: a later write to each proceeds, the coordinator's after it caught up.
+    let patience = std::time::Duration::from_secs(10);
+    tokio::time::timeout(patience, writers[0].transact(&[put(b"home", Place::Home, &ids[..1])])).await
+        .expect("home's write does not wait on the slot").remove(0).unwrap();
+    tokio::time::timeout(patience, writers[1].transact(&[put(b"one", ONE, &ids[1..])])).await
+        .expect("the coordinator's write does not wait on the slot").remove(0).unwrap();
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+    }
+}

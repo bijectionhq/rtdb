@@ -1476,6 +1476,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_every_exit_after_a_cross_shard_grant_settles_its_slot(self):
+        shell = "shard-cross-settle"
+        law = "every exit after a cross-shard grant settles its slot"
+        refuse = "return Err(self.refuse_granted(&granted, transaction, error).await);"
+        unsettled = "return Err(error);"
+        take = "if let Err(error) = self.take_granted(&granted).await {\n            "
+        check = "if let Err(error) = self.check_grant(&grant) {\n            "
+        framed = "let error = Anomaly::fault(\"rtdb/transaction-order\", \"A cross-shard grant is framed\");\n            "
+        helper = "let settle_at = grant.terminal.unwrap_or(Version(slot.0 + 1));\n        let refused = Record::Shard(ShardRecord::Settle { slot: slot.0, transaction, outcome: ShardOutcome::"
+        for original, replacement in (
+            # One mutant per exit between the grant and the decision: each leaves its slot held.
+            (take + refuse, take + unsettled),
+            (check + refuse, check + unsettled),
+            (framed + refuse, framed + unsettled),
+            # The helper settles refused, once, through the port.
+            (helper + "Refused", helper + "Committed"),
+            ("match self.port.submit(batch).await {\n            Ok(Some(_)) => {}", "match self.port.submit(batch).await.map(|_| None::<()>) {\n            Ok(Some(_)) => {}"),
+            ("        cause\n    }", "        Anomaly::fault(\"rtdb/transaction-order\", \"settled\")\n    }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
         shell = "global-gate"
         grant_wait = ("                let held = state.slots.holds(ask.shard);\n"

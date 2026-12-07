@@ -1663,6 +1663,14 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: SHARD-v1 §6.2, §6.3 steps 1 to 6, §6.6, V1, V5, V9; O-M2.
 - mutation-controls: read a peer at its head without the MVCC cut; fold a peer's forwarded frames after its head moved; write the receipt row in every share; settle committed before `slot_durable`; answer a voided slot committed; wait on a participant's `settled` grant progress.
 
+## SHARD-v1 §6: every exit after a cross-shard grant settles its slot (RT-B)
+
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/writer/cross.rs` (`ShardWriter::{cross_attempt, refuse_granted}`), `verification/rtdb/shells/shard-cross-settle.json`.
+- obligation: (a) after `grant_slot` returns a grant, every way out of `cross_attempt` appends exactly one `Settle` of that slot, `Refused` on every exit before a decision (`take_granted` fails, `check_grant` fails, the grant carries no terminal) and the decision's own on every exit after it, so a live coordinator never leaves a participant's `Slot` held until a fence or a reseat; (b) the refused `Settle` is never appended on the success path, so no slot is settled twice; (c) a refused `Settle` that does not land is reported (a warning, and the writer is left uncertain so its next request catches up) and never swallowed, home's installed end (O-M2) staying the backstop; (d) the returned error is the cause, not the settle's; (e) the exits that name no slot (`grant_slot` itself fails, an empty grant list) have nothing to settle. Also on record, outside this fix: `Home appended no Settle`, a failed `reopen_lost` and a failed `slot_end` return after the `Settle` was submitted, so they rest on O-M2 alone: O-M2's obligation explicitly names these three post-Settle exits ("Home appended no Settle", `reopen_lost` failing, `slot_end` failing), covered by the lost/reopen path; no local Settle is added on them, to avoid a double settle.
+- maps-to: SHARD-v1 §6.3 steps 1 to 6, §6.6, V5, V9; O-M2; extends the "the coordinator, its reads at v − 1 and its shares" task above.
+- mutation-controls: `take_granted(..)?` returns without settling; `check_grant(..)?` returns without settling; the missing-terminal fault returns without settling; the refused `Settle` is sent `Committed`; the refused `Settle` is never submitted; the helper returns its own error in place of the cause.
+
 ## SHARD-v1 V7: the version lease and the beacon
 
 - status: todo
