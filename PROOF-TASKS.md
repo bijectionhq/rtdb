@@ -1812,7 +1812,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard of `LifecycleDesk::admit` (a repeated `ReceiptKey` re-applying, the watermark taken per database instead of per pool).
 - ruling: defects routed to source (C3: losing finish_receipt answers from the recorded receipt; creation conditional on the read watermark. C4: Conflict on an absent record rejoins, never Displaced). Pure-step extraction for Verus routed. Existing shell proofs stand; Verus contracts follow the extraction.
-- status (C3-concurrent): todo (source landed 7f01125c25: race answered from the recorded receipt, watermark re-checked after create, pure steps extracted). Prove the concurrent-retry and expiry laws, and add Verus contracts on the extracted pure steps.
+- status (C3-concurrent): claimed RT-B 2026-12-07T20:04Z (source landed 7f01125c25: race answered from the recorded receipt, watermark re-checked after create, pure steps extracted). Prove the concurrent-retry and expiry laws, and add Verus contracts on the extracted pure steps.
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
