@@ -1,35 +1,22 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use futures::{TryStreamExt, stream::FuturesOrdered};
 use rtdb_plan::{BinaryOp, Expr, Scan, ScanPath};
-use rtdb_query_scan::{CandidateIids, CandidateScores, OrderedScan, PreparedSearchQuery, QueryWinners, RankProjection, ScanMatch, basis::bounds};
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::Iid, time::TemporalBounds, value::Value};
+use rtdb_query_scan::{CandidateIids, PreparedSearchQuery, ScanMatch};
+use rtdb_value::{error::Result, id::Iid, time::TemporalBounds, value::Value};
 
-use crate::{CatalogSnapshot, DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, OrderedAsk, RankedNarrowing, RowNarrowing, VerifiedRankRow};
+use crate::{CatalogSnapshot, DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, RowNarrowing};
 
-use crate::{context::Execution, scan::admission::{IidAdmission, ScanAdmission}};
+use crate::scan::admission::{IidAdmission, ScanAdmission};
 
-use super::{ExecutionConstants, IndexSet, SearchQueries, verifier::ScanVerifier};
+use super::verifier::ScanVerifier;
 
 pub(crate) enum PartitionAccess {
     Full,
     Points(CandidateIids),
-    RankedText(RankedPartition),
-}
-
-pub(crate) enum RankedPartition {
-    Empty,
-    Winners { candidate_iids: CandidateIids, scores: CandidateScores },
-}
-
-pub(crate) enum MatchAnswerSource {
-    Index,
-    RankedStream,
 }
 
 pub(crate) struct PrimaryAccess {
     pub(crate) candidate_iids: Option<CandidateIids>,
-    pub(crate) ranking: Option<RankProjection>,
     pub(crate) matches: Vec<ScanMatch>,
 }
 
@@ -69,74 +56,7 @@ impl AccessPathSelection<'_> {
         }
     }
 
-    pub(crate) async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usize>, projection: &[usize]) -> Result<Option<OrderedScan>> {
-        if scan.access.ordered().is_none() {
-            return Ok(None);
-        }
-        let context = &execution.context;
-        let database = context.catalog.database(&scan.table.name.database)?;
-        // A shard's partition serves only the rows its shard owns, which an index's ordered window does not know.
-        let [snapshot] = database.partitions() else { return Ok(None); };
-        if database.is_shared() { return Ok(None); }
-        let storage = &database.storage;
-        let search_queries = SearchQueries::default();
-        let constants = &ExecutionConstants { execution, search_queries: &search_queries };
-        let bounds = bounds(scan, snapshot, execution).await?;
-        let verifier = ScanVerifier { scan, execution, constants, pushdowns: None, partition: snapshot, storage, canonical_entity_iids: false,
-            observation: execution.scan_observation(), ranked_projection_memory: None };
-        let request = crate::ScanRequest {
-            database: &scan.table.name.database, scan, snapshot, storage, bounds, memory: &context.memory,
-            current_time: context.current_time, cancellation: &context.cancellation,
-            candidate_iids: None, constants,
-            verifier: &verifier, read: database,
-        };
-        let ask = IndexAsk::Ordered(OrderedAsk::Window { rows: window, projection });
-        Ok(match context.indexes_for(request.database, request.snapshot)?.narrow(request, &ask).await? {
-            Some(Narrowing::Ordered(output)) => Some(output),
-            _ => None,
-        })
-    }
-
-    pub(crate) async fn ranked(verifiers: &[ScanVerifier<'_>], database: &DatabaseSnapshot) -> Result<Option<QueryWinners<VerifiedRankRow>>> {
-        let Some(first) = verifiers.first() else { return Ok(None); };
-        let scan = first.scan;
-        let winners = Box::pin(async {
-            let Some(top) = scan.access.ranked() else { return Ok(None); };
-            let context = &first.execution.context;
-            if context.indexes.is_empty() { return Ok(None); }
-            let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None,
-                snapshot: first.partition, storage: first.storage, bounds: bounds(scan, first.partition, first.execution).await?,
-                memory: &context.memory, current_time: context.current_time,
-                cancellation: &context.cancellation, constants: first.constants, read: database, verifier: first };
-            let Some(limit) = request.ranked_prefix_len(top).await.and_then(std::num::NonZeroUsize::new) else { return Ok(None); };
-            let ranking = rtdb_query_scan::QueryRanking::new(limit, verifiers.len(), &context.memory)?;
-            let mut workers = FuturesOrdered::new();
-            for (partition, verifier) in verifiers.iter().enumerate() {
-                workers.push_back(Box::pin(rtdb_query_scan::run_rank_partition(&ranking, partition, async move {
-                    let snapshot = verifier.partition;
-                    let bounds = bounds(request.scan, snapshot, verifier.execution).await?;
-                    if !bounds.valid_time.is_point() || !bounds.system_time.is_point() { return Ok(None); }
-                    let request = crate::ScanRequest { snapshot, bounds, verifier, ..request };
-                    match context.indexes_for(request.database, request.snapshot)?.narrow(request, &IndexAsk::RankedText).await? {
-                        Some(Narrowing::Ranked(RankedNarrowing::Source(source))) => Ok(Some(source)),
-                        _ => Ok(None),
-                    }
-                }, &context.cancellation)));
-            }
-            while let Some(source) = workers.try_next().await? {
-                if source.is_none() { return Ok(None); }
-            }
-            drop(workers);
-            Ok::<_, Anomaly>(ranking.winners())
-        }).await;
-        match winners {
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
-            result => result,
-        }
-    }
-
-    pub(crate) async fn narrow(&self, bounds: TemporalBounds, winners: Option<Vec<VerifiedRankRow>>,
-        iids: IidAdmission<'_>, ranking: Option<&RankProjection>) -> Result<PartitionAccess> {
+    pub(crate) async fn narrow(&self, bounds: TemporalBounds, iids: IidAdmission<'_>) -> Result<PartitionAccess> {
         let verifier = self.verifier;
         let scan = verifier.scan;
         let execution = verifier.execution;
@@ -146,27 +66,10 @@ impl AccessPathSelection<'_> {
         let name = &scan.table.name.database;
         let database = self.database;
         let indexes = execution.context.indexes_for(name, snapshot)?;
-        let ranked_here = winners.is_some();
         let mut candidate_iids = iids.candidates().cloned();
-        let mut verified = None;
-        if let Some(winners) = winners {
-            let request = crate::ScanRequest { database: name, scan, candidate_iids: None, snapshot, storage, bounds, memory: &execution.context.memory,
-                current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-                constants, verifier, read: database };
-            match request.ranked_selection(winners).await {
-                Ok(Some((iids, scores))) => {
-                    candidate_iids = Some(iids);
-                    verified = Some(scores);
-                }
-                Ok(None) => {}
-                // An unaffordable ranked selection leaves the query to the plain scan, as above.
-                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {}
-                Err(error) => return Err(error),
-            }
-        }
         let asks = [
             Some(IndexAsk::Match(MatchAsk::Candidates)),
-            Some(IndexAsk::Ordered(OrderedAsk::Candidates)),
+            Some(IndexAsk::Ordered),
             scan.predicates.iter().find_map(|predicate| nearest_ask(scan, predicate)),
             scan.predicates.iter().find_map(|predicate| spatial_ask(scan, predicate)),
         ];
@@ -175,7 +78,7 @@ impl AccessPathSelection<'_> {
         // `Send` for every lifetime (rustc's higher-ranked auto-trait check).
         let nominations: Vec<_> = indexes.indexes.iter().flat_map(move |index| {
             asks.iter().flatten().filter(move |ask| indexes.supports(index.as_ref(), ask)).map(move |ask| (index, ask))
-        }).filter(|_| matches!(iids, IidAdmission::Nominate) && !ranked_here).collect();
+        }).filter(|_| matches!(iids, IidAdmission::Nominate)).collect();
         for (index, ask) in nominations {
             let request = crate::ScanRequest { database: name, scan,
                 candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
@@ -189,11 +92,10 @@ impl AccessPathSelection<'_> {
             };
             // Taken out of the narrowing, which drops here: it borrows the request, which borrows `candidate_iids`.
             let narrowed = match { selection } {
-                Some(Narrowing::Candidates(iids)) => Some((iids, None)),
-                Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => Some((iids, Some(scores))),
+                Some(Narrowing::Candidates(iids)) => Some(iids),
                 _ => None,
             };
-            if let Some((mut candidates, scores)) = narrowed {
+            if let Some(mut candidates) = narrowed {
                 if verifier.pushdowns.is_some() || scan.access.points().is_some() || candidate_iids.is_some() {
                     candidates = match candidates.retain(|iid| {
                         verifier.pushdowns.as_ref().is_none_or(|filters| filters.iid_matches(&scan.columns, iid, verifier.canonical_entity_iids))
@@ -206,23 +108,17 @@ impl AccessPathSelection<'_> {
                         result => result?,
                     };
                 }
-                if ranking.is_some() && scores.is_some() {
-                    verified = scores;
-                }
                 candidate_iids = Some(candidates);
             }
         }
-        Ok(match (candidate_iids, verified) {
-            (Some(iids), _) if ranked_here && iids.is_empty() => PartitionAccess::RankedText(RankedPartition::Empty),
-            (Some(candidate_iids), Some(scores)) => PartitionAccess::RankedText(RankedPartition::Winners { candidate_iids, scores }),
-            (Some(iids), None) => PartitionAccess::Points(iids),
-            (None, _) => PartitionAccess::Full,
+        Ok(match candidate_iids {
+            Some(iids) => PartitionAccess::Points(iids),
+            None => PartitionAccess::Full,
         })
     }
 
     pub(crate) async fn project(&self, bounds: TemporalBounds, candidate_iids: Option<CandidateIids>,
-        ranking: Option<RankProjection>, queries: &[Option<Arc<PreparedSearchQuery>>],
-        match_answers: MatchAnswerSource) -> Result<PrimaryAccess> {
+        queries: &[Option<Arc<PreparedSearchQuery>>]) -> Result<PrimaryAccess> {
         let verifier = self.verifier;
         let scan = verifier.scan;
         let execution = verifier.execution;
@@ -239,16 +135,14 @@ impl AccessPathSelection<'_> {
         for (evaluated, query) in scan.access.matches().iter().zip(queries) {
             let mut answers = None;
             if let Some(query) = query {
-                if matches!(match_answers, MatchAnswerSource::Index) {
-                    let ask = IndexAsk::Match(MatchAsk::Answers { column: &evaluated.column, query });
-                    if let Some(Narrowing::Rows(RowNarrowing::Match(found))) = indexes.narrow(request, &ask).await? {
-                        answers = Some(found);
-                    }
+                let ask = IndexAsk::Match(MatchAsk::Answers { column: &evaluated.column, query });
+                if let Some(Narrowing::Rows(RowNarrowing::Match(found))) = indexes.narrow(request, &ask).await? {
+                    answers = Some(found);
                 }
             }
             matches.push(ScanMatch { query: query.as_deref().map(PreparedSearchQuery::parsed), files: answers });
         }
-        Ok(PrimaryAccess { candidate_iids, ranking, matches })
+        Ok(PrimaryAccess { candidate_iids, matches })
     }
 }
 

@@ -1,5 +1,5 @@
 {
- "format_version": 276,
+ "format_version": 277,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -629,7 +629,6 @@
    "rtdb.query/partition-table-oid",
    "rtdb.query/percentile-rank",
    "rtdb.query/point-page-rows",
-   "rtdb.query/rank-work",
    "rtdb.query/shared-plan-size",
    "rtdb.query/small-integer-sum",
    "rtdb.query/sort-size",
@@ -4421,8 +4420,6 @@
    "EntityId::Keyword",
    "EntityId::String",
    "EntityId::Uuid",
-   "EntityScope::All",
-   "EntityScope::Points",
    "EraseForm::Entities",
    "EraseForm::Iids",
    "EraseForm::Placed",
@@ -5282,9 +5279,7 @@
    "ScalarType::Utf8",
    "ScalarType::Uuid",
    "ScanAccess::Full",
-   "ScanAccess::Ordered",
    "ScanAccess::Points",
-   "ScanAccess::RankedText",
    "ScopedHoldCommand::Release",
    "ScopedHoldCommand::Retain",
    "SegmentModel::coordinate_linear",

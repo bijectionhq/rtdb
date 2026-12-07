@@ -8,6 +8,7 @@ use rtdb_value::{
 };
 
 mod batches;
+pub mod rank_cutoff;
 mod work;
 
 pub use batches::BatchSort;

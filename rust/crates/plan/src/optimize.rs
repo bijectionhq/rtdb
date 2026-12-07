@@ -278,14 +278,14 @@ fn order_within_leaves(relation: &Arc<Relation>, statistics: &mut dyn TableStati
 
 fn prepare_with(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     let required = relation.schema().ids();
-    annotate_top_k(prune(relation, &required, ids)?, ids)
+    prune(relation, &required, ids)
 }
 
 /// Rewrites each `match(column, query)` of the scan's predicates whose query is constant into a column the scan evaluates itself (fts.allium: MatchEvaluatedByTheScan).
 /// Inspection and system tables are not read by the scan that evaluates such columns, so their MATCHes stay predicates.
 /// Returns whether it added any.
 fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
-    if !scan.table.source().is_stored() || scan.access.ordered().is_some() { return Ok(false); }
+    if !scan.table.source().is_stored() { return Ok(false); }
     let mut added = Vec::new();
     let mut failure = None;
     for predicate in &mut scan.predicates {
@@ -348,227 +348,6 @@ fn has_match(predicate: &Expr) -> bool {
     let mut found = false;
     predicate.visit(&mut |expression| { if let Expr::Call { dispatch, .. } = expression { found |= dispatch.scalar_id() == crate::ScalarId::Match; } });
     found
-}
-
-/// Marks the scan under `ORDER BY search_score(column, query) DESC ... LIMIT n` with that ranking, when only projections stand between them and the scan has a MATCH on the same column.
-/// The scan may then hand on only the rows that can be among the first n, which is what the sort above would keep.
-fn annotate_top_k(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
-    let rebuilt = match relation.node() {
-        RelationNode::Project { input, expressions } => RelationNode::Project { input: annotate_top_k(Arc::clone(input), ids)?, expressions: expressions.clone() },
-        RelationNode::Rename { input, prefix, expressions } => RelationNode::Rename { input: annotate_top_k(Arc::clone(input), ids)?, prefix: prefix.clone(), expressions: expressions.clone() },
-        RelationNode::SortLimit { input, order_by, offset, fetch: Some(fetch) } => {
-            let Some(input) = push_top_k(input, order_by, fetch, offset.as_ref(), &[], false)? else { return Ok(relation) };
-            if let Some(first) = order_by.first()
-                && let Some((input, field)) = add_ranked_score(&input, &first.expr, ids)?
-            {
-                let mut order_by = order_by.clone();
-                order_by[0].expr = field.expression();
-                let sorted = Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit {
-                    input, order_by, offset: offset.clone(), fetch: Some(fetch.clone()),
-                })?);
-                let output = relation.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
-                return Ok(Arc::new(sorted.project(output)?));
-            }
-            RelationNode::SortLimit { input, order_by: order_by.clone(), offset: offset.clone(), fetch: Some(fetch.clone()) }
-        }
-        _ => return Ok(relation),
-    };
-    Ok(Arc::new(Relation::new(relation.schema().clone(), rebuilt)?))
-}
-
-fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr, offset: Option<&Expr>, residuals: &[Expr], distinct: bool) -> Result<Option<Arc<Relation>>> {
-    let through = |expressions: &[NamedExpr]| {
-        let defined: BTreeMap<ColumnId, Expr> = expressions.iter().map(|named| (named.field.id, named.expr.clone())).collect();
-        let rewrite = |expression: &mut Expr| if let Expr::Column { id, .. } = expression {
-            if let Some(definition) = defined.get(id) { *expression = definition.clone(); }
-        };
-        let mut order = order.to_vec();
-        let mut residuals = residuals.to_vec();
-        for key in &mut order { key.expr.rewrite(&mut |expression| rewrite(expression)); }
-        for predicate in &mut residuals { predicate.rewrite(&mut |expression| rewrite(expression)); }
-        (order, residuals)
-    };
-    let node = match relation.node() {
-        RelationNode::Project { input, expressions } => {
-            let (order, residuals) = through(expressions);
-            let Some(input) = push_top_k(input, &order, limit, offset, &residuals, distinct)? else { return Ok(None) };
-            RelationNode::Project { input, expressions: expressions.clone() }
-        }
-        RelationNode::Rename { input, prefix, expressions } => {
-            let (order, residuals) = through(expressions);
-            let Some(input) = push_top_k(input, &order, limit, offset, &residuals, distinct)? else { return Ok(None) };
-            RelationNode::Rename { input, prefix: prefix.clone(), expressions: expressions.clone() }
-        }
-        RelationNode::Extend { input, expressions } => {
-            let (order, residuals) = through(expressions);
-            let Some(input) = push_top_k(input, &order, limit, offset, &residuals, distinct)? else { return Ok(None) };
-            return Ok(Some(Arc::new(input.extend(expressions.clone())?)));
-        }
-        RelationNode::Filter { input, predicate } if ordered_index_filter(predicate) => {
-            let mut residuals = residuals.to_vec();
-            residuals.push(predicate.clone());
-            let Some(input) = push_top_k(input, order, limit, offset, &residuals, distinct)? else { return Ok(None) };
-            RelationNode::Filter { input, predicate: predicate.clone() }
-        }
-        RelationNode::Distinct { input } if !distinct => {
-            let fields = relation.schema().fields();
-            if fields.len() != order.len() || fields.iter().any(|field| {
-                !order.iter().any(|sort| matches!(&sort.expr, Expr::Column { id, .. } if *id == field.id))
-            }) {
-                return Ok(None);
-            }
-            let Some(input) = push_top_k(input, order, limit, offset, residuals, true)? else { return Ok(None) };
-            RelationNode::Distinct { input }
-        }
-        RelationNode::Scan(scan) => {
-            let mut scan = scan.clone();
-            let Some(first) = order.first() else { return Ok(None) };
-            if residuals.iter().all(ordered_index_filter)
-                && order.iter().all(|key| matches!(&key.expr, Expr::Column { id, .. } if scan.columns.iter().any(|field| field.id == *id))) {
-                if !matches!(&scan.access, crate::ScanAccess::Full { matches } if matches.is_empty()) { return Ok(None); }
-                scan.access = crate::ScanAccess::Ordered(crate::OrderedTopK { order: order.to_vec(), residuals: residuals.to_vec(), distinct });
-            } else {
-                if distinct || !residuals.is_empty() { return Ok(None); }
-                let Expr::Call { dispatch, args, .. } = &first.expr else { return Ok(None) };
-                let id_fn = dispatch.scalar_id();
-                let [Expr::Column { id, .. }, query, ..] = args.as_slice() else { return Ok(None) };
-                let Ok(analyzer) = crate::call_analyzer(id_fn, args) else { return Ok(None) };
-                let arity = crate::analyzer_index(id_fn, args.len()).unwrap_or(args.len());
-                let corpus = match &args[..arity] {
-                    [_, _] => None,
-                    [_, _, documents, tokens, frequencies] => {
-                        let [Some(documents), Some(tokens), Some(frequencies)] =
-                            [documents, tokens, frequencies].map(rank_constant)
-                        else { return Ok(None); };
-                        Some(Box::new([documents, tokens, frequencies]))
-                    }
-                    _ => return Ok(None),
-                };
-                if !first.descending || id_fn != crate::ScalarId::SearchScore
-                    || !matches!(query, Expr::Literal(_) | Expr::Parameter { .. })
-                    || !scan.columns.iter().any(|field| field.id == *id) { return Ok(None); }
-                let name = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.as_str());
-                let evaluated: Vec<ColumnId> = scan.access.matches().iter()
-                    .filter(|evaluated| Some(evaluated.column.as_str()) == name && evaluated.analyzer == analyzer)
-                    .map(|evaluated| evaluated.id).collect();
-                if !scan.predicates.iter().any(|predicate| has_match_on(predicate, *id, analyzer, &evaluated)) { return Ok(None); }
-                let ascending_id = match order {
-                    [_, tie, ..] if !tie.descending => match &tie.expr {
-                        Expr::Column { id, .. } if scan.columns.iter().any(|field| field.id == *id && field.name == "_id") => Some(*id),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                let (scope, matches) = match scan.access {
-                    crate::ScanAccess::Full { matches } => (crate::EntityScope::All, matches),
-                    crate::ScanAccess::Points { iids, matches } => (crate::EntityScope::Points(iids), matches),
-                    crate::ScanAccess::RankedText { .. } | crate::ScanAccess::Ordered(_) => return Ok(None),
-                };
-                scan.access = crate::ScanAccess::RankedText {
-                    scope, matches, top: crate::ScanTopK {
-                        column: *id, query: query.clone(), corpus, analyzer, limit: limit.clone(), offset: offset.cloned(), score: None, ascending_id,
-                    },
-                };
-            }
-            return Ok(Some(Arc::new(Relation::scan(scan)?)));
-        }
-        _ => return Ok(None),
-    };
-    Ok(Some(Arc::new(Relation::new(relation.schema().clone(), node)?)))
-}
-
-fn rank_constant(expression: &Expr) -> Option<Expr> {
-    match expression {
-        Expr::Parameter { .. } | Expr::Literal(_) => Some(expression.clone()),
-        Expr::List(items) => Some(Expr::Literal(rtdb_value::value::Value::list(items.iter().map(|item| {
-            match item { Expr::Literal(value) => Some(value.clone()), _ => None }
-        }).collect::<Option<_>>()?))),
-        _ => None,
-    }
-}
-
-fn add_ranked_score(
-    relation: &Arc<Relation>, expression: &Expr, ids: &mut Ids,
-) -> Result<Option<(Arc<Relation>, crate::Field)>> {
-    let mut rebuilt = |input: &Arc<Relation>, expressions: &[NamedExpr]| -> Result<Option<_>> {
-        let mut pushed = expression.clone();
-        pushed.rewrite(&mut |expression| {
-            if let Expr::Column { id, .. } = expression
-                && let Some(named) = expressions.iter().find(|named| named.field.id == *id)
-            {
-                *expression = named.expr.clone();
-            }
-        });
-        let Some((input, score)) = add_ranked_score(input, &pushed, ids)? else { return Ok(None); };
-        let expressions = expressions.iter().map(|named| NamedExpr {
-            field: named.field.clone(),
-            expr: if named.expr == pushed { score.expression() } else { named.expr.clone() },
-        }).collect::<Vec<_>>();
-        Ok(Some((input, score, expressions)))
-    };
-    let (node, field) = match relation.node() {
-        RelationNode::Scan(scan) => {
-            let mut scan = scan.clone();
-            let crate::ScanAccess::RankedText { top: top_k, .. } = &mut scan.access else { return Ok(None); };
-            let Expr::Call { dispatch, args, return_type } = expression else { return Ok(None); };
-            let id_fn = dispatch.scalar_id();
-            if id_fn != crate::ScalarId::SearchScore
-                || !matches!(args.as_slice(), [Expr::Column { id, .. }, query, ..] if *id == top_k.column && query == &top_k.query)
-                || !matches!(args.len(), 2 | 3)
-                || crate::call_analyzer(id_fn, args).ok() != Some(top_k.analyzer)
-            {
-                return Ok(None);
-            }
-            let id = ids.next()?;
-            let field = crate::Field {
-                id, name: format!("search_score_{}", id.0), qualifier: None,
-                qualified_only: true, unnamed: true, data_type: return_type.clone().maybe(),
-            };
-            top_k.score = Some(id);
-            scan.columns.push(field.clone());
-            return Ok(Some((Arc::new(Relation::scan(scan)?), field)));
-        }
-        RelationNode::Project { input, expressions } => {
-            let Some((input, score, mut expressions)) = rebuilt(input, expressions)? else { return Ok(None); };
-            expressions.push(NamedExpr { field: score.clone(), expr: score.expression() });
-            (RelationNode::Project { input, expressions }, score)
-        }
-        RelationNode::Rename { input, expressions, prefix } => {
-            let Some((input, score, mut expressions)) = rebuilt(input, expressions)? else { return Ok(None); };
-            expressions.push(NamedExpr { field: score.clone(), expr: score.expression() });
-            (RelationNode::Rename { input, prefix: prefix.clone(), expressions }, score)
-        }
-        RelationNode::Extend { input, expressions } => {
-            let Some((input, score, expressions)) = rebuilt(input, expressions)? else { return Ok(None); };
-            return Ok(Some((Arc::new(input.extend(expressions)?), score)));
-        }
-        _ => return Ok(None),
-    };
-    let schema = Schema::new(relation.schema().fields().iter().cloned().chain([field.clone()]).collect())?;
-    Ok(Some((Arc::new(Relation::new(schema, node)?), field)))
-}
-
-fn ordered_index_filter(expression: &Expr) -> bool {
-    if let Expr::Unary { op: crate::UnaryOp::IsNull | crate::UnaryOp::IsNotNull, expr } = expression {
-        return matches!(expr.as_ref(), Expr::Column { .. });
-    }
-    let Expr::Binary { op, left, right } = expression else { return false; };
-    if matches!(op, BinaryOp::And | BinaryOp::Or) {
-        return ordered_index_filter(left) && ordered_index_filter(right);
-    }
-    let operand = |value: &Expr| matches!(value, Expr::Column { .. } | Expr::Literal(_) | Expr::Parameter { .. });
-    matches!(op, BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) && operand(left) && operand(right)
-}
-
-/// Whether a conjunct of the predicate is a MATCH on `column` under `analyzer`, or one of the scan's own columns evaluating such a MATCH.
-fn has_match_on(predicate: &Expr, column: ColumnId, analyzer: rtdb_text::Analyzer, evaluated: &[ColumnId]) -> bool {
-    match predicate {
-        Expr::Binary { op: BinaryOp::And, left, right } => has_match_on(left, column, analyzer, evaluated) || has_match_on(right, column, analyzer, evaluated),
-        Expr::Call { dispatch, args, .. } => dispatch.scalar_id() == crate::ScalarId::Match && matches!(args.first(), Some(Expr::Column { id, .. }) if *id == column)
-            && crate::call_analyzer(dispatch.scalar_id(), args).ok() == Some(analyzer),
-        Expr::Column { id, .. } => evaluated.contains(id),
-        _ => false,
-    }
 }
 
 fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
@@ -663,7 +442,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
                 required_values.extend(aggregate.filter.iter().flat_map(Expr::referenced_columns));
                 required_values.extend(aggregate.order_by.iter().flat_map(|order| order.expr.referenced_columns()));
             }
-            let input = annotate_top_k(prune(Arc::clone(input), &columns, ids)?, ids)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             required_nullness.retain(|id| !required_values.contains(id));
             let (input, lowered) = scan_nullness(input, &required_nullness)?;
             let mut aggregates = aggregates.clone();
@@ -1156,7 +935,7 @@ mod tests {
     }
 
     #[test]
-    fn ordered_annotation_preserves_an_explicit_point_scope() {
+    fn sort_limit_above_scan_leaves_access_claim_and_points_intact() {
         let field = field(1);
         let full = base_scan(vec![field.clone()]);
         let RelationNode::Scan(scan) = full.node() else { unreachable!() };
@@ -1164,13 +943,15 @@ mod tests {
         let iid = rtdb_value::id::Iid([1; 16]);
         points.access.restrict([iid].into());
         let points = Arc::new(Relation::scan(points).unwrap());
-        let order = [crate::SortExpr { expr: field.expression(), descending: false, nulls_first: false }];
+        let order = vec![crate::SortExpr { expr: field.expression(), descending: false, nulls_first: false }];
         let limit = Expr::Literal(Value::I64(5));
+        let sorted = Arc::new(Relation::new(points.schema().clone(), RelationNode::SortLimit {
+            input: Arc::clone(&points), order_by: order, offset: None, fetch: Some(limit),
+        }).unwrap());
 
-        let ordered = push_top_k(&full, &order, &limit, None, &[], false).unwrap().unwrap();
-        assert!(matches!(ordered.node(), RelationNode::Scan(scan) if scan.access.ordered().is_some()));
-        assert!(push_top_k(&points, &order, &limit, None, &[], false).unwrap().is_none());
-        assert!(matches!(points.node(), RelationNode::Scan(scan) if scan.access.points().unwrap().contains(&iid)));
+        let prepared = prepare(sorted).unwrap();
+        let RelationNode::SortLimit { input, .. } = prepared.node() else { panic!("expected SortLimit"); };
+        assert!(matches!(input.node(), RelationNode::Scan(scan) if scan.access.points().unwrap().contains(&iid)));
     }
 
     fn equals(field: &Field, value: i64) -> Expr { Expr::binary(BinaryOp::Eq, field.expression(), Expr::Literal(Value::I64(value))) }

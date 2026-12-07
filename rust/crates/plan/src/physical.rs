@@ -40,17 +40,17 @@ enum Shape {
 pub enum ScanPath {
     Full,
     Points,
-    RankedText,
-    Ordered,
+    Claimed,
 }
 
 impl ScanPath {
     pub fn planned(access: &ScanAccess) -> Self {
+        if access.claim().is_some() {
+            return Self::Claimed;
+        }
         match access {
             ScanAccess::Full { .. } => Self::Full,
             ScanAccess::Points { .. } => Self::Points,
-            ScanAccess::RankedText { .. } => Self::RankedText,
-            ScanAccess::Ordered(_) => Self::Ordered,
         }
     }
 
@@ -58,8 +58,7 @@ impl ScanPath {
         match self {
             Self::Full => "table-scan",
             Self::Points => "points",
-            Self::RankedText => "ranked-text",
-            Self::Ordered => "ordered",
+            Self::Claimed => "side-index",
         }
     }
 }

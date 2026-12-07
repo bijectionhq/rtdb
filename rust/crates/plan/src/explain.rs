@@ -1024,16 +1024,17 @@ mod rendering_tests {
         for (schema, table, access, expected) in [
             ("public", "docs", ScanAccess::default(), "table-scan"),
             ("public", "docs", ScanAccess::from_points(Some(Default::default())), "points"),
-            ("public", "docs", ScanAccess::RankedText {
-                scope: crate::EntityScope::All,
+            ("public", "docs", ScanAccess::Full {
                 matches: vec![],
-                top: crate::ScanTopK {
-                    column: ColumnId(0), query: Expr::Literal(Value::Utf8("term".into())),
-                    corpus: None, analyzer: rtdb_text::Analyzer::Simple,
-                    limit: Expr::Literal(Value::I64(1)), offset: None, score: None, ascending_id: None,
-                },
-            }, "ranked-text"),
-            ("public", "docs", ScanAccess::Ordered(crate::OrderedTopK { order: vec![], residuals: vec![], distinct: false }), "ordered"),
+                claim: Some(crate::AccessClaim {
+                    kind: rtdb_format::derived::KindId::literal("search"),
+                    declaration_name: "docs_body".into(),
+                    declaration_generation: 1,
+                    shape: crate::ClaimShape::Narrow,
+                    cost: 10,
+                    payload: vec![],
+                }),
+            }, "side-index"),
             ("pg_catalog", "pg_type", ScanAccess::default(), "system"),
             ("xt", "source_log_msgs", ScanAccess::default(), "inspection"),
         ] {

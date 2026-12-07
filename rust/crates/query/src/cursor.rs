@@ -415,13 +415,6 @@ impl PreparedQuery {
         let owner = context.owner_cancellation.clone();
         let operators = Arc::clone(&runtime_schema);
         let input = owner.run_until_cancelled(cancellation.run_until_cancelled(async {
-            if !context.indexes.is_empty()
-                && let Some(batches) = crate::operators::build_ordered_columns(
-                    Arc::clone(&operators), execution.clone(), (0..operators.schema().len()).collect(),
-                ).await?
-            {
-                return Ok(QueryInput::Ordered(batches));
-            }
             match crate::operators::build_columns(Arc::clone(&operators), execution.clone()).await? {
                 Some(input) => {
                     if fill_row_batches || self.compiled.fact(Fact::FillsRowBatches, || fills_row_batches(operators.relation())) {
@@ -441,7 +434,7 @@ impl PreparedQuery {
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         if let (QueryOutput::Analyze(schema), Some(analysis)) = (&self.output, analysis) {
             match input {
-                QueryInput::Columns(ColumnOutput { mut input, .. }) | QueryInput::Ordered(mut input) => {
+                QueryInput::Columns(ColumnOutput { mut input, .. }) => {
                     while owner.run_until_cancelled(cancellation.run_until_cancelled(input.next_batch())).await.flatten().ok_or_else(cancelled)??.is_some() {
                         context.check_cancelled()?;
                     }
@@ -685,7 +678,6 @@ enum QueryInput {
     Rows { input: ReportRows, offset: usize },
     TypedRows(Box<TypedOutputPage>),
     Columns(ColumnOutput),
-    Ordered(rtdb_columnar::BoxBatchCursor),
     Projection { batch: Option<OwnedBatch>, trace: Option<crate::trace::CursorTrace> },
 }
 
@@ -973,15 +965,6 @@ impl QueryCursor {
             QueryInput::Columns(output) => {
                 return output.next(self.runtime_schema.schema(), &mut self.result_arrow, &self.context.memory, emit).await;
             }
-            QueryInput::Ordered(input) => loop {
-                let Some(batch) = input.next_batch().await? else { return Ok(None); };
-                if batch.len != 0 {
-                    let schema = self.runtime_schema.schema();
-                    check_output_width(schema, &batch)?;
-                    let arrow = ResultArrowSchema::cached(&mut self.result_arrow, schema, &self.context.memory)?;
-                    return cached_column_batch(schema, arrow, &self.context.memory, batch).map(Some);
-                }
-            },
             QueryInput::TypedRows(next) => {
                 return next(self.runtime_schema.schema(), &mut self.result_arrow, &self.context);
             }
@@ -1193,31 +1176,28 @@ mod tests {
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(10), "UTC", crate::QueryOptions::default(),
             &tokio_util::sync::CancellationToken::new())?;
-        for ordered in [false, true] {
-            let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &memory)?;
-            let pages = [2, 3].into_iter().map(|rows| ColumnBatch::settled(vec![], rows, memory.reserve(256)?))
-                .collect::<Result<Vec<_>>>()?;
-            let pages = Box::new(Pages(pages.into_iter()));
-            let input = if ordered { QueryInput::Ordered(pages) }
-                else { QueryInput::Columns(ColumnOutput { input: pages, limit: usize::MAX, pending: None }) };
-            let mut cursor = QueryCursor {
-                schema: Arc::clone(&runtime), runtime_schema: runtime, result_arrow: None, input: Some(input),
-                context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
-            };
-            let first = cursor.next_batch().await?.unwrap();
-            let second = cursor.next_batch().await?.unwrap();
-            assert_eq!(first.batch().num_rows(), 2);
-            assert_eq!(second.batch().num_rows(), 3);
-            assert_eq!(first.batch().num_columns(), 0);
-            assert!(Arc::ptr_eq(first.batch().schema_ref(), second.batch().schema_ref()));
-            let charge = Arc::downgrade(cursor.result_arrow.as_ref().unwrap().reservation());
-            let sliced = second.slice(1, 1)?;
-            drop((cursor, first, second));
-            assert!(charge.upgrade().is_some());
-            assert!(sliced.owns_schema());
-            drop(sliced);
-            assert!(charge.upgrade().is_none());
-        }
+        let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &memory)?;
+        let pages = [2, 3].into_iter().map(|rows| ColumnBatch::settled(vec![], rows, memory.reserve(256)?))
+            .collect::<Result<Vec<_>>>()?;
+        let pages = Box::new(Pages(pages.into_iter()));
+        let input = QueryInput::Columns(ColumnOutput { input: pages, limit: usize::MAX, pending: None });
+        let mut cursor = QueryCursor {
+            schema: Arc::clone(&runtime), runtime_schema: runtime, result_arrow: None, input: Some(input),
+            context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
+        };
+        let first = cursor.next_batch().await?.unwrap();
+        let second = cursor.next_batch().await?.unwrap();
+        assert_eq!(first.batch().num_rows(), 2);
+        assert_eq!(second.batch().num_rows(), 3);
+        assert_eq!(first.batch().num_columns(), 0);
+        assert!(Arc::ptr_eq(first.batch().schema_ref(), second.batch().schema_ref()));
+        let charge = Arc::downgrade(cursor.result_arrow.as_ref().unwrap().reservation());
+        let sliced = second.slice(1, 1)?;
+        drop((cursor, first, second));
+        assert!(charge.upgrade().is_some());
+        assert!(sliced.owns_schema());
+        drop(sliced);
+        assert!(charge.upgrade().is_none());
         Ok(())
     }
 }

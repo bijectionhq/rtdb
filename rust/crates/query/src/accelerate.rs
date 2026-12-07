@@ -2,18 +2,17 @@ pub(crate) mod access_path;
 pub(crate) mod point_read;
 pub(crate) mod verifier;
 
-use rtdb_query_scan::{CandidateScores, SnapshotRow};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::RowSource;
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
-use rtdb_plan::{ColumnId, Expr, Scan, Schema};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, PreparedSearchQuery};
+use rtdb_plan::{Expr, Scan, Schema};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::{EventHeader, EventOrigin, RowVersion, TemporalBounds}, id::Iid, error::Result, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -52,55 +51,6 @@ impl<'a> ScanRequest<'a> {
     pub fn iid_scope(&self) -> Option<IidScope<'a>> {
         self.candidate_iids.map(IidScope::Arrow).or_else(|| self.scan.access.points().map(IidScope::Set))
     }
-
-    pub async fn ranked_prefix_len(&self, top: &rtdb_plan::ScanTopK) -> Option<usize> {
-        let count = async |expression: &Expr| {
-            let value = self.constants.constant(expression).await.ok()??;
-            rtdb_value::numeric::integer(&value).and_then(crate::limit_bounds::checked_row_count)
-        };
-        let offset = match &top.offset { Some(offset) => count(offset).await?, None => 0 };
-        let fetch = count(&top.limit).await?;
-        usize::try_from(crate::limit_bounds::sort_prefix_len(offset, Some(fetch))).ok()
-    }
-
-    pub async fn ranked_scorer(&self, top: &rtdb_plan::ScanTopK) -> Result<Option<Arc<rtdb_text::Scorer>>> {
-        let Some(query) = self.constants.search_query(&top.query, top.analyzer).await? else { return Ok(None); };
-        let Some(corpus) = &top.corpus else { return Ok(Some(Arc::clone(query.scorer()))); };
-        let [documents, tokens, frequencies] = &**corpus;
-        let (Some(documents), Some(tokens), Some(frequencies)) = (
-            self.constants.constant(documents).await?,
-            self.constants.constant(tokens).await?,
-            self.constants.constant(frequencies).await?,
-        ) else { return Ok(None); };
-        let scorer = rtdb_lang::search_corpus_scorer(query.query().clone(), &documents, &tokens, &frequencies);
-        Ok(scorer.ok().map(Arc::new))
-    }
-
-    pub fn ranked_id_is_integer(&self, id: ColumnId) -> bool {
-        use rtdb_value::logical::{LogicalType, ScalarType};
-        let integer = |data_type: &LogicalType| {
-            data_type.legs().iter().all(|leg| matches!(leg, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)))
-        };
-        self.scan.columns.iter().any(|field| field.id == id && field.name == "_id" && integer(&field.data_type))
-            && self.read.partitions().iter().all(|snapshot| snapshot.column_types_for(&self.scan.table.name.table, ["_id".into()]).get("_id")
-                .is_none_or(|data_type| *data_type == LogicalType::Nothing || integer(data_type)))
-    }
-
-    #[doc(hidden)]
-    pub async fn ranked_selection(&self, rows: Vec<crate::VerifiedRankRow>) -> Result<Option<(CandidateIids, CandidateScores)>> {
-        let scores = rows.iter().map(|winner| (winner.row.version.iid, winner.key.score)).collect();
-        let Some(scores) = CandidateScores::from_verified(scores, self.memory)? else { return Ok(None); };
-        let mut candidates = OrderedIidBuffer::with_capacity(rows.len(), self.memory)?;
-        for (iid, _) in scores.iter() { candidates.push(iid); }
-        let iids = candidates.into_sorted_membership()?;
-        let rows = match self.verifier.gather_ranked(rows).await {
-            Ok(rows) => rows,
-            // Rows the budget cannot hold here are read by the scan XTDB runs, which these scores only narrow.
-            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => BTreeMap::new(),
-            Err(error) => return Err(error),
-        };
-        Ok(Some((iids, scores.with_rows(rows))))
-    }
 }
 
 #[async_trait]
@@ -109,16 +59,6 @@ pub trait CandidateVerifier: Send + Sync {
     fn temporal_basis(&self, _exclusive_cap: rtdb_value::timestamp::Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
         Ok(None)
     }
-
-    /// Resolves the scan, applies its predicates, and scores each surviving UTF-8 cell.
-    async fn score_visible(&self, iids: BTreeSet<Iid>, column: ColumnId, ascending_id: Option<ColumnId>, scorer: &rtdb_text::Scorer) -> Result<CandidateScores>;
-
-    /// Uses the pinned row locations when available and resolves the IIDs in primary history otherwise.
-    async fn verify_ranked(&self, _iids: &BTreeSet<Iid>, _rows: Option<Vec<ResolvedSearchRow>>, _column: ColumnId, _ascending_id: Option<ColumnId>,
-        _scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> { Ok(None) }
-
-    /// Gathers the scan's output columns from verified versions after ranking.
-    async fn gather_ranked(&self, _rows: Vec<crate::VerifiedRankRow>) -> Result<BTreeMap<Iid, SnapshotRow>> { Ok(BTreeMap::new()) }
 
     /// The IIDs whose visible version at the scan's cut satisfies every predicate of the scan, or `None` where this verifier cannot say.
     async fn retain_visible(&self, _iids: &CandidateIids) -> Result<Option<CandidateIids>> { Ok(None) }
@@ -193,8 +133,7 @@ fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHisto
 #[derive(Clone)]
 pub enum IndexAsk<'a> {
     Match(MatchAsk<'a>),
-    RankedText,
-    Ordered(OrderedAsk<'a>),
+    Ordered,
     Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
     Spatial {
         column: &'a str,
@@ -210,12 +149,6 @@ pub enum MatchAsk<'a> {
     Answers { column: &'a str, query: &'a PreparedSearchQuery },
 }
 
-#[derive(Clone)]
-pub enum OrderedAsk<'a> {
-    Candidates,
-    Window { rows: std::ops::Range<usize>, projection: &'a [usize] },
-}
-
 #[derive(Clone, Copy)]
 pub enum IndexSupport {
     Unsupported,
@@ -225,20 +158,15 @@ pub enum IndexSupport {
 
 pub enum Narrowing<'a> {
     Candidates(CandidateIids),
-    Ranked(RankedNarrowing<'a>),
-    Ordered(OrderedScan),
     Rows(RowNarrowing),
+    #[doc(hidden)]
+    _Phantom(std::marker::PhantomData<&'a ()>),
 }
 
 impl Narrowing<'_> {
     pub fn from_iids(iids: BTreeSet<Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         CandidateIids::from_set(iids, memory).map(Self::Candidates)
     }
-}
-
-pub enum RankedNarrowing<'a> {
-    Source(Box<dyn rtdb_query_scan::RankSource<crate::VerifiedRankRow> + 'a>),
-    Winners { iids: CandidateIids, scores: CandidateScores },
 }
 
 pub enum RowNarrowing {

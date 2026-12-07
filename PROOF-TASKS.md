@@ -1967,3 +1967,10 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - dispose without a durable copy;
   - drop the slot on adoption;
   - Ok(None) from the log fallback.
+
+- Pass K: generalize `rank_cutoff` in `rtdb-query-operators::sort` to `OrderBound`
+- status: todo
+- files: `rust/crates/query-operators/src/sort/rank_cutoff.rs`, `rust/crates/query-operators/src/sort/batches.rs`, `verification/verus/rank_cutoff/{proof,laws}.rs`, `verification/verus/rank_cutoff/area.json`, `verification/rtdb/link/specs.json`, `verification/rtdb/link/areas/rank_cutoff/controls.json`
+- obligation: `rank_cutoff.rs` moved from `rtdb-query-scan` to `rtdb-query-operators::sort::rank_cutoff` with all Verus/Link bindings mechanically re-pointed when the legacy `QueryRanking` and `OrderedTopK` scan routes were deleted (Pass K §3.6–§3.7). Generalize the cutoff proof from `u64` score bits + optional UUID tie-break to `BatchSort`'s `OrderBound` stopping rule (`candidates.prefix_precedes(..., limit, &bound)`) so `SortLimit` early stopping is discharged by Verus and linked to Lean.
+- maps-to: Pass K §3.6 (`SortLimit` bound stopping), `verification/verus/rank_cutoff/`.
+- mutation-controls: allow equal bound to stop early; drop unread bound check (`remaining()`).

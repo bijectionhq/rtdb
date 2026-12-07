@@ -39,12 +39,6 @@ fn build_batch_input_with_state(
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_columnar::BoxBatchCursor, bool)>>> {
     let mut build = Box::pin(async move {
         let physical = Arc::clone(runtime.physical());
-        if matches!(physical.operator(), Op::SortLimit { fetch: Some(_), .. })
-            && !execution.context.indexes.is_empty()
-            && let Some(input) = build_ordered_columns(Arc::clone(&runtime), execution.clone(), (0..runtime.schema().len()).collect()).await?
-        {
-            return Ok(Some((input, false)));
-        }
         let already_in_operator = execution.context.operator_root.is_some();
         let mut execution = execution.in_operator();
         let context = Arc::clone(&execution.context);
@@ -531,50 +525,6 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     Ok(Some((cursor, projected)))
 }
 
-fn passthrough(expressions: &[NamedExpr], schema: &Schema, positions: &[usize]) -> Option<Vec<usize>> {
-    positions.iter().map(|&position| match &expressions.get(position)?.expr {
-        Expr::Column { id, .. } => schema.position(*id),
-        _ => None,
-    }).collect()
-}
-
-/// Opens an ordered result as batches when the outer projections only select columns.
-pub(crate) fn build_ordered_columns(
-    runtime: Arc<EmittedRelation>,
-    execution: Execution,
-    projection: Vec<usize>,
-) -> futures::future::BoxFuture<'static, Result<Option<rtdb_columnar::BoxBatchCursor>>> {
-    let mut build = Box::pin(async move {
-        let already_in_operator = execution.context.operator_root.is_some();
-        let execution = execution.in_operator();
-        let input = match runtime.physical().operator() {
-            Op::SortLimit { order_by, offset, fetch: Some(fetch), .. } if !order_by.is_empty() => {
-                let Some((offset, remaining)) = ordered_window(offset.as_ref(), fetch, &execution) else {
-                    return Ok(None);
-                };
-                let limit = sort_prefix_len(offset, Some(remaining));
-                let (Ok(limit), Ok(offset)) = (usize::try_from(limit), usize::try_from(offset)) else { return Ok(None); };
-                let Some(input) = ordered_input(runtime.child(0)?, execution.child(0), limit, offset, projection).await? else {
-                    return Ok(None);
-                };
-                input
-            }
-            Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
-                let child = runtime.child(0)?;
-                let Some(positions) = passthrough(expressions, child.schema(), &projection) else { return Ok(None); };
-                let Some(input) = build_ordered_columns(child, execution.child(0), positions).await? else { return Ok(None); };
-                input
-            }
-            _ => return Ok(None),
-        };
-        let input = if already_in_operator { input } else { observe_ordered(input, &runtime, &execution)? };
-        Ok(Some(input))
-    });
-    Box::pin(std::future::poll_fn(move |context| {
-        stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || build.as_mut().poll(context))
-    }))
-}
-
 fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<Arc<rtdb_budget::memory::MemoryReservation>> {
     let state_bound = runtime.operators().state_bound(|| {
         let relation = runtime.relation();
@@ -742,22 +692,6 @@ async fn open_virtual_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::VirtualRel
     Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis.clone(), &context), analysis, runtime.physical(), &context))
 }
 
-/// A valid literal or bound parameter can size a seek before the normal input opens.
-fn ordered_window(offset: Option<&Expr>, fetch: &Expr, execution: &Execution) -> Option<(u64, u64)> {
-    let bound = |expr: &Expr| {
-        let value = match expr {
-            Expr::Literal(value) => integer(value),
-            Expr::Parameter { index, .. } => {
-                execution.parameters.known_value(*index).and_then(integer)
-                    .or_else(|| execution.parameters.arrow_cell(*index)?.signed_integer().map(i128::from))
-            }
-            _ => None,
-        };
-        value.and_then(checked_row_count)
-    };
-    Some((match offset { Some(expr) => bound(expr)?, None => 0 }, bound(fetch)?))
-}
-
 async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<u64>> {
     let Some(expr) = expr else { return Ok(None); };
     let scope = execution.scope()?;
@@ -772,47 +706,6 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
             .unwrap_or_else(||format!("{:?}",other.logical_type())),
     };
     Err(rtdb_value::error::Anomaly::incorrect("xtdb/expected-number", format!("Expected: number, got: {description}")))
-}
-
-fn observe_ordered(input: rtdb_columnar::BoxBatchCursor, runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<rtdb_columnar::BoxBatchCursor> {
-    let reservation = state_reservation(runtime, execution)?;
-    let context = &execution.context;
-    let input = rtdb_query_operators::expressions::retain_batch_state(input, reservation);
-    let input = crate::analysis::wrap_batches(input, execution.analysis.clone(), &context);
-    Ok(crate::trace::wrap_batches(input, execution.analysis.clone(), runtime.physical(), context))
-}
-
-fn ordered_input(
-    runtime: Arc<EmittedRelation>,
-    execution: Execution,
-    limit: usize,
-    offset: usize,
-    projection: Vec<usize>,
-) -> futures::future::BoxFuture<'static, Result<Option<rtdb_columnar::BoxBatchCursor>>> {
-    let mut build = Box::pin(async move {
-        let execution = execution.in_operator();
-        let input = match runtime.physical().operator() {
-            Op::Scan { scan, source: TableSource::Stored, path: rtdb_plan::ScanPath::Ordered } => {
-                let Some(input) = crate::scan::ordered_input(scan, &execution, limit, offset, &projection).await? else { return Ok(None); };
-                input
-            }
-            Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
-                let child = runtime.child(0)?;
-                let Some(positions) = passthrough(expressions, child.schema(), &projection) else { return Ok(None); };
-                let Some(input) = ordered_input(child, execution.child(0), limit, offset, positions).await? else { return Ok(None); };
-                input
-            }
-            Op::Filter { .. } | Op::Distinct => {
-                let Some(input) = ordered_input(runtime.child(0)?, execution.child(0), limit, offset, projection).await? else { return Ok(None); };
-                input
-            }
-            _ => return Ok(None),
-        };
-        observe_ordered(input, &runtime, &execution).map(Some)
-    });
-    Box::pin(std::future::poll_fn(move |context| {
-        stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || build.as_mut().poll(context))
-    }))
 }
 
 struct BatchFilteredUnnestPlan {

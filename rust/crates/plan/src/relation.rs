@@ -35,125 +35,90 @@ pub struct Scan {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ScanAccess {
-    Full { matches: Vec<ScanMatch> },
-    Points { iids: BTreeSet<Iid>, matches: Vec<ScanMatch> },
-    RankedText { scope: EntityScope, matches: Vec<ScanMatch>, top: ScanTopK },
-    Ordered(OrderedTopK),
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum EntityScope {
-    All,
-    Points(BTreeSet<Iid>),
+    Full {
+        matches: Vec<ScanMatch>,
+        #[serde(default)]
+        claim: Option<crate::AccessClaim>,
+    },
+    Points {
+        iids: BTreeSet<Iid>,
+        matches: Vec<ScanMatch>,
+        #[serde(default)]
+        claim: Option<crate::AccessClaim>,
+    },
 }
 
 impl Default for ScanAccess {
-    fn default() -> Self { Self::Full { matches: Vec::new() } }
+    fn default() -> Self { Self::Full { matches: Vec::new(), claim: None } }
 }
 
 impl ScanAccess {
     pub fn from_points(iids: Option<BTreeSet<Iid>>) -> Self {
         match iids {
-            Some(iids) => Self::Points { iids, matches: Vec::new() },
+            Some(iids) => Self::Points { iids, matches: Vec::new(), claim: None },
             None => Self::default(),
         }
     }
 
     pub fn points(&self) -> Option<&BTreeSet<Iid>> {
         match self {
-            Self::Points { iids, .. } | Self::RankedText { scope: EntityScope::Points(iids), .. } => Some(iids),
-            Self::Full { .. } | Self::RankedText { scope: EntityScope::All, .. } | Self::Ordered(_) => None,
+            Self::Points { iids, .. } => Some(iids),
+            Self::Full { .. } => None,
         }
     }
 
     pub fn restrict(&mut self, iids: BTreeSet<Iid>) {
         match self {
-            Self::RankedText { scope, .. } => *scope = EntityScope::Points(iids),
             Self::Points { iids: current, .. } => *current = iids,
-            Self::Full { matches } => *self = Self::Points { iids, matches: std::mem::take(matches) },
-            Self::Ordered(_) => *self = Self::Points { iids, matches: Vec::new() },
+            Self::Full { matches, claim } => *self = Self::Points {
+                iids,
+                matches: std::mem::take(matches),
+                claim: claim.take(),
+            },
         }
     }
 
     pub fn clear_points(&mut self) {
-        match self {
-            Self::RankedText { scope, .. } => *scope = EntityScope::All,
-            Self::Points { matches, .. } => *self = Self::Full { matches: std::mem::take(matches) },
-            Self::Full { .. } | Self::Ordered(_) => {}
+        if let Self::Points { matches, claim, .. } = self {
+            *self = Self::Full { matches: std::mem::take(matches), claim: claim.take() };
         }
     }
 
-    pub fn unranked(&mut self) {
-        if let Self::RankedText { scope, matches, .. } = self {
-            let matches = std::mem::take(matches);
-            *self = match std::mem::replace(scope, EntityScope::All) {
-                EntityScope::All => Self::Full { matches },
-                EntityScope::Points(iids) => Self::Points { iids, matches },
-            };
-        } else if let Self::Ordered(_) = self {
-            *self = Self::default();
+    pub fn claim(&self) -> Option<&crate::AccessClaim> {
+        match self {
+            Self::Full { claim, .. } | Self::Points { claim, .. } => claim.as_ref(),
         }
+    }
+
+    pub fn claim_mut(&mut self) -> &mut Option<crate::AccessClaim> {
+        match self {
+            Self::Full { claim, .. } | Self::Points { claim, .. } => claim,
+        }
+    }
+
+    pub fn set_claim(&mut self, next: Option<crate::AccessClaim>) {
+        *self.claim_mut() = next;
     }
 
     pub fn matches(&self) -> &[ScanMatch] {
         match self {
-            Self::Full { matches } | Self::Points { matches, .. } | Self::RankedText { matches, .. } => matches,
-            Self::Ordered(_) => &[],
+            Self::Full { matches, .. } | Self::Points { matches, .. } => matches,
         }
     }
 
     pub fn matches_mut(&mut self) -> Option<&mut Vec<ScanMatch>> {
         match self {
-            Self::Full { matches } | Self::Points { matches, .. } | Self::RankedText { matches, .. } => Some(matches),
-            Self::Ordered(_) => None,
-        }
-    }
-
-    pub fn ranked(&self) -> Option<&ScanTopK> {
-        match self {
-            Self::RankedText { top, .. } => Some(top),
-            Self::Full { .. } | Self::Points { .. } | Self::Ordered(_) => None,
-        }
-    }
-
-    pub fn ordered(&self) -> Option<&OrderedTopK> {
-        match self {
-            Self::Ordered(top) => Some(top),
-            Self::Full { .. } | Self::Points { .. } | Self::RankedText { .. } => None,
+            Self::Full { matches, .. } | Self::Points { matches, .. } => Some(matches),
         }
     }
 
     pub fn is_plain(&self) -> bool {
         match self {
-            Self::Full { matches } | Self::Points { matches, .. } => matches.is_empty(),
-            Self::RankedText { .. } | Self::Ordered(_) => false,
+            Self::Full { matches, claim } | Self::Points { matches, claim, .. } => {
+                matches.is_empty() && claim.is_none()
+            }
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ScanTopK {
-    pub column: ColumnId,
-    pub query: Expr,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub corpus: Option<Box<[Expr; 3]>>,
-    #[serde(with = "analyzer_name")]
-    pub analyzer: rtdb_text::Analyzer,
-    pub limit: Expr,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offset: Option<Expr>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub score: Option<ColumnId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ascending_id: Option<ColumnId>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct OrderedTopK {
-    pub order: Vec<SortExpr>,
-    pub residuals: Vec<Expr>,
-    /// The output is one plain column, also the complete sort key.
-    pub distinct: bool,
 }
 
 /// `match(column, query[, analyzer])` with a constant query, as the scan's column `id`: the scan may answer it from an index under the same analyzer, reading no text.

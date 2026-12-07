@@ -24,12 +24,6 @@ impl SearchAccelerator {
     pub async fn workload_candidates(
         &self, request: &ScanRequest<'_>, policy: Policy<'_>,
     ) -> Result<(Option<BTreeSet<Iid>>, Json)> {
-        self.workload_narrow(request, policy).await.map(|(iids, _, report)| (iids, report))
-    }
-
-    async fn workload_narrow(
-        &self, request: &ScanRequest<'_>, policy: Policy<'_>,
-    ) -> Result<(Option<BTreeSet<Iid>>, Option<rtdb_query_scan::CandidateScores>, Json)> {
         let options = match policy {
             Policy::Current => Narrowing::default(),
             Policy::Baseline => Narrowing { baseline: true, ..Default::default() },
@@ -65,6 +59,6 @@ impl SearchAccelerator {
                 "packed_resolved": work.packed_resolved, "deferred_payloads": work.deferred_payloads, "shared_cutoff_prunes": work.shared_cutoff_prunes,
                 "logical_roots": work.logical_roots},
         });
-        Ok((picked, work.scores, report))
+        Ok((picked, report))
     }
 }

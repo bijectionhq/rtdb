@@ -82,31 +82,6 @@ pub trait JoinFilterObservation: Send + Sync {
     fn record_headers(&self, delta: JoinFilterHeaders);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OrderedScanMode {
-    Covered,
-    PayloadBatches,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OrderedScanCounts {
-    pub seek: bool,
-    pub mode: Option<OrderedScanMode>,
-    pub sliced_rows: u64,
-    pub gathered_rows: u64,
-}
-
-impl OrderedScanCounts {
-    pub fn add(&mut self, other: Self) {
-        self.seek |= other.seek;
-        if other.mode.is_some() {
-            self.mode = other.mode;
-        }
-        self.sliced_rows = self.sliced_rows.saturating_add(other.sliced_rows);
-        self.gathered_rows = self.gathered_rows.saturating_add(other.gathered_rows);
-    }
-}
-
 /// Passive port through which a scan reports counts and join-filter build evidence to its plan node.
 pub trait ScanObservation: Send + Sync {
     fn observes_projection(&self) -> bool {
@@ -118,8 +93,6 @@ pub trait ScanObservation: Send + Sync {
     fn record_join_filter_build(&self, build: JoinFilterBuild) -> Option<Arc<dyn JoinFilterObservation>>;
 
     fn record_restoring_indexes(&self, _count: u64) {}
-
-    fn record_ordered(&self, _counts: OrderedScanCounts) {}
 }
 
 /// Stateless discarding [`ScanObservation`] used when nothing observes the scan.

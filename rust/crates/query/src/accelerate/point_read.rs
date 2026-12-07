@@ -48,10 +48,10 @@ impl PointRead<'_> {
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.verifier.erased(row));
         if rows.is_empty() { return Ok(PointOutcome::Empty); }
-        let mut batch = match self.verifier.gather_search_rows(scan, &rows, None, pages.as_ref()).await {
+        let mut batch = match self.verifier.gather_search_rows(scan, &rows, pages.as_ref()).await {
             Err(error) if error.is(AnomalyKind::ResourceExhausted) && pages.is_some() => {
                 pages.as_ref().expect("point reuse is active").clear();
-                self.verifier.gather_search_rows(scan, &rows, None, None).await?
+                self.verifier.gather_search_rows(scan, &rows, None).await?
             }
             result => result?,
         };

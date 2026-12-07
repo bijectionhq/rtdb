@@ -4,19 +4,18 @@ mod tree;
 mod point;
 pub(crate) mod routing;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use arrow_schema::DataType;
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
-use rtdb_budget::credit::{Credit, FundedVec, try_push};
+use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieState;
-use rtdb_plan::{BinaryOp, Catalog, Expr};
-use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as IndexNarrowing, RankedNarrowing, RowNarrowing, ScanRequest};
+use rtdb_plan::{BinaryOp, Expr};
+use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as IndexNarrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
 use rtdb_blob::key::ObjectKey;
 use rtdb_text::Query;
@@ -24,7 +23,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventOp, Temp
 use rtdb_value::error::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 
-use crate::{KIND, SearchDefinition, SearchFile, rank_cutoff::RankKey, runtime::{Suspect, TrieFile}};
+use crate::{KIND, SearchDefinition, SearchFile, runtime::{Suspect, TrieFile}};
 
 /// Narrows a scan with a `MATCH` predicate to the IIDs whose events hold the query's terms, ranks it, and answers its MATCH, from search files (fts.allium: the query plan).
 pub struct SearchAccelerator {
@@ -73,29 +72,11 @@ fn optional_build_refused(error: &Anomaly) -> bool {
     error.is(AnomalyKind::ResourceExhausted)
 }
 
-enum RankedFileAction {
-    ReleaseCacheAndDecline,
-    RepairAndDecline,
-    Propagate(Anomaly),
-}
-
-fn classify_ranked_file_error(error: Anomaly) -> RankedFileAction {
-    if error.is(AnomalyKind::ResourceExhausted) {
-        return RankedFileAction::ReleaseCacheAndDecline;
-    }
-    let file_error = crate::runtime::FileError::from_anomaly(error);
-    if file_error.needs_repair() {
-        RankedFileAction::RepairAndDecline
-    } else {
-        RankedFileAction::Propagate(file_error.into_anomaly())
-    }
-}
-
 #[async_trait]
 impl IndexAccess for SearchAccelerator {
     fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
         match ask {
-            IndexAsk::Match(_) | IndexAsk::RankedText | IndexAsk::Points(_) => IndexSupport::Snapshot,
+            IndexAsk::Match(_) | IndexAsk::Points(_) => IndexSupport::Snapshot,
             _ => IndexSupport::Unsupported,
         }
     }
@@ -105,7 +86,6 @@ impl IndexAccess for SearchAccelerator {
             IndexAsk::Match(MatchAsk::Candidates) => self.nominate(&request).await?,
             IndexAsk::Match(MatchAsk::Answers { column, query }) =>
                 self.match_answers(&request, column, query).await?.map(|answers| IndexNarrowing::Rows(RowNarrowing::Match(answers))),
-            IndexAsk::RankedText => self.rank_source(request).await?.map(|source| IndexNarrowing::Ranked(RankedNarrowing::Source(source))),
             IndexAsk::Points(iids) => self.point_rows(&request, iids).await?.map(|rows| IndexNarrowing::Rows(RowNarrowing::Points(rows))),
             _ => None,
         })
@@ -118,35 +98,12 @@ impl SearchAccelerator {
         let candidates = self.narrow(request, Narrowing::default(), &mut work).await.and_then(|result| {
             result.map(|iids| {
                 let iids = rtdb_query_scan::CandidateIids::from_set(iids, request.memory)?;
-                Ok(match work.scores {
-                    Some(scores) => IndexNarrowing::Ranked(RankedNarrowing::Winners { iids, scores }),
-                    None => IndexNarrowing::Candidates(iids),
-                })
+                Ok(IndexNarrowing::Candidates(iids))
             }).transpose()
         });
         match candidates {
             Err(error) if optional_build_refused(&error) => Ok(None),
             result => result,
-        }
-    }
-
-    async fn rank_source<'a>(&'a self, request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
-        let Some(top) = request.scan.access.ranked() else { return Ok(None); };
-        let Some(column) = request.scan.columns.iter().find(|field| field.id == top.column).map(|field| field.name.as_str()) else { return Ok(None); };
-        let Some((matched_column, matching, definition)) = self.match_definition(&request).await? else { return Ok(None); };
-        if matched_column != column { return Ok(None); }
-        let Some(scoring) = request.ranked_scorer(top).await? else { return Ok(None); };
-        if top.analyzer != definition.analyzer { return Ok(None); }
-        let Some(limit) = request.ranked_prefix_len(top).await else { return Ok(None); };
-        let query = tree::RankedQuery {
-            definition, column, column_id: top.column, matching: matching.query().clone(), scorer: scoring,
-            ascending_id: top.ascending_id, limit,
-        };
-        let result = tree::PartitionRankSource::open(self, request, query, Narrowing::default()).await;
-        match result {
-            Ok(source) => Ok(source.map(|source| source as Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>)),
-            Err(error) if optional_build_refused(&error) => Ok(None),
-            Err(error) => Err(error),
         }
     }
 
@@ -173,9 +130,6 @@ impl SearchAccelerator {
 
     async fn match_answers(&self, request: &ScanRequest<'_>, column: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
         if request.storage.prepaid_metadata_budget().is_some() { return Ok(None); }
-        if request.scan.access.ranked().is_some() && request.iid_scope().is_some_and(|iids| iids.len() <= 128) {
-            return Ok(None);
-        }
         let Some(definition) = self.definition(request, column, query.query().analyzer()).await? else { return Ok(None) };
         if tree::logical_runs(&self.runtime, request, &definition).is_some() { return Ok(None); }
         let query = query.query();
@@ -216,7 +170,6 @@ struct Narrowing<'a> {
 
 #[derive(Default)]
 struct NarrowingWork {
-    scores: Option<rtdb_query_scan::CandidateScores>,
     tried_ranking: bool,
     filter_scope: Option<usize>,
     retry_redundant: bool,
@@ -241,12 +194,6 @@ struct NarrowingWork {
     tree_decline: Option<&'static str>,
 }
 
-impl NarrowingWork {
-    fn budget_exceeded(&self) -> bool {
-        matches!(self.decline, Some("candidate-budget" | "verification-budget"))
-    }
-}
-
 impl SearchAccelerator {
     async fn match_definition<'a>(&self, request: &ScanRequest<'a>) -> Result<Option<(&'a str, Arc<rtdb_query_scan::PreparedSearchQuery>, SearchDefinition)>> {
         let scan = request.scan;
@@ -262,33 +209,10 @@ impl SearchAccelerator {
     }
 
     async fn narrow(&self, request: &ScanRequest<'_>, options: Narrowing<'_>, work: &mut NarrowingWork) -> Result<Option<BTreeSet<Iid>>> {
-        let scan = request.scan;
         let Some((column, prepared, definition)) = self.match_definition(request).await? else { return Ok(None); };
         let query = prepared.query();
         if query.terms().is_empty() { return Ok(Some(BTreeSet::new())); }
         if options.is_oracle { return Ok(None); }
-        if let Some(top_k) = scan.access.ranked() {
-            let ranked = scan.columns.iter().find(|field| field.id == top_k.column).is_some_and(|field| field.name == column);
-            if ranked {
-                work.tried_ranking = true;
-                let existing = if options.baseline { None } else { request.iid_scope() };
-                let scope = options.scope.or(existing);
-                work.filter_scope = scope.map(IidScope::len);
-                if scope.is_some_and(IidScope::is_empty) {
-                    work.ranked = true;
-                    return Ok(Some(BTreeSet::new()));
-                }
-                let ranking = Narrowing { scope, ..options };
-                if let Some(candidates) = self.top_k(request, top_k, column, query, &definition, ranking, work).await? {
-                    work.ranked = true;
-                    return Ok(Some(candidates));
-                }
-                if work.retry_redundant || matches!(work.decline, Some("posting-estimate" | "ranked-file"))
-                    || (options.skip_retry && work.budget_exceeded()) {
-                    return Ok(None);
-                }
-            }
-        }
         if let Some(scope) = options.scope {
             return Ok(Some(scope.iter().collect()));
         }
@@ -474,7 +398,6 @@ impl SearchAccelerator {
         ))).await.ok_or_else(search_cancelled)?;
         let error = match opened {
             Ok(file) if file.matches_artefact(&identity, definition.version) => {
-                if matches!(load, LoadSearch::Rank { .. }) { return Ok(Some(file)); }
                 match file.prepare_terms(column, queries).await.and_then(|()| file.check_terms(column, queries)) {
                     Ok(()) => return Ok(Some(file)),
                     Err(error) => crate::runtime::FileError::from_anomaly(error).needs_repair(),
@@ -511,8 +434,7 @@ impl SearchAccelerator {
         let visible = |trie: &&rtdb_fold_persisted::inventory::CatalogTrie| trie.key.recency().is_none_or(|date| date.epoch_day().saturating_mul(86_400_000_000) > earliest);
         for trie in snapshot.trie_catalog().current_tries(table).into_iter().filter(|trie| trie.state == TrieState::Live).filter(visible) {
             if exclude.is_some_and(|keys| keys.contains(&trie.key)) { continue; }
-            let prefer_paged = matches!(load, LoadSearch::Rank { prefer_paged: true });
-            let recorded = Self::recorded_key(snapshot, table, trie, definition, prefer_paged)?;
+            let recorded = Self::recorded_key(snapshot, table, trie, definition, false)?;
             if recorded.as_ref().and_then(|recorded| recorded.sections.as_ref())
                 .is_some_and(|sections| !sections.iter().any(|section| section.meets(bounds))) {
                 skipped.push(trie.key.clone());
@@ -592,7 +514,6 @@ struct Recorded {
 #[derive(Clone, Copy)]
 enum LoadSearch {
     Match,
-    Rank { prefer_paged: bool },
     Owned,
     #[cfg(feature = "experiments")]
     Experiment,
@@ -604,7 +525,7 @@ impl LoadSearch {
             Self::Owned => true,
             #[cfg(feature = "experiments")]
             Self::Experiment => true,
-            Self::Match | Self::Rank { .. } => false,
+            Self::Match => false,
         }
     }
 }
@@ -635,272 +556,8 @@ fn file_candidates(cutter: &Cutter<'_>, column: &str, query: &Query, max_candida
     Ok(Some(candidates))
 }
 
-/// A scored event waiting to be handed out, best score first, and whether its visibility is exact.
-struct Pending { key: RankKey, iid: Iid }
-impl PartialEq for Pending { fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() } }
-impl Eq for Pending {}
-impl PartialOrd for Pending { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }
-impl Ord for Pending {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.key.compare(other.key).then_with(|| other.iid.cmp(&self.iid))
-    }
-}
-
-/// The IIDs of the matching events that may be visible, each at its best event's score, best first.
-/// Search files are expanded a batch of windows at a time, only while one may hold an event above every event already scored.
-struct Candidates<'a> {
-    files: Vec<(BTreeMap<u32, usize>, crate::file::PagedRanked)>,
-    cutter: Cutter<'a>,
-    pending: std::collections::BinaryHeap<Pending>,
-    seen: BTreeSet<Iid>,
-    scored: usize,
-    max_candidates: usize,
-    credit: Credit,
-}
-
-/// Counts only distinct IIDs already nominated by the ranker.
-fn exceeds_retry_limit(
-    seen: &BTreeSet<Iid>,
-    pending: &std::collections::BinaryHeap<Pending>,
-    limit: usize,
-    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-) -> bool {
-    let Some(remaining) = limit.checked_sub(seen.len()) else { return true };
-    if remaining >= pending.len() { return false; }
-    let needed = remaining + 1;
-    let Ok(_charge) = memory.reserve(needed.saturating_mul(size_of::<Iid>() + 32)) else { return false };
-    let mut distinct = HashSet::new();
-    if distinct.try_reserve(needed).is_err() { return false; }
-    pending.iter().any(|candidate| {
-        !seen.contains(&candidate.iid) && distinct.insert(candidate.iid) && distinct.len() > remaining
-    })
-}
-
-const RANKING_CANDIDATE_BYTES: usize = size_of::<Pending>() + size_of::<Iid>() + 64;
-
-impl Candidates<'_> {
-    fn push(&mut self, iid: Iid, score: f64, id: Option<i64>) -> Result<()> {
-        self.credit.charge(RANKING_CANDIDATE_BYTES)?;
-        self.scored += 1;
-        self.pending.push(Pending { key: RankKey::integer(score, id), iid });
-        Ok(())
-    }
-
-    fn drop_seen(&mut self) { while self.pending.peek().is_some_and(|top| self.seen.contains(&top.iid)) { self.pending.pop(); } }
-    /// The file whose next windows may hold the best event not yet scored.
-    fn best_file(&self) -> Option<(usize, RankKey)> {
-        self.files.iter().enumerate().filter_map(|(index, (_, file))| file.bound().map(|bound| (index, bound)))
-            .max_by(|left, right| left.1.compare(right.1))
-    }
-    fn can_stop(&mut self, kth: RankKey) -> bool {
-        self.drop_seen();
-        let pending = self.pending.peek().map(|top| top.key);
-        let unread = self.best_file().map(|(_, bound)| bound);
-        if !kth.has_id() {
-            return crate::rank_cutoff::can_stop(kth.score.to_bits(), pending.map(|key| key.score.to_bits()), unread.map(|key| key.score.to_bits()));
-        }
-        pending.into_iter().chain(unread).all(|bound| kth.beats(bound))
-    }
-    /// The next IID, best first, with its best event's score.
-    async fn next(&mut self, scope: Option<IidScope<'_>>, ascending_id: bool, work: &mut NarrowingWork)
-        -> std::result::Result<Option<Pending>, (Option<usize>, Anomaly)> {
-        loop {
-            if self.scored > self.max_candidates { return Ok(None); }
-            self.drop_seen();
-            match (self.pending.peek().map(|top| top.key), self.best_file()) {
-                (pending, Some((index, bound))) if pending.is_none_or(|key| bound.compare(key).is_gt()) => {
-                    let scored = self.files[index].1.expand(scope, &mut work.postings_visited).await
-                        .map_err(|error| (self.files[index].0.values().next().copied(), error))?;
-                    if cfg!(feature = "experiments") { work.score_evaluations += scored.len(); }
-                    for (doc, score) in scored.iter() {
-                        let Some(&own) = self.files[index].0.get(&doc.member) else { continue };
-                        if let Judged::Visible { .. } = self.cutter.judge(own, doc).map_err(|error| (None, error))? {
-                            let id = ascending_id.then(|| self.cutter.files[own].file.integer_id(doc)).flatten();
-                            self.push(Iid(doc.iid), score, id).map_err(|error| (None, error))?;
-                        }
-                    }
-                }
-                _ => {
-                    let Some(pending) = self.pending.pop() else { return Ok(None) };
-                    self.seen.insert(pending.iid);
-                    return Ok(Some(pending));
-                }
-            }
-        }
-    }
-}
-
 pub(crate) fn search_cancelled() -> Anomaly {
     Anomaly::new(AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search query cancelled")
-}
-
-fn verified_cutoff(rows: &mut [(RankKey, Iid)], limit: usize) -> Option<RankKey> {
-    rows.sort_unstable_by(|left, right| right.0.compare(left.0).then_with(|| left.1.cmp(&right.1)));
-    let mut kth = rows.get(limit - 1)?.0;
-    if rows.iter().any(|(key, _)| !key.has_id() && key.score_order(kth).is_eq()) {
-        kth = kth.score_only();
-    }
-    Some(kth)
-}
-
-impl SearchAccelerator {
-    /// The IIDs that can hold one of the `limit` best-scoring visible rows, or `None` to narrow as an unranked MATCH does.
-    /// Every matching event is scored exactly, and an IID's best event bounds every row it can resolve to.
-    async fn top_k(&self, request: &ScanRequest<'_>, top_k: &rtdb_plan::ScanTopK, column: &str, matching: &Query, definition: &SearchDefinition, options: Narrowing<'_>, work: &mut NarrowingWork) -> Result<Option<BTreeSet<Iid>>> {
-        if top_k.analyzer != definition.analyzer { work.decline = Some("unsupported-order"); return Ok(None) }
-        let Some(scoring) = request.ranked_scorer(top_k).await? else { work.decline = Some("unsupported-order"); return Ok(None) };
-        let Some(limit) = request.ranked_prefix_len(top_k).await else { work.decline = Some("unsupported-limit"); return Ok(None) };
-        if limit == 0 { return Ok(Some(BTreeSet::new())); }
-        if !options.estimate_first && !options.baseline {
-            let (ranked, io) = crate::file::observe_tree_io(Box::pin(async {
-                let ranking = rtdb_query_scan::QueryRanking::new(std::num::NonZeroUsize::new(limit).expect("nonempty prefix"), 1, request.memory)?;
-                let query = tree::RankedQuery {
-                    definition: definition.clone(), column, column_id: top_k.column, matching: matching.clone(),
-                    scorer: Arc::clone(&scoring), ascending_id: top_k.ascending_id, limit,
-                };
-                let source = Box::pin(tree::PartitionRankSource::open(self, *request, query, options));
-                let Some(source) = rtdb_query_scan::run_rank_partition(&ranking, 0, source, request.cancellation).await?
-                    else { return Ok(None); };
-                let tried_ranking = work.tried_ranking;
-                let filter_scope = work.filter_scope;
-                *work = source.work;
-                work.tried_ranking = tried_ranking;
-                work.filter_scope = filter_scope;
-                let Some(mut ranked) = ranking.winners() else { return Ok(None); };
-                request.ranked_selection(ranked.take_partition(0)).await
-            })).await;
-            work.tree_io = io;
-            if let Some((selected, scores)) = ranked? {
-                let iids = selected.iter().collect();
-                work.retained_rank_rows = selected.iter().filter(|iid| scores.row(*iid).is_some()).count();
-                work.scores = Some(scores);
-                return Ok(Some(iids));
-            }
-        }
-        let ascending_id = top_k.ascending_id.filter(|&id| request.ranked_id_is_integer(id)
-            && request.bounds.valid_time.is_point() && request.bounds.system_time.is_point());
-        let TrieFiles::Complete(Found { files, skipped }) = self.trie_files(request, definition, column, &[matching, scoring.query()], LoadSearch::Rank { prefer_paged: false }, None).await? else {
-            work.decline = Some("coverage");
-            return Ok(None);
-        };
-        if options.estimate_first && options.scope.is_none() && request.iid_scope().is_none() && matching.terms().len() == 1 {
-            let term = &matching.terms()[0];
-            let mut estimate = 0usize;
-            for group in by_file(&files) {
-                estimate = estimate.saturating_add(group.file.document_frequency(column, term)? as usize);
-            }
-            for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
-                estimate = estimate.saturating_add(segment.row_count() as usize);
-            }
-            work.estimated_postings = Some(estimate);
-            if estimate > self.max_candidates {
-                work.decline = Some("posting-estimate");
-                return Ok(None);
-            }
-        }
-        let Some(rank_scorer) = scoring.for_ranking() else { work.decline = Some("score-domain"); return Ok(None); };
-        let ranked = by_file(&files).filter_map(|selected| {
-            let ranked = selected.file.ranked_for_query(column, matching, &rank_scorer, request.bounds, ascending_id.is_some())?;
-            Some((selected.members, ranked))
-        }).collect();
-        let mut candidates = Candidates {
-            files: ranked, cutter: Cutter::new(&files, &skipped, request), pending: std::collections::BinaryHeap::new(),
-            seen: BTreeSet::new(), scored: 0, max_candidates: self.max_candidates, credit: Credit::new(request.memory),
-        };
-        for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
-            let live = crate::runtime::LiveMatchQuery {
-                snapshot: Some(request.snapshot), storage: Some(request.storage), database: request.database, segment, column, query: matching, phrases: true,
-            };
-            let complete = self.runtime.visit_live_matches_at(live, request.cancellation, |row, matched| {
-                if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
-                if cfg!(feature = "experiments") { work.postings_visited += 1; }
-                let header = segment.header(row)?;
-                if options.scope.is_some_and(|scope| !scope.contains(&header.iid))
-                    || !may_be_visible(header.valid_time.lower().0, header.valid_time.upper().0, header.system_from.0, Timestamp::MAX.0, request.bounds) {
-                    return Ok(true);
-                }
-                if cfg!(feature = "experiments") { work.score_evaluations += 1; }
-                let id = if ascending_id.is_some() {
-                    matched.integer_id(segment, row)?
-                } else { None };
-                candidates.push(header.iid, matched.score(&scoring), id)?;
-                Ok(candidates.scored <= self.max_candidates)
-            })?;
-            if !complete {
-                work.decline = Some("candidate-budget");
-                return Ok(None);
-            }
-        }
-        let mut verified: FundedVec<(RankKey, Iid)> = FundedVec::new_in(candidates.credit.allocator());
-        let batch = if ascending_id.is_some() { limit.min(128) } else { limit.saturating_mul(2).clamp(64, 512) };
-
-        loop {
-            if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
-            if verified.len() >= limit && verified_cutoff(&mut verified, limit).is_some_and(|kth| candidates.can_stop(kth)) { break; }
-            let mut iids = BTreeSet::new();
-            let mut handed = 0;
-            while handed < batch {
-                let next = request.cancellation.run_until_cancelled(candidates.next(options.scope, ascending_id.is_some(), work))
-                    .await.ok_or_else(search_cancelled)?;
-                let pending = match next {
-                    Err((index, error)) => match classify_ranked_file_error(error) {
-                        RankedFileAction::ReleaseCacheAndDecline => {
-                            work.decline = Some("ranked-file");
-                            return Ok(None);
-                        }
-                        RankedFileAction::RepairAndDecline => {
-                            if let Some(file) = index.and_then(|index| files.get(index)) {
-                                let table = &request.scan.table.name.table;
-                                if let Some(recorded) = request.snapshot.trie_catalog().trie(table, &file.trie)
-                                    .and_then(|trie| Self::recorded_key(request.snapshot, table, trie, definition, false).ok().flatten())
-                                    .filter(|recorded| recorded.key.as_str() == file.identity) {
-                                    self.runtime.repairs().report(Suspect {
-                                        database: request.database.to_owned(), table: table.clone(), owner: recorded.owner,
-                                        artefact_id: recorded.artefact_id, version: definition.version,
-                                    });
-                                }
-                            }
-                            work.decline = Some("ranked-file");
-                            return Ok(None);
-                        }
-                        RankedFileAction::Propagate(error) => return Err(error),
-                    },
-                    Ok(pending) => pending,
-                };
-                let Some(Pending { iid, .. }) = pending else { break };
-
-                handed += 1;
-                if request.iid_scope().is_some_and(|scope| !scope.contains(&iid)) { continue; }
-                iids.insert(iid);
-            }
-            if candidates.scored > self.max_candidates {
-                work.decline = Some("candidate-budget");
-                if !options.baseline && options.scope.is_none() {
-                    // Each nominated IID would also be in the unranked MATCH candidate union.
-                    work.retry_redundant = exceeds_retry_limit(&candidates.seen, &candidates.pending, self.max_candidates, request.memory);
-                }
-                return Ok(None);
-            }
-            if handed == 0 { break; }
-            if iids.is_empty() { continue; }
-            if work.verification_rounds == 16 { work.decline = Some("verification-budget"); return Ok(None); }
-            work.verification_rounds += 1;
-            if cfg!(feature = "experiments") { work.verifier_rows += iids.len(); }
-            let scores = request.verifier.score_visible(iids, top_k.column, ascending_id, &scoring).await?;
-            for (iid, score, id) in scores.ranked() {
-                try_push(&mut verified, (RankKey::integer(score, id), iid))?;
-            }
-        }
-        if let Some(kth) = verified_cutoff(&mut verified, limit) {
-            if kth.has_id() { verified.truncate(limit); }
-            else { verified.retain(|(key, _)| !key.score_order(kth).is_lt()); }
-        }
-        let iids = verified.iter().map(|&(_, iid)| iid).collect();
-        if top_k.score.is_some() && request.bounds.valid_time.is_point() && request.bounds.system_time.is_point() {
-            work.scores = rtdb_query_scan::CandidateScores::from_verified(verified.into_iter().map(|(key, iid)| (iid, key.score)).collect(), request.memory)?;
-        }
-        Ok(Some(iids))
-    }
 }
 
 #[cfg(test)]
@@ -912,25 +569,8 @@ mod tests {
         TemporalBounds { valid_time: Interval::new(Timestamp(valid), Timestamp(valid + 1)).unwrap(), system_time: Interval::new(Timestamp(system), Timestamp(system + 1)).unwrap() }
     }
 
-    #[test]
-    fn retry_budget_requires_distinct_iids_and_available_scratch() {
-        let iid = |n| Iid([n; 16]);
-        let pending_event = |score, iid| Pending { key: RankKey::integer(score, None), iid };
-        let seen = BTreeSet::from([iid(1)]);
-        let mut pending = std::collections::BinaryHeap::from([
-            pending_event(1.0, iid(1)), pending_event(0.5, iid(2)), pending_event(0.25, iid(2)),
-        ]);
-        let memory = rtdb_budget::memory::MemoryBudget::new(1024);
-        assert!(!exceeds_retry_limit(&seen, &pending, 2, &memory));
-        pending.push(pending_event(1.0, iid(3)));
-        assert!(exceeds_retry_limit(&seen, &pending, 2, &memory));
-        assert!(!exceeds_retry_limit(&seen, &pending, 2, &rtdb_budget::memory::MemoryBudget::new(1)));
-        let seen = BTreeSet::from([iid(1), iid(2), iid(3)]);
-        assert!(exceeds_retry_limit(&seen, &pending, 2, &rtdb_budget::memory::MemoryBudget::new(1)));
-    }
-
     #[tokio::test]
-    async fn shared_search_uses_only_the_selected_members_for_candidates_and_ranking() {
+    async fn shared_search_uses_only_the_selected_members_for_candidates() {
         use crate::file::write_group_search_file;
 
         let columns = vec!["body".to_string()];
@@ -958,16 +598,6 @@ mod tests {
         let iids = file_candidates(&cutter, "body", &query, 1, &mut 0).unwrap().unwrap();
         assert_eq!(iids, BTreeSet::from([Iid([64; 16])]));
         assert_eq!(by_file(&[trie(0), trie(1)]).count(), 1);
-
-        let rank_scorer = Arc::new(rtdb_text::Scorer::new(query.clone(), rtdb_text::Statistics::Unit)).for_ranking().unwrap();
-        let ranked = file.ranked_for_query("body", &query, &rank_scorer, bounds, false).unwrap();
-        let mut candidates = Candidates {
-            files: vec![(BTreeMap::from([(1, 0)]), ranked)], cutter,
-            pending: Default::default(), seen: BTreeSet::new(), scored: 0, max_candidates: 10,
-            credit: Credit::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)),
-        };
-        assert_eq!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().map(|row| row.iid), Some(Iid([64; 16])));
-        assert!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().is_none());
     }
 
 
@@ -1056,31 +686,5 @@ mod tests {
         assert!(covers(&[], &iid));
         assert!(covers(&[1, 2, 3, 0, 1], &iid));
         assert!(!covers(&[1, 3], &iid));
-    }
-
-    #[test]
-    fn ranked_file_errors_decline_only_for_budget_missing_or_corrupt_files() {
-        let budget = Anomaly::from(rtdb_blob::error::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
-        assert!(matches!(classify_ranked_file_error(budget), RankedFileAction::ReleaseCacheAndDecline));
-
-        let missing = Anomaly::from(rtdb_blob::error::Error::MissingObject("search/missing".into()));
-        assert!(matches!(classify_ranked_file_error(missing), RankedFileAction::RepairAndDecline));
-
-        let corrupt = crate::runtime::corrupt_file("bad footer");
-        assert!(matches!(classify_ranked_file_error(corrupt), RankedFileAction::RepairAndDecline));
-
-        for propagated in [
-            Anomaly::from(rtdb_blob::error::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
-            Anomaly::from(rtdb_blob::error::Error::ErasedUnderView),
-            Anomaly::fault("rtdb.search/corrupt-file", "untyped error"),
-            search_cancelled(),
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.storage/io", "transient io"),
-        ] {
-            let code = propagated.code.clone();
-            match classify_ranked_file_error(propagated) {
-                RankedFileAction::Propagate(error) => assert_eq!(error.code, code),
-                _ => panic!("expected {code} to propagate"),
-            }
-        }
     }
 }

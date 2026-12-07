@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque}, ops::ControlFlow, sync::Arc};
 
-use arrow_array::{Array, builder::Float64Builder};
+use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -8,7 +8,7 @@ use rtdb_columnar::BufferIdentity;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{inventory::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
-use rtdb_format::{event::PutText, metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}}};
+use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
@@ -17,11 +17,11 @@ use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch,
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
-use crate::{invalid, CandidateIids, CandidateScores, Head, JoinFilterHeaders, JoinFilterObservation, MatchAnswers,
+use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation, MatchAnswers,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, ReaderScope, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanPage, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
-    observation::visit_arrow_buffers, page_temporal, resolved_match_column, resolved_text, summarize_headers};
+    observation::visit_arrow_buffers, page_temporal, resolved_match_column, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
 
@@ -215,14 +215,6 @@ fn skip_entity(mut next: Option<Head>, heads: &mut BinaryHeap<Head>, active: &[&
     Ok(next)
 }
 
-#[derive(Clone)]
-pub struct RankProjection {
-    pub output: rtdb_plan::ColumnId,
-    pub source: String,
-    pub scorer: Option<Arc<rtdb_text::Scorer>>,
-    pub verified: Option<CandidateScores>,
-}
-
 pub struct ScanMatch {
     pub query: Option<Arc<rtdb_text::Query>>,
     pub files: Option<MatchAnswers>,
@@ -343,7 +335,6 @@ pub struct PartitionScan<W: ScanEvaluator> {
     read_any_rows: bool,
     /// Parallel to the scan's matches: the query (`None` where it is null, so MATCH is too), and an accelerator's answers for some of the partition's data files.
     matches: Vec<ScanMatch>,
-    ranking: Option<RankProjection>,
     candidate_iids: Option<CandidateIids>,
     /// Parallel to the scan's columns: the match each evaluates, if any.
     slots: Vec<Option<usize>>,
@@ -353,13 +344,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
         let slots = vec![None; read.scan.columns.len()];
         let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.scope);
-        Self { read, visibility, matches: Vec::new(), ranking: None, candidate_iids: None, slots, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
+        Self { read, visibility, matches: Vec::new(), candidate_iids: None, slots, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
-    pub fn projected(mut self, matches: Vec<ScanMatch>, ranking: Option<RankProjection>,
+    pub fn projected(mut self, matches: Vec<ScanMatch>,
         candidates: Option<CandidateIids>, slots: Vec<Option<usize>>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
         self.matches = matches;
-        self.ranking = ranking;
         self.candidate_iids = candidates;
         self.slots = slots;
         self.join_filter = join_filter;
@@ -387,10 +377,9 @@ impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
 }
 
-fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>, label_column: Option<&str>) -> Vec<String> {
+fn scan_put_columns(scan: &Scan, label_column: Option<&str>) -> Vec<String> {
     scan.columns.iter().map(|field| &field.name)
         .chain(scan.access.matches().iter().map(|matched| &matched.column))
-        .chain(ranking.iter().map(|rank| &rank.source))
         .cloned()
         .chain(label_column.map(str::to_owned))
         .collect()
@@ -629,7 +618,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
         let source = &self.read.source;
         let data = &mut self.files.entries[file];
-        let columns = scan_put_columns(&self.read.scan, &self.ranking);
+        let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
         if !data.can_group_reads() { return Ok(None); }
         let mut candidates = [0; SCAN_BATCH_PAGES];
         let mut count = 0;
@@ -653,7 +642,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
         let source = &self.read.source;
         let data = &self.files.entries[file];
-        let columns = scan_put_columns(&self.read.scan, &self.ranking);
+        let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
         let memory = self.read.evaluator.memory();
         let is_loaded = |index, page| self.loaded.contains_key(&index)
             || source.cached_page(data.view_key(), page).is_some();
@@ -724,8 +713,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             (PageSource::File { file, page: page_index, .. }, None) => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
-                let columns = scan_put_columns(scan, &self.ranking, self.visibility.label_column());
-                let filter = filter.filter(|_| self.ranking.is_none() && scan.access.matches().is_empty() && !self.visibility.is_governed());
+                let columns = scan_put_columns(scan, self.visibility.label_column());
+                let filter = filter.filter(|_| scan.access.matches().is_empty() && !self.visibility.is_governed());
                 let decoded = self.files.entries[*file].decode(RangePageRead {
                     page: *page_index, columns, filter, wire, memory: context.memory(),
                 }).await?;
@@ -1040,7 +1029,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let Some(Some(source)) = task.file_pages.get_mut(index) else { continue; };
             if !source.deferred { continue; }
             let data = &mut self.files.entries[source.file];
-            let columns = scan_put_columns(&self.read.scan, &self.ranking, self.visibility.label_column());
+            let columns = scan_put_columns(&self.read.scan, self.visibility.label_column());
             let decoded = data.decode(RangePageRead { page: source.page, columns, filter: None, wire: None, memory }).await?;
             let batch = decoded.rows;
             let charge = decoded.reservation;
@@ -1078,9 +1067,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
                 return Ok(Some((Column::Arrow { array: Arc::new(values.finish()),
                     field: Arc::new(ArrowField::new(&field.name, DataType::Boolean, true)), logical: Some(field.data_type.clone()) }, Some(charge))));
-            }
-            if let Some(ranking) = &self.ranking && field.id == ranking.output {
-                return self.rank_column(ranking, rows, batches).map(|column| Some((column, None)));
             }
             if let Some((column, charge)) = history_column(&field.name, rows, batches, evidence, memory)? {
                 return Ok(Some((column, Some(charge))));
@@ -1137,36 +1123,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         };
         resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.evaluator.memory(), |_, row, _| {
             page_answers.and_then(|(matches, page)| matches.value(page, row.source.1 as usize).ok())
-        })
-    }
-
-    fn rank_column(&self, ranking: &RankProjection, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_columnar::Column> {
-        let mut values = Float64Builder::with_capacity(rows.len());
-        for row in rows {
-            let Some(scorer) = &ranking.scorer else {
-                values.append_null();
-                continue;
-            };
-            let batch = &batches[row.source.0 as usize];
-            let position = row.source.1 as usize;
-            let iid = batch.header(position)?.iid;
-            if let Some(score) = ranking.verified.as_ref().and_then(|verified| verified.score(iid)) {
-                values.append_value(score);
-                continue;
-            }
-            values.append_option(match resolved_text(&ranking.source, row, batches)? {
-                PutText::Missing => None,
-                PutText::Other => Some(scorer.bm25_text("")),
-                PutText::Utf8(text) => {
-                    let _tokens = self.read.evaluator.memory().reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
-                    Some(scorer.bm25_text(text))
-                }
-            });
-        }
-        Ok(rtdb_columnar::Column::Arrow {
-            array: Arc::new(values.finish()),
-            field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
-            logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::F64).maybe()),
         })
     }
 }

@@ -9,7 +9,7 @@ pub mod file;
 pub mod lane;
 mod member_bounds;
 pub mod plugin;
-use rtdb_query_scan::rank_cutoff;
+use rtdb_query::rank_cutoff;
 mod rank_windows;
 mod term_directory;
 pub mod runtime;

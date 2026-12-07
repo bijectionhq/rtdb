@@ -6,7 +6,7 @@ use rtdb_effects::Monotonic;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
 use rtdb_query_operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};
-use rtdb_query_scan::{JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation, OrderedScanCounts, OrderedScanMode, ScanCounts, ScanObservation};
+use rtdb_query_scan::{JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation, ScanCounts, ScanObservation};
 use rtdb_value::{error::Result, id::Keyword, logical::TimeUnit, ordered::StructFields, value::Value};
 
 use crate::{QueryContext, invalid};
@@ -53,7 +53,6 @@ struct ScanState {
     counts: ScanCounts,
     scan_path: OpenedScanPath,
     restoring_indexes: u64,
-    ordered: Option<OrderedScanCounts>,
     join_filter: Option<JoinFilterTotals>,
 }
 
@@ -65,7 +64,6 @@ impl ScanState {
             counts: ScanCounts::default(),
             scan_path: OpenedScanPath::Unopened,
             restoring_indexes: 0,
-            ordered: None,
             join_filter: None,
         }
     }
@@ -226,23 +224,6 @@ impl AnalysisNode {
         let Ok(counts) = self.counts.lock() else { return };
         match &counts.kind {
             NodeKind::Scan(scan) => {
-                if let Some(ordered) = scan.ordered
-                    && ordered.seek
-                {
-                    span.attribute("scan_ordered_seek", TraceValue::Boolean(true));
-                    match ordered.mode {
-                        Some(OrderedScanMode::Covered) => {
-                            span.attribute("scan_ordered_covered", TraceValue::Boolean(true));
-                            span.attribute("scan_ordered_sliced_rows", TraceValue::Unsigned(ordered.sliced_rows));
-                            span.attribute("scan_ordered_gathered_rows", TraceValue::Unsigned(ordered.gathered_rows));
-                        }
-                        Some(OrderedScanMode::PayloadBatches) => {
-                            span.attribute("scan_ordered_payload_batches", TraceValue::Boolean(true));
-                        }
-                        None => {}
-                    }
-                    return;
-                }
                 span.attribute("scan_db", TraceValue::Text(&scan.database));
                 span.attribute("scan_source", TraceValue::Text(&scan.source));
                 if scan.restoring_indexes != 0 {
@@ -380,13 +361,6 @@ impl ScanObservation for AnalysisNode {
         let Ok(mut counts) = self.counts.lock() else { return };
         if let NodeKind::Scan(scan) = &mut counts.kind {
             scan.restoring_indexes = scan.restoring_indexes.saturating_add(count);
-        }
-    }
-
-    fn record_ordered(&self, delta: OrderedScanCounts) {
-        let Ok(mut counts) = self.counts.lock() else { return };
-        if let NodeKind::Scan(scan) = &mut counts.kind {
-            scan.ordered.get_or_insert_with(OrderedScanCounts::default).add(delta);
         }
     }
 }

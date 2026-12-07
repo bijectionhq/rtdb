@@ -1,43 +1,25 @@
 use std::{
     cmp::Ordering,
     collections::{BinaryHeap, HashMap},
-    ops::Range as RowRange,
+    sync::Arc,
 };
 
-use arrow_array::{
-    Array, ArrayAccessor, ArrayRef, BinaryArray, BooleanArray, Date32Array, Decimal128Array,
-    FixedSizeBinaryArray, GenericByteArray, Int8Array, Int16Array, Int32Array, Int64Array,
-    RecordBatch, StringArray, TimestampMicrosecondArray,
-    UInt8Array, UInt16Array, UInt32Array, UInt64Array,
-    builder::{
-        ArrayBuilder, BinaryBuilder, BooleanBuilder, FixedSizeBinaryBuilder, GenericByteBuilder,
-        PrimitiveBuilder, StringBuilder,
-    },
-    types::ByteArrayType,
-};
-use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder, NullBuffer, OffsetBuffer};
-use arrow_schema::Schema;
 use async_trait::async_trait;
-use rtdb_columnar::{
-    BatchBuilder, OwnedBatch, retain_buffer_with_owner, to_field,
-};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
-use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, OrderedAsk, ScanRequest};
-use rtdb_query_scan::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
-use rtdb_value::{error::{AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp};
-use std::sync::Arc;
+use rtdb_budget::memory::MemoryReservation;
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field};
+use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
+use rtdb_query_scan::{ConstantEvaluator, OrderedIidBuffer};
+use rtdb_value::{error::{AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use super::{
     Definition, Exclusive, OrderedIndexRuntime, definitions,
-    key::{Atom, AtomRef, Bucket, Family, family},
+    key::{Atom, AtomRef, Bucket, family},
     maintenance::{cancelled, open_index, read_root, source_frontier},
-    postings::{Kind, Tuple},
+    postings::Tuple,
     tree::{Cursor, Hit, KeyRef, Root, Tree},
 };
 
-const BATCH_ROWS: usize = 128;
 const MAX_CANDIDATES: usize = 16_384;
 
 pub struct OrderedIndexAccelerator {
@@ -49,17 +31,49 @@ impl OrderedIndexAccelerator {
 }
 
 async fn collect_candidates(request: &ScanRequest<'_>, runtime: OrderedIndexRuntime) -> Result<Option<OrderedIidBuffer>> {
-    let Some(OrderedScan::Payload { mut candidates, .. }) = exact(request, None, &[], runtime).await? else {
+    let table = &request.scan.table.name.table;
+    if table.schema == super::CATALOG.0
+        || request.iid_scope().is_some()
+        || !request.bounds.system_time.is_point()
+        || !request.bounds.valid_time.is_point()
+        || request.scan.predicates.is_empty()
+    {
         return Ok(None);
-    };
+    }
     let collected: Result<_> = async {
-        let mut selected = OrderedIidBuffer::with_capacity(0, request.memory)?;
-        while let Some(chunk) = candidates.next_iids(BATCH_ROWS).await? {
-            if !selected.merge_distinct(chunk, MAX_CANDIDATES)? {
-                return Ok(None);
+        let Some(read) = request.read.narrowed_to(request.snapshot) else {
+            return Ok(None);
+        };
+        let Some(definitions) = definitions(
+            request.database,
+            &read,
+            request.memory,
+            request.current_time,
+            request.cancellation,
+            runtime.caches,
+        )
+        .await? else {
+            return Ok(None);
+        };
+        let constants = Constants { evaluator: request.constants, atoms: Exclusive::new(runtime.caches, HashMap::new()) };
+        for definition in definitions
+            .iter()
+            .filter(|definition| definition.table == request.scan.table.name.table)
+        {
+            let fields: Vec<_> = definition
+                .columns
+                .iter()
+                .map(|column| request.scan.columns.iter().find(|field| &field.name == column))
+                .collect();
+            let range = Range::bind(request, &fields, &constants).await?;
+            if range.is_open() {
+                continue;
+            }
+            if let Some(ids) = seek_candidates(request, definition, range, runtime).await? {
+                return Ok(Some(ids));
             }
         }
-        Ok(Some(selected))
+        Ok(None)
     }.await;
     match collected {
         Err(error) if error.category != AnomalyCategory::Interrupted => Ok(None),
@@ -71,105 +85,68 @@ async fn collect_candidates(request: &ScanRequest<'_>, runtime: OrderedIndexRunt
 impl IndexAccess for OrderedIndexAccelerator {
     fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
         match ask {
-            IndexAsk::Ordered(_) => IndexSupport::Snapshot,
+            IndexAsk::Ordered => IndexSupport::Snapshot,
             _ => IndexSupport::Unsupported,
         }
     }
 
     async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
         match ask {
-            IndexAsk::Ordered(OrderedAsk::Candidates) => {
+            IndexAsk::Ordered => {
                 let Some(ids) = collect_candidates(&request, self.runtime).await? else { return Ok(None); };
                 Ok(Some(Narrowing::Candidates(ids.into_sorted_membership()?)))
             }
-            IndexAsk::Ordered(OrderedAsk::Window { rows, projection }) if rows.end <= MAX_CANDIDATES =>
-                Ok(exact(&request, Some(rows.clone()), projection, self.runtime).await?.map(Narrowing::Ordered)),
             _ => Ok(None),
         }
     }
 }
 
-async fn exact(
+async fn seek_candidates(
     request: &ScanRequest<'_>,
-    window: Option<RowRange<usize>>,
-    projection: &[usize],
+    definition: &Definition,
+    range: Range,
     runtime: OrderedIndexRuntime,
-) -> Result<Option<OrderedScan>> {
-    let table = &request.scan.table.name.table;
-    if table.schema == super::CATALOG.0
-        || request.iid_scope().is_some()
-        || !request.bounds.system_time.is_point()
-        || !request.bounds.valid_time.is_point()
-        || (request.scan.predicates.is_empty() && request.scan.access.ordered().is_none())
-    {
+) -> Result<Option<OrderedIidBuffer>> {
+    let through = source_frontier(request.snapshot, &definition.table);
+    let (pages, checkpoint) = open_index(request.storage, request.snapshot, definition, request.memory, runtime.caches).await?;
+    if checkpoint.is_none() && through >= 0 {
         return Ok(None);
     }
-    match seek(request, window, projection, runtime).await {
-        Err(error) if error.category == AnomalyCategory::Interrupted => Err(error),
-        Err(_) => Ok(None),
-        found => found,
-    }
-}
-
-async fn seek(
-    request: &ScanRequest<'_>,
-    window: Option<RowRange<usize>>,
-    projection: &[usize],
-    runtime: OrderedIndexRuntime,
-) -> Result<Option<OrderedScan>> {
-    let Some(read) = request.read.narrowed_to(request.snapshot) else {
-        return Ok(None);
-    };
-    let Some(definitions) = definitions(
-        request.database,
-        &read,
-        request.memory,
-        request.current_time,
+    let scope = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.scope);
+    let tree = Tree::new(request.storage, &pages, request.memory, scope, runtime).await?;
+    let system_at = request.bounds.system_time.lower();
+    let Some(root) = read_root(
+        &tree,
+        definition,
+        request.snapshot,
+        checkpoint,
+        system_at,
         request.cancellation,
-        runtime.caches,
     )
-    .await? else {
+    .await?
+    else {
         return Ok(None);
     };
-    let constants = Constants { evaluator: request.constants, atoms: Exclusive::new(runtime.caches, HashMap::new()) };
-    for definition in definitions
-        .iter()
-        .filter(|definition| definition.table == request.scan.table.name.table)
-    {
-        let fields: Vec<_> = definition
-            .columns
-            .iter()
-            .map(|column| {
-                request
-                    .scan
-                    .columns
-                    .iter()
-                    .find(|field| &field.name == column)
-            })
-            .collect();
-        let range = Range::bind(request, &fields, &constants).await?;
-        let top = if let Some(window) = &window {
-            let Some((reverse, distinct)) = order(request, &fields, &range) else {
-                continue;
-            };
-            Some(Top {
-                limit: window.end,
-                offset: window.start,
-                reverse,
-                distinct,
-            })
-        } else {
-            if range.is_open() {
-                continue;
+    let mut scan = PostingScan::open(
+        tree, root, request.bounds.valid_time.lower(), range, false, definition.columns.len(),
+        request.cancellation,
+    ).await?;
+    let mut selected = OrderedIidBuffer::with_capacity(0, request.memory)?;
+    let mut chunk = OrderedIidBuffer::with_capacity(128, request.memory)?;
+    while let Some(head) = scan.next().await? {
+        if scan.cancellation.is_cancelled() { return Err(cancelled()); }
+        chunk.push(head.address().iid);
+        if chunk.len() == 128 {
+            if !selected.merge_distinct(chunk, MAX_CANDIDATES)? {
+                return Ok(None);
             }
-            None
-        };
-        if let Some(found) = use_index(request, definition, &fields, range, top, projection, &constants, runtime).await?
-        {
-            return Ok(Some(found));
+            chunk = OrderedIidBuffer::with_capacity(128, request.memory)?;
         }
     }
-    Ok(None)
+    if !chunk.is_empty() && !selected.merge_distinct(chunk, MAX_CANDIDATES)? {
+        return Ok(None);
+    }
+    Ok(Some(selected))
 }
 
 struct Constants<'a> {
@@ -225,11 +202,6 @@ impl Range<Atom> {
         let mut conjuncts = Vec::new();
         for predicate in &request.scan.predicates {
             collect_conjuncts(predicate, &mut conjuncts);
-        }
-        if let Some(top) = request.scan.access.ordered() {
-            for predicate in &top.residuals {
-                collect_conjuncts(predicate, &mut conjuncts);
-            }
         }
         let mut range = Self::default();
         for field in fields {
@@ -490,322 +462,6 @@ fn operands<'a>(
     Some((reversed, left))
 }
 
-#[derive(Clone, Copy)]
-struct Top {
-    limit: usize,
-    offset: usize,
-    reverse: bool,
-    distinct: Option<DistinctPrefix>,
-}
-
-#[derive(Clone, Copy)]
-struct DistinctPrefix {
-    start: usize,
-    end: usize,
-}
-
-fn order(
-    request: &ScanRequest<'_>,
-    fields: &[Option<&Field>],
-    range: &Range,
-) -> Option<(bool, Option<DistinctPrefix>)> {
-    let plan = request.scan.access.ordered()?;
-    let order = &plan.order;
-    let equal = &fields[..range.prefix.len()];
-    let mut suffix = order.iter().filter(|sort| {
-        !matches!(&sort.expr, Expr::Column { id, .. } if equal.iter().flatten().any(|field| field.id == *id))
-    }).peekable();
-    let reverse = suffix.peek()?.descending;
-    let start = range.prefix.len();
-    let mut end = start;
-    for sort in suffix {
-        let field = fields.get(end)?.as_ref()?;
-        let family = family(&field.data_type)?;
-        if !matches!(&sort.expr, Expr::Column { id, .. } if *id == field.id)
-            || sort.descending != reverse
-            || (sort.nulls_first != reverse && field.data_type.nullable() && field.name != "_id")
-            // SQL DISTINCT coalesces signed zeros, which can fall into
-            // different compound sort bands. Only adjacent equivalence
-            // classes may be collapsed by a prefix seek.
-            || (plan.distinct && family == Family::Float)
-        {
-            return None;
-        }
-        end += 1;
-    }
-    Some((
-        reverse,
-        plan.distinct.then_some(DistinctPrefix { start, end }),
-    ))
-}
-
-#[derive(Debug)]
-enum Predicate {
-    All(Box<Self>, Box<Self>),
-    Either(Box<Self>, Box<Self>),
-    Null {
-        slot: usize,
-        expected: bool,
-    },
-    Compare {
-        slot: usize,
-        op: BinaryOp,
-        value: Atom,
-    },
-}
-
-impl Predicate {
-    fn bind<'a>(
-        constants: &'a Constants<'_>,
-        fields: &'a [Option<&Field>],
-        expression: &'a Expr,
-    ) -> futures::future::BoxFuture<'a, Result<Option<Self>>> {
-        Box::pin(async move {
-            if let Expr::Unary {
-                op: op @ (UnaryOp::IsNull | UnaryOp::IsNotNull),
-                expr,
-            } = expression
-                && let Expr::Column { id, .. } = expr.as_ref()
-            {
-                return Ok(fields
-                    .iter()
-                    .position(|field| field.is_some_and(|field| field.id == *id))
-                    .map(|slot| Self::Null {
-                        slot,
-                        expected: *op == UnaryOp::IsNull,
-                    }));
-            }
-            let Expr::Binary { op, left, right } = expression else {
-                return Ok(None);
-            };
-            match op {
-                BinaryOp::And | BinaryOp::Or => {
-                    let Some(left) = Self::bind(constants, fields, left).await? else {
-                        return Ok(None);
-                    };
-                    let Some(right) = Self::bind(constants, fields, right).await? else {
-                        return Ok(None);
-                    };
-                    let pair = (Box::new(left), Box::new(right));
-                    Ok(Some(if *op == BinaryOp::And {
-                        Self::All(pair.0, pair.1)
-                    } else {
-                        Self::Either(pair.0, pair.1)
-                    }))
-                }
-                BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
-                    for (slot, field) in fields.iter().enumerate() {
-                        let Some(field) = field else {
-                            continue;
-                        };
-                        let Some((op, constant)) = operands(field.id, *op, left, right) else {
-                            continue;
-                        };
-                        let Some(value) = constants.atom(constant).await?
-                        else {
-                            break;
-                        };
-                        if value == Atom::Null
-                            || family(&field.data_type)
-                                .is_some_and(|family| value.family() == Some(family))
-                        {
-                            return Ok(Some(Self::Compare { slot, op, value }));
-                        }
-                    }
-                    Ok(None)
-                }
-                _ => Ok(None),
-            }
-        })
-    }
-
-    fn matches(&self, tuple: Tuple<'_>) -> bool {
-        match self {
-            Self::All(left, right) => left.matches(tuple) && right.matches(tuple),
-            Self::Either(left, right) => left.matches(tuple) || right.matches(tuple),
-            Self::Null { slot, expected } => (tuple.cell(*slot) == AtomRef::Null) == *expected,
-            Self::Compare { slot, op, value } => {
-                let cell = tuple.cell(*slot);
-                let value = value.borrowed();
-                if matches!(
-                    cell,
-                    AtomRef::Null
-                        | AtomRef::Unordered
-                        | AtomRef::FloatOrder(super::key::FLOAT_NAN_ORDER)
-                ) || value == AtomRef::Null
-                {
-                    return false;
-                }
-                match op {
-                    BinaryOp::Eq => cell == value,
-                    BinaryOp::Lt => cell < value,
-                    BinaryOp::LtEq => cell <= value,
-                    BinaryOp::Gt => cell > value,
-                    BinaryOp::GtEq => cell >= value,
-                    _ => unreachable!("only ordering comparisons are bound"),
-                }
-            }
-        }
-    }
-}
-
-async fn use_index(
-    request: &ScanRequest<'_>,
-    definition: &Definition,
-    fields: &[Option<&Field>],
-    range: Range,
-    top: Option<Top>,
-    projection: &[usize],
-    constants: &Constants<'_>,
-    runtime: OrderedIndexRuntime,
-) -> Result<Option<OrderedScan>> {
-    let residuals = request
-        .scan
-        .access
-        .ordered()
-        .map_or(&[][..], |plan| plan.residuals.as_slice());
-    let mut covered = true;
-    let mut predicates = Vec::new();
-    if top.is_some() {
-        for predicate in request.scan.predicates.iter().chain(residuals) {
-            if let Some(predicate) = Predicate::bind(constants, fields, predicate).await? {
-                predicates.push(predicate);
-            } else {
-                covered = false;
-            }
-        }
-    }
-    let distinct = top.and_then(|top| top.distinct);
-    if distinct.is_some() && !covered {
-        return Ok(None);
-    }
-    let projection = if top.is_some() && covered {
-        Covered::bind(&request.scan.columns, definition, projection)?
-    } else {
-        None
-    };
-    if distinct.is_some() && projection.is_none() {
-        return Ok(None);
-    }
-    if top.is_some_and(|top| top.offset >= top.limit) {
-        return Ok(Some(if projection.is_some() {
-            OrderedScan::Covered(Box::new(CoveredSeek::empty()))
-        } else {
-            OrderedScan::Payload {
-                candidates: Box::new(PostingCandidates(None)),
-                verify: false,
-            }
-        }));
-    }
-
-    let through = source_frontier(request.snapshot, &definition.table);
-    let (pages, checkpoint) = open_index(request.storage, request.snapshot, definition, request.memory, runtime.caches).await?;
-    if checkpoint.is_none() && through >= 0 {
-        return Ok(None);
-    }
-    let scope = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.scope);
-    let tree = Tree::new(request.storage, &pages, request.memory, scope, runtime).await?;
-    let system_at = request.bounds.system_time.lower();
-    let Some(root) = read_root(
-        &tree,
-        definition,
-        request.snapshot,
-        checkpoint,
-        system_at,
-        request.cancellation,
-    )
-    .await?
-    else {
-        return Ok(None);
-    };
-    let reverse = top.is_some_and(|top| top.reverse);
-    let scan = PostingScan::open(
-        tree, root, request.bounds.valid_time.lower(), range, reverse, definition.columns.len(),
-        request.cancellation,
-    ).await?;
-
-    let postings = MatchingPostings {
-        scan,
-        predicates,
-        distinct,
-        last: None,
-    };
-    if let (Some(projection), Some(top)) = (projection, top) {
-        let seek = CoveredSeek {
-            state: Some(CoveredState {
-                projection,
-                postings,
-                skip: top.offset,
-                remaining: top.limit - top.offset,
-            }),
-            sliced_rows: 0,
-            gathered_rows: 0,
-        };
-        return Ok(Some(OrderedScan::Covered(Box::new(seek))));
-    }
-
-    Ok(Some(OrderedScan::Payload {
-        candidates: Box::new(PostingCandidates(Some(postings))),
-        verify: !covered,
-    }))
-}
-
-struct MatchingPostings<T = Atom> {
-    scan: PostingScan<T>,
-    predicates: Vec<Predicate>,
-    distinct: Option<DistinctPrefix>,
-    last: Option<Head>,
-}
-
-impl<T: BoundAtom + Send + Sync> MatchingPostings<T> {
-    async fn next(&mut self) -> Result<Option<Head>> {
-        while let Some(head) = self.scan.next().await? {
-            if !self
-                .predicates
-                .iter()
-                .all(|predicate| predicate.matches(head.tuple()))
-            {
-                continue;
-            }
-            if let Some(prefix) = self.distinct {
-                let tuple = head.tuple();
-                if self.last.as_ref().is_some_and(|last| {
-                    let previous = last.tuple();
-                    (prefix.start..prefix.end).all(|slot| previous.cell(slot) == tuple.cell(slot))
-                }) {
-                    continue;
-                }
-                self.last = Some(head.clone());
-            }
-            return Ok(Some(head));
-        }
-        Ok(None)
-    }
-}
-
-struct PostingCandidates(Option<MatchingPostings>);
-
-#[async_trait]
-impl OrderedCandidates for PostingCandidates {
-    async fn next_iids(&mut self, maximum: usize) -> Result<Option<OrderedIidBuffer>> {
-        let Some(postings) = &mut self.0 else {
-            return Ok(None);
-        };
-        let capacity = maximum.min(BATCH_ROWS);
-        if capacity == 0 { return Ok(None); }
-        if postings.scan.cancellation.is_cancelled() { return Err(cancelled()); }
-        let mut ids = OrderedIidBuffer::with_capacity(capacity, &postings.scan.tree.memory)?;
-        while ids.len() < capacity {
-            let Some(head) = postings.next().await? else {
-                self.0 = None;
-                break;
-            };
-            ids.push(head.address().iid);
-        }
-        Ok((!ids.is_empty()).then_some(ids))
-    }
-}
-
 struct PostingScan<T> {
     heap: BinaryHeap<Head>,
     cursors: Vec<Cursor>,
@@ -888,73 +544,6 @@ impl<T: BoundAtom + Send + Sync> PostingScan<T> {
     }
 }
 
-struct CoveredState<T> {
-    projection: Covered,
-    postings: MatchingPostings<T>,
-    skip: usize,
-    remaining: usize,
-}
-
-struct CoveredSeek<T = Atom> {
-    state: Option<CoveredState<T>>,
-    sliced_rows: u64,
-    gathered_rows: u64,
-}
-
-impl CoveredSeek {
-    fn empty() -> Self {
-        Self {
-            state: None,
-            sliced_rows: 0,
-            gathered_rows: 0,
-        }
-    }
-}
-
-#[async_trait]
-impl<T: BoundAtom + Send + Sync> OrderedBatches for CoveredSeek<T> {
-    async fn next_batch(&mut self) -> Result<Option<OwnedBatch>> {
-        let Some(state) = &mut self.state else {
-            return Ok(None);
-        };
-        let capacity = BATCH_ROWS.min(state.remaining);
-        let _staging = state.postings.scan.tree.memory.reserve(capacity * size_of::<Head>())?;
-        let mut rows = Vec::with_capacity(capacity);
-        while rows.len() < capacity {
-            let Some(head) = state.postings.next().await? else {
-                break;
-            };
-            if state.skip != 0 {
-                state.skip -= 1;
-                continue;
-            }
-            rows.push(head);
-        }
-        let batch = if rows.is_empty() {
-            None
-        } else {
-            let (batch, shared) = state.projection.batch(&state.postings.scan.tree, &rows)?;
-            if shared {
-                self.sliced_rows += rows.len() as u64;
-            } else {
-                self.gathered_rows += rows.len() as u64;
-            }
-            Some(batch)
-        };
-        state.remaining -= rows.len();
-        let done = rows.len() < capacity || state.remaining == 0;
-        drop(rows);
-        if done {
-            self.state = None;
-        }
-        Ok(batch)
-    }
-
-    fn row_counts(&self) -> (u64, u64) {
-        (self.sliced_rows, self.gathered_rows)
-    }
-}
-
 async fn next(
     cursor: &mut Cursor,
     tree: &Tree,
@@ -986,464 +575,6 @@ async fn next(
     }))
 }
 
-struct Covered {
-    columns: Vec<(usize, ScalarType)>,
-    schema: Arc<Schema>,
-}
-
-impl Covered {
-    fn bind(
-        scan_fields: &[Field],
-        definition: &Definition,
-        projection: &[usize],
-    ) -> Result<Option<Self>> {
-        let fields = projection
-            .iter()
-            .map(|&position| scan_fields.get(position))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| super::format_error("Covered scan position exceeds its schema"))?;
-        let mut columns = Vec::new();
-        for field in &fields {
-            let logical = match &field.data_type {
-                LogicalType::Maybe(value) => value.as_ref(),
-                logical => logical,
-            };
-            let LogicalType::Scalar(scalar) = logical else {
-                return Ok(None);
-            };
-            use ScalarType as S;
-            if !matches!(
-                scalar,
-                S::Utf8
-                    | S::Binary
-                    | S::Bool
-                    | S::Uuid
-                    | S::DateDay
-                    | S::Timestamp {
-                        unit: TimeUnit::Microsecond,
-                        timezone: Some(_)
-                    }
-                    | S::I8
-                    | S::I16
-                    | S::I32
-                    | S::I64
-                    | S::U8
-                    | S::U16
-                    | S::U32
-                    | S::U64
-            ) {
-                return Ok(None);
-            }
-            let Some(slot) = definition
-                .columns
-                .iter()
-                .position(|column| column == &field.name)
-            else {
-                return Ok(None);
-            };
-            columns.push((slot, scalar.clone()));
-        }
-        let fields = fields
-            .iter()
-            .map(|field| to_field(&field.name, &field.data_type))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Some(Self {
-            columns,
-            schema: Arc::new(Schema::new(fields)),
-        }))
-    }
-
-    fn batch(&self, tree: &Tree, rows: &[Head]) -> Result<(OwnedBatch, bool)> {
-        let first = &rows[0].hit;
-        let contiguous = tree.shares_result_buffers()
-            && rows
-                .iter()
-                .enumerate()
-                .all(|(offset, row)| row.hit.follows(first, offset));
-        let mut shared = false;
-        let mut builder =
-            BatchBuilder::new(4096 + self.columns.len().saturating_mul(256), &tree.memory)?;
-        let mut arrays = Vec::with_capacity(self.columns.len());
-        for (slot, scalar) in &self.columns {
-            if contiguous
-                && let Some((array, start, reservation)) = first.plain_column(*slot, rows.len())
-            {
-                let range = start..start + rows.len();
-                if let Some((array, shares)) = covered_slice(&mut builder, scalar, array.as_ref(), range,
-                    tree.retain_result_buffers(reservation))? {
-                    arrays.push(array);
-                    shared |= shares;
-                    continue;
-                }
-            }
-            if let Some(array) = covered_gather(&mut builder, scalar, rows, *slot)? {
-                arrays.push(array);
-                continue;
-            }
-            let cells = || rows.iter().map(|head| head.tuple().cell(*slot));
-            let retained = cells()
-                .map(|cell| cell.retained_bytes())
-                .fold(0usize, usize::saturating_add);
-            if retained > i32::MAX as usize {
-                return Err(super::format_error("Covered column exceeds Arrow offsets"));
-            }
-            let bound = retained
-                .saturating_mul(2)
-                .saturating_add(rows.len() * 64 + 1024);
-            arrays.push(builder.column(bound, || covered_array(scalar, retained, cells()))?);
-        }
-        let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(rows.len()));
-        let batch = RecordBatch::try_new_with_options(Arc::clone(&self.schema), arrays, &options)
-            .map_err(super::format_error)?;
-        builder.finish(batch).map(|batch| (batch, shared))
-    }
-}
-
-fn can_share_bits(bits: &BooleanBuffer, rows: &RowRange<usize>) -> bool {
-    (bits.offset() + rows.start).is_multiple_of(8) && rows.len().is_multiple_of(8)
-}
-
-fn slice_bits(bits: &BooleanBuffer, rows: RowRange<usize>, owner: Arc<dyn Send + Sync>) -> BooleanBuffer {
-    if !can_share_bits(bits, &rows) {
-        // At a partial byte the exported bitmap must contain only the requested rows.
-        let mut copy = BooleanBufferBuilder::new(rows.len());
-        copy.append_buffer(&bits.slice(rows.start, rows.len()));
-        return copy.finish();
-    }
-    let bits = bits.slice(rows.start, rows.len());
-    let buffer = bits.inner().slice_with_length(bits.offset() / 8, rows.len() / 8);
-    BooleanBuffer::new(retain_buffer_with_owner(&buffer, owner), 0, rows.len())
-}
-
-fn slice_nulls(array: &dyn Array, rows: RowRange<usize>, owner: Arc<dyn Send + Sync>) -> Option<NullBuffer> {
-    array.nulls().map(|nulls| NullBuffer::new(slice_bits(nulls.inner(), rows, owner)))
-}
-
-fn covered_slice(
-    builder: &mut BatchBuilder, scalar: &ScalarType, array: &dyn Array, rows: RowRange<usize>,
-    owner: Arc<dyn Send + Sync>,
-) -> Result<Option<(ArrayRef, bool)>> {
-    use arrow_array::{cast::AsArray, types::*};
-    let bound = rows.len() * 64 + 1024;
-    let nulls = || slice_nulls(array, rows.clone(), Arc::clone(&owner));
-    let shares_nulls = array.nulls().is_some_and(|nulls| can_share_bits(nulls.inner(), &rows));
-    macro_rules! integer {
-        ($ty:ty, $signed:ty, $output:ty) => {
-            if let Some(values) = array.as_any().downcast_ref::<Decimal128Array>() {
-                return builder.column(bound, || {
-                    let result = values.slice(rows.start, rows.len()).try_unary::<_, $ty, _>(|value| {
-                        <$signed>::try_from(value).map(|value| value as $output).map_err(super::format_error)
-                    })?;
-                    Ok(Arc::new(arrow_array::PrimitiveArray::<$ty>::new(result.values().clone(), nulls())))
-                }).map(|array| Some((array, shares_nulls)));
-            }
-        };
-    }
-    let result = match scalar {
-        ScalarType::Utf8 => array.as_any().downcast_ref::<StringArray>()
-            .map(|values| slice_bytes(builder, values, rows.clone(), Arc::clone(&owner))).transpose()?,
-        ScalarType::Binary => array.as_any().downcast_ref::<BinaryArray>()
-            .map(|values| slice_bytes(builder, values, rows.clone(), Arc::clone(&owner))).transpose()?,
-        ScalarType::Bool => array.as_any().downcast_ref::<BooleanArray>().map(|values| builder.column(bound, || {
-            Ok(Arc::new(BooleanArray::new(slice_bits(values.values(), rows.clone(), Arc::clone(&owner)), nulls())))
-        })).transpose()?,
-        ScalarType::Uuid => array.as_any().downcast_ref::<FixedSizeBinaryArray>().filter(|values| values.value_length() == 16)
-            .map(|values| builder.column(bound, || {
-                let values = values.values().slice_with_length(rows.start * 16, rows.len() * 16);
-                let values = retain_buffer_with_owner(&values, Arc::clone(&owner));
-                Ok(Arc::new(FixedSizeBinaryArray::try_new(16, values, nulls()).map_err(super::format_error)?))
-            })).transpose()?,
-        ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(timezone) } =>
-            array.as_any().downcast_ref::<Int64Array>().map(|values| builder.column(bound, || {
-                let values = values.values().slice(rows.start, rows.len());
-                let values = retain_buffer_with_owner(values.inner(), Arc::clone(&owner));
-                Ok(Arc::new(TimestampMicrosecondArray::new(values.into(), nulls()).with_timezone(timezone.clone())))
-            })).transpose()?,
-        ScalarType::DateDay if array.data_type() == &arrow_schema::DataType::Int64 => {
-            let values = array.as_primitive::<Int64Type>().slice(rows.start, rows.len());
-            return builder.column(bound, || {
-                let days = values.try_unary::<_, Date32Type, _>(|value| i32::try_from(value).map_err(super::format_error))?;
-                Ok(Arc::new(Date32Array::new(days.values().clone(), nulls())))
-            }).map(|array| Some((array, shares_nulls)));
-        }
-        ScalarType::I8 => { integer!(Int8Type, i8, i8); None }
-        ScalarType::I16 => { integer!(Int16Type, i16, i16); None }
-        ScalarType::I32 => { integer!(Int32Type, i32, i32); None }
-        ScalarType::I64 => { integer!(Int64Type, i64, i64); None }
-        ScalarType::U8 => { integer!(UInt8Type, u8, u8); None }
-        ScalarType::U16 => { integer!(UInt16Type, u16, u16); None }
-        ScalarType::U32 => { integer!(UInt32Type, u32, u32); None }
-        ScalarType::U64 => { integer!(UInt64Type, u64, u64); None }
-        _ => None,
-    };
-    let shares_values = !matches!(scalar, ScalarType::Bool)
-        || array.as_any().downcast_ref::<BooleanArray>().is_some_and(|values| can_share_bits(values.values(), &rows));
-    Ok(result.map(|array| (array, shares_values || shares_nulls)))
-}
-
-fn slice_bytes<T: ByteArrayType<Offset = i32>>(
-    builder: &mut BatchBuilder,
-    array: &GenericByteArray<T>,
-    rows: std::ops::Range<usize>,
-    owner: Arc<dyn Send + Sync>,
-) -> Result<ArrayRef> {
-    // Expose only the selected byte window, including at the Arrow C data boundary.
-    let offsets = &array.value_offsets()[rows.start..=rows.end];
-    let base = offsets[0];
-    let length = (offsets[offsets.len() - 1] - base) as usize;
-    let bound = length
-        .saturating_add(offsets.len().saturating_mul(16))
-        .saturating_add(1024);
-    builder.column(bound, || {
-        let values = retain_buffer_with_owner(
-            &array.values().slice_with_length(base as usize, length),
-            Arc::clone(&owner),
-        );
-        let offsets = OffsetBuffer::new(
-            offsets
-                .iter()
-                .map(|offset| offset - base)
-                .collect::<Vec<_>>()
-                .into(),
-        );
-        let nulls = slice_nulls(array, rows, owner);
-        let array =
-            GenericByteArray::<T>::try_new(offsets, values, nulls).map_err(super::format_error)?;
-        Ok(Arc::new(array))
-    })
-}
-
-fn covered_gather(
-    batch: &mut BatchBuilder,
-    scalar: &ScalarType,
-    rows: &[Head],
-    slot: usize,
-) -> Result<Option<ArrayRef>> {
-    use arrow_array::types::*;
-    use ScalarType as S;
-
-    let len = rows.len();
-    let bound = len * 64 + 1024;
-    macro_rules! gather {
-        ($source:ty, $kind:ident, $column:expr, $append:expr) => {
-            gather_covered_column(
-                batch,
-                bound,
-                covered_sources::<$source>(rows, slot, Kind::$kind),
-                $column,
-                $append,
-            )
-        };
-    }
-    macro_rules! convert {
-        ($source:ty, $kind:ident, $target:ty, $convert:expr) => {
-            gather!(
-                $source, $kind,
-                || PrimitiveBuilder::<$target>::with_capacity(len),
-                |column, value| {
-                    let value = value.map($convert).transpose().map_err(super::format_error)?;
-                    column.append_option(value);
-                    Ok(())
-                }
-            )
-        };
-    }
-    macro_rules! unsigned_bits {
-        ($target:ty, $signed:ty, $unsigned:ty) => {
-            convert!(Decimal128Array, Integer, $target, |value| {
-                <$signed>::try_from(value).map(|signed| signed as $unsigned)
-            })
-        };
-    }
-
-    match scalar {
-        S::Utf8 => gather_covered_bytes::<Utf8Type>(batch, rows, slot, Kind::Text),
-        S::Binary => gather_covered_bytes::<BinaryType>(batch, rows, slot, Kind::Binary),
-        S::Bool => gather!(
-            BooleanArray, Bool,
-            || BooleanBuilder::with_capacity(len),
-            |column, value| {
-                column.append_option(value);
-                Ok(())
-            }
-        ),
-        S::Uuid => gather!(
-            FixedSizeBinaryArray, Uuid,
-            || FixedSizeBinaryBuilder::with_capacity(len, 16),
-            |column, value| match value {
-                Some(value) => column.append_value(value).map_err(super::format_error),
-                None => {
-                    column.append_null();
-                    Ok(())
-                }
-            }
-        ),
-        S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(timezone) } => gather!(
-            Int64Array, InstantMicros,
-            || PrimitiveBuilder::<TimestampMicrosecondType>::with_capacity(len).with_timezone(timezone.clone()),
-            |column, value| {
-                column.append_option(value);
-                Ok(())
-            }
-        ),
-        S::DateDay => convert!(Int64Array, Day, Date32Type, i32::try_from),
-        S::I8 => convert!(Decimal128Array, Integer, Int8Type, i8::try_from),
-        S::I16 => convert!(Decimal128Array, Integer, Int16Type, i16::try_from),
-        S::I32 => convert!(Decimal128Array, Integer, Int32Type, i32::try_from),
-        S::I64 => convert!(Decimal128Array, Integer, Int64Type, i64::try_from),
-        S::U8 => unsigned_bits!(UInt8Type, i8, u8),
-        S::U16 => unsigned_bits!(UInt16Type, i16, u16),
-        S::U32 => unsigned_bits!(UInt32Type, i32, u32),
-        S::U64 => unsigned_bits!(UInt64Type, i64, u64),
-        _ => Ok(None),
-    }
-}
-
-fn covered_sources<'a, A: 'static>(
-    rows: &'a [Head],
-    slot: usize,
-    kind: Kind,
-) -> impl Iterator<Item = Option<(&'a A, &'a [Head])>> + 'a {
-    rows.chunk_by(|left, right| left.hit.same_leaf(&right.hit))
-        .map(move |run| {
-            let column = run[0].tuple().plain_column(slot, kind)?;
-            Some((column.as_any().downcast_ref::<A>()?, run))
-        })
-}
-
-fn gather_covered_column<'a, A: 'static, B: ArrayBuilder>(
-    batch: &mut BatchBuilder,
-    bound: usize,
-    sources: impl Iterator<Item = Option<(&'a A, &'a [Head])>>,
-    make_column: impl FnOnce() -> B,
-    mut append: impl FnMut(&mut B, Option<<&'a A as ArrayAccessor>::Item>) -> Result<()>,
-) -> Result<Option<ArrayRef>>
-where
-    &'a A: ArrayAccessor,
-{
-    batch.try_column(bound, || {
-        let mut column = make_column();
-        for source in sources {
-            let Some((source, run)) = source else {
-                return Ok(None);
-            };
-            for head in run {
-                let row = head.hit.row_in_leaf();
-                append(&mut column, source.is_valid(row).then(|| source.value(row)))?;
-            }
-        }
-        Ok(Some(column.finish()))
-    })
-}
-
-fn gather_covered_bytes<T: ByteArrayType<Offset = i32>>(
-    batch: &mut BatchBuilder,
-    rows: &[Head],
-    slot: usize,
-    kind: Kind,
-) -> Result<Option<ArrayRef>> {
-    let sources = || covered_sources::<GenericByteArray<T>>(rows, slot, kind);
-    let Some(payload) = sources().try_fold(0usize, |bytes, source| {
-        let (source, run) = source?;
-        let offsets = source.value_offsets();
-        Some(run.iter()
-            .map(|head| head.hit.row_in_leaf())
-            .filter(|&row| source.is_valid(row))
-            .fold(bytes, |bytes, row| bytes.saturating_add((offsets[row + 1] - offsets[row]) as usize)))
-    }) else {
-        return Ok(None);
-    };
-    if payload > i32::MAX as usize {
-        return Err(super::format_error("Covered column exceeds Arrow offsets"));
-    }
-    gather_covered_column(
-        batch,
-        payload.saturating_add(rows.len() * 64 + 1024),
-        sources(),
-        || GenericByteBuilder::<T>::with_capacity(rows.len(), payload),
-        |column, value| {
-            column.append_option(value);
-            Ok(())
-        },
-    )
-}
-
-fn covered_array<'a>(
-    scalar: &ScalarType,
-    payload_bytes: usize,
-    cells: impl ExactSizeIterator<Item = AtomRef<'a>>,
-) -> Result<ArrayRef> {
-    let bad_type = || super::format_error("Posting does not have the covered field's type");
-    macro_rules! cells {
-        ($variant:ident, |$value:ident| $convert:expr) => {
-            cells.map(|cell| match cell {
-                AtomRef::$variant($value) => Ok(Some($convert)),
-                AtomRef::Null => Ok(None),
-                _ => Err(bad_type()),
-            })
-        };
-    }
-    macro_rules! integer {
-        ($array:ty, $ty:ty) => {
-            Arc::new(
-                cells!(Integer, |value| <$ty>::try_from(value)
-                    .map_err(super::format_error)?)
-                .collect::<Result<$array>>()?,
-            )
-        };
-    }
-    use ScalarType as S;
-    Ok(match scalar {
-        S::Utf8 => {
-            let mut builder = StringBuilder::with_capacity(cells.len(), payload_bytes);
-            for value in cells!(Text, |value| value) {
-                builder.append_option(value?);
-            }
-            Arc::new(builder.finish())
-        }
-        S::Binary => {
-            let mut builder = BinaryBuilder::with_capacity(cells.len(), payload_bytes);
-            for value in cells!(Binary, |value| value) {
-                builder.append_option(value?);
-            }
-            Arc::new(builder.finish())
-        }
-        S::Bool => Arc::new(cells!(Bool, |value| value).collect::<Result<BooleanArray>>()?),
-        S::DateDay => Arc::new(
-            cells!(Day, |value| i32::try_from(value)
-                .map_err(super::format_error)?)
-            .collect::<Result<Date32Array>>()?,
-        ),
-        S::Timestamp {
-            unit: TimeUnit::Microsecond,
-            timezone: Some(timezone),
-        } => Arc::new(
-            cells!(InstantMicros, |value| value)
-                .collect::<Result<TimestampMicrosecondArray>>()?
-                .with_timezone(timezone.clone()),
-        ),
-        S::I8 => integer!(Int8Array, i8),
-        S::I16 => integer!(Int16Array, i16),
-        S::I32 => integer!(Int32Array, i32),
-        S::I64 => integer!(Int64Array, i64),
-        S::U8 => integer!(UInt8Array, u8),
-        S::U16 => integer!(UInt16Array, u16),
-        S::U32 => integer!(UInt32Array, u32),
-        S::U64 => integer!(UInt64Array, u64),
-        S::Uuid => {
-            let mut builder = FixedSizeBinaryBuilder::with_capacity(cells.len(), 16);
-            for cell in cells!(Uuid, |value| value) {
-                match cell? {
-                    Some(value) => builder.append_value(value).map_err(super::format_error)?,
-                    None => builder.append_null(),
-                }
-            }
-            Arc::new(builder.finish())
-        }
-        _ => return Err(bad_type()),
-    })
-}
-
 #[derive(Clone)]
 struct Head {
     hit: Hit,
@@ -1458,7 +589,6 @@ impl Head {
         };
         address
     }
-
 
     fn tuple(&self) -> Tuple<'_> {
         let KeyRef::Posting(_, tuple, _) = self.hit.key() else {
@@ -1495,9 +625,6 @@ impl PartialOrd for Head {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow_array::{Date64Array, Float64Array, StructArray};
-    use rtdb_budget::memory::MemoryBudget;
-    use rtdb_value::value::Value;
 
     #[tokio::test]
     async fn a_seek_reuses_bound_atoms_and_caches_ineligible_literals() {
@@ -1521,106 +648,5 @@ mod tests {
         assert_eq!(first, constants.atom(&negative).await.unwrap());
         assert_ne!(first, constants.atom(&positive).await.unwrap());
         assert_eq!(evaluator.0.load(AtomicOrdering::Relaxed), 2);
-    }
-
-    #[test]
-    fn covered_instant_reuses_only_selected_values_and_validity() {
-        let memory = MemoryBudget::new(1 << 20);
-        let reservation = memory.reserve(32 << 10).unwrap();
-        let source = Int64Array::from((0..24).map(|row| (row != 9).then_some(-10 * row)).collect::<Vec<_>>());
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
-        let (slice, shared) = covered_slice(&mut builder,
-            &ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
-            &source, 8..16, reservation.clone()).unwrap().unwrap();
-        let values = slice.as_any().downcast_ref::<TimestampMicrosecondArray>().unwrap();
-        assert!(shared);
-        assert_eq!(values.values().as_ptr(), source.values().as_ptr().wrapping_add(8));
-        assert_eq!(values.values().len(), 8);
-        assert_eq!(values.value(0), -80);
-        assert!(values.is_null(1));
-        assert_eq!(values.nulls().unwrap().inner().inner().as_ptr(), source.nulls().unwrap().inner().inner().as_ptr().wrapping_add(1));
-        let bits = BooleanBuffer::new_set(8);
-        let partial = slice_bits(&bits, 2..5, Arc::new(()));
-        assert_eq!(partial.values(), &[0b0000_0111]);
-        drop((source, reservation, builder));
-        assert_eq!(memory.used_bytes(), 32 << 10);
-        drop(slice);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-
-
-
-
-    #[test]
-    fn unsigned_postings_match_sql_order_and_preserve_covered_bits() {
-        macro_rules! check_unsigned {
-            ($scalar:ident, $value:ident, $array:ty, $raw:ty) => {{
-                let scalar = ScalarType::$scalar;
-                let field = to_field("key", &LogicalType::Scalar(scalar.clone())).unwrap();
-                let sign_bit = <$raw>::MAX / 2 + 1;
-                let input = [0, sign_bit - 1, sign_bit, <$raw>::MAX];
-                let array = <$array>::from(input.to_vec());
-                let keys = (0..input.len())
-                    .map(|row| AtomRef::from_arrow(&field, &array, row).unwrap())
-                    .collect::<Vec<_>>();
-
-                for (&raw, key) in input.iter().zip(&keys) {
-                    assert_eq!(Some(key.owned()), Atom::of(&Value::$value(raw)));
-                }
-                for (row, pair) in keys.windows(2).enumerate() {
-                    let sql_order = rtdb_value::order::compare_values(
-                        &Value::$value(input[row]),
-                        &Value::$value(input[row + 1]),
-                        rtdb_value::order::Direction::ASC_NULLS_LAST,
-                        rtdb_value::zone::ZoneId::utc(),
-                    )
-                    .unwrap();
-                    assert_eq!(pair[0].cmp(&pair[1]), sql_order);
-                    assert!(sql_order.is_lt());
-                }
-
-                let covered = covered_array(&scalar, 0, keys.into_iter()).unwrap();
-                let covered = covered.as_any().downcast_ref::<$array>().unwrap();
-                assert_eq!(&covered.values()[..], &input);
-            }};
-        }
-        check_unsigned!(U8, U8, UInt8Array, u8);
-        check_unsigned!(U16, U16, UInt16Array, u16);
-        check_unsigned!(U32, U32, UInt32Array, u32);
-        check_unsigned!(U64, U64, UInt64Array, u64);
-    }
-
-    #[test]
-    fn contiguous_values_share_only_the_selected_byte_window() {
-        let memory = MemoryBudget::new(1 << 20);
-        let reservation = memory.reserve(64 * 1024).unwrap();
-        let permit = Arc::new(());
-        let live = Arc::downgrade(&permit);
-        let custody = Arc::new((reservation.clone(), permit));
-        let source = StringArray::from(vec![
-            Some("before"),
-            Some("alpha"),
-            None,
-            Some("omega"),
-            Some("after"),
-        ]);
-        let start = source.values().as_ptr().wrapping_add("before".len());
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
-        let result = slice_bytes(&mut builder, &source, 1..4, custody).unwrap();
-        let result_values = result.as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(result_values.values().as_slice(), b"alphaomega");
-        assert_eq!(result_values.values().as_ptr(), start);
-        assert_eq!(result_values.value_offsets(), &[0, 5, 5, 10]);
-        assert!(result_values.is_null(1));
-
-        drop(source);
-        drop(reservation);
-        drop(builder);
-        assert_eq!(memory.used_bytes(), 64 * 1024);
-        assert!(live.upgrade().is_some());
-        drop(result);
-        assert_eq!(memory.used_bytes(), 0);
-        assert!(live.upgrade().is_none());
     }
 }

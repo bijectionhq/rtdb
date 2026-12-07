@@ -6,7 +6,7 @@ mod projection;
 mod scan_tasks;
 
 pub use observation::{DiscardingScanObservation, JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation,
-    OrderedScanCounts, OrderedScanMode, ScanCounts, ScanObservation, discarding_scan_observation};
+    ScanCounts, ScanObservation, discarding_scan_observation};
 
 pub use heap_key::{Head, OrderedHead};
 pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
@@ -26,25 +26,16 @@ pub use iid_path::file_iid_range;
 
 mod candidates;
 mod matches;
-mod ordered;
-mod ranking;
-
-pub mod rank_cutoff;
 
 pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};
 pub use matches::{ConstantEvaluator, FileMatches, MatchAnswers, PreparedSearchQuery};
-pub use ordered::{OrderedBatches, OrderedCandidates, OrderedScan};
-pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, RankedRow, run_rank_partition};
 
 pub mod visibility;
 pub use visibility::{ReaderScope, RowVisibility};
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,
-    RankProjection, ScanMatch, point_resolver};
-
-mod scores;
-pub use scores::{CandidateScores, SnapshotRow};
+    ScanMatch, point_resolver};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())

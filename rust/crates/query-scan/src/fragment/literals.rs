@@ -119,17 +119,10 @@ fn rewrite_scan(scan: &mut Scan, mut rewrite: impl FnMut(&mut Expr) -> Result<()
     if let Some(matches) = scan.access.matches_mut() {
         for item in matches { rewrite(&mut item.query)?; }
     }
-    if let rtdb_plan::ScanAccess::RankedText { top: top_k, .. } = &mut scan.access {
-        rewrite(&mut top_k.query)?;
-        if let Some(corpus) = &mut top_k.corpus {
-            for bound in corpus.iter_mut() { rewrite(bound)?; }
-        }
-        rewrite(&mut top_k.limit)?;
-        if let Some(offset) = &mut top_k.offset { rewrite(offset)?; }
-    }
-    if let rtdb_plan::ScanAccess::Ordered(top_k) = &mut scan.access {
-        for order in &mut top_k.order { rewrite(&mut order.expr)?; }
-        for residual in &mut top_k.residuals { rewrite(residual)?; }
+    if let Some(claim) = scan.access.claim_mut()
+        && let rtdb_plan::ClaimShape::Ordered { order_key, .. } = &mut claim.shape
+    {
+        rewrite(order_key)?;
     }
     Ok(())
 }

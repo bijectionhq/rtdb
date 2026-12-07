@@ -674,16 +674,9 @@ impl IndexAccess for Recording {
 
     async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
         let narrowed = self.inner.narrow(request, ask).await?;
-        match &narrowed {
-            Some(Narrowing::Candidates(iids)) => {
-                self.sizes.lock().unwrap().push(iids.len());
-                self.retained.lock().unwrap().push(0);
-            }
-            Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => {
-                self.sizes.lock().unwrap().push(iids.len());
-                self.retained.lock().unwrap().push(iids.iter().filter(|iid| scores.row(*iid).is_some()).count());
-            }
-            _ => {}
+        if let Some(Narrowing::Candidates(iids)) = &narrowed {
+            self.sizes.lock().unwrap().push(iids.len());
+            self.retained.lock().unwrap().push(0);
         }
         Ok(narrowed)
     }
@@ -930,17 +923,14 @@ struct FrontierProbe {
 impl IndexAccess for FrontierProbe {
     fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
         match ask {
-            IndexAsk::RankedText | IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
+            IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
             _ => IndexSupport::Unsupported,
         }
     }
 
     async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
-        if matches!(ask, IndexAsk::Match(MatchAsk::Candidates)) && request.scan.access.ranked().is_some() {
-            self.fallback.fetch_add(1, Ordering::Relaxed);
-        }
         let narrowed = self.search.narrow(request, ask).await?;
-        if matches!(narrowed, Some(Narrowing::Ranked(RankedNarrowing::Source(_)))) {
+        if matches!(narrowed, Some(Narrowing::Candidates(_))) {
             self.opened.fetch_add(1, Ordering::Relaxed);
         }
         Ok(narrowed)
@@ -1039,7 +1029,7 @@ impl IndexAccess for Answering {
         Ok(Some(Narrowing::Rows(RowNarrowing::Match(counted))))
     }
 }
-use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, RankedNarrowing, RowNarrowing, ScanRequest};
+use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::FileMatches;
 
 #[tokio::test]
