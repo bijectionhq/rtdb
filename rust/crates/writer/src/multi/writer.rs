@@ -1825,6 +1825,7 @@ impl Writes<'_> {
                     epoch: writer_epoch.epoch,
                     record,
                     fork: None,
+                    sections: Default::default(),
                     witnessed: Vec::new(),
                     coordinates: Default::default(),
                 },
@@ -2306,6 +2307,7 @@ impl Writes<'_> {
             epoch: writer_epoch.epoch,
             record,
             fork: None,
+            sections: Default::default(),
             witnessed: Vec::new(),
             coordinates: Default::default(),
         };
@@ -2374,6 +2376,27 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
+    pub(super) async fn append_sections(
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
+    ) -> Result<()> {
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.entry.sections = sections;
+        self.commit_one(writer_epoch, write).await.map(drop)
+    }
+
+    /// Appends a per-family [`rtdb_history::admission::SchemaAdmitted`] section for every family whose
+    /// admitted schema differs from this build's write schema (Pass B §3.3, TB-25).
+    pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let Some(admission) = self.database.state().transactions.head().meta.admitted_schemas().admissions(&inventory)? else {
+            return Ok(());
+        };
+        let sections = rtdb_history::Entry::new(vec![
+            rtdb_format::schema::Framed::encode(&admission)?.into_untyped(),
+        ])?;
+        self.append_sections(writer_epoch, sections).await
+    }
+
     pub(super) async fn append_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<()> {
         Box::pin(async move {
         let write = self.reserve_control(writer_epoch, record)?;
@@ -2422,6 +2445,7 @@ impl Writes<'_> {
                 epoch: writer_epoch.epoch,
                 record,
                 fork: None,
+                sections: Default::default(),
                 witnessed: Vec::new(),
                 coordinates: Default::default(),
             },
@@ -2531,6 +2555,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
                 epoch: writer_epoch.epoch,
                 record: log_record(record)?,
                 fork: None,
+                sections: Default::default(),
                 witnessed: Vec::new(),
                 coordinates: Default::default(),
             },

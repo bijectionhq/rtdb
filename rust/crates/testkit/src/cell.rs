@@ -1338,7 +1338,7 @@ async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest
             addr: format!("{name}:7000"),
             peer_cache: None,
             cache: None,
-            reads_up_to: 1,
+            schemas: Default::default(),
             draining: false,
             utilization: 0.0,
         },

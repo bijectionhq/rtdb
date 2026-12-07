@@ -419,7 +419,7 @@ mod tests {
             addr: "10.0.0.1:1".into(),
             peer_cache: None,
             cache: None,
-            reads_up_to: 228,
+            schemas: Default::default(),
             draining: false,
             utilization: 0.0,
         };
@@ -489,7 +489,7 @@ mod tests {
                 addr: "10.0.0.3:1".into(),
                 peer_cache: None,
                 cache: None,
-                reads_up_to: 228,
+                schemas: Default::default(),
                 draining: false,
                 utilization: 0.1,
             },
@@ -513,7 +513,7 @@ mod tests {
             addr: "10.0.0.5:1".into(),
             peer_cache: None,
             cache: None,
-            reads_up_to: 228,
+            schemas: Default::default(),
             draining: false,
             utilization: 0.0,
         };

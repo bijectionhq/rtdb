@@ -31,6 +31,8 @@ impl Entry {
 
     pub fn sections(&self) -> &[Section] { &self.sections }
 
+    pub fn is_empty(&self) -> bool { self.sections.is_empty() }
+
     pub fn section(&self, family: &str) -> Option<&Section> {
         self.sections.iter().find(|section| section.family() == family)
     }

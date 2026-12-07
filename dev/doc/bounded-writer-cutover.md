@@ -459,13 +459,9 @@ The one deletion of something a current root names is an erase's condemned copy,
 
 ### 11.4 The format gate (L8)
 
-A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
-`rtdb_cell::records::PoolSnapshotRecord::format_minimum` (and `rtdb_cell::membership::pool::PoolMembership::format_minimum`) is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
-`rtdb_writer::FormatGate::pool_reads()` is the port a writer asks.
-`rtdb_cell::databases::writer_storage` installs the pool format gate alongside its commit-time obligations and directory registers.
-A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
-Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
-The register of formats:
+A member advertises `schemas` (`AdvertisedSchemas`), the per-family set of schema ids its build reads.
+Leadership eligibility (`AdmittedSchemas::eligible_advertised`) is evaluated once at election over the pool's unexpired members, and the elected writer appends `SchemaAdmitted` sections on writer start for any differing write schemas.
+Global `FORMAT_VERSION` and the pool format gate are retired; the historical format cutover register below is archived for reference:
 
 | Format | Brought |
 | --- | --- |

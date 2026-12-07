@@ -125,6 +125,8 @@ message SequencedKernelRecord {
     // 4 was control, the database attach and detach batch, retired with database attachment.
     reserved 4;
     reserved control;
+    reserved 9;
+    reserved "format_floor";
     reserved 10;
     reserved drop_tables;
     oneof record {
@@ -133,7 +135,6 @@ message SequencedKernelRecord {
         Publication publication = 6;
         ExternalIntakeBatch external_intake = 7;
         Removed removed = 8;
-        FormatFloor format_floor = 9;
         SketchesDropped sketches_dropped = 11;
     }
 }
@@ -145,10 +146,6 @@ message SketchesDropped {
 message DroppedSketches {
     uint32 oid = 1;
     sfixed64 through_micros = 2;
-}
-
-message FormatFloor {
-    uint32 version = 1;
 }
 
 message ExternalIntakeBatch {

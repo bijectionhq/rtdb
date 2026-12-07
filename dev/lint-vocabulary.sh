@@ -173,7 +173,7 @@ positional_crates=(tx budget value columnar format plan sql query spatial lang e
 self_describing_skips=(
   'rust/crates/fold-persisted/src/ledger/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'
-  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|source|source_cursor|source_reinstated|source_replay_below|succeeds_loss|witnessed_lo)'
+  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(admitted_schemas|ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|source|source_cursor|source_reinstated|source_replay_below|succeeds_loss|witnessed_lo)'
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
   'rust/crates/fold-persisted/src/meta/fold_meta/shard_placement.rs:(lease|prepared|streams)'
@@ -231,11 +231,12 @@ python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1
 python3 -I -B tools/registers-iam/check.py || failed=1
 python3 -I -B tools/registers-iam/check.py --selftest || failed=1
 
-python3 -I -B dev/lint-proto-schema.py || failed=1
-# Parallel lanes can take the same next free field number in different places without a textual conflict.
-python3 -I -B dev/lint-proto-numbers.py || failed=1
-# Two lanes bumping FORMAT_VERSION to the same next number merge cleanly; each format keeps one cutover row.
-python3 -I -B dev/lint-format-rows.py || failed=1
+# Protobuf numbering, reservations, and owner-crate compilation across rust/proto/ and rust/crates/*/proto/.
+python3 -I -B dev/lint-proto-schemas.py || failed=1
+python3 -I -B dev/lint-proto-schemas.py --selftest || failed=1
+# Per-family Schema / SchemaId / SchemaAdmitted invariants (replaces global FORMAT_VERSION / lint-format-rows.py).
+python3 -I -B dev/lint-schema-families.py || failed=1
+python3 -I -B dev/lint-schema-families.py --selftest || failed=1
 
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1

@@ -34,7 +34,7 @@ pub use rtdb_keys::keyrings::SealingKeyring;
 use rtdb_blob::{error::Error, key::ObjectKey};
 
 const MAGIC: &[u8; 5] = b"RTDBU";
-/// The unit envelope's format; changing it raises `rtdb_format::FORMAT_VERSION`, since an older build refuses the envelope.
+/// The unit envelope's format; an older build refuses an envelope whose format byte differs.
 pub const FORMAT: u8 = 3;
 /// The fixed header: magic, format, lineage, keyring, object ordinal, plaintext length, salt, page and chunk counts.
 pub const FIXED_BYTES: usize = MAGIC.len() + 1 + 16 + 16 + 2 + 8 + 16 + 4 + 4;

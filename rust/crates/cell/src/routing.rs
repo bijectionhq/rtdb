@@ -11,7 +11,7 @@ use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
 use rtdb_store::{
     PutOutcome, Tag,
-    directory::{Cell, Db, FormatVersion, Millis, Pool, Tagged},
+    directory::{Cell, Db, Millis, Pool, Tagged},
 };
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -61,10 +61,14 @@ impl RoutingPort {
         Ok(tagged.value.pool)
     }
 
-    /// Ranked placement candidates for `db`, filtered by `required_format`.
-    pub fn candidates(&self, db: Db, required_format: Option<u32>) -> Option<Vec<MemberRecord>> {
+    /// Ranked placement candidates for `db`, filtered by `required_schemas`.
+    pub fn candidates(
+        &self,
+        db: Db,
+        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
+    ) -> Option<Vec<MemberRecord>> {
         let now = crate::wall_millis(self.wall.as_ref());
-        self.membership.candidates(&db.to_string(), now, required_format)
+        self.membership.candidates(&db.to_string(), now, required_schemas)
     }
 
     /// Resolves a redirect writer key through [`PoolMembership`], preserving `Live | Absent | Unknown`.
@@ -113,7 +117,7 @@ pub struct CellRouter {
     registers: Registers,
     cell: Cell,
     ttl: Duration,
-    format: Option<FormatVersion>,
+    schemas: Option<rtdb_history::admission::AdmittedSchemas>,
     routes: Mutex<Lru<String, Cached<Pool>>>,
     rings: Mutex<Rings>,
     membership: Arc<Membership>,
@@ -124,14 +128,14 @@ impl CellRouter {
         registers: Registers,
         cell: Cell,
         ttl: Duration,
-        format: Option<FormatVersion>,
+        schemas: Option<rtdb_history::admission::AdmittedSchemas>,
         wall: Arc<dyn WallClock>,
     ) -> Self {
         Self {
             registers,
             cell,
             ttl,
-            format,
+            schemas,
             wall,
             routes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
             rings: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
@@ -200,10 +204,10 @@ impl CellRouter {
             return ring
                 .candidates
                 .into_iter()
-                .filter(|candidate| candidate.record.is_candidate(now, self.format))
+                .filter(|candidate| candidate.record.is_candidate(now, self.schemas.as_ref()))
                 .collect();
         }
-        let candidates = snapshot.rank(&db.to_string(), now, self.format);
+        let candidates = snapshot.rank(&db.to_string(), now, self.schemas.as_ref());
         if !candidates.is_empty() {
             let ring = Ring { version: snapshot.version.clone(), candidates: candidates.clone() };
             self.rings.lock().insert(key, Cached { value: ring, at: now }, 1);
@@ -219,7 +223,7 @@ impl CellRouter {
         self.membership
             .pool(&Pool::new(name))
             .into_iter()
-            .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.wall.as_ref()), self.format))
+            .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
             .map(|candidate| candidate.record.addr().to_owned())
             .collect()
     }
@@ -476,6 +480,27 @@ mod tests {
         let wall = rtdb_testkit::wall();
         let membership = Arc::new(PoolMembership::new(60_000));
         let now = crate::wall_millis(wall.as_ref());
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let current = rtdb_history::admission::AdmittedSchemas::default()
+            .apply(rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
+            .unwrap();
+        let unknown = rtdb_history::admission::AdmittedSchemas::default()
+            .apply(
+                rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32])),
+                &{
+                    struct Unknown;
+                    impl rtdb_format::schema::Schema for Unknown {
+                        const NAME: &'static str = "rtdb.test.Unknown";
+                        const ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId([9; 32]);
+                        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+                        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+                    }
+                    let mut inv = rtdb_history::admission::SchemaInventory::default();
+                    inv.add::<Unknown>().unwrap();
+                    inv
+                },
+            )
+            .unwrap();
         membership.install(PoolSnapshotRecord {
             version: 1,
             updated_at_millis: now,
@@ -488,7 +513,7 @@ mod tests {
                     addr: "10.0.0.1:1".into(),
                     peer_cache: None,
                     cache: None,
-                    reads_up_to: 228,
+                    schemas: inventory.advertised(),
                     draining: false,
                     utilization: 0.0,
                 },
@@ -498,8 +523,8 @@ mod tests {
 
         let port = RoutingPort::new(wall, cell, records, membership);
         assert_eq!(port.pool_of(&name).await.unwrap(), Pool::new("p1"));
-        assert_eq!(port.candidates(Db(Uuid::from_u128(1)), Some(228)).unwrap().len(), 1);
-        assert!(port.candidates(Db(Uuid::from_u128(1)), Some(229)).unwrap().is_empty());
+        assert_eq!(port.candidates(Db(Uuid::from_u128(1)), Some(&current)).unwrap().len(), 1);
+        assert!(port.candidates(Db(Uuid::from_u128(1)), Some(&unknown)).unwrap().is_empty());
         assert!(matches!(port.redirect_target([0xab; 32]), MemberStatus::Live(_)));
         assert_eq!(writer_key_hex([0xab; 32]).len(), 64);
     }

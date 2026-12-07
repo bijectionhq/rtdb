@@ -316,7 +316,7 @@ impl Forks<'_> {
                 let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
                 let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
                 let mut entry = Entry {
-                    epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
+                    epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections: Default::default(), coordinates: Default::default(),
                     record: Record::Restored {
                         cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),

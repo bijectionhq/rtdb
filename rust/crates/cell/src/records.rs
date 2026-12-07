@@ -341,7 +341,8 @@ pub enum MemberRole {
         peer_cache: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache: Option<String>,
-        reads_up_to: u32,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
         draining: bool,
         utilization: f64,
     },
@@ -351,7 +352,8 @@ pub enum MemberRole {
         peer_cache: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache: Option<String>,
-        reads_up_to: u32,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
         draining: bool,
     },
     Control {
@@ -379,19 +381,23 @@ impl MemberRecord {
         }
     }
 
-    pub fn reads_up_to(&self) -> Option<u32> {
+    pub fn schemas(&self) -> Option<&rtdb_history::admission::AdvertisedSchemas> {
         match &self.role {
-            MemberRole::Node { reads_up_to, .. } | MemberRole::Worker { reads_up_to, .. } => Some(*reads_up_to),
+            MemberRole::Node { schemas, .. } | MemberRole::Worker { schemas, .. } => Some(schemas),
             MemberRole::Control { .. } => None,
         }
     }
 
-    pub fn is_candidate(&self, now_millis: i64, required_format: Option<u32>) -> bool {
+    pub fn is_candidate(
+        &self,
+        now_millis: i64,
+        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
+    ) -> bool {
         matches!(
             &self.role,
-            MemberRole::Node { reads_up_to, draining: false, .. }
+            MemberRole::Node { schemas, draining: false, .. }
                 if self.expires_at_millis > now_millis
-                    && required_format.is_none_or(|floor| floor <= *reads_up_to)
+                    && required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted))
         )
     }
 
@@ -458,13 +464,20 @@ impl PoolSnapshotRecord {
         if self.refresh_by_millis > 0 { self.refresh_by_millis } else { self.updated_at_millis }
     }
 
-    /// Pool-wide minimum readable format across every unexpired node and worker.
-    pub fn format_minimum(&self, now_millis: i64) -> Option<u32> {
-        self.members
+    /// Leadership schema eligibility (Pass B §3.3, TB-25): `candidate` reads every schema in `admitted`,
+    /// and every unexpired member that reads `admitted` also reads every write schema of `candidate`.
+    pub fn schema_eligible(
+        &self,
+        candidate: &rtdb_history::admission::SchemaInventory,
+        admitted: &rtdb_history::admission::AdmittedSchemas,
+        now_millis: i64,
+    ) -> bool {
+        let unexpired: Vec<_> = self.members
             .iter()
             .filter(|m| m.expires_at_millis > now_millis)
-            .filter_map(MemberRecord::reads_up_to)
-            .min()
+            .filter_map(MemberRecord::schemas)
+            .collect();
+        admitted.eligible_advertised(candidate, unexpired)
     }
 }
 
@@ -1275,7 +1288,29 @@ mod tests {
     }
 
     #[test]
-    fn member_role_carries_writer_key_only_on_node_and_computes_format_minimum() {
+    fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let advertised = inventory.advertised();
+        let current = rtdb_history::admission::AdmittedSchemas::default()
+            .apply(rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
+            .unwrap();
+        let unknown = rtdb_history::admission::AdmittedSchemas::default()
+            .apply(
+                rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32])),
+                &{
+                    struct Unknown;
+                    impl rtdb_format::schema::Schema for Unknown {
+                        const NAME: &'static str = "rtdb.test.Unknown";
+                        const ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId([9; 32]);
+                        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+                        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+                    }
+                    let mut inv = rtdb_history::admission::SchemaInventory::default();
+                    inv.add::<Unknown>().unwrap();
+                    inv
+                },
+            )
+            .unwrap();
         let node = MemberRecord {
             node: NodeId::new("n1"),
             zone: "z1".into(),
@@ -1284,7 +1319,7 @@ mod tests {
                 addr: "10.0.0.1:1".into(),
                 peer_cache: None,
                 cache: Some("cache-1".into()),
-                reads_up_to: 228,
+                schemas: advertised.clone(),
                 draining: false,
                 utilization: 0.2,
             },
@@ -1297,7 +1332,7 @@ mod tests {
                 addr: "10.0.0.2:1".into(),
                 peer_cache: None,
                 cache: None,
-                reads_up_to: 227,
+                schemas: advertised,
                 draining: false,
             },
             expires_at_millis: 100,
@@ -1312,14 +1347,14 @@ mod tests {
         assert_eq!(worker.writer_key(), None);
         assert_eq!(control.writer_key(), None);
         assert_eq!(node.rank_id(), "cache-1");
-        assert!(node.is_candidate(50, Some(228)));
-        assert!(!node.is_candidate(50, Some(229)));
+        assert!(node.is_candidate(50, Some(&current)));
+        assert!(!node.is_candidate(50, Some(&unknown)));
         assert!(worker.is_worker(50));
         assert!(!worker.is_candidate(50, None));
 
         let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 50, refresh_by_millis: 100, members: vec![node, worker, control] };
-        assert_eq!(snap.format_minimum(50), Some(227));
-        assert_eq!(snap.format_minimum(100), None);
+        assert!(snap.schema_eligible(&inventory, &current, 50));
+        assert!(!snap.schema_eligible(&inventory, &unknown, 50));
         assert_eq!(snap.refresh_by(), 100);
     }
 
@@ -1336,7 +1371,7 @@ mod tests {
                 addr: "10.0.0.1:7000".into(),
                 peer_cache: None,
                 cache: Some("cache-1".into()),
-                reads_up_to: 242,
+                schemas: Default::default(),
                 draining: false,
                 utilization: 0.0,
             },

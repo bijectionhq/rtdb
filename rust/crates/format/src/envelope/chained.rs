@@ -64,10 +64,6 @@ pub enum ChainedBody {
     Publication(crate::PublishRecord),
     Removed(Removed),
     External(super::intake::ExternalBatch),
-    /// The lowest writer format every record from here on may need; a reader that supports less stops at it.
-    FormatFloor {
-        version: u32,
-    },
     /// Each table's column sketches are dropped here: from this position every replica's catalog holds none of the
     /// sketches it held before, so the writer's next root names no sketch page it cannot read. Never empty.
     SketchesDropped(Vec<crate::catalog::entry::DroppedSketches>),
@@ -151,12 +147,6 @@ impl ChainedReplicaFrame {
                 require_writer_sequence(Some(sequence))?;
                 Record::ExternalIntake(batch.into())
             }
-            ChainedBody::FormatFloor { version } => {
-                require_writer_sequence(Some(sequence))?;
-                Record::FormatFloor(proto::FormatFloor {
-                    version: Some(version),
-                })
-            }
             ChainedBody::SketchesDropped(tables) => {
                 require_writer_sequence(Some(sequence))?;
                 if tables.is_empty() {
@@ -215,14 +205,6 @@ impl ChainedReplicaFrame {
                     Some(Record::ExternalIntake(batch)) => (
                         require_writer_sequence(sequence)?,
                         ChainedBody::External(batch.try_into()?),
-                    ),
-                    Some(Record::FormatFloor(floor)) => (
-                        require_writer_sequence(sequence)?,
-                        ChainedBody::FormatFloor {
-                            version: floor.version.ok_or_else(|| {
-                                super::invalid("Chained format floor is missing its version")
-                            })?,
-                        },
                     ),
                     Some(Record::SketchesDropped(dropped)) => (
                         require_writer_sequence(sequence)?,
@@ -666,57 +648,6 @@ mod tests {
             let decoded = ChainedReplicaFrame::decode(Bytes::from(stored)).unwrap();
             assert_eq!(decoded, frame);
         }
-    }
-
-    #[test]
-    fn envelope_chained_format_floor_round_trips_as_a_writer_record() {
-        let floor = ChainedReplicaFrame {
-            header: Header {
-                prev: [3; DIGEST_LENGTH],
-                replay_from: None,
-            },
-            term: Term(2),
-            sequence: TermSequence(1),
-            body: ChainedBody::FormatFloor { version: 7 },
-        };
-        let encoded = floor.clone().encode().unwrap();
-        assert_eq!(
-            ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(),
-            floor
-        );
-        assert!(
-            ChainedReplicaFrame {
-                sequence: TermSequence(0),
-                ..floor
-            }
-            .encode()
-            .is_err(),
-            "sequence zero is the claim's"
-        );
-    }
-
-    #[test]
-    fn envelope_chained_format_floor_requires_an_explicit_version() {
-        use proto::sequenced_kernel_record::Record;
-
-        let mut encoded = Vec::new();
-        encode_header(
-            Header {
-                prev: [3; DIGEST_LENGTH],
-                replay_from: None,
-            },
-            &mut encoded,
-        )
-        .unwrap();
-        encoded.push(KERNEL_TAG);
-        proto::SequencedKernelRecord {
-            term_id: Some(2),
-            term_seq: Some(1),
-            record: Some(Record::FormatFloor(proto::FormatFloor { version: None })),
-        }
-        .encode(&mut encoded)
-        .unwrap();
-        assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err());
     }
 
     #[test]

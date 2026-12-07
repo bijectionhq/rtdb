@@ -2163,20 +2163,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_format_floor_is_restored_by_install_and_covered_by_sigma_cat() {
+    async fn admitted_schemas_are_restored_by_install_and_covered_by_sigma_cat() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let bare = FoldMeta::new([1; 16]);
+        let inventory = crate::catalog::roots::host_inventory();
+        let admission = bare.admitted_schemas().admissions(&inventory).unwrap().unwrap();
+        let admitted = bare.admit_schemas(admission, &inventory).unwrap();
         let stepped = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
         let without = stepped.with_fold_meta(&bare).unwrap();
-        let with = stepped.with_fold_meta(&bare.raise_format_floor(2)).unwrap();
+        let with = stepped.with_fold_meta(&admitted).unwrap();
         assert_ne!(with.fold_digest().unwrap(), without.fold_digest().unwrap());
-        assert_eq!(stepped.with_fold_meta(&bare.raise_format_floor(0)).unwrap().fold_digest().unwrap(), without.fold_digest().unwrap(),
-            "the first format has one encoding");
 
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        assert_eq!(installed.fold_meta::<FoldMeta>().unwrap().unwrap().format_floor(), 2);
+        assert_eq!(installed.fold_meta::<FoldMeta>().unwrap().unwrap().admitted_schemas(), admitted.admitted_schemas());
         assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 

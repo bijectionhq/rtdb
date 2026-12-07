@@ -40,7 +40,18 @@ impl SchemaInventory {
         self.families.iter().map(|(&family, schemas)| (family, schemas.write))
     }
 
-    fn require_reads(&self, admission: &SchemaAdmitted) -> Result<()> {
+    pub fn advertised(&self) -> AdvertisedSchemas {
+        let families = self.families.iter().map(|(&family, schemas)| {
+            let mut ids = Vec::with_capacity(1 + schemas.ancestors.len());
+            ids.push(schemas.write.0);
+            ids.extend(schemas.ancestors.iter().map(|id| id.0));
+            ids.sort_unstable();
+            (family.to_owned(), ids)
+        }).collect();
+        AdvertisedSchemas(families)
+    }
+
+    pub fn require_reads(&self, admission: &SchemaAdmitted) -> Result<()> {
         for (family, schema) in admission.schemas() {
             if !self.reads(family, schema) {
                 return Err(behind_schema(family, schema));
@@ -50,10 +61,34 @@ impl SchemaInventory {
     }
 }
 
+/// Wire-serializable advertisement of every schema id a pool member reads, per family (Pass B §3.3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AdvertisedSchemas(BTreeMap<String, Vec<[u8; 32]>>);
+
+impl AdvertisedSchemas {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn reads(&self, family: &str, id: SchemaId) -> bool {
+        self.0.get(family).is_some_and(|ids| ids.contains(&id.0))
+    }
+
+    pub fn reads_admitted(&self, admitted: &AdmittedSchemas) -> bool {
+        admitted.schemas().all(|(family, schema)| self.reads(family, schema))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SchemaAdmitted(BTreeMap<String, SchemaId>);
 
 impl SchemaAdmitted {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn from_single(family: impl Into<String>, id: SchemaId) -> Self {
+        let mut map = BTreeMap::new();
+        map.insert(family.into(), id);
+        Self(map)
+    }
+
     pub fn schemas(&self) -> impl Iterator<Item = (&str, SchemaId)> {
         self.0.iter().map(|(family, &id)| (family.as_str(), id))
     }
@@ -99,8 +134,24 @@ impl TryFrom<proto::SchemaAdmitted> for SchemaAdmitted {
 pub struct AdmittedSchemas(SchemaAdmitted);
 
 impl AdmittedSchemas {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
     pub fn schemas(&self) -> impl Iterator<Item = (&str, SchemaId)> {
         self.0.schemas()
+    }
+
+    pub fn encode_bytes(&self) -> Result<Vec<u8>> {
+        if self.0.is_empty() { return Ok(Vec::new()); }
+        self.0.encode()
+    }
+
+    pub fn decode_bytes(bytes: &[u8]) -> Result<Self> {
+        if bytes.is_empty() { return Ok(Self::default()); }
+        Ok(Self(SchemaAdmitted::try_decode(bytes)?))
+    }
+
+    pub fn require_readable_by(&self, inventory: &SchemaInventory) -> Result<()> {
+        inventory.require_reads(&self.0)
     }
 
     pub fn eligible<'a>(
@@ -114,6 +165,17 @@ impl AdmittedSchemas {
         reads_admitted(candidate) && unexpired_members.into_iter()
             .filter(|member| reads_admitted(member))
             .all(|member| candidate.write_schemas().all(|(family, schema)| member.reads(family, schema)))
+    }
+
+    pub fn eligible_advertised<'a>(
+        &self,
+        candidate: &SchemaInventory,
+        unexpired_members: impl IntoIterator<Item = &'a AdvertisedSchemas>,
+    ) -> bool {
+        self.schemas().all(|(family, schema)| candidate.reads(family, schema))
+            && unexpired_members.into_iter()
+                .filter(|member| member.reads_admitted(self))
+                .all(|member| candidate.write_schemas().all(|(family, schema)| member.reads(family, schema)))
     }
 
     pub fn admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {

@@ -4,7 +4,8 @@
 
 use crate::records::MemberRecord;
 use crate::registers::ring_position;
-use rtdb_store::directory::{FormatVersion, Millis, NodeId};
+use rtdb_history::admission::AdmittedSchemas;
+use rtdb_store::directory::{Millis, NodeId};
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
 pub const K: usize = 8;
@@ -33,15 +34,15 @@ impl Candidate {
 const RANK_DOMAIN: &[u8] = b"rtdb.cell.rank.v1\0";
 
 /// Orders ring candidates for `key` by rendezvous score over their rank ids, after the hard filters. Pure.
-pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
-    let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, format)).collect();
+pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
+    let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, schemas)).collect();
     let ranked = rtdb_value::rendezvous::rank(RANK_DOMAIN, key, &eligible, |candidate| candidate.record.rank_id());
     ranked.into_iter().cloned().collect()
 }
 
-pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
+pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
     let mut ranked: Vec<_> = candidates.into_iter()
-        .filter(|candidate| candidate.record.is_candidate(now, format))
+        .filter(|candidate| candidate.record.is_candidate(now, schemas))
         .map(|candidate| {
             let score = rtdb_value::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
             let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;
@@ -75,7 +76,7 @@ mod tests {
                 addr: format!("{node}:1"),
                 peer_cache: None,
                 cache: None,
-                reads_up_to: 1,
+                schemas: Default::default(),
                 draining,
                 utilization: 0.0,
             },

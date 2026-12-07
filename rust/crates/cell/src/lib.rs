@@ -45,7 +45,6 @@ pub mod databases;
 pub mod decide;
 pub mod due;
 pub mod due_runner;
-pub(crate) mod format_gate;
 pub(crate) mod fresh;
 pub mod head_access;
 pub mod head_evidence;

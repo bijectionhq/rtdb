@@ -46,7 +46,7 @@ pub use custody::{CustodyGroupAt, CustodyInventory};
 pub(crate) use custody::Custody;
 pub(crate) use lineage::Lineage;
 pub(crate) use definitions::Definitions;
-use crate::meta::format_floor::FormatFloor;
+use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 pub(crate) use source::Source;
 pub(crate) use retention::Retention;
 pub use custody_placement::{
@@ -423,8 +423,6 @@ impl FoldMetaEffect {
     }
 }
 
-fn is_first_format(floor: &u32) -> bool { *floor == 0 }
-
 fn is_zero(micros: &u64) -> bool { *micros == 0 }
 
 fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
@@ -522,7 +520,7 @@ pub struct FoldMeta {
     definitions: Definitions,
     custody: Custody,
     retention: Retention,
-    format_floor: FormatFloor,
+    admitted: AdmittedSchemas,
     erasure: Erasure,
     source: Source,
     shard_placement: ShardPlacement,
@@ -550,8 +548,8 @@ struct FoldMetaWire {
     placement_floor: CustodyPlacementId,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
-    #[serde(default, skip_serializing_if = "is_first_format")]
-    format_floor: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    admitted_schemas: Vec<u8>,
     #[serde(default, skip_serializing_if = "is_zero")]
     history_window_micros: u64,
     #[serde(default, skip_serializing_if = "is_first_depth")]
@@ -590,8 +588,9 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
-        Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        let admitted_schemas = admitted.encode_bytes().unwrap_or_default();
+        Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
     }
 }
 
@@ -599,7 +598,8 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
     type Error = Anomaly;
 
     fn try_from(wire: FoldMetaWire) -> Result<Self> {
-        let FoldMetaWire { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
+        let FoldMetaWire { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
+        let admitted = AdmittedSchemas::decode_bytes(&admitted_schemas)?;
         let census: crate::census::CensusFold = census.into();
         if census_registers.is_empty()
             || !census_registers.windows(2).all(|pair| pair[0].at < pair[1].at)
@@ -607,7 +607,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
         {
             return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
         }
-        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
+        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
     }
 }
 
@@ -641,7 +641,7 @@ impl FoldMeta {
             lineage: Lineage::genesis(database_id),
             definitions: Definitions::default(), custody: Custody::default(),
             retention: Retention::default(),
-            format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
+            admitted: AdmittedSchemas::default(), erasure: Erasure::default(), source: Source::default(),
             shard_placement: ShardPlacement::default(),
             census: Arc::new(crate::census::CensusFold::empty(register.clone())),
             census_registers: Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register }]),
@@ -685,7 +685,7 @@ impl FoldMeta {
     pub(crate) fn custody(&self) -> &Custody { &self.custody }
     pub(crate) fn source(&self) -> &Source { &self.source }
 
-    pub fn format_floor(&self) -> u32 { self.format_floor.0 }
+    pub fn admitted_schemas(&self) -> &AdmittedSchemas { &self.admitted }
 
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census.aggregate().register() }
 
@@ -784,11 +784,12 @@ impl FoldMeta {
         next
     }
 
-    /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
-    pub fn raise_format_floor(&self, version: u32) -> Self {
+    /// Folds a per-family [`SchemaAdmitted`] into the admitted-schema register, refusing any schema id
+    /// unreadable by `inventory` with [`rtdb_format::BEHIND_SCHEMA`].
+    pub fn admit_schemas(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         let mut next = self.clone();
-        next.format_floor.raise(version);
-        next
+        next.admitted = self.admitted.apply(admission, inventory)?;
+        Ok(next)
     }
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
@@ -1046,13 +1047,15 @@ mod tests {
     }
 
     #[test]
-    fn the_format_floor_only_rises() {
+    fn admitted_schemas_fold_forward_and_refuse_unreadable_ids() {
+        let inventory = crate::catalog::roots::host_inventory();
         let meta = FoldMeta::new([1; 16]);
-        assert_eq!(meta.format_floor(), 0);
-        let raised = meta.raise_format_floor(3);
-        assert_eq!(raised.raise_format_floor(2).format_floor(), 3);
-        assert_eq!(raised.raise_format_floor(4).format_floor(), 4);
-        assert_eq!(meta.raise_format_floor(0).format_floor(), 0);
+        assert!(meta.admitted_schemas().is_empty());
+        let admission = meta.admitted_schemas().admissions(&inventory).unwrap().unwrap();
+        let admitted = meta.admit_schemas(admission, &inventory).unwrap();
+        assert!(admitted.admitted_schemas().admissions(&inventory).unwrap().is_none());
+        let unknown = SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32]));
+        assert_eq!(admitted.admit_schemas(unknown, &inventory).unwrap_err().code, rtdb_format::BEHIND_SCHEMA);
     }
 
     #[test]

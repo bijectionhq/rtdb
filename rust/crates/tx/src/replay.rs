@@ -544,10 +544,6 @@ impl Committed {
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
-        if root.is_none() && forked.is_none() {
-            require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.0.record))
-                .map_err(|error| ReplayError::failed(error, None))?;
-        }
         let (head, expected_fork_filter_digest) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
@@ -1221,6 +1217,17 @@ impl Committed {
             self.expected_fork_filter_digest = None;
             self.forked = Some((parent, ForkPin { at: catalog.through.0, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
+        for section in entry.sections.sections() {
+            match section.family() {
+                <rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME => {
+                    let admission: rtdb_history::admission::SchemaAdmitted = section.decode()?;
+                    let mut head = self.transactions.head().clone();
+                    head.meta = Arc::new(head.meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory())?);
+                    self.transactions.rebase(head)?;
+                }
+                family => return Err(invalid(&format!("Unclaimed section family {family}"))),
+            }
+        }
         let mut receipt = None;
         match &entry.record {
             Record::Fork { child, at, root } => {
@@ -1238,13 +1245,6 @@ impl Committed {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: at.0 })?;
                 }
-            }
-            // Never skipped: a node below the floor stops here and redirects to a newer one.
-            Record::FormatFloor { version } => {
-                rtdb_fold_persisted::catalog::roots::FormatFloor::require(*version)?;
-                let mut head = self.transactions.head().clone();
-                head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
-                self.transactions.rebase(head)?;
             }
             Record::HistoryPin { name, time, expires, after, original_at } => {
                 if !self.rooted(frame_version) {
@@ -1571,37 +1571,23 @@ fn check_epochs(
     )))
 }
 
-/// A log that reached no root and is no fork child records its format only in the `FormatFloor` its first writer
-/// appends before any write, so a write ahead of one is a log of format 1, which no build reads.
-fn require_floor_before_writes<'a>(records: impl IntoIterator<Item = &'a Record>) -> Result<()> {
-    for record in records {
-        match record {
-            Record::FormatFloor { .. } => return Ok(()),
-            Record::Tx { .. } | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::RootPublish(_) =>
-                return rtdb_format::require_format(0),
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::fault("rtdb/multi-replay", message)
 }
 
-
 #[cfg(test)]
-mod format_floor_tests {
-    use super::*;
+mod schema_admission_tests {
+    use rtdb_format::schema::{Framed, SchemaId};
+    use rtdb_history::admission::SchemaAdmitted;
 
     #[test]
-    fn an_unrooted_log_whose_first_write_precedes_any_format_floor_is_refused_below_the_floor() {
-        let floor = Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() };
-        let write = Record::FlushCut { through_tx: Version(2), seal: [0; rtdb_format::log_record::BATCH_SEAL_BYTES] };
-        assert_eq!(require_floor_before_writes([&Record::Beacon, &write]).unwrap_err().code,
-            rtdb_format::FORMAT_BELOW_FLOOR);
-        require_floor_before_writes([&Record::Beacon, &floor, &write]).unwrap();
-        require_floor_before_writes([&Record::Beacon]).unwrap();
+    fn folding_an_unreadable_schema_admission_refuses_behind_schema() {
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let unknown = SchemaAdmitted::from_single("rtdb.test.UnknownFamily", SchemaId([0xaa; 32]));
+        let section = Framed::encode(&unknown).unwrap().into_untyped();
+        let decoded: SchemaAdmitted = section.decode().unwrap();
+        let meta = rtdb_fold_persisted::meta::FoldMeta::new([1; 16]);
+        assert_eq!(meta.admit_schemas(decoded, &inventory).unwrap_err().code, rtdb_format::BEHIND_SCHEMA);
     }
 }
 

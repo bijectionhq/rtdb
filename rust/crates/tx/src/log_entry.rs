@@ -25,6 +25,7 @@ pub enum OpenedBody {
     Created,
     EmptyLoss(rtdb_history::lineage::ForkedBirth),
     Forked { genesis: ForkGenesis, opening: Option<ForkFilterOpening> },
+    Sections(HistoryEntry),
     Continuing(Record),
 }
 
@@ -70,13 +71,21 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame> {
         coordinates.version(lsn)?;
-        let masks = masking(&entry.record, settled)?;
-        let folds_witness = !matches!(entry.record, Record::RootPublish(_));
-        let header = match restored_control_fields(lsn.0, &entry.record) {
-            Some(restore) => HeaderInput::Restored(restore),
-            None => HeaderInput::Continuing(frame_time(&entry.record)?),
+        let (payload, folds_witness, masks, header) = if !entry.sections.is_empty() {
+            if !matches!(entry.record, Record::Beacon) {
+                return Err(Anomaly::incorrect("rtdb.log/mixed-entry", "An entry cannot carry both sections and a legacy record"));
+            }
+            (entry.sections.encode()?, true, false, HeaderInput::Continuing(ContinuingTime::Untimed))
+        } else {
+            let masks = masking(&entry.record, settled)?;
+            let folds_witness = !matches!(entry.record, Record::RootPublish(_));
+            let header = match restored_control_fields(lsn.0, &entry.record) {
+                Some(restore) => HeaderInput::Restored(restore),
+                None => HeaderInput::Continuing(frame_time(&entry.record)?),
+            };
+            (entry.record.encode()?, folds_witness, masks, header)
         };
-        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, header).await?;
+        let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         Ok(frame)
@@ -128,12 +137,13 @@ impl RecordLog for SegmentLog {
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
-        let (record, fork) = match decode_body(&framed.record, &header)? {
-            OpenedBody::Continuing(record) => (record, None),
-            OpenedBody::Created | OpenedBody::EmptyLoss(_) => (Record::Beacon, None),
-            OpenedBody::Forked { genesis, .. } => (Record::Beacon, Some(genesis)),
+        let (record, fork, sections) = match decode_body(&framed.record, &header)? {
+            OpenedBody::Continuing(record) => (record, None, HistoryEntry::default()),
+            OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
+            OpenedBody::Created | OpenedBody::EmptyLoss(_) => (Record::Beacon, None, HistoryEntry::default()),
+            OpenedBody::Forked { genesis, .. } => (Record::Beacon, Some(genesis), HistoryEntry::default()),
         };
-        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, coordinates: header.coordinates() })
+        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates: header.coordinates() })
     }
 }
 
@@ -170,7 +180,8 @@ fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
                 .map_err(|_| invalid_genesis())?;
             Ok(OpenedBody::Forked { genesis, opening })
         }
-        None => Record::decode(bytes).map(OpenedBody::Continuing),
+        None if bytes.is_empty() || Record::is_legacy_envelope(bytes) => Record::decode(bytes).map(OpenedBody::Continuing),
+        None => HistoryEntry::try_decode(bytes).map(OpenedBody::Sections),
     }
 }
 
@@ -222,6 +233,9 @@ pub fn agrees_with_header(
         (OpenedBody::Forked { genesis, opening }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
                 && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),
+        ),
+        (OpenedBody::Sections(_), FrameHeader::Continuing(next)) => Ok(
+            next.time == ContinuingTime::Untimed && next.restore_digest.is_none(),
         ),
         (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => {
             if next.time != frame_time(record)? { return Ok(false); }
@@ -276,7 +290,6 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // Inherited erasures and custody revocations advancing this fold's head and logical census mask older cuts.
         Record::LineageMask { .. } => true,
         Record::HistoryWindow { .. } | Record::CensusRegister { .. } => false,
-        Record::FormatFloor { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
@@ -391,7 +404,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
         | Record::Settle { .. } | Record::Refuse { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
-        | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
+        | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
@@ -482,7 +495,7 @@ mod tests {
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let mut log = SegmentLog::new(database);
         log.set_fork_birth(birth, None);
-        let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default() };
+        let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = || GenesisAppend::Forked { catalog, opening: None };
         // A fork's genesis on a stream with a non-zero offset is refused.
         for offset in [1, 7] {
@@ -538,8 +551,7 @@ mod tests {
 
         for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx: Version(1) },
             Record::EraseRecorded { at: Version(3), ledger_at: 3, masked_through: 3 },
-            Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
-            Record::FormatFloor { version: 2 }]
+            Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 }]
         {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
         }

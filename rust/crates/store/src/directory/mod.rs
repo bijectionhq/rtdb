@@ -15,8 +15,6 @@ mod test_store;
 pub use registers::{Db, Registers, Tagged};
 pub use objects::RegisterObjects;
 
-/// A record or page format version (OD-SP22).
-pub type FormatVersion = u32;
 /// Milliseconds since the Unix epoch, by the writer's or the reader's clock.
 pub type Millis = i64;
 /// Microseconds since the Unix epoch on the Store clock.

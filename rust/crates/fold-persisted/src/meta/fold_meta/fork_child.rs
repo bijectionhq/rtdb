@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
 
-use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, custody::Custody, lineage::Lineage, retention::Retention};
+use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, Head, Map, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
@@ -72,7 +72,7 @@ impl FoldMeta {
                 pins: _, // (2)
                 window_micros: history_window_micros, // (1)
             },
-            format_floor: FormatFloor(format_floor), // (1)
+            admitted, // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             source, // (1): its owner stays the parent, so the child runs none of it
             shard_placement: _, // (2): the child is born at one shard (SHARD-v1 §8)
@@ -133,7 +133,7 @@ impl FoldMeta {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },
             custody: Custody { groups: custody, placement_floor: *placement_floor, ..Custody::default() },
-            format_floor: FormatFloor(*format_floor),
+            admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.fork_for_child(),
             census,
@@ -176,6 +176,8 @@ mod tests {
         let secrets = TableRef::new("public", "secrets");
         let catalog = crate::table_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
         let key = rtdb_testkit::keys::lineage_keys();
+        let inventory = crate::catalog::roots::host_inventory();
+        let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory)?.unwrap();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
@@ -190,7 +192,7 @@ mod tests {
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [6; 16] })?
             .apply(FoldMetaEffect::SetHistoryWindow { micros: 5 })?
             .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: rtdb_history::lineage::fork_pins::PinnedRoot { at: 1, root: [3; 32] } })?
-            .raise_format_floor(3)
+            .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
     }
 
@@ -254,7 +256,7 @@ mod tests {
         assert_eq!(child.custody().group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
         assert_eq!(child.custody().group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
         assert_eq!(child.custody().revocations().collect::<Vec<_>>(), [([6; 16], Basis::new(CHILD, 2))]);
-        assert_eq!(child.format_floor(), 3);
+        assert_eq!(child.admitted_schemas(), parent.admitted_schemas());
         assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");

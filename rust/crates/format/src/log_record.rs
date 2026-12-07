@@ -114,10 +114,6 @@ pub enum Record {
         previous_marker: Option<Version>,
         census: Vec<PersistedCensus>,
     },
-    /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
-    FormatFloor {
-        version: u64,
-    },
     /// The pending receipt at `at` is armed by the entry at `ledger_at` and the masking mark observed after publishing it.
     /// `at` is the erase transaction's version (engine audit A12).
     EraseRecorded {
@@ -199,7 +195,7 @@ impl Record {
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
             | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
-            | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
+            | Self::ForkMaterialized { .. } | Self::Restored { .. }
             | Self::EraseRecorded { .. } | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
@@ -207,6 +203,10 @@ impl Record {
 }
 
 impl Record {
+    pub fn is_legacy_envelope(bytes: &[u8]) -> bool {
+        bytes.starts_with(RECORD_HEADER)
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>> {
         Ok(wire::Record::from_log(self)?.map_or_else(Vec::new, |wire| encode(RECORD_HEADER, wire)))
     }

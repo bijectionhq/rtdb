@@ -31,7 +31,7 @@ entity CellMember {
     zone: String
     role: node | worker | control
     -- Writer key digest is present only on `node` members; workers carry no empty key digest (I13-02).
-    reads_up_to: Integer?
+    schemas: AdvertisedSchemas?
     draining: Boolean
 }
 

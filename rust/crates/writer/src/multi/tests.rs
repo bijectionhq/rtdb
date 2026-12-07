@@ -3222,26 +3222,33 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
 }
 
 #[test]
-fn a_log_format_floor_above_this_node_redirects() {
-    let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
-    let refusal = rtdb_fold_persisted::catalog::roots::FormatFloor::require(above).unwrap_err();
-    assert_eq!(rtdb_fold_persisted::catalog::roots::InstallRefusal::of(&refusal).map(rtdb_fold_persisted::catalog::roots::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
-    assert_eq!(refusal.context.get("format-floor"), Some(&above.into()));
-    assert!(rtdb_fold_persisted::catalog::roots::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
-    assert!(rtdb_fold_persisted::catalog::roots::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
+fn an_unreadable_admitted_schema_redirects_as_behind_schema() {
+    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let unknown = rtdb_history::admission::SchemaAdmitted::from_single(
+        "rtdb.test.UnknownFamily",
+        rtdb_format::schema::SchemaId([0xaa; 32]),
+    );
+    let refusal = inventory.require_reads(&unknown).unwrap_err();
+    assert_eq!(
+        rtdb_fold_persisted::catalog::roots::InstallRefusal::of(&refusal)
+            .map(rtdb_fold_persisted::catalog::roots::InstallRefusal::code),
+        Some(rtdb_format::BEHIND_SCHEMA),
+    );
+    let current = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
+    assert!(inventory.require_reads(&current).is_ok());
 }
 
 #[tokio::test]
-async fn an_accepted_format_floor_reaches_the_root() {
+async fn an_admitted_schema_reaches_the_root() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let version = u64::from(rtdb_format::FORMAT_VERSION);
     let epoch = writer.authority().unwrap();
-    writer.writes().append_control(epoch, Record::FormatFloor { version }).await.unwrap();
+    writer.writes().admit_schemas(epoch).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
     let reader = cell.reader(DATABASE).await;
-    assert_eq!(u64::from(reader.head().meta.format_floor()), version);
+    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    assert!(reader.head().meta.admitted_schemas().admissions(&inventory).unwrap().is_none());
 }
 
 fn ttl(key: u8, micros: u64) -> Transact {

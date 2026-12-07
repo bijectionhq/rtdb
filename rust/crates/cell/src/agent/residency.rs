@@ -513,7 +513,7 @@ impl Residency {
             Ok(Outcome::Elsewhere { pool }) => Ok(Verdict::Gone { rescope: Some(pool.to_string()) }),
             Ok(Outcome::Gone) => Ok(Verdict::Gone { rescope: None }),
             Ok(_) => Ok(Verdict::Redirect { to: None }),
-            Err(error) if error.code == rtdb_format::FORMAT_UNSUPPORTED => Ok(Verdict::Redirect { to: None }),
+            Err(error) if error.code == rtdb_format::BEHIND_SCHEMA => Ok(Verdict::Redirect { to: None }),
             Err(error) => Err(error),
         }
     }

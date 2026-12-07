@@ -12,7 +12,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 28, 29, 31, 32, 33, 34, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -36,8 +36,6 @@ enum Kind {
     Removed(proto::Removed),
     #[prost(message, tag = "24")]
     Fork(Fork),
-    #[prost(message, tag = "26")]
-    FormatFloor(FormatFloor),
     #[prost(message, tag = "28")]
     HistoryWindow(HistoryWindow),
     #[prost(message, tag = "29")]
@@ -350,12 +348,6 @@ struct ForkReleased {
 }
 
 #[derive(Message)]
-struct FormatFloor {
-    #[prost(uint64, tag = "1")]
-    version: u64,
-}
-
-#[derive(Message)]
 struct Fork {
     #[prost(bytes, tag = "1")]
     database_id: Vec<u8>,
@@ -438,7 +430,6 @@ impl Record {
                     previous_marker: previous_marker.map(|marker| marker.0),
                 })
             }
-            FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             CensusRegister { previous, declaration, census } => Kind::CensusRegister(self::CensusRegister {
                 previous: *previous,
@@ -540,7 +531,6 @@ impl TryFrom<Record> for super::Record {
                         census: decode_census(restored.census)?,
                     }
                 }
-                Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::CensusRegister(register) => Self::CensusRegister {
                     previous: register.previous,

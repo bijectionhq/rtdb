@@ -75,21 +75,21 @@ pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
 }
 
 /// Why a published root could not be installed, for the caller to act on: a deterministic refusal quarantines the
-/// database id, an unsupported format redirects it to a node that reads it.
+/// database id, an unreadable admitted schema redirects it to a node that reads it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstallRefusal {
     Refused,
-    FormatUnsupported { floor: FormatFloor },
+    BehindSchema,
 }
 
 impl InstallRefusal {
     pub const REFUSED: &'static str = "rtdb.fold/install-refused";
-    pub const FORMAT_UNSUPPORTED: &'static str = rtdb_format::FORMAT_UNSUPPORTED;
+    pub const BEHIND_SCHEMA: &'static str = rtdb_format::BEHIND_SCHEMA;
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Refused => Self::REFUSED,
-            Self::FormatUnsupported { .. } => Self::FORMAT_UNSUPPORTED,
+            Self::BehindSchema => Self::BEHIND_SCHEMA,
         }
     }
 
@@ -97,7 +97,7 @@ impl InstallRefusal {
     pub fn of(error: &Anomaly) -> Option<Self> {
         match error.code.as_str() {
             Self::REFUSED => Some(Self::Refused),
-            Self::FORMAT_UNSUPPORTED => Some(Self::FormatUnsupported { floor: FormatFloor::READ }),
+            Self::BEHIND_SCHEMA => Some(Self::BehindSchema),
             _ => None,
         }
     }
@@ -105,38 +105,28 @@ impl InstallRefusal {
     pub fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
         match self {
             Self::Refused => Anomaly::fault(Self::REFUSED, format!("The published root cannot be installed: {detail}")),
-            Self::FormatUnsupported { floor } => Anomaly::unsupported(Self::FORMAT_UNSUPPORTED,
-                format!("The root needs page codec {detail}, above this node's {}", floor.v)),
+            Self::BehindSchema => Anomaly::unsupported(Self::BEHIND_SCHEMA, format!("This node cannot read the root's schema: {detail}")),
         }
     }
 }
 
-/// The highest format this node reads: the writer format a log's `FormatFloor` names, and the page codec an
-/// `RootPublish` names.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct FormatFloor {
-    pub v: u64,
-}
-
-impl FormatFloor {
-    pub const READ: Self = Self { v: rtdb_format::FORMAT_VERSION as u64 };
-
-    pub fn admits(self, version: u64) -> bool { version <= self.v }
-
-    /// Refuses a log or root floor above `FORMAT_VERSION`, and one below the lowest format this build reads,
-    /// a root with no recorded floor included; a floor past `u32` is above every build.
-    pub fn require(version: u64) -> Result<()> {
-        rtdb_format::require_format(u32::try_from(version).unwrap_or(u32::MAX))
-    }
+/// The closed set of persisted schema families this build reads and writes (Pass B §3.3).
+pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
+    let mut inventory = rtdb_history::admission::SchemaInventory::default();
+    inventory.add::<rtdb_history::Entry>().expect("unique schema family");
+    inventory.add::<rtdb_history::admission::SchemaAdmitted>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::Birth>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::ForkCatalog>().expect("unique schema family");
+    inventory.add::<rtdb_history::lineage::ForkFilterOpening>().expect("unique schema family");
+    inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
+    inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
+    inventory
 }
 
 /// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
 /// record at `through`, with an empty live index above it.
 /// Every failure but unavailable storage is an `InstallRefusal`.
 pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalogs) -> Result<HeadState> {
-    if !FormatFloor::READ.admits(root_publish.codec) {
-        return Err(InstallRefusal::FormatUnsupported { floor: FormatFloor::READ }.anomaly(root_publish.codec));
-    }
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let tx_id = i64::try_from(root_publish.frontier.0).map(TxId)
         .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
@@ -149,7 +139,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits);
-    FormatFloor::require(head.meta.format_floor().into())?;
+    head.meta.admitted_schemas().require_readable_by(&host_inventory())?;
     if head.catalog.top_digest().map_err(|error| refused(&error))? != root_publish.root
         || head.catalog.fold_digest().map_err(|error| refused(&error))? != root_publish.fold
     {
@@ -179,7 +169,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
     let parent_meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
-    FormatFloor::require(parent_meta.format_floor().into())?;
+    parent_meta.admitted_schemas().require_readable_by(&host_inventory())?;
     let cut = match (pin.exact, pin.cap) {
         (Some((position, time)), _) => {
             if time < catalog.fold().read_floor() || position < parent_meta.store().history_floor() {
@@ -214,7 +204,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
     let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the fork root records no fold metadata"))?;
-    FormatFloor::require(meta.format_floor().into())?;
+    meta.admitted_schemas().require_readable_by(&host_inventory())?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Version(fork.at) }, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
@@ -324,14 +314,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        let current = u64::from(rtdb_format::FORMAT_VERSION);
-        assert_eq!(
-            (rtdb_unit_store::unit::FORMAT, FormatFloor::READ.v),
-            (3, current),
-            "a unit envelope change bumps unit::FORMAT and raises FORMAT_VERSION",
-        );
-        assert!(FormatFloor::require(current).is_ok());
+    fn host_inventory_registers_the_build_schema_families() {
+        use rtdb_format::schema::Schema;
+        let inventory = host_inventory();
+        assert!(inventory.reads(rtdb_history::Entry::NAME, rtdb_history::Entry::ID));
+        assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
+        assert!(inventory.reads(rtdb_history::lineage::Birth::NAME, rtdb_history::lineage::Birth::ID));
     }
 
     const PARENT: Uuid = Uuid::from_u128(1);
@@ -369,7 +357,9 @@ mod tests {
     fn parent_meta() -> FoldMeta {
         let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
         let define = |generation| FoldMetaEffect::Define { table: table(), definition: BranchTable { generation, ..BranchTable::default() } };
-        FoldMeta::new(*PARENT.as_bytes()).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(cut(1, 100)).unwrap()
+        let inventory = host_inventory();
+        let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
+        FoldMeta::new(*PARENT.as_bytes()).admit_schemas(admission, &inventory).unwrap().advance(cut(1, 100)).unwrap()
             .apply(define(1)).unwrap()
             .apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
             .advance(cut(2, 200)).unwrap()
@@ -396,20 +386,34 @@ mod tests {
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
         assert_eq!(meta.custody().group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
-        assert_eq!(meta.format_floor(), parent.format_floor());
+        assert_eq!(meta.admitted_schemas(), parent.admitted_schemas());
     }
 
     #[tokio::test]
-    async fn a_fork_child_keeps_its_parents_format_floor_and_refuses_one_above_this_build() {
-        let catalogs = catalogs();
-        let at_build = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION);
-        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, Timestamp(900), &catalogs).await.unwrap();
-        assert_eq!(head.meta.format_floor(), rtdb_format::FORMAT_VERSION);
+    async fn a_fork_child_keeps_its_parents_admitted_schemas_and_refuses_an_unreadable_schema() {
+        use rtdb_format::schema::{Schema, SchemaId};
+        use rtdb_history::admission::{SchemaAdmitted, SchemaInventory};
 
+        struct FutureFamily;
+        impl Schema for FutureFamily {
+            const NAME: &'static str = "rtdb.test.FutureFamily";
+            const ID: SchemaId = SchemaId([0xee; 32]);
+            fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+            fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+        }
+
+        let catalogs = catalogs();
+        let at_build = parent_meta();
+        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, Timestamp(900), &catalogs).await.unwrap();
+        assert_eq!(head.meta.admitted_schemas(), at_build.admitted_schemas());
+
+        let mut future_inventory = host_inventory();
+        future_inventory.add::<FutureFamily>().unwrap();
+        let future = SchemaAdmitted::from_single(FutureFamily::NAME, FutureFamily::ID);
         let above_catalogs = catalogs();
-        let above = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION + 1);
+        let above = parent_meta().admit_schemas(future, &future_inventory).unwrap();
         let refusal = open_fork(CHILD, PARENT, pinned(&above_catalogs, &above).await, Timestamp(900), &above_catalogs).await.unwrap_err();
-        assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
+        assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::BEHIND_SCHEMA));
     }
 
     #[tokio::test]
@@ -423,15 +427,6 @@ mod tests {
         assert_eq!(head.meta.census_register(), &register);
         assert_eq!(head.meta.census_register().digest(), register.digest());
         assert_eq!(head.meta.census_fold().moment_time(), Timestamp(900));
-    }
-
-    #[test]
-    fn a_floor_one_store_and_a_store_without_a_floor_are_refused() {
-        for floor in [1, 0] {
-            let refusal = FormatFloor::require(floor).unwrap_err();
-            assert_eq!(refusal.code, rtdb_format::FORMAT_BELOW_FLOOR, "floor {floor}");
-            assert_eq!(InstallRefusal::of(&refusal), None, "no node reads it, so it redirects nowhere");
-        }
     }
 }
 

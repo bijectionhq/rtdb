@@ -145,7 +145,6 @@ pub struct DomainStorage {
     reclaim_registers: Registers,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
-    format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
     time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The keepers' time collection judges pin expiry on, from a witness round of the node's own; `time_witnesses`
@@ -232,7 +231,7 @@ impl DomainStorage {
         let parent_roots = Arc::new(crate::parent_roots::ParentRoots::cached());
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
-            domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock, format_gate: None,
+            domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock,
             directory_registers: None, census_fence_reader: None, terminal_cell: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
             reclaim_registers,
         })
@@ -322,11 +321,6 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// The same domain, whose writers raise a log's format floor only once `gate` admits it.
-    pub fn with_format_gate(self, gate: Arc<dyn crate::FormatGate>) -> Self {
-        Self { format_gate: Some(gate), ..self }
-    }
-
     /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it
     /// verifies history proofs with, and which reads root objects from this domain's store from now on.
     pub fn with_parent_roots(self, roots: Arc<crate::parent_roots::ParentRoots>) -> Self {
@@ -412,7 +406,6 @@ impl DomainStorage {
             domain: self.domain.as_str().to_owned(),
             obligation_sink: self.obligation_sink.clone(),
             due_reporter: self.due_reporter.clone(),
-            format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
             token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::pages::database_id(db_id)),

@@ -14,30 +14,23 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result, SUSPENDED, WRITER_EPOC
 /// Admission grant held by a seated writer for the lifetime of its seat (Pass C §3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatGrant {
-    /// Ordinary serving seat; `retired_through` is the highest writer epoch retired by any prior
-    /// resume, and `format_ceiling` is the pool's minimum readable format sampled once at seat open.
-    Serving { retired_through: u64, format_ceiling: u32 },
+    /// Ordinary serving seat; `retired_through` is the highest writer epoch retired by any prior resume.
+    Serving { retired_through: u64 },
     /// Erasure-only seat: admits only erases and no commits beyond erasure (used during the drain
     /// before `Suspending` and for transient erase-only seats while `Suspended`, Amendment 8).
-    ErasureOnly { format_ceiling: u32, retired_through: u64 },
+    ErasureOnly { retired_through: u64 },
 }
 
 impl Default for SeatGrant {
     fn default() -> Self {
-        Self::Serving { retired_through: 0, format_ceiling: rtdb_format::FORMAT_VERSION }
+        Self::Serving { retired_through: 0 }
     }
 }
 
 impl SeatGrant {
-    pub const fn format_ceiling(self) -> u32 {
-        match self {
-            Self::Serving { format_ceiling, .. } | Self::ErasureOnly { format_ceiling, .. } => format_ceiling,
-        }
-    }
-
     pub const fn retired_through(self) -> u64 {
         match self {
-            Self::Serving { retired_through, .. } | Self::ErasureOnly { retired_through, .. } => retired_through,
+            Self::Serving { retired_through } | Self::ErasureOnly { retired_through } => retired_through,
         }
     }
 
@@ -51,20 +44,6 @@ impl SeatGrant {
             Self::Serving { .. } => true,
             Self::ErasureOnly { .. } => erasure_only,
         }
-    }
-
-    /// Checks whether this seat may raise the log's format floor to `version` (T41).
-    pub fn admits_format(self, version: u32) -> Result<()> {
-        if self.format_ceiling() >= version {
-            return Ok(());
-        }
-        Err(Anomaly::new(
-            AnomalyCategory::Busy,
-            super::FORMAT_GATE_CLOSED,
-            format!("Pool format ceiling {} is below writer format {version}", self.format_ceiling()),
-        )
-        .with_context("format", version.into())
-        .with_context("pool-reads", self.format_ceiling().into()))
     }
 
     /// Checks a caller's requested `writer_epoch` against this seat's current epoch and grant.
@@ -93,7 +72,6 @@ impl SeatGrant {
     pub const fn narrow(self, narrowing: Narrowing) -> Self {
         match narrowing {
             Narrowing::ToErasureOnly => Self::ErasureOnly {
-                format_ceiling: self.format_ceiling(),
                 retired_through: self.retired_through(),
             },
         }
@@ -128,12 +106,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seat_grant_narrows_and_checks_format_ceiling_and_scope() {
-        let grant = SeatGrant::Serving { retired_through: 4, format_ceiling: 228 };
+    fn seat_grant_narrows_and_checks_scope() {
+        let grant = SeatGrant::Serving { retired_through: 4 };
         assert!(grant.allows_commit(false));
         assert!(grant.allows_commit(true));
-        assert!(grant.admits_format(228).is_ok());
-        assert_eq!(grant.admits_format(229).unwrap_err().code, super::super::FORMAT_GATE_CLOSED);
         assert!(grant.require_scope(6, 6).is_ok());
         assert_eq!(grant.require_scope(6, 4).unwrap_err().category, AnomalyCategory::Gone);
         assert_eq!(grant.require_scope(6, 5).unwrap_err().code, WRITER_EPOCH_STALE);
@@ -141,7 +117,6 @@ mod tests {
         let narrowed = grant.narrow(Narrowing::ToErasureOnly);
         assert!(!narrowed.allows_commit(false));
         assert!(narrowed.allows_commit(true));
-        assert_eq!(narrowed.format_ceiling(), 228);
         assert_eq!(narrowed.retired_through(), 4);
         assert_eq!(narrowed.require_scope(6, 6).unwrap_err().code, SUSPENDED);
     }

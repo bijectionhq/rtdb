@@ -240,6 +240,7 @@ pub struct Entry<R> {
     pub epoch: WriterEpoch,
     pub record: R,
     pub fork: Option<rtdb_history::lineage::ForkGenesis>,
+    pub sections: rtdb_history::Entry,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
     pub witnessed: Vec<crate::FoldedWitness>,

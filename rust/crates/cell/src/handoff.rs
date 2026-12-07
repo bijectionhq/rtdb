@@ -113,7 +113,7 @@ mod tests {
                 addr,
                 peer_cache: None,
                 cache: None,
-                reads_up_to: 1,
+                schemas: Default::default(),
                 draining: false,
                 utilization: 0.0,
             },

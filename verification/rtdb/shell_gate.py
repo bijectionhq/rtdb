@@ -2020,7 +2020,7 @@ class ShellTests(unittest.TestCase):
     def test_inherited_rewind_cannot_reset_the_birth_edge_caps_or_erasure_state(self):
         lineage = ("lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, "
                    "ancestors, caps: fork_caps,")
-        erasure = ("format_floor,\n            erasure,\n            source,\n            limits,\n"
+        erasure = ("admitted,\n            erasure,\n            source,\n            limits,\n"
                    "            read_masks: super::ReadMaskMemo::default(),")
         law = "rewind keeps the existing birth edge caps and erasure state"
         self.check_rejected_replacements(
@@ -2942,6 +2942,11 @@ class ShellTests(unittest.TestCase):
 
     def test_fold_subfold_source_owner_and_pin_expiry(self):
         shell = "fold-subfolds"
+        self.check_rejected_replacements(
+            shell, "applying per-family schema admission invokes AdmittedSchemas apply",
+            "next.admitted = self.admitted.apply(admission, inventory)?;",
+            ("",),
+        )
         self.check_rejected_replacements(
             shell, "only the non-rewound binding owner runs the source",
             "self.owner == own && self.state == OwnedBindingState::Running",

@@ -164,7 +164,7 @@ mod tests {
                 addr: listener.local_addr().unwrap().to_string(),
                 peer_cache: None,
                 cache: None,
-                reads_up_to: 1,
+                schemas: Default::default(),
                 draining: false,
                 utilization: 0.0,
             },

@@ -47,10 +47,7 @@ pub trait JobService: Send + Sync {
 /// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
 ///   `DomainStorage::with_obligation_sink`);
 /// - advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
-///   database of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`);
-/// - raise a log's format floor only once every node of its ring neighbourhood and every worker of the pool reads it
-///   (`format_gate::PoolFormatGate`, as `DomainStorage::with_format_gate`), from the same worker list job dispatch
-///   reads (`MemberWorkers`).
+///   database of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`).
 ///
 /// Its collection judges history pins on a fresh witness round of `own_log`, the node's log of its own pool
 /// (`rtdb_log::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
@@ -66,7 +63,7 @@ pub fn writer_databases(
     let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(membership, pool.clone(), Arc::clone(&storage.options().wall));
     let cell = Cell::new(own_log.scope.cell.as_str());
-    let storage = writer_storage(storage, registers, cell, pool, &node, &workers).with_collection_witnesses(witnesses);
+    let storage = writer_storage(storage, registers, cell, pool, &node).with_collection_witnesses(witnesses);
     let storage = match parent_roots {
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,
@@ -74,12 +71,10 @@ pub fn writer_databases(
     Arc::new(DomainDatabases { storage, workers })
 }
 
-/// Installs the pool's commit obligations, format admission and directory registers in a writer's storage.
+/// Installs the pool's commit obligations and directory registers in a writer's storage.
 pub fn writer_storage(
     storage: DomainStorage, registers: &Registers, cell: Cell, pool: &Pool, node: &rtdb_store::directory::NodeId,
-    workers: &Arc<MemberWorkers>,
 ) -> DomainStorage {
-    let gate = crate::format_gate::PoolFormatGate::new(pool.clone(), node.clone(), Arc::clone(workers));
     let obligations = crate::timers::TimerSink::new(registers.clone(), pool.clone(), node.as_str());
     storage.with_obligation_sink(obligations)
         .with_masking_marks(registers.shared().clone())
@@ -87,7 +82,6 @@ pub fn writer_storage(
         .with_census_fence_reader(Arc::new(registers.control_records()))
         .with_terminal_cell(cell)
         .with_reclaim_registers(registers.shared().clone())
-        .with_format_gate(gate)
 }
 
 /// A worker's job service: compaction jobs from the pool's writers, over the

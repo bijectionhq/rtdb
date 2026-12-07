@@ -8,7 +8,8 @@ use futures::{StreamExt, stream};
 use parking_lot::RwLock;
 use rtdb_effects::WallClock;
 use rtdb_unit_store::peer_cache::NodeId as CacheId;
-use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool};
+use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
+use rtdb_store::directory::{Millis, NodeId, Pool};
 use crate::records::{ControlRecords, MemberRecord, PoolSnapshotRecord};
 use crate::registers::Registers;
 use crate::registers::ring_position;
@@ -43,7 +44,6 @@ pub struct PoolSnapshot {
     nodes: Vec<Candidate>,
     node_positions: BTreeMap<NodeId, usize>,
     repair_expiry: RingExpiry,
-    worker_floor: Option<FormatVersion>,
     pub(crate) workers: Vec<MemberRecord>,
     cache_zones: BTreeMap<String, CachePeers>,
 }
@@ -127,8 +127,7 @@ impl PoolSnapshot {
         nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
         let repair_expiry = RingExpiry::new(&nodes);
-        let worker_floor = workers.iter().filter_map(MemberRecord::reads_up_to).min();
-        Self { version, version_number, refresh_by, encoded, nodes, node_positions, repair_expiry, worker_floor, workers, cache_zones }
+        Self { version, version_number, refresh_by, encoded, nodes, node_positions, repair_expiry, workers, cache_zones }
     }
 
     pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
@@ -143,8 +142,8 @@ impl PoolSnapshot {
         self.node_positions.get(node).is_some_and(|&index| self.nodes[index].record.expires_at_millis > now)
     }
 
-    pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
-        placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, format)
+    pub fn rank(&self, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
+        placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, schemas)
     }
 
     pub(crate) fn affinity_rank(&self, key: &str, now: Millis) -> Vec<Candidate> {
@@ -187,18 +186,28 @@ impl PoolSnapshot {
             .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, *addr)).collect()
     }
 
-    pub(crate) fn read_format(&self, node: &NodeId, now: Millis) -> Option<FormatVersion> {
-        if self.refresh_by <= now { return None; }
-        let &mine = self.node_positions.get(node)?;
-        if self.nodes[mine].record.expires_at_millis <= now { return None; }
+    pub(crate) fn schema_eligible(
+        &self,
+        node: &NodeId,
+        candidate: &SchemaInventory,
+        admitted: &AdmittedSchemas,
+        now: Millis,
+    ) -> bool {
+        if self.refresh_by <= now { return false; }
+        let Some(&mine) = self.node_positions.get(node) else { return false; };
+        if self.nodes[mine].record.expires_at_millis <= now { return false; }
         let len = self.nodes.len();
         let start = (mine + len - K.min(len)) % len;
         let neighbours = self.nodes[start..].iter().chain(&self.nodes[..start]).take((2 * K).min(len));
-        let nodes = neighbours
-            .filter(|candidate| candidate.record.expires_at_millis > now)
-            .filter_map(|candidate| candidate.record.reads_up_to())
-            .min();
-        nodes.into_iter().chain(self.worker_floor).min()
+        let unexpired = neighbours
+            .filter(|member| member.record.expires_at_millis > now)
+            .filter_map(|member| member.record.schemas())
+            .chain(
+                self.workers.iter()
+                    .filter(|worker| worker.expires_at_millis > now)
+                    .filter_map(MemberRecord::schemas),
+            );
+        admitted.eligible_advertised(candidate, unexpired)
     }
 
     pub fn ranks_first(&self, node: &NodeId, key: &str, now: Millis) -> bool {
@@ -422,7 +431,7 @@ mod tests {
                 addr: "127.0.0.1:0".into(),
                 peer_cache: None,
                 cache: None,
-                reads_up_to: 2,
+                schemas: Default::default(),
                 draining: false,
                 utilization: 0.0,
             },
@@ -513,7 +522,7 @@ mod tests {
                 addr: "localhost:1".into(),
                 peer_cache: Some("127.0.0.1:3003".into()),
                 cache: None,
-                reads_up_to: 2,
+                schemas: Default::default(),
                 draining,
             },
             expires_at_millis: 20,
@@ -527,7 +536,10 @@ mod tests {
     }
 
     #[test]
-    fn workers_hold_the_format_gate_without_taking_ring_slots() {
+    fn workers_participate_in_schema_eligibility_without_taking_ring_slots() {
+        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+        let advertised = inventory.advertised();
+        let admitted = AdmittedSchemas::default();
         let node = NodeId::new("node");
         let worker = NodeId::new("worker");
         let members = vec![
@@ -536,7 +548,7 @@ mod tests {
                 zone: "a".into(),
                 role: MemberRole::Node {
                     writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
-                    reads_up_to: 3, draining: false, utilization: 0.0,
+                    schemas: advertised, draining: false, utilization: 0.0,
                 },
                 expires_at_millis: 20,
             },
@@ -544,14 +556,14 @@ mod tests {
                 node: worker,
                 zone: "a".into(),
                 role: MemberRole::Worker {
-                    addr: "localhost:1".into(), peer_cache: None, cache: None, reads_up_to: 2, draining: true,
+                    addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: true,
                 },
                 expires_at_millis: 20,
             },
         ];
         let snapshot = view("snapshot", snap(10, members));
-        assert_eq!(snapshot.read_format(&node, 5), Some(2));
-        assert_eq!(snapshot.read_format(&node, 10), None);
+        assert!(!snapshot.schema_eligible(&node, &inventory, &admitted, 5), "worker without write schema blocks eligibility");
+        assert!(!snapshot.schema_eligible(&node, &inventory, &admitted, 10), "stale snapshot blocks eligibility");
         let candidates = snapshot.rank("database", 5, None);
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].key.node, node);
@@ -569,7 +581,7 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
-                reads_up_to: 2, draining: index < K && index % 2 == 0, utilization: 0.0,
+                schemas: Default::default(), draining: index < K && index % 2 == 0, utilization: 0.0,
             },
             expires_at_millis: if index < K && index % 2 == 1 { 5 } else { 20 },
         }).collect();
@@ -633,7 +645,7 @@ mod tests {
                 node: worker,
                 zone: "a".into(),
                 role: MemberRole::Worker {
-                    addr: "localhost:1".into(), peer_cache: None, cache: None, reads_up_to: 2, draining: false,
+                    addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
                 },
                 expires_at_millis: 20,
             },

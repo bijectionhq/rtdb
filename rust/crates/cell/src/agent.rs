@@ -115,7 +115,7 @@ impl NodePresence {
             addr,
             peer_cache: options.peer_cache.clone(),
             cache: options.cache.clone(),
-            reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
+            schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
             draining: false,
             utilization: 0.0,
         };

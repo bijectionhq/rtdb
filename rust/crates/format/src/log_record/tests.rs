@@ -34,7 +34,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Fork { child: Uuid::from_u128(7), at: Lsn(u64::MAX), root: [7; 32] },
         Record::ForkMaterialized { at: Version(4) },
         Record::ForkReleased { child: Uuid::from_u128(7) },
-        Record::FormatFloor { version: 2 },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
         Record::CensusRegister {
             previous: 1, declaration: crate::census::CensusRegister::with_counters(2, vec![
@@ -66,8 +65,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: Version(4) },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 27, 35, 40 and 41 stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 52, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 26, 28, 53, 31, 36, 33, 33, 33, 34, 55, 55, 37, 38, 39];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 26, 27, 35, 40 and 41 stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 52, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 28, 53, 31, 36, 33, 33, 33, 34, 55, 55, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -83,7 +82,6 @@ fn erase_acknowledgements_without_a_masking_mark_are_refused() {
     let mut previous = RECORD_HEADER.to_vec();
     previous.extend_from_slice(&[0xaa, 0x02, 0x02, 0x08, 0x09]);
     assert_eq!(Record::decode(&previous).unwrap_err().code, "rtdb.format/invalid-log-envelope");
-    assert_eq!(crate::require_format(144).unwrap_err().code, crate::FORMAT_BELOW_FLOOR);
 }
 
 #[test]
@@ -424,7 +422,6 @@ fn a_records_scope_is_derived_from_its_kind() {
             previous_marker: None,
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }, Global),
-        (Record::FormatFloor { version: 2 }, Global),
         (Record::EraseRecorded { at: Version(1), ledger_at: 1, masked_through: 1 }, Global),
         (Record::Punctured { issuer: Uuid::from_u128(3), erase: Version(1) }, Global),
         (Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)], census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }, Global),

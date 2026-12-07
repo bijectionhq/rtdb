@@ -120,25 +120,30 @@ impl PoolMembership {
         Some(snap.members.into_iter().filter(|m| m.is_worker(now_millis)).collect())
     }
 
-    /// Pool-wide minimum readable format across every unexpired node and worker (read once per
-    /// seat to build `SeatGrant.format_ceiling`, T41).
-    pub fn format_minimum(&self, now_millis: i64) -> Option<u32> {
-        self.fresh_snapshot(now_millis)?.format_minimum(now_millis)
+    /// Leadership schema eligibility across every unexpired node and worker in this pool (Pass B §3.3, TB-25).
+    pub fn schema_eligible(
+        &self,
+        candidate: &rtdb_history::admission::SchemaInventory,
+        admitted: &rtdb_history::admission::AdmittedSchemas,
+        now_millis: i64,
+    ) -> bool {
+        self.fresh_snapshot(now_millis)
+            .is_some_and(|snap| snap.schema_eligible(candidate, admitted, now_millis))
     }
 
-    /// Rendezvous-ranked placement candidates for `db_key`, filtered by `required_format` via
-    /// `MemberRecord::is_candidate` (T41, T41a).
+    /// Rendezvous-ranked placement candidates for `db_key`, filtered by `required_schemas` via
+    /// `MemberRecord::is_candidate`.
     pub fn candidates(
         &self,
         db_key: &str,
         now_millis: i64,
-        required_format: Option<u32>,
+        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
     ) -> Option<Vec<MemberRecord>> {
         let snap = self.fresh_snapshot(now_millis)?;
         let eligible: Vec<MemberRecord> = snap
             .members
             .into_iter()
-            .filter(|m| m.is_candidate(now_millis, required_format))
+            .filter(|m| m.is_candidate(now_millis, required_schemas))
             .collect();
         let ranked = rtdb_value::rendezvous::rank(POOL_RANK_DOMAIN, db_key, &eligible, MemberRecord::rank_id);
         Some(ranked.into_iter().cloned().collect())

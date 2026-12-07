@@ -28,8 +28,6 @@ use rtdb_tx::replay::Committed;
 
 mod admission;
 pub(crate) mod flush;
-mod format_gate;
-pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, SeatGrant};
 mod reclaim;
@@ -128,8 +126,6 @@ pub struct MultiOptions {
     pub obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` (Pass C §1.4, T16).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
-    /// The pool's format gate, which a writer's format may not run past.
-    pub format_gate: Option<Arc<dyn FormatGate>>,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
     pub domain_storage: crate::domain::DomainStorage,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
@@ -463,7 +459,7 @@ impl MultiDatabase {
             if rtdb_unit_store::collection::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;
             }
-            self.writes().raise_format_floor(writer_epoch).await?;
+            self.writes().admit_schemas(writer_epoch).await?;
             self.erasure_work().finish_pending_erasure().await
         }.await;
         if started.is_err() {

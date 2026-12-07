@@ -49,7 +49,7 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
             addr,
             peer_cache,
             cache,
-            reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
+            schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
             draining: false,
         },
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,

@@ -13,7 +13,6 @@ pub mod event;
 pub mod derived;
 pub mod diagnostics;
 pub mod envelope;
-mod format_floor;
 mod stage_binding;
 pub mod entity_history;
 pub mod hll;
@@ -34,7 +33,7 @@ pub mod generated {
 
 pub use generated::xtdb::{block, cols, database, log};
 pub use custody_index::{CUSTODY_GROUP_COLUMN, CUSTODY_INDEX_GROUPS, CustodyGroup, CustodyIndex, custody_group};
-pub use format_floor::{FORMAT_BELOW_FLOOR, FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
+pub use schema::BEHIND_SCHEMA;
 pub use publication::{Derivation, IID_PREFIX_BYTES, IidPrefixRange, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files, sealed_under};
 impl From<rtdb_value::position::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
     fn from(object: rtdb_value::position::PhysicalObjectVersion) -> Self {
