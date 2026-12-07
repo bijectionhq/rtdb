@@ -35,7 +35,7 @@ pub enum Order {
 
 pub enum Birth<'a> {
     Deployment(Option<Db>),
-    Reserved { db: Db, history: Db, feed_key: &'a [u8], grants: &'a [String], census: CensusRegister },
+    Reserved { db: Db, feed_key: &'a [u8], grants: &'a [String], census: CensusRegister },
 }
 
 pub struct ParentCut {
@@ -108,7 +108,7 @@ pub struct Request<'a> {
 }
 
 pub enum Outcome {
-    Created { history: Db, scope: ServingScope, birth: Box<SealedBirth> },
+    Created { scope: ServingScope, birth: Box<SealedBirth> },
     Dropped { db: Db, record: DropRecord },
     Forked { scope: ServingScope, birth: Box<SealedBirth> },
     ForkDiscarded { child: Db, pool: Pool, cell: Cell, feed_key: Vec<u8>, order: ForkDiscard, fence: ForkDiscardFence },
@@ -358,16 +358,16 @@ impl CellLifecycle {
         let planned = planned.ok_or_else(unplanned)?;
         let db = planned.db();
         let claimed = matches!(planned, Planned::Claimed(_));
-        let (history, expected_feed_key, act) = match birth {
+        let (expected_feed_key, act) = match birth {
             Birth::Deployment(_) => {
                 if claimed && self.is_provisioned(db).await? { return Err(LifecycleRefusal::Forbidden); }
-                (db, rtdb_log::feed_key::at_birth(&[], db.0), Act::Create { name: name.to_owned(), tier, window_secs, db: Some(db), source, claimed })
+                (rtdb_log::feed_key::at_birth(&[], db.0), Act::Create { name: name.to_owned(), tier, window_secs, db: Some(db), source, claimed })
             }
-            Birth::Reserved { history, feed_key, grants, census, .. } => {
+            Birth::Reserved { feed_key, grants, census, .. } => {
                 let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone(), tier };
-                self.reserve_birth(birth, ReservedBirth::Named { name, history: *history, grants }).await?;
-                (*history, rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
-                    name: name.to_owned(), db, history: *history, census: census.clone(), tier, window_secs, source, claimed: false,
+                self.reserve_birth(birth, ReservedBirth::Named { name, history: db, grants }).await?;
+                (rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
+                    name: name.to_owned(), db, history: db, census: census.clone(), tier, window_secs, source, claimed: false,
                 })
             }
         };
@@ -375,19 +375,18 @@ impl CellLifecycle {
         if self.answer(&pool, name, None, &acted).await?? != Some(db) { return Err(LifecycleRefusal::Unavailable); }
         self.name_database(&pool, db, name).await?;
         let scope = acted.require_scope(db)?.clone();
-        let birth = self.created_birth(&pool, db, history, &expected_feed_key, &scope, &acted)?;
-        Ok(Outcome::Created { history, scope, birth: Box::new(birth) })
+        let birth = self.created_birth(&pool, db, &expected_feed_key, &scope, &acted)?;
+        Ok(Outcome::Created { scope, birth: Box::new(birth) })
     }
 
     fn created_birth(
-        &self, pool: &Pool, db: Db, history: Db, feed_key: &[u8], scope: &ServingScope, acted: &Acted,
+        &self, pool: &Pool, db: Db, feed_key: &[u8], scope: &ServingScope, acted: &Acted,
     ) -> ServingResult<SealedBirth> {
         let sealed = acted.sealed.as_ref().ok_or(LifecycleRefusal::Unavailable)?;
         let birth = SealedBirth::decode(sealed)?;
-        let header = birth.created().ok_or_else(rtdb_log::seal_pack::malformed)?;
+        let (database, writer_epoch) = birth.created().ok_or_else(rtdb_log::seal_pack::malformed)?;
         let genesis = &birth.witness.genesis;
-        if header.database != db.0 || header.history != history.0
-            || header.writer_epoch == 0 || header.writer_epoch > scope.r#ref.writer_epoch
+        if database.0 != db.0.into_bytes() || writer_epoch.0 == 0 || writer_epoch.0 > scope.r#ref.writer_epoch
             || scope.pool != *pool || scope.cell != self.cell
             || genesis.db.cell.as_str() != self.cell.as_str()
             || genesis.db.pool.as_str() != pool.as_str()
@@ -402,7 +401,7 @@ impl CellLifecycle {
         let sealed = acted.sealed.as_ref().ok_or(LifecycleRefusal::Unavailable)?;
         let birth = SealedBirth::decode(sealed)?;
         let header = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
-        if header.cut.child != child.0 || birth.witness.genesis.db.cell.as_str() != self.cell.as_str() {
+        if header.child().0 != child.0.into_bytes() || header.branch().is_none() || birth.witness.genesis.db.cell.as_str() != self.cell.as_str() {
             return Err(rtdb_log::seal_pack::malformed().into());
         }
         Ok(birth)
@@ -533,8 +532,10 @@ impl CellLifecycle {
         let scope = acted.require_scope(child)?;
         let cut = fork.proof.cut;
         let genesis = &birth.witness.genesis;
-        if header.cut.child != child.0 || header.cut.parent != fork.parent.0 || header.cut.position != cut.position
-            || header.cut.time_micros != cut.time_micros || header.filter_digest.is_some() != fork.filter.is_some()
+        let point = header.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
+        if header.child().0 != child.0.into_bytes() || point.cut.basis.database.0 != fork.parent.0.into_bytes()
+            || point.cut.basis.version.0 != cut.position || point.time_micros() != cut.time_micros
+            || point.filter.is_some() != fork.filter.is_some()
             || scope.pool != *pool || scope.cell != self.cell
             || genesis.db.pool.as_str() != pool.as_str() || genesis.db.cell.as_str() != self.cell.as_str()
             || genesis.feed_key.as_bytes() != rtdb_log::feed_key::at_birth(fork.feed_key, child.0).as_slice()
@@ -548,13 +549,13 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
     ) -> ServingResult<Outcome> {
         crate::DatabaseName::parse(name)?;
-        let ForkPlacement { pool, tier, history, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
+        let ForkPlacement { pool, tier, binding, attached_epoch, .. } = self.attach(caller, child, id, name, grants,
             |outcome| format.admits_fork(outcome, child)).await??;
         if let Some(writer_epoch) = attached_epoch {
             let scope = ServingScope { r#ref: ScopeRef { database_id: child, writer_epoch }, pool: pool.clone(), cell: self.cell.clone() };
             let acted = self.act(&pool, Some(child), &Act::ReadForkBirth { child }).await?;
             let birth = self.attached_birth(child, &acted)?;
-            return Ok(Outcome::Created { history: Db(history), scope, birth: Box::new(birth) });
+            return Ok(Outcome::Created { scope, birth: Box::new(birth) });
         }
         let act = Act::AttachFork { name: name.to_owned(), db: child, tier };
         let acted = self.act(&pool, Some(child), &act).await?;
@@ -573,7 +574,7 @@ impl CellLifecycle {
             ForkDisposition::Attached { binding: held, writer_epoch } if held == binding => scope.r#ref.writer_epoch = writer_epoch,
             _ => return Err(LifecycleRefusal::KeyConflict),
         }
-        Ok(Outcome::Created { history: Db(history), scope, birth: Box::new(birth) })
+        Ok(Outcome::Created { scope, birth: Box::new(birth) })
     }
 
     async fn discard_fork(&self, caller: &Caller, id: &RetryId, fingerprint: &str, child: Db, fork: &ForkOrder<'_>) -> ServingResult<Outcome> {
@@ -820,7 +821,7 @@ mod tests {
             retry_key: b"key", fingerprint,
             command: Command::Create {
                 name: "orders", birth: Ok(Birth::Reserved {
-                    db, history: db, feed_key: &[], grants: &[], census: CensusRegister::ungrouped(),
+                    db, feed_key: &[], grants: &[], census: CensusRegister::ungrouped(),
                 }),
                 source: Ok(None), window_micros: None,
             },

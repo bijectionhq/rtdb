@@ -621,7 +621,9 @@ fn created_scope() -> proto::ServingScope {
 
 fn created_birth() -> proto::BirthEvidence {
     use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
-    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_history::lineage::Birth;
+    use rtdb_value::coord::WriterEpoch;
+    use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::from_seed(&[7; 32]);
     let db = DbId(u128::from_be_bytes(TENANT.0));
     let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();
@@ -643,7 +645,7 @@ fn created_birth() -> proto::BirthEvidence {
         header: FrameHeader::Genesis {
             coordinates: Default::default(),
             digest: [3; 32],
-            birth: FrameBirth::Created(CreatedBirth { database: id, history: id, writer_epoch: 1 }),
+            birth: Birth::Created { database: id.into(), writer_epoch: WriterEpoch(1) },
         },
         record_leaf: [5; 32],
     };
@@ -727,7 +729,7 @@ async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
 impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
         self.creates.lock().unwrap().push((self.principal.clone(), request.name));
-        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire(), birth: Some(created_birth()) })
+        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), birth: Some(created_birth()) })
     }
     async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
     async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
@@ -761,12 +763,12 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
     let request = client.request(stream::iter(adapter_request(
         "rtdb.cell.v1.create",
-        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), history_id: TENANT.to_wire(), ..Default::default() }],
+        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() }],
     )));
     let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
     let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };
     let outcome = proto::CreateReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap();
-    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), history_id: TENANT.to_wire(), birth: Some(created_birth()) }));
+    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), birth: Some(created_birth()) }));
     assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
     running.stop().await;
 }

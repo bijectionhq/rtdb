@@ -120,10 +120,9 @@ fn command(request: &Request) -> Command<'_> {
 }
 
 fn reserved_birth(request: &proto::CreateRequest) -> Result<Birth<'_>> {
-    let history = chosen_id(&request.history_id)?;
     let db = chosen_id(&request.database_id)?;
     let census = super::census_register(request.census_register.as_ref())?;
-    Ok(Birth::Reserved { db, history, feed_key: &request.feed_key, grants: &request.grants, census })
+    Ok(Birth::Reserved { db, feed_key: &request.feed_key, grants: &request.grants, census })
 }
 
 fn order(mode: i32) -> ServingResult<Order> {
@@ -187,8 +186,8 @@ impl WireReplies<'_> {
 
     fn render(&self, outcome: &Outcome) -> Result<Reply<Done>> {
         Ok(Ok(match outcome {
-            Outcome::Created { history, scope, birth } => Done::Created(proto::Created {
-                database_id: wire(scope.r#ref.database_id), history_id: wire(*history), scope: Some(scope_proto(scope)),
+            Outcome::Created { scope, birth } => Done::Created(proto::Created {
+                database_id: wire(scope.r#ref.database_id), scope: Some(scope_proto(scope)),
                 birth: Some(crate::protocol::seal_evidence::birth_evidence(birth)?),
             }),
             Outcome::Dropped { db, record } => Done::Dropped(proto::Dropped {

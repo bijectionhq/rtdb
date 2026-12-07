@@ -2183,14 +2183,14 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     let mut evidence = parked(1);
     evidence.version = 2;
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
-    let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], [9; 16], 2, "p", "c");
+    let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
     evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
     assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
 
     let mut wrong_db = evidence.clone();
     wrong_db.birth = Some(proto::BirthEvidence {
         birth: Some(proto::birth_evidence::Birth::Created(
-            crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], [9; 16], 2, "p", "c"),
+            crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
         )),
     });
     assert!(validate::head_evidence(&request, &[wrong_db]).is_err());
@@ -2198,7 +2198,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     let mut wrong_cell = evidence.clone();
     wrong_cell.birth = Some(proto::BirthEvidence {
         birth: Some(proto::birth_evidence::Birth::Created(
-            crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], [9; 16], 2, "p", "other"),
+            crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
         )),
     });
     assert!(validate::head_evidence(&request, &[wrong_cell]).is_err());

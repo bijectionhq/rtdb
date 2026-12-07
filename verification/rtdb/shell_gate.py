@@ -1241,8 +1241,8 @@ class ShellTests(unittest.TestCase):
     def test_public_fork_birth_does_not_append_the_selection(self):
         self.check_rejected_replacements(
             "frame-commitment", "a fork header appends only the filter digest",
-            "if let Some(digest) = birth.filter_digest { bytes.extend(digest.0); }",
-            ("if let Some(digest) = birth.filter_digest { bytes.extend(digest.0); }\n"
+            "bytes.extend(birth.canonical_bytes());",
+            ("bytes.extend(birth.canonical_bytes());\n"
              "        if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
         )
 
@@ -1303,7 +1303,7 @@ class ShellTests(unittest.TestCase):
             ("a filter opening revalidates its authorized pool before delivery",
              "if self.fork_filter_pool(&request.child_database_id, id).await? != pool {", "if false {"),
             ("custody checks the signed birth before opening its filter digest",
-             "if !opening.verifies(&birth).map_err(|_| SealRefused::Malformed)? {", "if false {"),
+             "if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? {", "if false {"),
             ("the split receipt copies the ordered child digests and explicit source",
              "database_id: wire(source.database), position: source.cut.position, time_micros: source.cut.time_micros,",
              "database_id: wire(source.database), position: 0, time_micros: source.cut.time_micros,"),
@@ -1314,7 +1314,7 @@ class ShellTests(unittest.TestCase):
             ("fork filter enforces sorted non-overlapping non-adjacent bounded ranges and canonical bytes",
              "if self.ranges.len() > MAX_FORK_FILTER_RANGES {", "if false {"),
             ("fork request and receipt validation bind key ranges to the birth filter digest",
-             "birth.filter_digest.is_some() != !request.key_ranges.is_empty()", "false"),
+             "point.filter.is_some() != !request.key_ranges.is_empty()", "false"),
         ):
             self.check_rejected_replacements("fork-filter-opening", law, original, (replacement,))
 
@@ -1352,15 +1352,15 @@ class ShellTests(unittest.TestCase):
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
              "self.storage.forks.child_birth(source_db, *child).await?", "self.storage.forks.child_birth(db, *child).await?"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "birth.cut.parent != source_db.0 || birth.cut.child != child.0", "birth.cut.child != child.0"),
+             "point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes()", "birth.child().0 != child.0.into_bytes()"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "birth.cut.position != source_cut.position || birth.cut.time_micros != source_cut.time_micros",
-             "birth.cut.position != decision.expected.position || birth.cut.time_micros != decision.expected.time_micros"),
+             "point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros",
+             "point.cut.basis.version.0 != decision.expected.position || point.time_micros() != decision.expected.time_micros"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "birth.cut.position != source_cut.position || birth.cut.time_micros != source_cut.time_micros",
-             "birth.cut.position != source_cut.position"),
+             "point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros",
+             "point.cut.basis.version.0 != source_cut.position"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "if birth.filter_digest != Some(*filter_digest) {", "if false {"),
+             "if point.filter.map(|digest| digest.0) != Some(*filter_digest) {", "if false {"),
             ("the filtered birth names both the parent and the child",
              "self.parent == parent && birth.owner == child", "self.parent == parent"),
         ):

@@ -420,12 +420,23 @@ impl SeatLifecycle<'_> {
                 _ => (fork.at, fork.as_of().map(|time| time.0)),
             };
             let child = self.database.options.database;
-            let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
-            self.database.db_log.set_fork_birth(rtdb_log::frame_header::ForkBirthCut {
-                child, parent: fork.parent,
-                position: fork.filtered.as_ref().map_or(position, |selection| selection.position),
-                time_micros: fork.filtered.as_ref().map(|selection| selection.time.0).or(time_micros),
-            }, staged);
+            use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+            use rtdb_value::coord::{Cut, TimedCut};
+            let selected = fork.filtered_child(fork.parent, child);
+            let staged = selected.map(|image| image.sealed_filter.clone());
+            let point = ForkPoint {
+                cut: TimedCut {
+                    basis: Cut::new(fork.parent.into_bytes(), selected.map_or(position, |image| image.position)),
+                    system_time: selected.map_or_else(|| time_micros.map_or(Timestamp::MIN, Timestamp), |image| image.time),
+                },
+                filter: selected.map(|image| image.filter_digest.into()),
+            };
+            let origin = match fork.cut {
+                rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } =>
+                    ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                _ => ForkOrigin::Branch { from: point },
+            };
+            self.database.db_log.set_fork_birth(ForkedBirth::new(child.into(), origin)?, staged);
         }
         let is_fork = matches!(cold, ColdRoot::Fork(_));
         let is_created = matches!(cold, ColdRoot::Empty { lost: None, .. });

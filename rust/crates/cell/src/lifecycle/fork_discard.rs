@@ -159,10 +159,10 @@ fn unborn_retirement(child: &DbRef, feed_key: &[u8], order: ForkDiscard) -> Resu
 
 fn check_birth(db: &logkeeper_contract::DbRef, key: &FeedKey, source: rtdb_store::directory::registers::named::ForkSource, bytes: &[u8]) -> Result<()> {
     let birth = rtdb_log::sealed_frame::SealedBirth::decode(bytes)?;
-    let header = birth.forked().ok_or_else(fork_conflict)?;
+    let point = birth.branch().ok_or_else(fork_conflict)?;
     if &birth.witness.genesis.db != db || &birth.witness.genesis.feed_key != key
-        || header.cut.parent != source.parent.0 || header.cut.position != source.cut.position
-        || header.cut.time_micros != source.cut.time_micros
+        || point.cut.basis.database.0 != source.parent.0.into_bytes() || point.cut.basis.version.0 != source.cut.position
+        || point.time_micros() != source.cut.time_micros
     { return Err(fork_conflict()); }
     Ok(())
 }

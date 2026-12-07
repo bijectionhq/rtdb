@@ -2,7 +2,10 @@
 
 use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
 
-use {rtdb_value::error::Result, crate::{frame_header::{CreatedBirth, ForkBirth, FrameBirth, FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
+use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth};
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
+
+use {rtdb_value::error::Result, crate::{frame_header::{FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -60,16 +63,20 @@ impl SealedBirth {
         Ok(birth)
     }
 
-    pub fn birth(&self) -> Option<&FrameBirth> {
+    pub fn birth(&self) -> Option<Birth> {
         self.frame.opening.header.birth()
     }
 
-    pub fn created(&self) -> Option<CreatedBirth> {
-        self.birth().and_then(FrameBirth::created)
+    pub fn created(&self) -> Option<(DatabaseId, WriterEpoch)> {
+        self.birth().and_then(Birth::created)
     }
 
-    pub fn forked(&self) -> Option<&ForkBirth> {
-        self.birth().and_then(FrameBirth::forked)
+    pub fn forked(&self) -> Option<ForkedBirth> {
+        self.birth().and_then(Birth::forked)
+    }
+
+    pub fn branch(&self) -> Option<ForkPoint> {
+        self.forked().and_then(ForkedBirth::branch)
     }
 
     pub fn is_created(&self) -> bool {
@@ -84,16 +91,15 @@ impl SealedBirth {
         let genesis = &self.witness.genesis;
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
         let birth = self.frame.opening.header.birth().ok_or_else(malformed)?;
-        let valid_birth = match birth {
-            FrameBirth::Created(created) => {
-                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-                    && created.database == crate::log_address::database(&genesis.db)
-                    && !created.database.is_nil()
-                    && !created.history.is_nil()
-                    && created.writer_epoch > 0
-            }
-            FrameBirth::Forked(fork) => fork.cut.child == crate::log_address::database(&genesis.db),
-        };
+        let valid_birth = birth.database() == DatabaseId::from(crate::log_address::database(&genesis.db))
+            && match birth {
+                Birth::Created { database, writer_epoch } => {
+                    matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+                        && database != DatabaseId::default()
+                        && writer_epoch.0 > 0
+                }
+                Birth::Forked(_) => true,
+            };
         if seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
             || !valid_birth
             || !genesis.well_formed()

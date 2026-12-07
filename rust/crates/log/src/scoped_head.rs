@@ -235,25 +235,12 @@ impl AdoptedHead {
         if annex.position > self.through.0 { return Err(Refusal::InvalidBasis); }
         let birth = decode_birth(&self.db, &self.birth)?;
         let loss = decode_loss(&self.db, &self.loss)?;
-        if let Some(birth) = &birth {
-            match birth.frame.opening.header.birth().ok_or(Refusal::Corrupted)? {
-                crate::frame_header::FrameBirth::Forked(fork) => {
-                    let cut = fork.cut;
-                    if cut.parent == cut.child || cut.position > birth.witness.genesis.predecessor_end().0
-                        || birth.witness.genesis.base > self.through
-                    {
-                        return Err(Refusal::InvalidBasis);
-                    }
-                }
-                crate::frame_header::FrameBirth::Created(created) => {
-                    if created.database != crate::log_address::database(&self.db)
-                        || created.history.is_nil() || created.writer_epoch == 0
-                        || birth.witness.genesis.base > self.through
-                    {
-                        return Err(Refusal::InvalidBasis);
-                    }
-                }
-            }
+        if let Some(birth) = &birth
+            && (birth.witness.genesis.base > self.through
+                || birth.forked().and_then(rtdb_history::lineage::ForkedBirth::point)
+                    .is_some_and(|point| point.cut.basis.version.0 > birth.witness.genesis.predecessor_end().0))
+        {
+            return Err(Refusal::InvalidBasis);
         }
         if loss.as_ref().is_some_and(|(floor, _)| floor.position > self.through.0) {
             return Err(Refusal::InvalidBasis);
@@ -265,7 +252,7 @@ impl AdoptedHead {
         if annex.position == 0 {
             let has_floor = match self.origin {
                 Some(BirthOrigin::Fork(parent)) => loss.is_none() && birth.is_some_and(|birth| {
-                    birth.forked().is_some_and(|birth| birth.cut.parent == parent)
+                    birth.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
                 }),
                 Some(BirthOrigin::DeclaredLoss(parent)) => loss.is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()),
                 None => birth.as_ref().is_none_or(SealedBirth::is_created) && loss.is_none()

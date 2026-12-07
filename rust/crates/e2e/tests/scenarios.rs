@@ -328,8 +328,8 @@ async fn rewind_fork_floor(move_pools: bool) {
     };
     birth.verify().unwrap();
     assert_eq!(birth.witness.genesis.db.pool.as_str(), POOL);
-    let inherited = birth.forked().unwrap().cut;
-    let to = TerminalCut { position: inherited.position, time_micros: inherited.time_micros };
+    let inherited = birth.branch().unwrap();
+    let to = TerminalCut { position: inherited.cut.basis.version.0, time_micros: inherited.time_micros() };
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
     let below = TerminalCut { position: position - 1, time_micros: None };
     let error = serving.lifecycle().restore("child", scope, below, None, None, None).await.unwrap_err();
@@ -2084,7 +2084,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     let opening = node.storage().open_fork_filter(&log).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
-    assert!(opening.verifies(header.birth().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap()).unwrap());
+    assert!(opening.verifies(header.birth().unwrap().filter_digest().unwrap()).unwrap());
     assert!(!bytes.windows(opening.salt.len()).any(|part| part == opening.salt.as_slice()));
 
     node.park(child).await.unwrap();
@@ -2104,8 +2104,8 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     ).await.unwrap();
     drop(session);
     let scope = node.lifecycle().serving_scope(child).await.unwrap().r#ref;
-    let cut = header.birth().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap().cut;
-    let to = TerminalCut { position: cut.position, time_micros: cut.time_micros };
+    let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
+    let to = TerminalCut { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
     let (outcome, _, receipt) = node.lifecycle().restore("child", scope, to, None, None, None).await.unwrap();
     assert_eq!(outcome, Outcome::Done);
     assert_eq!(receipt.unwrap().restored.unwrap().proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
@@ -2292,11 +2292,13 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let acted = prepare(child, cut, evidence.clone()).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: child });
     let birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap();
-    let header = birth.forked().unwrap().clone();
-    assert_eq!((header.cut.parent, header.cut.child, header.cut.position, header.cut.time_micros), (parent.0, child.0, position, Some(time)));
+    let header = birth.forked().unwrap();
+    let point = header.branch().unwrap();
+    assert_eq!((point.cut.basis.database.0, header.child().0, point.cut.basis.version.0, point.time_micros()),
+        (parent.0.into_bytes(), child.0.into_bytes(), position, Some(time)));
     let opening = node.storage().open_fork_filter(&lifecycle.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
-    assert!(opening.verifies(&header).unwrap());
+    assert!(opening.verifies(point.filter.unwrap()).unwrap());
     let attached = wire::run(lifecycle, Act::AttachFork { name: "filtered".into(), db: child, tier: Tier::Standard }).await.unwrap();
     assert_eq!(attached.outcome.outcome().unwrap(), Outcome::Created { db: child });
     assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
@@ -2307,8 +2309,8 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: end_child });
-    let end_birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap().forked().unwrap().clone();
-    assert_eq!((end_birth.cut.position, end_birth.cut.time_micros), (end, expected.time_micros));
+    let end_birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap().branch().unwrap();
+    assert_eq!((end_birth.cut.basis.version.0, end_birth.time_micros()), (end, expected.time_micros));
     assert_eq!(log.head().await.unwrap(), sealed);
 
     cell.advance_witness(Duration::from_secs(120));

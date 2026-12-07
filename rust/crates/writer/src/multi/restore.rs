@@ -716,11 +716,12 @@ impl ForkHistory<'_> {
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
 
         if let Some(birth) = self.fork_birth_proof(log, observed, edge.predecessor.through.0).await? {
-            let cut = birth.forked().ok_or_else(invalid_restore)?.cut;
-            if cut.child != log.database() || cut.parent == cut.child || cut.position > edge.predecessor.through.0 {
+            let fork = birth.forked().ok_or_else(invalid_restore)?;
+            let cut = fork.branch().ok_or_else(invalid_restore)?;
+            if fork.child().0 != log.database().into_bytes() || cut.cut.basis.version.0 > edge.predecessor.through.0 {
                 return Err(invalid_restore());
             }
-            let floor = RestorableFloor { position: cut.position, time_micros: cut.time_micros };
+            let floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
             return Ok((floor, Some(RestoreCutProof::ForkBirth(birth.encode()?))));
         }
         if log.scoped_heads.is_some() { return Err(missing_restore_evidence()); }

@@ -152,7 +152,7 @@ pub struct SegmentLog {
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
-    fork_birth: Option<(crate::frame_header::ForkBirthCut, Option<Bytes>)>,
+    fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -280,11 +280,11 @@ impl SegmentLog {
     /// under too, its keyring units named by the database and the stream (SHARD-v1 §3 step 4, §9 stage 2).
     pub fn protection(&self) -> Option<Arc<dyn commitment::RecordProtection>> { self.protection.clone() }
 
-    pub fn set_fork_birth(&mut self, cut: crate::frame_header::ForkBirthCut, sealed_filter: Option<Bytes>) {
+    pub fn set_fork_birth(&mut self, cut: rtdb_history::lineage::ForkedBirth, sealed_filter: Option<Bytes>) {
         self.fork_birth = Some((cut, sealed_filter));
     }
 
-    pub fn fork_birth(&self) -> Option<crate::frame_header::ForkBirthCut> {
+    pub fn fork_birth(&self) -> Option<rtdb_history::lineage::ForkedBirth> {
         self.fork_birth.as_ref().map(|(cut, _)| *cut)
     }
 
@@ -542,7 +542,7 @@ impl SegmentLog {
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let staged = header.filter().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
         let (opening, ciphertext, restore_opening) = protection.seal(lsn, coordinates, header, staged, &plain).await?;
-        let fork_filter_digest = opening.header.birth().and_then(|birth| birth.filter_digest());
+        let fork_filter_digest = opening.header.birth().and_then(|birth| birth.filter_digest()).map(|digest| digest.0);
         let commit = opening.commitment()?;
         let digest = opening.header.digest();
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;

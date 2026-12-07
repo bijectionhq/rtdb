@@ -707,6 +707,7 @@ The register of formats:
 | 235 | External secret storage moves from `source-credentials/` to `secrets/<domain>/<name>` sealed as `rtdb-seal::Record` envelopes under `SecretVaultKey`. Readers refuse format 234 stores. |
 | 236 | `RootPublish.reader_lease_floor` records the unpinned history floor instead of folding `oldest_pin()`, and replay checks it against the unpinned history floor while continuing to fold live history pins into the catalog read floor so expired pins release root objects without a log write while live pins still hold the floor. Readers refuse format 235 stores. |
 | 237 | Legacy `source-watch/` registers (`SourceWatchIndex`, `SourceWait`, `SourceStream`), `DueKind::Source`, `cell::source_watch`, and `seam::{SourceWatch,ParkedSource}` are removed in favour of `rtdb-cell::due_runner` and `ControlFamily::SourceWatch` projections. Readers refuse format 236 stores. |
+| 238 | Frame header v8 carries the canonical history Birth protobuf in Genesis. Create and Attach expose the signed database birth and reserve the former history id fields. Readers refuse format 237 stores, v7 frame headers and acknowledgements carrying those headers. Upgrade Adapter clients and servers together. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

@@ -118,7 +118,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     if commit != record.plain_commit
         || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
         || opening.header.birth().is_some_and(|birth| {
-            birth.database() != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
+            birth.database().0 != segment.genesis.db.db.0.to_be_bytes() || path.index != 0
                 || batch.seal.last != at || segment.genesis.base != at
         })
     {

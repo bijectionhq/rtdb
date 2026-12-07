@@ -81,7 +81,7 @@ message CreatedBirthEvidence {
   // The database's singleton birth batch at position 1 with genesis inline
   // (Predecessor::Empty, base 1, binding database_id, cell, pool and feed_key).
   rtdb.data.v1.SealEvidence sealed = 1;
-  // The birth header carries database_id, history_id and birth writer_epoch.
+  // The birth header carries the database id and birth writer epoch.
   FrameEvidence frame = 2;
 }
 
@@ -676,9 +676,10 @@ message CreateRequest {
   // database's writer binds it before the name binds it: a create whose
   // source is refused creates nothing.
   SourceSpec source = 4;
-  // Nonzero, caller-reserved UUIDs, encoded as 16 bytes each.
+  // The nonzero caller-reserved database UUID, encoded as 16 bytes.
   bytes database_id = 5;
-  bytes history_id = 6;
+  reserved 6;
+  reserved "history_id";
   // Exact authenticated principal IDs. Every other principal is denied.
   repeated string grants = 7;
   // Immutable byte key for interval subscriptions. Empty selects the database id.
@@ -751,7 +752,8 @@ message SourceCursor {
 message Created {
   bytes database_id = 1;
   rtdb.data.v1.ServingScope scope = 2;
-  bytes history_id = 3;
+  reserved 3;
+  reserved "history_id";
   // The database's immutable signed singleton birth: created for Create,
   // forked for Attach.
   BirthEvidence birth = 4;

@@ -1,5 +1,5 @@
 {
- "format_version": 237,
+ "format_version": 238,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -287,6 +287,7 @@
    "rtdb.jobs/root",
    "rtdb.jobs/root-meta",
    "rtdb.jobs/worker-unreachable",
+   "rtdb.kafka/invalid-pattern",
    "rtdb.lineage/key-derivation",
    "rtdb.log/fork-header",
    "rtdb.log/plain-commitment",
@@ -1842,14 +1843,12 @@
    "rtdb.cell.v1.CreateRequest.database_id=5",
    "rtdb.cell.v1.CreateRequest.feed_key=8",
    "rtdb.cell.v1.CreateRequest.grants=7",
-   "rtdb.cell.v1.CreateRequest.history_id=6",
    "rtdb.cell.v1.CreateRequest.name=1",
    "rtdb.cell.v1.CreateRequest.retry_key=2",
    "rtdb.cell.v1.CreateRequest.source=4",
    "rtdb.cell.v1.CreateRequest.window_micros=3",
    "rtdb.cell.v1.Created.birth=4",
    "rtdb.cell.v1.Created.database_id=1",
-   "rtdb.cell.v1.Created.history_id=3",
    "rtdb.cell.v1.Created.scope=2",
    "rtdb.cell.v1.CreatedBirthEvidence.frame=2",
    "rtdb.cell.v1.CreatedBirthEvidence.sealed=1",

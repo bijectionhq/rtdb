@@ -167,9 +167,9 @@ fn the_genesis_before_feed_keys_is_refused() {
 
 
 pub(crate) fn created_birth_evidence(
-    database: [u8; 16], history: [u8; 16], writer_epoch: u64, pool: &str, cell: &str,
+    database: [u8; 16], writer_epoch: u64, pool: &str, cell: &str,
 ) -> proto::CreatedBirthEvidence {
-    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db = DbRef {
@@ -180,11 +180,7 @@ pub(crate) fn created_birth_evidence(
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
-            birth: FrameBirth::Created(CreatedBirth {
-                database: uuid::Uuid::from_bytes(database),
-                history: uuid::Uuid::from_bytes(history),
-                writer_epoch,
-            }),
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch) },
         },
         record_leaf: [5; 32],
     };
@@ -197,17 +193,21 @@ pub(crate) fn created_birth_evidence(
 pub(crate) fn birth_evidence(
     child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_value::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
-    use rtdb_log::{frame_header::{ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_log::{frame_header::{FrameHeader, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
-            birth: FrameBirth::Forked(ForkBirth {
-                cut: ForkBirthCut { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros },
-                filter_digest: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
-            }),
+            birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::Branch {
+                from: ForkPoint {
+                    cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
+                    filter: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
+                },
+            }).unwrap()),
         },
         record_leaf: [5; 32],
     };
@@ -218,12 +218,12 @@ pub(crate) fn birth_evidence(
 }
 
 #[test]
-fn a_created_birth_evidence_binds_database_history_and_scope() {
-    let created = created_birth_evidence([6; 16], [9; 16], 2, "p", "c");
+fn a_created_birth_evidence_binds_database_epoch_and_scope() {
+    let created = created_birth_evidence([6; 16], 2, "p", "c");
     let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };
     let (birth, genesis) = verify_birth(&wrapped).unwrap();
     let opened = birth.created().unwrap();
-    assert_eq!((*opened.database.as_bytes(), *opened.history.as_bytes(), opened.writer_epoch), ([6; 16], [9; 16], 2));
+    assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
     assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let mut edited = created;
     let frame = edited.frame.as_mut().unwrap();
@@ -238,8 +238,8 @@ fn a_created_birth_evidence_binds_database_history_and_scope() {
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_value::lineage::ForkFilter::prefix(b"orders/")));
     let opened = verify_fork_birth(&receipt).unwrap();
-    let cut = opened.cut;
-    assert_eq!((*cut.child.as_bytes(), *cut.parent.as_bytes(), cut.position, cut.time_micros), ([6; 16], [8; 16], 21, Some(77)));
+    let cut = opened.branch().unwrap();
+    assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
     let mut edited = receipt.clone();
     let frame = edited.frame.as_mut().unwrap();
     let mut header = rtdb_log::frame_header::FrameHeader::decode(&frame.header).unwrap();

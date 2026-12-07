@@ -825,8 +825,8 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
 }
 
 #[tokio::test]
-async fn a_created_database_seals_and_archives_its_singleton_birth_with_history_and_scope() {
-    use rtdb_log::{frame_header::CreatedBirth, sealed_frame::SealedBirth};
+async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_and_scope() {
+    use rtdb_log::sealed_frame::SealedBirth;
     use rtdb_unit_store::seal_archive::Archive;
 
     let cell = Cell::new();
@@ -840,7 +840,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_history_
     let segment = writer.db_log.seat().unwrap().segment();
     let batch = handle.frame_batch(&segment, Lsn(1)).await.unwrap();
     let birth = SealedBirth::from_batch(batch).unwrap();
-    assert_eq!(birth.created(), Some(CreatedBirth { database: DATABASE, history, writer_epoch: 2 }));
+    assert_eq!(birth.created(), Some((DATABASE.into(), WriterEpoch(2))));
     assert_eq!(birth.witness.genesis.predecessor, logkeeper_contract::Predecessor::Empty);
 
     writer.apply_transaction(&put(1, 1, "after birth")).await.unwrap();

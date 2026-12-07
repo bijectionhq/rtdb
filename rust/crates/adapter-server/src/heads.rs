@@ -56,8 +56,8 @@ pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_
             (0, None, Evidence::Genesis(genesis))
         }
         FloorEvidence::Fork(birth) => {
-            let cut = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?.cut;
-            (cut.position, cut.time_micros, Evidence::ForkBirth(fork_birth(&birth)?))
+            let cut = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
+            (cut.cut.basis.version.0, cut.time_micros(), Evidence::ForkBirth(fork_birth(&birth)?))
         }
         FloorEvidence::DeclaredLoss { floor, proof } => {
             let evidence = declared_loss_evidence(floor.position, floor.time_micros, &proof);

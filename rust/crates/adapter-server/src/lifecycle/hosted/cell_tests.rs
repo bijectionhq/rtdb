@@ -184,7 +184,7 @@ fn create(name: &str, key: u8) -> proto::CreateRequest {
     let ids = Sha256::new().chain_update([key]).chain_update(name.as_bytes()).finalize();
     proto::CreateRequest {
         name: name.into(), retry_key: retry_key(key), database_id: Bytes::copy_from_slice(&ids[..16]),
-        history_id: Bytes::copy_from_slice(&ids[16..]), grants: vec!["alice".into(), "bob".into()],
+        grants: vec!["alice".into(), "bob".into()],
         ..Default::default()
     }
 }
@@ -289,19 +289,17 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
         &rtdb_testkit::TestHostClock);
     assert_eq!(created.database_id, request.database_id);
-    assert_eq!(created.history_id, request.history_id);
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
         panic!("create must return signed CreatedBirthEvidence");
     };
-    let (verified, genesis) = crate::protocol::seal_evidence::verify_created_birth(birth).unwrap();
-    assert_eq!(verified.database.as_bytes(), request.database_id.as_ref());
-    assert_eq!(verified.history.as_bytes(), request.history_id.as_ref());
-    assert_eq!(verified.writer_epoch, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch);
+    let ((database, epoch), genesis) = crate::protocol::seal_evidence::verify_created_birth(birth).unwrap();
+    assert_eq!(database.0.as_slice(), request.database_id.as_ref());
+    assert_eq!(epoch.0, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch);
     assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let resolved = edge.resolve(&request.name).await.unwrap();
     assert_eq!(resolved.db, db_of(&created.database_id));
     let record = registers.shared().named_records().named(&cell, resolved.db).await.unwrap().unwrap().value.provisioned.unwrap();
-    assert_eq!(record.history, db_of(&created.history_id).0);
+    assert_eq!(record.history, db_of(&created.database_id).0);
     assert!(record.access.admits(Some("alice")));
     assert!(!record.access.admits(Some("tenant")));
 }
@@ -1046,8 +1044,8 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     assert_eq!(receipt.sealed, fork.parent_seal);
     let evidence = receipt.birth.as_ref().unwrap();
     let birth = crate::protocol::seal_evidence::verify_fork_birth(evidence).unwrap();
-    assert_eq!(birth.cut.child, db_of(&fork.child_database_id).0);
-    assert!(birth.filter_digest.is_some());
+    assert_eq!(birth.child().0, db_of(&fork.child_database_id).0.into_bytes());
+    assert!(birth.branch().unwrap().filter.is_some());
     for clear in [b"left/".as_slice(), b"middle/".as_slice()] {
         assert!(!receipt.encode_to_vec().windows(clear.len()).any(|window| window == clear));
     }
@@ -1600,7 +1598,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
 
     let digest = |receipt: proto::Forked| {
         let birth = seal_evidence::verify_fork_birth(receipt.birth.as_ref().unwrap()).unwrap();
-        Bytes::copy_from_slice(&birth.filter_digest.unwrap().0)
+        Bytes::copy_from_slice(&birth.branch().unwrap().filter.unwrap().0)
     };
 
     let registers = registers();
@@ -1723,7 +1721,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
         let birth = crate::protocol::seal_evidence::verify_fork_birth(receipt.birth.as_ref().unwrap()).unwrap();
         proto::SplitChild {
             database_id: receipt.database_id,
-            filter_digest: Bytes::copy_from_slice(&birth.filter_digest.unwrap().0),
+            filter_digest: Bytes::copy_from_slice(&birth.branch().unwrap().filter.unwrap().0),
         }
     };
     let replacement = proto::ForkRequest {
@@ -1793,15 +1791,14 @@ async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_reques
         panic!("expected the deployment created");
     };
     assert_eq!(created.database_id, Bytes::copy_from_slice(&LEDGER));
-    assert_eq!(created.history_id, Bytes::copy_from_slice(&LEDGER));
     assert_eq!(created.scope, Some(proto::ServingScope::placed(
         proto::ScopeRef { database_id: Bytes::copy_from_slice(&LEDGER), writer_epoch: 2 }, "p", "c",
     )));
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
         panic!("expected created birth evidence");
     };
-    let (verified, genesis) = crate::protocol::seal_evidence::verify_created_birth(birth).unwrap();
-    assert_eq!((*verified.database.as_bytes(), *verified.history.as_bytes(), verified.writer_epoch), (LEDGER, LEDGER, 2));
+    let ((database, epoch), genesis) = crate::protocol::seal_evidence::verify_created_birth(birth).unwrap();
+    assert_eq!((database.0, epoch.0), (LEDGER, 2));
     assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db));
     assert_eq!(registers.shared().named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");

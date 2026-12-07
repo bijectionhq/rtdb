@@ -112,7 +112,7 @@ fn evidence_record(bytes: &[u8]) -> Record {
     evidence_record_with_birth(bytes, None)
 }
 
-fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_log::frame_header::FrameBirth>) -> Record {
+fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>) -> Record {
     use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
     let time = <[u8; 8]>::try_from(bytes).ok().map_or(ContinuingTime::Untimed, |bytes| {
         ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(i64::from_be_bytes(bytes)))
@@ -1487,7 +1487,9 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use crate::protocol::seal_evidence::verify_fork_birth;
     use proto::restorable_floor::Evidence;
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_log::{frame_header::ForkBirth, frame_header::ForkBirthCut, frame_header::FrameBirth, sealed_frame::SealedBirth};
+    use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_log::sealed_frame::SealedBirth;
 
     let fixture = Fixture::new();
     let parent = fixture.create("parent", 1).await;
@@ -1515,10 +1517,13 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let (hot, writer) = child_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let at = Lsn(hot.value.recorded().0 + 1);
-    let fork = ForkBirth {
-        cut: ForkBirthCut { child: child.0, parent: parent.0, position: 1, time_micros: Some(5) }, filter_digest: None,
-    };
-    writer.append(at, vec![evidence_record_with_birth(b"birth", Some(FrameBirth::Forked(fork.clone())))]).await.unwrap();
+    let fork = ForkedBirth::new(child.0.into(), ForkOrigin::Branch {
+        from: ForkPoint {
+            cut: TimedCut { basis: Cut::new(parent.0.into_bytes(), 1), system_time: Timestamp(5) },
+            filter: None,
+        },
+    }).unwrap();
+    writer.append(at, vec![evidence_record_with_birth(b"birth", Some(Birth::Forked(fork)))]).await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
     child_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
@@ -1545,7 +1550,9 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     use crate::protocol::seal_evidence::verify_created_birth;
     use proto::restorable_floor::Evidence;
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth}, sealed_frame::SealedBirth};
+    use rtdb_history::lineage::Birth;
+    use rtdb_log::sealed_frame::SealedBirth;
+    use rtdb_value::coord::WriterEpoch;
 
     let fixture = Fixture::new();
     let db = fixture.create("created", 1).await;
@@ -1554,9 +1561,8 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    let history = uuid::Uuid::from_u128(99);
-    let created = CreatedBirth { database: db.0, history, writer_epoch: hot.version.0 };
-    writer.append(Lsn(1), vec![evidence_record_with_birth(b"birth", Some(FrameBirth::Created(created)))]).await.unwrap();
+    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0) };
+    writer.append(Lsn(1), vec![evidence_record_with_birth(b"birth", Some(created))]).await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
 
@@ -1566,7 +1572,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
         panic!("expected signed created birth evidence");
     };
     let (verified, genesis) = verify_created_birth(&proof).unwrap();
-    assert_eq!(verified, created);
+    assert_eq!(verified, created.created().unwrap());
     assert_eq!(genesis.id(), writer.segment().id);
     let Some(Evidence::Genesis(start)) = initial.restorable_floor.unwrap().evidence else { panic!("expected Genesis floor") };
     assert_eq!(start.segment_id.as_ref(), writer.segment().id.0.to_be_bytes().as_slice());

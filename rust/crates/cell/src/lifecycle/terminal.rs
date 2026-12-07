@@ -140,13 +140,14 @@ impl CellLifecycle {
                         .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending",
                             "The reserved split child's signed birth is unavailable"))?;
                     let birth = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
-                    if birth.cut.parent != source_db.0 || birth.cut.child != child.0 {
+                    let point = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
+                    if point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes() {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     }
-                    if birth.cut.position != source_cut.position || birth.cut.time_micros != source_cut.time_micros {
+                    if point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros {
                         return Ok(refused(SplitChildRefusal::WrongCut));
                     }
-                    if birth.filter_digest != Some(*filter_digest) {
+                    if point.filter.map(|digest| digest.0) != Some(*filter_digest) {
                         return Ok(refused(SplitChildRefusal::WrongFilter));
                     }
                 }

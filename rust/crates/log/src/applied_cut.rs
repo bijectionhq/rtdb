@@ -31,8 +31,8 @@ pub fn authenticates_exact(sealed: &[u8], database: [u8; 16], position: u64) -> 
 
 pub fn authenticates_fork_birth(proof: &[u8], database: [u8; 16], position: u64, time_micros: Option<i64>) -> bool {
     crate::sealed_frame::SealedBirth::decode(proof).is_ok_and(|birth| {
-        birth.forked().is_some_and(|birth| birth.cut.child.into_bytes() == database
-            && birth.cut.parent != birth.cut.child && birth.cut.position == position && birth.cut.time_micros == time_micros)
+        birth.forked().is_some_and(|fork| fork.child().0 == database
+            && fork.branch().is_some_and(|point| point.cut.basis.version.0 == position && point.time_micros() == time_micros))
     })
 }
 

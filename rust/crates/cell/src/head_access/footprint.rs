@@ -125,8 +125,8 @@ impl HeadAccess {
             if let Some((inherited, _)) = observed.checked_loss_basis(&log.db).map_err(keeper_refusal)? {
                 floor = inherited;
             } else if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
-                let cut = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?.cut;
-                floor = RestorableFloor { position: cut.position, time_micros: cut.time_micros };
+                let cut = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
+                floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
             } else if let Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) = &head.value {
                 floor.position = cap.0;
             }

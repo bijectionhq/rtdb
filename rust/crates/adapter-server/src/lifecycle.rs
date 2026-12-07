@@ -289,13 +289,11 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::Create => match proto::CreateReply::decode(bytes).ok()?.outcome? {
             proto::create_reply::Outcome::Created(created) => {
                 require_wire_scope(created.scope.as_ref(), &created.database_id)?;
-                require_history(&created.history_id)?;
                 let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
                     return None;
                 };
-                let (verified, _) = crate::protocol::seal_evidence::verify_created_birth(birth).ok()?;
-                if verified.database.as_bytes() != created.database_id.as_ref()
-                    || verified.history.as_bytes() != created.history_id.as_ref()
+                let ((database, _), _) = crate::protocol::seal_evidence::verify_created_birth(birth).ok()?;
+                if database.0.as_slice() != created.database_id.as_ref()
                 {
                     return None;
                 }
@@ -326,12 +324,11 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::Attach => match proto::AttachReply::decode(bytes).ok()?.outcome? {
             proto::attach_reply::Outcome::Attached(created) => {
                 require_wire_scope(created.scope.as_ref(), &created.database_id)?;
-                require_history(&created.history_id)?;
                 let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(birth)) }) = &created.birth else {
                     return None;
                 };
                 let verified = crate::protocol::seal_evidence::verify_fork_birth(birth).ok()?;
-                if verified.cut.child.as_bytes() != created.database_id.as_ref() {
+                if verified.child().0.as_slice() != created.database_id.as_ref() || verified.branch().is_none() {
                     return None;
                 }
                 Ok(Done::Created(created))
@@ -390,11 +387,6 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             proto::resume_reply::Result::Refusal(refusal) => reason(refusal),
         },
     })
-}
-
-fn require_history(history: &[u8]) -> Option<()> {
-    let history = <[u8; 16]>::try_from(history).ok()?;
-    (history != [0; 16]).then_some(())
 }
 
 struct BoundLifecycle {
@@ -703,7 +695,7 @@ mod tests {
     #[test]
     fn a_create_or_fork_retry_receipt_without_a_serving_scope_is_refused() {
         let database_id = Bytes::from_static(&[1; 16]);
-        let created = Ok(Done::Created(proto::Created { database_id: database_id.clone(), history_id: database_id.clone(), scope: None, birth: None }));
+        let created = Ok(Done::Created(proto::Created { database_id: database_id.clone(), scope: None, birth: None }));
         let forked = Ok(Done::Forked(proto::Forked { database_id, ..Default::default() }));
         assert!(decode_reply(Verb::Create, &encode_reply(Verb::Create, &created)).is_none());
         assert!(decode_reply(Verb::Fork, &encode_reply(Verb::Fork, &forked)).is_none());
@@ -724,11 +716,10 @@ mod tests {
     #[test]
     fn create_and_attach_receipts_without_signed_birth_evidence_are_refused() {
         let database_id = Bytes::from_static(&[1; 16]);
-        let history_id = Bytes::from_static(&[2; 16]);
         let scope = Some(proto::ServingScope::placed(
             proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c",
         ));
-        let created = Ok(Done::Created(proto::Created { database_id, history_id, scope, birth: None }));
+        let created = Ok(Done::Created(proto::Created { database_id, scope, birth: None }));
         assert!(decode_reply(Verb::Create, &encode_reply(Verb::Create, &created)).is_none());
         assert!(decode_reply(Verb::Attach, &encode_reply(Verb::Attach, &created)).is_none());
     }
@@ -737,12 +728,11 @@ mod tests {
     fn replies_round_trip_through_their_encoding() {
         let birth = proto::BirthEvidence {
             birth: Some(proto::birth_evidence::Birth::Created(
-                crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], [2; 16], 2, "p", "c"),
+                crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c"),
             )),
         };
         let created: Reply<Done> = Ok(Done::Created(proto::Created {
             database_id: Bytes::from_static(&[1; 16]),
-            history_id: Bytes::from_static(&[2; 16]),
             scope: Some(proto::ServingScope::placed(
                 proto::ScopeRef { database_id: Bytes::from_static(&[1; 16]), writer_epoch: 2 }, "p", "c",
             )),

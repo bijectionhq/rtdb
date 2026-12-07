@@ -516,9 +516,9 @@ impl DomainStorage {
         let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. }, _)) =
             protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
         else { return Ok(None); };
-        let header = frame.header.birth().and_then(rtdb_log::frame_header::FrameBirth::forked)
+        let digest = frame.header.birth().and_then(rtdb_history::lineage::Birth::filter_digest)
             .ok_or_else(rtdb_log::seal_pack::malformed)?;
-        payload.fork_filter_opening(filter, header).map(Some)
+        payload.fork_filter_opening(filter, digest).map(Some)
     }
 
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.

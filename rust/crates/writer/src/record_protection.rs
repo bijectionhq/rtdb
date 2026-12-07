@@ -3,7 +3,7 @@ use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::log_record::Record;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{BirthRecord, ContinuingHeader, ContinuingTime, ForkBirth, FrameBirth, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
@@ -47,14 +47,11 @@ impl RecordProtection for LogRecordProtection {
         };
         let digest = payload.digest();
         let (header, restore_opening) = match header {
-            HeaderInput::Genesis(birth) => {
-                let birth = match birth {
-                    BirthRecord::Created(created) => FrameBirth::Created(created),
-                    BirthRecord::Forked(fork) => FrameBirth::Forked(ForkBirth {
-                        cut: fork.cut,
-                        filter_digest: fork.filter.map(|filter| payload.fork_filter_digest(filter)).transpose()?.map(Into::into),
-                    }),
-                };
+            HeaderInput::Genesis { birth, filter } => {
+                let derived = filter.map(|filter| payload.fork_filter_digest(filter)).transpose()?.map(Into::into);
+                if birth.filter_digest() != derived {
+                    return Err(rtdb_log::seal_pack::malformed());
+                }
                 (FrameHeader::Genesis { birth, coordinates, digest }, None)
             }
             HeaderInput::Continuing(time) => (

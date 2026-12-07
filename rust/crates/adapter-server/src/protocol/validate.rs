@@ -1256,12 +1256,12 @@ fn head_birth(
     use proto::restorable_floor::Evidence;
     let invalid = || internal("invalid adapter head birth evidence");
     let (header, genesis) = seal_evidence::verify_birth(birth).map_err(|_| invalid())?;
-    if header.database().as_bytes().as_slice() != database_id || genesis.db.cell.as_str() != scope.cell.as_str() {
+    if header.database().0.as_slice() != database_id || genesis.db.cell.as_str() != scope.cell.as_str() {
         return Err(invalid());
     }
     match header {
-        rtdb_log::frame_header::FrameBirth::Created(created) => {
-            if created.writer_epoch > version || matches!(floor.evidence, Some(Evidence::ForkBirth(_))) {
+        rtdb_history::lineage::Birth::Created { writer_epoch, .. } => {
+            if writer_epoch.0 > version || matches!(floor.evidence, Some(Evidence::ForkBirth(_))) {
                 return Err(invalid());
             }
             if let Some(Evidence::Genesis(start)) = &floor.evidence
@@ -1271,7 +1271,7 @@ fn head_birth(
                 return Err(invalid());
             }
         }
-        rtdb_log::frame_header::FrameBirth::Forked(fork) => {
+        rtdb_history::lineage::Birth::Forked(fork) => {
             if matches!(floor.evidence, Some(Evidence::Genesis(_))) {
                 return Err(invalid());
             }
@@ -1358,9 +1358,8 @@ fn restorable_floor(
 
 fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
     crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
-        let birth = birth.cut;
-        birth.child.as_bytes().as_slice() == cut.database_id.as_ref() && birth.parent != birth.child
-            && birth.position == cut.position && birth.time_micros == cut.time_micros
+        birth.child().0.as_slice() == cut.database_id.as_ref()
+            && birth.branch().is_some_and(|point| point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros)
     })
 }
 
@@ -1380,7 +1379,6 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
         rtdb_log::feed_key::MAX_FEED_KEY as u64,
         "adapter feed key is too long",
     )?;
-    reserved_uuid(&request.history_id)?;
     crate::lifecycle::census_register(request.census_register.as_ref())
         .map_err(|error| invalid_request_status(error.to_string()))?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
@@ -1392,21 +1390,20 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
 }
 
 pub(super) fn created(created: &proto::Created, request: &proto::CreateRequest) -> Result<(), Status> {
-    if created.database_id != request.database_id || created.history_id != request.history_id {
-        return Err(internal("adapter create answered another database or history"));
+    if created.database_id != request.database_id {
+        return Err(internal("adapter create answered another database"));
     }
     let scope_ref = serving_scope_reply(created.scope.as_ref(), &request.database_id)?;
     let scope = created.scope.as_ref().expect("validated scope");
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(evidence)) }) = &created.birth else {
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
-    let (birth, genesis) = seal_evidence::verify_created_birth(evidence)
+    let ((database, writer_epoch), genesis) = seal_evidence::verify_created_birth(evidence)
         .map_err(|_| internal("adapter create has invalid birth evidence"))?;
-    let expected_feed_key = rtdb_log::feed_key::at_birth(&request.feed_key, birth.database);
-    if birth.database.as_bytes().as_slice() != request.database_id.as_ref()
-        || birth.history.as_bytes().as_slice() != request.history_id.as_ref()
-        || birth.writer_epoch == 0
-        || birth.writer_epoch > scope_ref.writer_epoch
+    let expected_feed_key = rtdb_log::feed_key::at_birth(&request.feed_key, database.into());
+    if database.0.as_slice() != request.database_id.as_ref()
+        || writer_epoch.0 == 0
+        || writer_epoch.0 > scope_ref.writer_epoch
         || genesis.db.cell.as_str() != scope.cell.as_str()
         || genesis.db.pool.as_str() != scope.pool.as_str()
         || genesis.feed_key.as_bytes() != expected_feed_key.as_slice()
@@ -1562,9 +1559,10 @@ pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     custody_seal(forked.sealed.as_ref(), cut.position)?;
     let evidence = forked.birth.as_ref().ok_or_else(|| internal("adapter fork omitted the sealed child birth"))?;
     let birth = seal_evidence::verify_fork_birth(evidence).map_err(|_| internal("adapter fork has invalid birth evidence"))?;
-    if birth.cut.child.as_bytes().as_slice() != request.child_database_id.as_ref()
-        || birth.cut.parent.as_bytes().as_slice() != cut.database_id.as_ref() || birth.cut.position != cut.position
-        || birth.cut.time_micros != cut.time_micros || birth.filter_digest.is_some() != !request.key_ranges.is_empty()
+    let point = birth.branch().ok_or_else(|| internal("adapter fork birth evidence has no branch point"))?;
+    if birth.child().0.as_slice() != request.child_database_id.as_ref()
+        || point.cut.basis.database.0.as_slice() != cut.database_id.as_ref() || point.cut.basis.version.0 != cut.position
+        || point.time_micros() != cut.time_micros || point.filter.is_some() != !request.key_ranges.is_empty()
     {
         return Err(internal("adapter fork birth evidence names another decision"));
     }
@@ -1588,7 +1586,7 @@ pub(super) fn attached(attached: &proto::Created, request: &proto::AttachRequest
     };
     let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence)
         .map_err(|_| internal("adapter attach has invalid birth evidence"))?;
-    if birth.cut.child.as_bytes().as_slice() != request.child_database_id.as_ref()
+    if birth.child().0.as_slice() != request.child_database_id.as_ref() || birth.branch().is_none()
         || genesis.db.cell.as_str() != scope.cell.as_str()
     {
         return Err(internal("adapter attach birth evidence names another decision"));

@@ -5,7 +5,8 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput}, rtdb_value::lineage::ForkFilter};
+use {rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput}, rtdb_value::lineage::ForkFilter};
+use rtdb_history::lineage::Birth;
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -50,14 +51,13 @@ impl RecordLog for SegmentLog {
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
         let header = match &entry.record {
-            Record::Created { database, history, writer_epoch } => HeaderInput::Genesis(BirthRecord::Created(CreatedBirth {
-                database: *database,
-                history: *history,
-                writer_epoch: *writer_epoch,
-            })),
+            Record::Created { database, writer_epoch, .. } => HeaderInput::Genesis {
+                birth: Birth::Created { database: (*database).into(), writer_epoch: WriterEpoch(*writer_epoch) },
+                filter: None,
+            },
             Record::Forked { filter, .. } => {
-                let cut = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
-                HeaderInput::Genesis(BirthRecord::Forked(ForkBirthRecord { cut, filter: filter.as_ref() }))
+                let fork = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
+                HeaderInput::Genesis { birth: Birth::Forked(fork), filter: filter.as_ref() }
             }
             record => match restored_control_fields(lsn.0, record) {
                 Some(restore) => HeaderInput::Restored(restore),
@@ -76,7 +76,7 @@ impl RecordLog for SegmentLog {
         let record = Record::decode(&framed.record)?;
         let header = StoredFrame::opening(bytes)?.header;
         let fork_filter_digest = if matches!(record, Record::Forked { .. }) {
-            header.birth().and_then(|birth| birth.filter_digest())
+            header.birth().and_then(Birth::filter_digest).map(|digest| digest.0)
         } else { None };
         Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest, coordinates: header.coordinates() })
     }
@@ -137,18 +137,19 @@ pub fn agrees_with_header(
         }
     }
     match (record, header.birth()) {
-        (Record::Created { database: record_db, history, writer_epoch }, Some(FrameBirth::Created(birth))) => Ok(
-            birth.database == database
+        (Record::Created { database: record_db, writer_epoch, .. }, Some(Birth::Created { database: birth_db, writer_epoch: epoch })) => Ok(
+            birth_db.0 == database.into_bytes()
                 && *record_db == database
-                && birth.history == *history
-                && !birth.history.is_nil()
-                && birth.writer_epoch == *writer_epoch
-                && birth.writer_epoch > 0,
+                && epoch.0 == *writer_epoch
+                && epoch.0 > 0,
         ),
-        (Record::Forked { parent, at, cap, filter, .. }, Some(FrameBirth::Forked(birth))) => Ok(birth.cut.child == database
-            && birth.cut.parent == *parent && birth.cut.position <= at.0
-            && cap.is_none_or(|cap| Some(cap) == birth.cut.time_micros)
-            && filter.as_ref().map(filter_digest).transpose()? == birth.filter_digest.map(|digest| digest.0)),
+        (Record::Forked { parent, at, cap, filter, .. }, Some(Birth::Forked(birth))) => {
+            let Some(point) = birth.point() else { return Ok(false); };
+            Ok(birth.child().0 == database.into_bytes()
+                && point.cut.basis.database.0 == parent.into_bytes() && point.cut.basis.version.0 <= at.0
+                && cap.is_none_or(|cap| Some(cap) == point.time_micros())
+                && filter.as_ref().map(filter_digest).transpose()? == point.filter.map(|digest| digest.0))
+        }
         (Record::Created { .. } | Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
         (_, None) => Ok(true),
     }

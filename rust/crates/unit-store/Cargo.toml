@@ -10,6 +10,7 @@ publish.workspace = true
 remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
+rtdb-history.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-trust.workspace = true

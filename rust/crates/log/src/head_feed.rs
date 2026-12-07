@@ -1295,7 +1295,9 @@ mod tests {
     #[tokio::test]
     async fn a_fork_enters_the_feed_only_after_its_singleton_birth_seal() {
         use logkeeper_contract::{BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
-        use crate::{frame_header::ForkBirth, frame_header::ForkBirthCut, frame_header::FrameBirth, frame_header::FrameHeader, frame_header::FrameOpening, sealed_frame::SealedBirth, sealed_frame::SealedFrames, writer_seal::WriterSeal};
+        use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
+        use rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut}, timestamp::Timestamp};
+        use crate::{ frame_header::FrameHeader, frame_header::FrameOpening, sealed_frame::SealedBirth, sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
@@ -1334,10 +1336,12 @@ mod tests {
             .flat_map(|page| &page.entries).all(|event| event.kind != ChangeKind::Forked));
 
         let opening = FrameOpening { header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
-            birth: FrameBirth::Forked(ForkBirth {
-                cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 1, time_micros: Some(40) },
-                filter_digest: None,
-            }),
+            birth: Birth::Forked(ForkedBirth::new(DatabaseId(2_u128.to_be_bytes()), ForkOrigin::Branch {
+                from: ForkPoint {
+                    cut: TimedCut { basis: Basis::new(1_u128.to_be_bytes(), 1), system_time: Timestamp(40) },
+                    filter: None,
+                },
+            }).unwrap()),
         },
             record_leaf: [7; 32] };
         let root = plain_root(Lsn(2), [opening.commitment().unwrap()].into_iter()).unwrap();

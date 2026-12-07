@@ -1,79 +1,13 @@
 //! Public metadata authenticated by the log writer's batch seal.
 
 use sha2::{Digest as _, Sha256};
-use uuid::Uuid;
-
 use logkeeper_contract::Lsn;
-use rtdb_history::lineage::FilterDigest;
-use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, coord::Version, timestamp::Timestamp};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CreatedBirth {
-    pub database: Uuid,
-    pub history: Uuid,
-    pub writer_epoch: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ForkBirthCut {
-    pub child: Uuid,
-    pub parent: Uuid,
-    pub position: u64,
-    pub time_micros: Option<i64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ForkBirth {
-    pub cut: ForkBirthCut,
-    pub filter_digest: Option<FilterDigest>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FrameBirth {
-    Created(CreatedBirth),
-    Forked(ForkBirth),
-}
-
-impl FrameBirth {
-    pub fn database(&self) -> Uuid {
-        match self {
-            Self::Created(created) => created.database,
-            Self::Forked(fork) => fork.cut.child,
-        }
-    }
-
-    pub fn created(&self) -> Option<CreatedBirth> {
-        match self {
-            Self::Created(created) => Some(*created),
-            Self::Forked(_) => None,
-        }
-    }
-
-    pub fn forked(&self) -> Option<&ForkBirth> {
-        match self {
-            Self::Created(_) => None,
-            Self::Forked(fork) => Some(fork),
-        }
-    }
-
-    pub fn filter_digest(&self) -> Option<[u8; 32]> {
-        self.forked().and_then(|fork| fork.filter_digest).map(|digest| digest.0)
-    }
-}
-
-pub struct ForkBirthRecord<'a> {
-    pub cut: ForkBirthCut,
-    pub filter: Option<&'a ForkFilter>,
-}
-
-pub enum BirthRecord<'a> {
-    Created(CreatedBirth),
-    Forked(ForkBirthRecord<'a>),
-}
+use rtdb_history::lineage::{Birth, FilterDigest};
+use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
 /// Public facts supplied by the appender before committing to the opaque record payload.
 pub enum HeaderInput<'a> {
-    Genesis(BirthRecord<'a>),
+    Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
     Continuing(ContinuingTime),
     Restored(RestoredControlFields),
 }
@@ -81,8 +15,8 @@ pub enum HeaderInput<'a> {
 impl<'a> HeaderInput<'a> {
     pub fn filter(&self) -> Option<&'a ForkFilter> {
         match self {
-            Self::Genesis(BirthRecord::Forked(fork)) => fork.filter,
-            Self::Genesis(BirthRecord::Created(_)) | Self::Continuing(_) | Self::Restored(_) => None,
+            Self::Genesis { filter, .. } => *filter,
+            Self::Continuing(_) | Self::Restored(_) => None,
         }
     }
 }
@@ -93,8 +27,8 @@ pub struct ForkFilterOpening {
 }
 
 impl ForkFilterOpening {
-    pub fn verifies(&self, birth: &ForkBirth) -> Result<bool> {
-        Ok(birth.filter_digest == Some(FilterDigest(fork_filter_digest(&self.salt, &self.filter)?)))
+    pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
+        Ok(digest == FilterDigest(fork_filter_digest(&self.salt, &self.filter)?))
     }
 }
 
@@ -377,11 +311,9 @@ impl FrameAddress {
     }
 }
 
-const HEADER_VERSION: u8 = 7;
+const HEADER_VERSION: u8 = 8;
 const GENESIS: u8 = 0;
 const CONTINUING: u8 = 1;
-const BIRTH_CREATED: u8 = 0;
-const BIRTH_FORKED: u8 = 1;
 const HEADER_RESTORE: u8 = 2;
 const TIME: u8 = 0x0f;
 const OFFSET: u8 = 0x10;
@@ -394,7 +326,7 @@ const NEGATIVE: u8 = 0x80;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FrameHeader {
     Genesis {
-        birth: FrameBirth,
+        birth: Birth,
         coordinates: FrameCoordinates,
         digest: [u8; 32],
     },
@@ -419,9 +351,9 @@ impl ContinuingHeader {
 }
 
 impl FrameHeader {
-    pub fn birth(&self) -> Option<&FrameBirth> {
+    pub fn birth(&self) -> Option<Birth> {
         match self {
-            Self::Genesis { birth, .. } => Some(birth),
+            Self::Genesis { birth, .. } => Some(*birth),
             Self::Continuing(_) => None,
         }
     }
@@ -494,31 +426,13 @@ impl FrameHeader {
             bytes.extend(digest);
             return Ok(bytes);
         }
-        let Some(birth) = self.birth() else { return Ok(bytes); };
-        match birth {
-            FrameBirth::Created(created) => {
-                if created.database.is_nil() || created.history.is_nil() || created.writer_epoch == 0 {
-                    return Err(malformed());
-                }
-                bytes.push(BIRTH_CREATED);
-                bytes.extend(created.database.as_bytes());
-                bytes.extend(created.history.as_bytes());
-                bytes.extend(created.writer_epoch.to_be_bytes());
+        if let Some(birth) = self.birth() {
+            if let Birth::Created { database, writer_epoch } = birth
+                && (database == DatabaseId::default() || writer_epoch.0 == 0)
+            {
+                return Err(malformed());
             }
-            FrameBirth::Forked(birth) => {
-                bytes.push(BIRTH_FORKED);
-                bytes.extend(birth.cut.child.as_bytes());
-                bytes.extend(birth.cut.parent.as_bytes());
-                bytes.extend(birth.cut.position.to_be_bytes());
-                match birth.cut.time_micros {
-                    None => bytes.push(0),
-                    Some(time) => {
-                        bytes.push(1);
-                        bytes.extend(time.to_be_bytes());
-                    }
-                }
-                if let Some(digest) = birth.filter_digest { bytes.extend(digest.0); }
-            }
+            bytes.extend(birth.canonical_bytes());
         }
         Ok(bytes)
     }
@@ -559,63 +473,23 @@ impl FrameHeader {
             0
         };
         let coordinates = FrameCoordinates { stream, offset, ordinal };
-        let (birth, restore_digest) = if bytes.is_empty() {
-            (None, None)
-        } else {
-            let (&tag_kind, bytes) = bytes.split_first().ok_or_else(malformed)?;
-            match tag_kind {
-                BIRTH_CREATED => {
-                    let (database, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-                    let (history, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-                    let (writer_epoch, rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-                    let database = Uuid::from_bytes(*database);
-                    let history = Uuid::from_bytes(*history);
-                    let writer_epoch = u64::from_be_bytes(*writer_epoch);
-                    if !rest.is_empty() || database.is_nil() || history.is_nil() || writer_epoch == 0 {
-                        return Err(malformed());
-                    }
-                    (Some(FrameBirth::Created(CreatedBirth { database, history, writer_epoch })), None)
-                }
-                BIRTH_FORKED => {
-                    let (child, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-                    let (parent, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-                    let (position, bytes) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-                    let (time_micros, digest) = match bytes.split_first() {
-                        Some((0, digest)) => (None, digest),
-                        Some((1, bytes)) => {
-                            let (time, digest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-                            (Some(i64::from_be_bytes(*time)), digest)
-                        }
-                        _ => return Err(malformed()),
-                    };
-                    (Some(FrameBirth::Forked(ForkBirth {
-                        cut: ForkBirthCut {
-                            child: Uuid::from_bytes(*child), parent: Uuid::from_bytes(*parent),
-                            position: u64::from_be_bytes(*position), time_micros,
-                        },
-                        filter_digest: if digest.is_empty() { None } else { Some(FilterDigest(digest.try_into().map_err(|_| malformed())?)) },
-                    })), None)
-                }
-                HEADER_RESTORE => {
-                    if time != ContinuingTime::Untimed {
-                        return Err(malformed());
-                    }
-                    let (digest, rest) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-                    if !rest.is_empty() {
-                        return Err(malformed());
-                    }
-                    (None, Some(*digest))
-                }
-                _ => return Err(malformed()),
+        if !continuing {
+            if time != ContinuingTime::Untimed { return Err(malformed()); }
+            let birth = Birth::from_canonical_bytes(bytes).map_err(|_| malformed())?;
+            if let Birth::Created { database, writer_epoch } = birth
+                && (database == DatabaseId::default() || writer_epoch.0 == 0)
+            {
+                return Err(malformed());
             }
-        };
-        match (continuing, birth, restore_digest) {
-            (false, Some(birth), None) if time == ContinuingTime::Untimed =>
-                Ok(Self::Genesis { birth, coordinates, digest }),
-            (true, None, restore_digest) =>
-                Ok(Self::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest })),
-            _ => Err(malformed()),
+            return Ok(Self::Genesis { birth, coordinates, digest });
         }
+        let restore_digest = match bytes.split_first() {
+            None => None,
+            Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>
+                Some(digest.try_into().map_err(|_| malformed())?),
+            _ => return Err(malformed()),
+        };
+        Ok(Self::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest }))
     }
 
     /// What the frame at `at` binds besides its database.
@@ -715,6 +589,18 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+    use rtdb_value::coord::{Cut, TimedCut, WriterEpoch};
+    use uuid::Uuid;
+
+    fn created() -> Birth {
+        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2) }
+    }
+
+    fn forked(position: u64, time: Timestamp, filter: Option<FilterDigest>) -> Birth {
+        let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], position), system_time: time }, filter };
+        Birth::Forked(ForkedBirth::new(DatabaseId([2; 16]), ForkOrigin::Branch { from: point }).unwrap())
+    }
 
     const FLAGS: usize = 2 + 32;
 
@@ -722,7 +608,7 @@ mod tests {
         FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: [1; 32], restore_digest: None })
     }
 
-    fn genesis(birth: FrameBirth, coordinates: FrameCoordinates) -> FrameHeader {
+    fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
         FrameHeader::Genesis { birth, coordinates, digest: [3; 32] }
     }
 
@@ -800,48 +686,49 @@ mod tests {
 
     #[test]
     fn fork_header_binds_child_filter_digest_and_parent_cut() {
-        let birth = FrameBirth::Forked(ForkBirth {
-            cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: Some(-7) },
-            filter_digest: Some(FilterDigest([5; 32])),
-        });
-        let header = genesis(birth, FrameCoordinates::default());
+        let coordinates = FrameCoordinates::default();
+        let birth = forked(19, Timestamp(-7), Some(FilterDigest([5; 32])));
+        let header = genesis(birth, coordinates);
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap().commitment(&leaf).unwrap(), commit);
-        let mut edited = header.clone();
-        let FrameHeader::Genesis { birth: FrameBirth::Forked(fork), .. } = &mut edited else { panic!("fork birth") };
-        fork.cut.position += 1;
-        assert_ne!(edited.commitment(&leaf).unwrap(), commit);
-        let mut edited = header.clone();
-        let FrameHeader::Genesis { birth: FrameBirth::Forked(fork), .. } = &mut edited else { panic!("fork birth") };
-        fork.filter_digest = Some(FilterDigest([6; 32]));
-        assert_ne!(edited.commitment(&leaf).unwrap(), commit);
+        for edited in [
+            forked(20, Timestamp(-7), Some(FilterDigest([5; 32]))),
+            forked(19, Timestamp(-7), Some(FilterDigest([6; 32]))),
+        ] {
+            assert_ne!(genesis(edited, coordinates).commitment(&leaf).unwrap(), commit);
+        }
     }
 
     #[test]
-    fn created_header_binds_database_history_and_writer_epoch() {
-        let birth = FrameBirth::Created(CreatedBirth {
-            database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2,
-        });
-        let header = genesis(birth, FrameCoordinates::default());
+    fn created_header_binds_database_and_writer_epoch() {
+        let header = genesis(created(), FrameCoordinates::default());
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap().commitment(&leaf).unwrap(), commit);
-        let mut edited = header.clone();
-        let FrameHeader::Genesis { birth: FrameBirth::Created(created), .. } = &mut edited else { panic!("created birth") };
-        created.history = Uuid::from_u128(9);
-        assert_ne!(edited.commitment(&leaf).unwrap(), commit);
+        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3) };
+        assert_ne!(genesis(edited, FrameCoordinates::default()).commitment(&leaf).unwrap(), commit);
         for invalid in [
-            CreatedBirth { database: Uuid::nil(), history: Uuid::from_u128(3), writer_epoch: 2 },
-            CreatedBirth { database: Uuid::from_u128(2), history: Uuid::nil(), writer_epoch: 2 },
-            CreatedBirth { database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 0 },
+            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2) },
+            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0) },
         ] {
-            let bad = genesis(FrameBirth::Created(invalid), FrameCoordinates::default());
+            let bad = genesis(invalid, FrameCoordinates::default());
             assert_eq!(bad.encode().unwrap_err().code, "rtdb.adapter/frame-header");
         }
+    }
+
+    #[test]
+    fn loss_birth_round_trips_without_an_invented_start_point() {
+        let child = DatabaseId([2; 16]);
+        let origin = ForkOrigin::SucceedsLoss { lost: DatabaseId([1; 16]), start: LossStart::Empty };
+        let birth = Birth::Forked(ForkedBirth::new(child, origin).unwrap());
+        let header = genesis(birth, FrameCoordinates::default());
+        let mut bytes = header.encode().unwrap();
+        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
+        bytes.extend([0x78, 0x01]);
+        assert!(FrameHeader::decode(&bytes).is_err());
     }
 
     #[test]
@@ -858,20 +745,20 @@ mod tests {
         v6.extend([3; 32]);
         v6.push(1);
         assert_eq!(FrameHeader::decode(&v6).unwrap_err().code, "rtdb.adapter/frame-header");
+        let mut v7 = vec![7, CONTINUING];
+        v7.extend([3; 32]);
+        v7.push(0);
+        assert_eq!(FrameHeader::decode(&v7).unwrap_err().code, "rtdb.adapter/frame-header");
     }
 
     #[test]
     fn a_genesis_header_refuses_an_entry_time() {
         let header = genesis(
-            FrameBirth::Created(CreatedBirth {
-                database: Uuid::from_u128(2),
-                history: Uuid::from_u128(3),
-                writer_epoch: 2,
-            }),
+            created(),
             FrameCoordinates::default(),
         );
         let mut bytes = header.encode().unwrap();
-        assert_eq!(bytes.len(), FLAGS + 1 + 1 + 16 + 16 + 8);
+        assert_eq!(bytes.len(), FLAGS + 1 + created().canonical_bytes().len());
         for invalid in [&bytes[..FLAGS + 1], &bytes[..FLAGS]] {
             assert_eq!(FrameHeader::decode(invalid).unwrap_err().code, "rtdb.adapter/frame-header");
         }
@@ -897,11 +784,7 @@ mod tests {
 
     #[test]
     fn a_continuing_frame_cannot_carry_a_birth() {
-        let created = genesis(FrameBirth::Created(CreatedBirth {
-            database: Uuid::from_u128(2),
-            history: Uuid::from_u128(3),
-            writer_epoch: 2,
-        }), FrameCoordinates::default()).encode().unwrap();
+        let created = genesis(created(), FrameCoordinates::default()).encode().unwrap();
         let mut bytes = continuing(ContinuingTime::Untimed, FrameCoordinates::default()).encode().unwrap();
         bytes.extend_from_slice(&created[FLAGS + 1..]);
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
@@ -937,13 +820,8 @@ mod tests {
 
     #[test]
     fn a_frame_round_trips_with_each_coordinate_present_or_elided() {
-        let fork = FrameBirth::Forked(ForkBirth {
-            cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: None },
-            filter_digest: None,
-        });
-        let created = FrameBirth::Created(CreatedBirth {
-            database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2,
-        });
+        let fork = forked(19, Timestamp::MIN, None);
+        let created = created();
         for offset in [0, 7, -7, i64::MIN] {
             for stream in [FrameStream::Home, shard(3)] {
                 for ordinal in [0, 1] {
@@ -1110,15 +988,10 @@ mod tests {
         let v1_digest = hash(b"rtdb/fork-filter/v1\0", &[&record_salt, &filter.split_bytes().unwrap()]);
         let v2_digest = fork_filter_digest(&salt_f, &filter).unwrap();
         assert_ne!(v1_digest, v2_digest);
-        let birth_v2 = ForkBirth {
-            cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 4, time_micros: None },
-            filter_digest: Some(FilterDigest(v2_digest)),
-        };
-        assert!(ForkFilterOpening { filter: filter.clone(), salt: salt_f }.verifies(&birth_v2).unwrap());
-        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(&birth_v2).unwrap());
-        assert!(!ForkFilterOpening { filter: filter.clone(), salt: salt_r }.verifies(&birth_v2).unwrap());
-        let birth_v1 = ForkBirth { filter_digest: Some(FilterDigest(v1_digest)), ..birth_v2 };
-        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(&birth_v1).unwrap());
-        assert!(!ForkFilterOpening { filter, salt: salt_f }.verifies(&birth_v1).unwrap());
+        assert!(ForkFilterOpening { filter: filter.clone(), salt: salt_f }.verifies(FilterDigest(v2_digest)).unwrap());
+        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(FilterDigest(v2_digest)).unwrap());
+        assert!(!ForkFilterOpening { filter: filter.clone(), salt: salt_r }.verifies(FilterDigest(v2_digest)).unwrap());
+        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(FilterDigest(v1_digest)).unwrap());
+        assert!(!ForkFilterOpening { filter, salt: salt_f }.verifies(FilterDigest(v1_digest)).unwrap());
     }
 }

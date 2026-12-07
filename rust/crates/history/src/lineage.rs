@@ -47,8 +47,8 @@ impl From<[u8; 32]> for FilterDigest {
     }
 }
 
-impl Birth {
-    pub fn forked(child: DatabaseId, origin: ForkOrigin) -> Result<Self> {
+impl ForkedBirth {
+    pub fn new(child: DatabaseId, origin: ForkOrigin) -> Result<Self> {
         let parent = match origin {
             ForkOrigin::Branch { from } => from.cut.basis.database,
             ForkOrigin::SucceedsLoss { lost, .. } => lost,
@@ -56,20 +56,66 @@ impl Birth {
         if child == parent || origin.point().is_some_and(|point| point.cut.basis.database == child) {
             return Err(invalid("A fork cannot continue its own history"));
         }
-        Ok(Self::Forked(ForkedBirth { child, origin }))
+        Ok(Self { child, origin })
     }
 
+    pub fn child(self) -> DatabaseId { self.child }
+
+    pub fn origin(self) -> ForkOrigin { self.origin }
+
+    pub fn point(self) -> Option<ForkPoint> { self.origin.point() }
+
+    pub fn branch(self) -> Option<ForkPoint> {
+        match self.origin {
+            ForkOrigin::Branch { from } => Some(from),
+            ForkOrigin::SucceedsLoss { .. } => None,
+        }
+    }
+}
+
+impl Birth {
     pub fn database(self) -> DatabaseId {
         match self {
             Self::Created { database, .. } => database,
             Self::Forked(fork) => fork.child,
         }
     }
+
+    pub fn created(self) -> Option<(DatabaseId, WriterEpoch)> {
+        match self {
+            Self::Created { database, writer_epoch } => Some((database, writer_epoch)),
+            Self::Forked(_) => None,
+        }
+    }
+
+    pub fn forked(self) -> Option<ForkedBirth> {
+        match self {
+            Self::Created { .. } => None,
+            Self::Forked(fork) => Some(fork),
+        }
+    }
+
+    pub fn filter_digest(self) -> Option<FilterDigest> {
+        self.forked().and_then(ForkedBirth::point).and_then(|point| point.filter)
+    }
+
+    pub fn canonical_bytes(self) -> Vec<u8> {
+        proto::Birth::from(self).encode_to_vec()
+    }
+
+    pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self> {
+        let birth: Self = proto::Birth::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()?;
+        if birth.canonical_bytes() != bytes {
+            return Err(invalid("Birth has a noncanonical encoding"));
+        }
+        Ok(birth)
+    }
 }
 
-impl ForkedBirth {
-    pub fn child(self) -> DatabaseId { self.child }
-    pub fn origin(self) -> ForkOrigin { self.origin }
+impl ForkPoint {
+    pub fn time_micros(self) -> Option<i64> {
+        (self.cut.system_time != Timestamp::MIN).then_some(self.cut.system_time.0)
+    }
 }
 
 impl ForkOrigin {
@@ -86,11 +132,11 @@ impl Schema for Birth {
     const ID: SchemaId = BIRTH_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::Birth::from(*self).encode_to_vec())
+        Ok(self.canonical_bytes())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::Birth::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+        Self::from_canonical_bytes(bytes)
     }
 }
 
@@ -143,7 +189,7 @@ impl TryFrom<proto::Birth> for Birth {
                         ForkOrigin::SucceedsLoss { lost: database(loss.lost)?, start }
                     }
                 };
-                Self::forked(database(fork.child)?, origin)
+                Ok(Self::Forked(ForkedBirth::new(database(fork.child)?, origin)?))
             }
         }
     }
@@ -199,9 +245,9 @@ mod tests {
         };
         let births = [
             Birth::Created { database: child, writer_epoch: WriterEpoch(5) },
-            Birth::forked(child, ForkOrigin::Branch { from: point }).unwrap(),
-            Birth::forked(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::Empty }).unwrap(),
-            Birth::forked(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }).unwrap(),
+            Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }).unwrap()),
+            Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::Empty }).unwrap()),
+            Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }).unwrap()),
         ];
         for birth in births {
             assert_eq!(Birth::try_decode(&birth.encode().unwrap()).unwrap(), birth);

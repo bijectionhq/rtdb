@@ -647,24 +647,31 @@ impl SeatStorage for FakeStorage {
             let tail = held_tail(&log, &won.value).await;
             if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&previous) {
                 use rtdb_fold_persisted::placed_roots::ColdRoot;
-                use rtdb_log::frame_header::{CreatedBirth, ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameOpening};
+                use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+                use rtdb_log::frame_header::{FrameHeader, FrameOpening};
+                use rtdb_value::{coord::{Cut as Basis, TimedCut, WriterEpoch}, timestamp::Timestamp};
                 let birth = match cold.decode()? {
                     ColdRoot::Fork(root) => {
                         let selected = root.filtered_child(root.parent, db.0);
                         let position = selected.map_or(root.at, |image| image.position);
-                        Some(FrameBirth::Forked(ForkBirth {
-                            cut: ForkBirthCut {
-                                child: db.0, parent: root.parent, position,
-                                time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
+                        let point = ForkPoint {
+                            cut: TimedCut {
+                                basis: Basis::new(root.parent.into_bytes(), position),
+                                system_time: selected.map(|image| image.time)
+                                    .or_else(|| cut_time_at(position).map(Timestamp)).unwrap_or(Timestamp::MIN),
                             },
-                            filter_digest: selected.map(|image| image.filter_digest.into()),
-                        }))
+                            filter: selected.map(|image| image.filter_digest.into()),
+                        };
+                        let origin = match root.cut {
+                            rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } =>
+                                ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                            _ => ForkOrigin::Branch { from: point },
+                        };
+                        Some(Birth::Forked(ForkedBirth::new(db.0.into(), origin)?))
                     }
-                    ColdRoot::Empty { history: Some(history), lost: None, .. } => {
-                        Some(FrameBirth::Created(CreatedBirth {
-                            database: db.0, history, writer_epoch: won.version.0,
-                        }))
-                    }
+                    ColdRoot::Empty { history: Some(_), lost: None, .. } => Some(Birth::Created {
+                        database: db.0.into(), writer_epoch: WriterEpoch(won.version.0),
+                    }),
                     _ => None,
                 };
                 if let Some(birth) = birth {

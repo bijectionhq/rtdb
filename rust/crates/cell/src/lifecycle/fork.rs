@@ -123,9 +123,10 @@ impl CellLifecycle {
                 None => None,
             };
             let same_birth = if let Some(published) = published {
-                let same_cut = published.forked().is_some_and(|birth| {
-                    birth.cut.parent == parent.0 && birth.cut.position == cut.position && birth.cut.time_micros == cut.time_micros
-                        && birth.filter_digest.is_some() == selection.is_some()
+                let same_cut = published.branch().is_some_and(|point| {
+                    point.cut.basis.database.0 == parent.0.into_bytes()
+                        && point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros
+                        && point.filter.is_some() == selection.is_some()
                 });
                 if same_cut && let Some(selection) = &selection {
                     self.storage.forks.prepared_filtered_fork(parent, child, selection).await?.is_some()
