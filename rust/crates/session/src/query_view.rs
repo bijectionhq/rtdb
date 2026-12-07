@@ -5,7 +5,7 @@ use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead, Engin
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::sharded_read::ShardCuts;
 use rtdb_fold_persisted::read::partition_share::PartitionShare;
-use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
+use rtdb_fold_persisted::{history::ShardPlacement, read::Read};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claims::Claim;
 use rtdb_query::DatabaseSnapshot;

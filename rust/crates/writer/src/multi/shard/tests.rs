@@ -4,7 +4,7 @@ use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{
     catalog::{Limits, PageCache, UnpublishedBudget, write_census_snapshot},
-    head::HeadState, meta::{FoldMeta, PlacedRange},
+    head::HeadState, meta::FoldMeta, history::PlacedRange,
     sections::PersistedCensus,
 };
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};

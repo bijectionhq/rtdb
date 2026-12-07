@@ -27,7 +27,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, Limits, ShardRoot, UnpublishedBudget, catalog_id, shard_catalog_id, write_census_snapshot},
     census::CensusFold,
-    meta::{PlacedRange, ShardPlacement},
+    history::{PlacedRange, ShardPlacement},
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
 use rtdb_format::{log_record::shard::{PlaceRange, ShardId}, schema::Framed};

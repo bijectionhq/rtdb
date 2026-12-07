@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId};
-use rtdb_fold_persisted::{catalog::ShardRoot, meta::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{catalog::ShardRoot, history::{PlacedRange, ShardPlacement}};
 use rtdb_log::frame_header::FrameStream;
 use rtdb_tx::transact::TransactState;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};

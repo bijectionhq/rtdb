@@ -20,7 +20,9 @@ use {
 };
 use serde::{Deserialize, Serialize};
 
-use super::{BranchTable, Definitions};
+use crate::meta::BranchTable;
+
+use super::Definitions;
 
 /// The most steps one group's row holds; a write that would exceed it is refused `Busy`.
 pub const MAX_GROUP_COUNT_STEPS: usize = 4096;
@@ -155,7 +157,7 @@ mod tests {
     use rtdb_value::coord::Cut as Basis;
 
     use super::*;
-    use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect, GroupedCount};
+    use crate::meta::{FoldMeta, FoldMetaEffect, GroupedCount};
     use rtdb_value::coord::TimedCut as Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];

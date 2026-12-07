@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
+use rtdb_fold_persisted::{history::ShardPlacement, read::Read};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;

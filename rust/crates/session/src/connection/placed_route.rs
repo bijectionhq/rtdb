@@ -214,7 +214,8 @@ fn constant(expr: &Expr, parameters: &dyn IdentityParameters) -> Option<EntityId
 mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_cell::database_handle::placement::Placement;
-    use rtdb_fold_persisted::meta::{FoldMeta, ShardPlacement, place_effect};
+    use rtdb_fold_persisted::meta::FoldMeta;
+    use rtdb_fold_persisted::history::{ShardPlacement, place_effect};
 
     use super::*;
 

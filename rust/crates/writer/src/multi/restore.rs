@@ -7,7 +7,8 @@
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::Record;
-use rtdb_fold_persisted::meta::{FoldMetaEffect, Restore};
+use rtdb_fold_persisted::meta::FoldMetaEffect;
+use rtdb_fold_persisted::history::Restore;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_unit_store::receipt_seals;
 use rtdb_history::lineage::{KeptFork, restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
@@ -90,7 +91,7 @@ impl Forks<'_> {
             let at_version = self.database.state().stream.version(at_lsn)?;
             let restore = Restore {
                 position, cap: point.cap, at: at_version.0, through: point.at, root: point.root,
-                kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.0, name: kept.name.clone() }),
+                kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
                 scope_change: None,
                 previous_marker,
             };

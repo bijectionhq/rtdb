@@ -2,7 +2,7 @@ use crate::{
     ingest::{SourceWrite, source_not_running},
     request::{SourceRetry, SourceStep},
 };
-use rtdb_fold_persisted::meta::source_rebound;
+use rtdb_source_state::rebound as source_rebound;
 
 use super::*;
 

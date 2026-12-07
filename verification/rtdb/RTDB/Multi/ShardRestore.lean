@@ -12,7 +12,7 @@ past `MAX_RESTORES` and kept-fork names as home's `FoldMeta::restored`. So `chec
 home, and the shard's next restore chains to `at`. The replica keeps its rows, files, fork caps and pins.
 
 Production correspondence (`shells/shard-restore.json`):
-- `rust/crates/fold-persisted/src/meta/fold_meta/restore.rs`: `FoldMeta::restored` (`homeRestored`, its lineage
+- `rust/crates/fold-persisted/src/history/restore.rs`: `FoldMeta::restored` (`homeRestored`, its lineage
   update `push`), `FoldMeta::restored_global_replica` (`replicaRestored`), `Restore::mark`,
   `Lineage::{undone_restore, last_restore_marker}` (`undone`, `lastMarker`), `FoldMeta::check_not_undone`.
 - `rust/crates/fold-persisted/src/head.rs`: `HeadState::restored_shard` (`shardRestored`).

@@ -7,7 +7,8 @@ use futures::StreamExt;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect, KeptFork, Restore};
+use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
+use rtdb_fold_persisted::history::{KeptFork, Restore};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
@@ -837,7 +838,7 @@ impl Committed {
         match record {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                self.transactions.fold_place(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, version.0), own)?;
+                self.transactions.fold_place(rtdb_fold_persisted::history::place_effect(places, *shard, *epoch, version.0), own)?;
             }
             Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 self.transactions.fold_control(stage_2_effect(record, version)?)?;
@@ -1483,7 +1484,7 @@ impl Committed {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 if !self.rooted(frame_version) {
                     let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                    self.transactions.fold_place(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, frame_version.0), own)?;
+                    self.transactions.fold_place(rtdb_fold_persisted::history::place_effect(places, *shard, *epoch, frame_version.0), own)?;
                 }
             }
             // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease. Only home's
@@ -1544,7 +1545,7 @@ fn stage_2(record: &ShardRecord) -> bool {
 
 /// The placement map's fold of stage 2's global record `record` at `version`.
 pub fn stage_2_effect(record: &ShardRecord, version: Version) -> Result<FoldMetaEffect> {
-    use rtdb_fold_persisted::meta::{lease_effect, prepare_effect, stream_effect};
+    use rtdb_fold_persisted::history::{lease_effect, prepare_effect, stream_effect};
     Ok(match record {
         ShardRecord::Prepare { shard, database } => prepare_effect(*shard, *database, version.0),
         ShardRecord::Stream { shard, database } => stream_effect(*shard, *database, version.0),
@@ -1578,7 +1579,7 @@ fn folds(multiplexed: bool, scope: FoldScope, stream: FrameStream) -> Folds {
 /// V9 on home's multiplexed log: a frame of another shard at `lsn` names that shard's epoch in `placement`, the
 /// placement map as the frames before it leave it, and home's writer epoch `home`, which its entry carries.
 fn check_epochs(
-    placement: &rtdb_fold_persisted::meta::ShardPlacement, home: WriterEpoch, lsn: Lsn, coordinates: &FrameCoordinates,
+    placement: &rtdb_fold_persisted::history::ShardPlacement, home: WriterEpoch, lsn: Lsn, coordinates: &FrameCoordinates,
 ) -> Result<()> {
     let FrameStream::Shard { shard, epoch, home_epoch } = coordinates.stream else { return Ok(()) };
     let current = placement.epoch(ShardId(shard.get()));
@@ -1617,7 +1618,7 @@ mod stage_2_tests {
 
     #[test]
     fn stage_2_s_records_fold_into_the_placement_map() {
-        use rtdb_fold_persisted::meta::{OwnStream, VersionLease};
+        use rtdb_fold_persisted::history::{OwnStream, VersionLease};
         let database = Uuid::from_u128(5);
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database },
@@ -1683,7 +1684,8 @@ mod stream_index_tests {
     #[test]
     fn a_shard_s_frame_on_home_s_log_names_its_current_epoch_and_home_s() {
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_fold_persisted::meta::{FoldMeta, place_effect};
+        use rtdb_fold_persisted::meta::FoldMeta;
+        use rtdb_fold_persisted::history::place_effect;
         use rtdb_log::frame_header::FrameStream;
         let place = |meta: &FoldMeta, epoch, at| meta.apply(place_effect(
             &[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), epoch, at,

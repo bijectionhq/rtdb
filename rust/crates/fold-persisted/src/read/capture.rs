@@ -23,7 +23,7 @@ use rtdb_value::{
 use super::partition_share::PartitionShare;
 use super::{Read, within_floor};
 use crate::HeadState;
-use crate::meta::{ShardPlacement};
+use crate::history::ShardPlacement;
 use crate::snapshot::Snapshot;
 
 /// A non-empty sequence of items (`head` followed by `tail`), making empty-partition captures unrepresentable.

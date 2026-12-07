@@ -39,7 +39,8 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sy
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
-use rtdb_fold_persisted::meta::{FoldMeta, PlaceOwner, PlacedRange, ShardPlacement, place_effect};
+use rtdb_fold_persisted::meta::FoldMeta;
+use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement, place_effect};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
@@ -474,7 +475,7 @@ impl Home {
             let state = self.lock();
             let placement = state.meta.shard_placement();
             let epoch = placement.epoch(shard).filter(|_| shard != ShardId::HOME)
-                .ok_or_else(|| Anomaly::incorrect(rtdb_fold_persisted::meta::PLACEMENT_INVALID, "Only a placed shard other than home is fenced"))?;
+                .ok_or_else(|| Anomaly::incorrect(rtdb_fold_persisted::history::PLACEMENT_INVALID, "Only a placed shard other than home is fenced"))?;
             (placement.ranges_of(shard), epoch)
         };
         let next = epoch.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A shard's epoch is exhausted"))?;

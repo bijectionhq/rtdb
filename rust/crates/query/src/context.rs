@@ -78,7 +78,7 @@ impl DatabaseSnapshot {
     /// one partition per share ([`PartitionShare::shares_of`]), so no row is read twice where a split left one file in
     /// two catalogs.
     pub fn across_shards(
-        placement: &rtdb_fold_persisted::meta::ShardPlacement, reads: Vec<(rtdb_format::log_record::shard::ShardId, Read)>,
+        placement: &rtdb_fold_persisted::history::ShardPlacement, reads: Vec<(rtdb_format::log_record::shard::ShardId, Read)>,
         storage: Arc<BufferPool>, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Self {
         let parts = reads.into_iter().flat_map(|(shard, read)| {

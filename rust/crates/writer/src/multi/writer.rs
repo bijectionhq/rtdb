@@ -190,7 +190,7 @@ impl WriterCore {
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
         let planned = match self.writes().decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_fold_persisted::meta::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_fold_persisted::history::UNIT_UNREADABLE => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
@@ -2571,7 +2571,7 @@ fn pipeline_closed() -> Anomaly {
 fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
     match record {
         Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
-            Some(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, position))
+            Some(rtdb_fold_persisted::history::place_effect(places, *shard, *epoch, position))
         }
         _ => None,
     }

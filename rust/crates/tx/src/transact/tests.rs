@@ -157,7 +157,7 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
 #[tokio::test]
 async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decision() -> Result<()> {
     use std::collections::BTreeSet;
-    use rtdb_fold_persisted::{meta::RestoreRecord, persisted::ReadKey};
+    use rtdb_fold_persisted::{history::RestoreRecord, persisted::ReadKey};
 
     let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::meta::ShardPlacement;
+use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 
@@ -47,7 +47,8 @@ impl<'a> Placement<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::meta::{FoldMeta, place_effect};
+    use rtdb_fold_persisted::meta::FoldMeta;
+    use rtdb_fold_persisted::history::place_effect;
     use rtdb_format::log_record::shard::PlaceRange;
 
     use super::*;

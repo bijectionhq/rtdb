@@ -15,7 +15,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{head::HeadState, meta::ShardPlacement};
+use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
 use tokio::sync::watch;

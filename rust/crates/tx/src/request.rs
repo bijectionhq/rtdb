@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use rtdb_fold_persisted::meta::Reinstated;
+use rtdb_source_state::Reinstated;
 pub use rtdb_fold_persisted::catalog::{
     Decision as PublicationDecision, PublicationRequest, PublicationView,
 };

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
-use rtdb_fold_persisted::{catalog::{ShardRoot, exact_read_root}, meta::{KeptFork, RestoreRecord, place_effect}};
+use rtdb_fold_persisted::{catalog::{ShardRoot, exact_read_root}, history::{KeptFork, RestoreRecord, place_effect}};
 use rtdb_tx::{replay::StreamIndexes, transact::{Effect, TransactState, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 

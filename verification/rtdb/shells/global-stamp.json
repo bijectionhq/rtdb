@@ -28,10 +28,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
+        "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "a replica restore takes definitions back to home's cap and changes the catalog at the restore's version": "pub\\s*fn\\s*restored_global_replica\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*definitions\\s*=\\s*definitions_set_by\\(&self\\.definitions\\.tables,\\s*cap\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*changed\\s*=\\s*super::Basis::new\\(self\\.head\\.cut\\.basis\\.database_id\\(\\),\\s*at\\);"
+        "a replica restore takes definitions back to home's cap and changes the catalog at the restore's version": "pub\\s*fn\\s*restored_global_replica\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*definitions\\s*=\\s*definitions_set_by\\(&self\\.definitions\\.tables,\\s*cap\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*changed\\s*=\\s*rtdb_value::coord::Cut::new\\(self\\.head\\.cut\\.basis\\.database_id\\(\\),\\s*at\\);"
       }
     },
     {

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
 
-use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, Head, Map, lineage::Lineage, retention::Retention};
+use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, Head, Lineage, Map, retention::Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.

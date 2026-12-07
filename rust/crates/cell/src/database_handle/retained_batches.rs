@@ -48,15 +48,15 @@ impl<'a> FeedHistory<'a> {
 
     pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_history::lineage::RestoreMark> {
         match self.0.fold().meta.feed_restore(after, upper) {
-            rtdb_fold_persisted::meta::FeedRestore::Marker(mark) => Some(mark),
-            rtdb_fold_persisted::meta::FeedRestore::Through(_) => None,
+            rtdb_fold_persisted::history::FeedRestore::Marker(mark) => Some(mark),
+            rtdb_fold_persisted::history::FeedRestore::Through(_) => None,
         }
     }
 
     pub fn coverage(&self, floor: u64) -> Option<rtdb_history::lineage::RestoreMark> {
         match self.0.fold().meta.restore_coverage(floor) {
-            rtdb_fold_persisted::meta::RestoreCoverage::Last(mark) => Some(mark),
-            rtdb_fold_persisted::meta::RestoreCoverage::None => None,
+            rtdb_fold_persisted::history::RestoreCoverage::Last(mark) => Some(mark),
+            rtdb_fold_persisted::history::RestoreCoverage::None => None,
         }
     }
 

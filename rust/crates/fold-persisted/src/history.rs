@@ -1,4 +1,27 @@
 //! The database generation produced by folding owner records in one history entry.
+//!
+//! The registers the head folds live beside it: the index registers (lineage, definitions, schema, erasure) and the
+//! host registers (source, shard placement).
+
+mod definitions;
+mod erasure;
+mod group_counts;
+mod lineage;
+mod missing_key;
+mod restore;
+mod schema;
+mod shard_placement;
+mod source;
+
+pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, source::Source};
+pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
+pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
+pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
+pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
+pub use shard_placement::{
+    OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease, lease_effect, place_effect, prepare_effect,
+    stream_effect,
+};
 
 use std::sync::Arc;
 

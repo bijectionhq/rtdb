@@ -130,7 +130,7 @@ impl ShardPlacement {
 
     /// Folds the `Prepare` at version `at`: home is about to create `database` for `shard`. Home's own stream is its
     /// database's log, so home is never prepared.
-    pub(super) fn prepare(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
+    pub(crate) fn prepare(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
         if shard == ShardId::HOME {
             return Err(Anomaly::incorrect(PLACEMENT_INVALID, "Home's stream is its own database's log"));
         }
@@ -140,7 +140,7 @@ impl ShardPlacement {
 
     /// Folds the `Stream` at version `at`: above it, `shard`'s versions lie in `database`. The nil id gives the stream
     /// back to home's log, as a shard that merged back into home leaves it.
-    pub(super) fn stream(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
+    pub(crate) fn stream(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
         if shard == ShardId::HOME {
             return Err(Anomaly::incorrect(PLACEMENT_INVALID, "Home's stream is its own database's log"));
         }
@@ -157,7 +157,7 @@ impl ShardPlacement {
     }
 
     /// Folds a `VersionLease`: a lease never shrinks, so an older one folded late changes nothing.
-    pub(super) fn leased(&mut self, lease: VersionLease) {
+    pub(crate) fn leased(&mut self, lease: VersionLease) {
         self.lease = Some(match self.lease {
             Some(current) => VersionLease {
                 through_version: current.through_version.max(lease.through_version),
@@ -201,7 +201,7 @@ impl ShardPlacement {
     /// Folds the `Place` at version `at`: from it, `places` belong to `shard` under `epoch`.
     /// A range given back to home leaves the map; every other range is carved out of the ranges it overlaps.
     /// A refusal leaves the map as it was.
-    pub(super) fn place(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64) -> Result<()> {
+    pub(crate) fn place(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64) -> Result<()> {
         if at <= self.version {
             return Err(Anomaly::fault("rtdb/transaction-order", "A Place folds above the placement map's version"));
         }
@@ -236,23 +236,23 @@ impl ShardPlacement {
 }
 
 /// The fold of the `Place` record at version `at` that gives `places` to `shard` under `epoch`.
-pub fn place_effect(places: &[PlaceRange], shard: ShardId, epoch: u64, at: u64) -> super::FoldMetaEffect {
-    super::FoldMetaEffect::PlaceShard { places: places.iter().map(PlacedRange::from).collect(), shard: shard.0, epoch, at }
+pub fn place_effect(places: &[PlaceRange], shard: ShardId, epoch: u64, at: u64) -> crate::meta::FoldMetaEffect {
+    crate::meta::FoldMetaEffect::PlaceShard { places: places.iter().map(PlacedRange::from).collect(), shard: shard.0, epoch, at }
 }
 
 /// The fold of the `Prepare` record at version `at` (SHARD-v1 §9 step 1).
-pub fn prepare_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> super::FoldMetaEffect {
-    super::FoldMetaEffect::PrepareShard { shard: shard.0, database: database.into_bytes(), at }
+pub fn prepare_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> crate::meta::FoldMetaEffect {
+    crate::meta::FoldMetaEffect::PrepareShard { shard: shard.0, database: database.into_bytes(), at }
 }
 
 /// The fold of the `Stream` record at version `at` (SHARD-v1 §9 "Moving a shard to stage 2").
-pub fn stream_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> super::FoldMetaEffect {
-    super::FoldMetaEffect::StreamShard { shard: shard.0, database: database.into_bytes(), at }
+pub fn stream_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> crate::meta::FoldMetaEffect {
+    crate::meta::FoldMetaEffect::StreamShard { shard: shard.0, database: database.into_bytes(), at }
 }
 
 /// The fold of a `VersionLease` record (V7).
-pub fn lease_effect(through_version: u64, through_micros: i64) -> super::FoldMetaEffect {
-    super::FoldMetaEffect::LeaseVersions { through_version, through_micros }
+pub fn lease_effect(through_version: u64, through_micros: i64) -> crate::meta::FoldMetaEffect {
+    crate::meta::FoldMetaEffect::LeaseVersions { through_version, through_micros }
 }
 
 /// Removes `[start, end)` from `ranges`, keeping the parts of each overlapped range outside it.
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn fold_metadata_encodes_no_placement_until_a_place_folds_and_round_trips_one() {
-        use super::super::{FoldMeta, FoldMetaEffect};
+        use crate::meta::{FoldMeta, FoldMetaEffect};
         let meta = FoldMeta::new([1; 16]);
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta, &mut bytes).unwrap();
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn fold_metadata_without_stage_2_encodes_no_stream_byte_and_round_trips_one() {
-        use super::super::{FoldMeta, FoldMetaEffect};
+        use crate::meta::{FoldMeta, FoldMetaEffect};
         let placed = FoldMeta::new([1; 16])
             .apply(FoldMetaEffect::PlaceShard { places: vec![prefixes(1, Some(9))], shard: 1, epoch: 1, at: 4 }).unwrap();
         let mut bytes = Vec::new();

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::meta::ShardPlacement;
+use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_fold_persisted::read::{
     DatabaseCapture, NonEmpty, Partition, Read, basis_for_window, partition_share::PartitionShare,
     temporal_basis_for_read,

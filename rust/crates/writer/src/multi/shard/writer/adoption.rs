@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_format::{log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}}, schema::Schema};
-use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, meta::PlacedRange};
+use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
@@ -223,9 +223,9 @@ impl ShardWriter {
             .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
             .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore entry carries no persisted census snapshot"))?
             .decode()?;
-        let restore = rtdb_fold_persisted::meta::Restore {
+        let restore = rtdb_fold_persisted::history::Restore {
             position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,
-            kept: kept.map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.0, name: kept.name }),
+            kept: kept.map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name }),
             scope_change,
             previous_marker: previous_marker.map(|marker| marker.0),
         };

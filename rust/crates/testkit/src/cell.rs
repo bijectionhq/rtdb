@@ -31,7 +31,7 @@ use logkeeper_contract::{
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
-use rtdb_fold_persisted::meta::Restore;
+use rtdb_fold_persisted::history::Restore;
 use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_writer::{RecordedRestore, Roll};

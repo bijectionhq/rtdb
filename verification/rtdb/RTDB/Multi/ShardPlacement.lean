@@ -4,7 +4,7 @@ import Std
 SHARD-v1 placement: a `Place` folds into the placement map (SHARD-v1 §1 Placement and Epoch, V3, V9, §9 stage 1).
 
 Source, bound in `shells/shard-placement.json`:
-- `fold-persisted/src/meta/fold_meta/shard_placement.rs`:
+- `fold-persisted/src/history/shard_placement.rs`:
   - `ShardPlacement::place(places, shard, epoch, at)` refuses `at <= version` and, for a shard other than home, an
     epoch below the shard's current one. It then works on a copy `next` of `ranges`: for each range of `places`, `Home`
     is skipped for home and refused for any other shard, a prefix range `[start, end)` with `start >= end` is refused,

@@ -5,7 +5,7 @@
 //! footprint reaches a place another shard owns [`SHARD_CROSS_SHARD`].
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{head::HeadState, meta::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier};
 use rtdb_unit_store::crypt::tokens::TokenAuthority;
 use rtdb_value::{error::{Anomaly, Result}, id::{Place, TableRef}};

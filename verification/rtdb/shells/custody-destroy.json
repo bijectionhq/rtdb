@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/missing_key.rs"
+        "rust/crates/fold-persisted/src/history/missing_key.rs"
       ],
       "require": {
         "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/erasure.rs"
+        "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
         "closed erasure positions never regress and open coalescing can only tighten": "if\\s+deadline\\s+>=\\s+now\\s+\\{\\s+break;\\s+\\}\\s+self\\.deadlines\\.remove\\(\\&oldest\\);\\s+self\\.closed_through\\s+=\\s+Some\\(self\\.closed_through\\.map_or\\(oldest,\\s+\\|closed\\|\\s+closed\\.max\\(oldest\\)\\)\\);\\s+\\}\\s+let\\s+deadline\\s+=\\s+Timestamp\\(now\\.0\\.saturating_add\\(i64::try_from\\(LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\);\\s+if\\s+self\\.deadlines\\.len\\(\\)\\s+>=\\s+OPEN_ERASURES\\s+\\&\\&\\s+let\\s+Some\\(newest\\)\\s+=\\s+self\\.deadlines\\.get_max\\(\\)\\.map\\(\\|\\(at,\\s+_\\)\\|\\s+\\*at\\)\\s+\\{\\s+self\\.deadlines\\s+=\\s+self\\.deadlines\\.clone\\(\\)\\.update_with\\(newest,\\s+deadline,\\s+std::cmp::min\\);"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/definitions.rs"
+        "rust/crates/fold-persisted/src/history/definitions.rs"
       ],
       "require": {
         "definition queries read only definitions set through their cut": "self\\.tables\\.get\\(table\\)\\?\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|defined\\|\\s+defined\\.set_by\\(time\\)\\)\\.map\\(\\|defined\\|\\s+\\&defined\\.definition\\)",
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/lineage.rs"
+        "rust/crates/fold-persisted/src/history/lineage.rs"
       ],
       "require": {
         "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
+        "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
         "restoration folds the kept fork pin before reconstructing metadata": "let\\s+mut\\s+pinned\\s+=\\s+self\\.clone\\(\\);\\s+if\\s+let\\s+Some\\(kept\\)\\s+=\\s+\\&kept\\s+\\{\\s+pinned\\.lineage\\.fork_pins\\.pin_fork\\(kept\\.child,\\s+PinnedRoot\\s+\\{\\s+at:\\s+through,\\s+root\\s+\\}\\)\\?;\\s+\\}",

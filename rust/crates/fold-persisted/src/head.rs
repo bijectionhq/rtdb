@@ -14,7 +14,8 @@ use crate::catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, Ta
 use crate::live::LiveIndex;
 use crate::catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{FoldMeta, FoldMetaLimits, RestoreRecord};
+use crate::meta::{FoldMeta, FoldMetaLimits};
+use crate::history::RestoreRecord;
 
 mod sketches;
 

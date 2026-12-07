@@ -3,7 +3,9 @@
 use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::kernel::EraseBy};
 
-use super::{Cut, FoldMeta, Map};
+use rtdb_value::coord::TimedCut as Cut;
+
+use crate::meta::{FoldMeta, Map};
 
 /// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
 /// earlier for every erase it then stands for.
@@ -13,11 +15,11 @@ const OPEN_ERASURES: usize = 1024;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Erasure {
     /// By the erase's position.
-    pub(super) deadlines: Map<u64, Timestamp>,
+    pub(crate) deadlines: Map<u64, Timestamp>,
     /// The newest erase dropped from `deadlines` once the head passed its deadline.
-    pub(super) closed_through: Option<u64>,
+    pub(crate) closed_through: Option<u64>,
     /// Highest ancestor erase ledger position acknowledged on this database's fold, by ancestor database id.
-    pub(super) applied_lineage_erases: Map<[u8; 16], u64>,
+    pub(crate) applied_lineage_erases: Map<[u8; 16], u64>,
 }
 
 impl FoldMeta {

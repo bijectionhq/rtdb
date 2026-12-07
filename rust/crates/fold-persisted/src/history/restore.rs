@@ -17,9 +17,9 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timest
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
-use super::{
-    Defined, Definitions, FoldMeta, ForkCap, Head, Map, lineage::Lineage,
-};
+use crate::meta::{Defined, FoldMeta, ForkCap, Head, Map};
+
+use super::{Definitions, Lineage};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -161,7 +161,7 @@ impl FoldMeta {
         let mut restored = self.clone();
         let definitions = definitions_set_by(&self.definitions.tables, cap);
         if definitions != self.definitions.tables {
-            let changed = super::Basis::new(self.head.cut.basis.database_id(), at);
+            let changed = rtdb_value::coord::Cut::new(self.head.cut.basis.database_id(), at);
             restored.definitions = Definitions { tables: definitions, changed: Some(changed) };
         }
         let lineage = &mut restored.lineage;
@@ -406,7 +406,7 @@ mod tests {
         let upstream = UpstreamId::postgres("sys-1", "app")?;
         let frontier = Frontier::postgres(upstream.clone(), 10)?;
         let cursor = Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(40)));
-        let bind = |cursor| super::super::FoldMetaEffect::BindSource {
+        let bind = |cursor| crate::meta::FoldMetaEffect::BindSource {
             owner: [1; 16],
             kind: SourceKindId::Postgres,
             settings: Vec::new(),

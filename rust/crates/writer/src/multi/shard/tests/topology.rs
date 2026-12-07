@@ -264,7 +264,7 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     let mut successor = database.writer(ShardId(1), over.epoch).await;
     ok(successor.transact(&[delete(b"b", ONE)]).await);
     assert_eq!(fail_over(&database.home, database_id, ShardId::HOME, &nodes, &node).await.unwrap_err().code,
-        rtdb_fold_persisted::meta::PLACEMENT_INVALID, "home's own failover is the database's, not a shard's");
+        rtdb_fold_persisted::history::PLACEMENT_INVALID, "home's own failover is the database's, not a shard's");
 }
 
 #[tokio::test]

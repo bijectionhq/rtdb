@@ -131,7 +131,7 @@ pub struct RestorePoints {
 }
 
 /// The marker a restore leaves for every change feed that crosses it (the adapter's `ChangesRestored`, from the fold's
-/// `rtdb_fold_persisted::meta::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
+/// `rtdb_fold_persisted::history::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
 /// of the restore's own record; and the system time of the batch at `cap`, when storage reports it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

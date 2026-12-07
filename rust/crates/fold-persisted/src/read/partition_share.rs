@@ -1,7 +1,7 @@
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::{Iid, PlacementClass};
 
-use crate::meta::{PlacedRange, ShardPlacement};
+use crate::history::{PlacedRange, ShardPlacement};
 
 /// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
 const TOP: u64 = 1 << 32;
@@ -79,7 +79,8 @@ impl PartitionShare {
 mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
 
-    use crate::meta::{FoldMeta, place_effect};
+    use crate::meta::FoldMeta;
+    use crate::history::place_effect;
 
     use super::*;
 

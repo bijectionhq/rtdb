@@ -9,11 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_core::erasure::ErasePredicate;
 use rtdb_fold_persisted::{
     ledger::erase_ledger::{self, PredicateResolver},
-    meta::{EraseRef, Reinstated, SourcePhase, source_rebound},
 };
 use rtdb_log::no_writer;
 use rtdb_source_state::{
-    CredentialRef, Cursor, CursorComparison, DecodeEnvironment, Frontier, HaltedReason, MapperSpec,
+    CredentialRef, EraseRef, Reinstated, SourcePhase, rebound as source_rebound, Cursor, CursorComparison, DecodeEnvironment, Frontier, HaltedReason, MapperSpec,
     Position, RefusalPolicy, SourceKindId, UpstreamId,
 };
 use rtdb_tx::{

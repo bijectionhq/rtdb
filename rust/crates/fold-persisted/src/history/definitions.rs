@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
 
-use super::{BranchTable, Carried, CountRange, Cut, Defined, GroupedCount, IndexDefinition, Map};
+use rtdb_value::coord::TimedCut as Cut;
+
+use crate::meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, IndexDefinition, Map};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Definitions {
-    pub(super) tables: Map<TableRef, Arc<Vec<Defined>>>,
+    pub(crate) tables: Map<TableRef, Arc<Vec<Defined>>>,
     /// Set by a definition or a restore; a fork child starts without one.
-    pub(super) changed: Option<Basis>,
+    pub(crate) changed: Option<Basis>,
 }
 
 impl Definitions {
@@ -78,7 +80,7 @@ impl Definitions {
 
     /// Appends `definition` to `table`'s history at `head`, first evicting what no read at or after `floor` resolves
     /// to once the history holds `limit`.
-    pub(super) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {
+    pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {
         let history = Arc::make_mut(self.tables.entry(table.clone()).or_default());
         if history.len() >= limit {
             evict_superseded(history, floor);

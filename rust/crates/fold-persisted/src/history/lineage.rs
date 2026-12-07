@@ -6,45 +6,49 @@ use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{F
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 
-use super::{Ancestor, ForkCap, ForkEdge, Map, Restore};
+use rtdb_fold_core::ancestry::Ancestor;
+
+use crate::meta::{ForkCap, ForkEdge, Map};
+
+use super::Restore;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Lineage {
     /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
-    pub(super) id: LineageId,
-    pub(super) edge: Option<ForkEdge>,
+    pub(crate) id: LineageId,
+    pub(crate) edge: Option<ForkEdge>,
     /// The number of fork edges since the last materialized ancestor.
-    pub(super) depth: u32,
+    pub(crate) depth: u32,
     /// The database this one succeeds as its declared loss: it serves only once that database's checked `End` names it
     /// as its lost successor. A successor of a fork child that never flushed inherits the child's fork parent's root, so
     /// the lost database is not its first ancestor.
-    pub(super) succeeds_loss: Option<[u8; 16]>,
+    pub(crate) succeeds_loss: Option<[u8; 16]>,
     /// This database id's fork ancestors, parent first.
-    pub(super) ancestors: Vec<Ancestor>,
+    pub(crate) ancestors: Vec<Ancestor>,
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
-    pub(super) caps: Vec<ForkCap>,
-    pub(super) fork_pins: ForkPins,
+    pub(crate) caps: Vec<ForkCap>,
+    pub(crate) fork_pins: ForkPins,
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
-    pub(super) restores: Vec<Restore>,
+    pub(crate) restores: Vec<Restore>,
     /// The newest restore dropped from `restores` past [`super::MAX_RESTORES`], so that a cursor below the feed's floor
     /// learns of the last restore its gap held.
-    pub(super) evicted_restore: Option<RestoreMark>,
+    pub(crate) evicted_restore: Option<RestoreMark>,
     /// The name each kept restore's fork is bound to, by the fork.
-    pub(super) kept_names: Map<[u8; 16], String>,
+    pub(crate) kept_names: Map<[u8; 16], String>,
 }
 
 impl Lineage {
-    pub(super) fn genesis(database_id: [u8; 16]) -> Self {
+    pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(),
             fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(),
         }
     }
 
-    pub(super) fn clear_caps(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
+    pub(crate) fn clear_caps(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
 
-    pub(super) fn materialize(&mut self, at: u64) {
+    pub(crate) fn materialize(&mut self, at: u64) {
         self.clear_caps(at);
         if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.predecessor.through.0 <= at) {
             self.depth = 0;

@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::meta::{ShardPlacement};
+use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 

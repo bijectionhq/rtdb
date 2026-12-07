@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
+        "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
         "restoring rewinds the existing source binding": "let source = source\\.rewind\\(head\\.basis\\.database_id\\(\\), at\\)\\?;"

@@ -38,7 +38,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
 use rtdb_fold_persisted::{
-    catalog::{Admission, UnpublishedBudget}, head::HeadState, meta::{PlacedRange, place_effect}, persisted::ReadSet,
+    catalog::{Admission, UnpublishedBudget}, head::HeadState, history::{PlacedRange, place_effect}, persisted::ReadSet,
 };
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;

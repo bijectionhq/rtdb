@@ -268,7 +268,7 @@ fn register_mismatch() -> Anomaly {
 
 pub fn includes(table: &TableRef) -> bool {
     table.schema != rtdb_fold_core::temporal::time_map::SCHEMA
-        && *table != crate::meta::group_counts_table()
+        && *table != crate::history::group_counts_table()
 }
 
 pub fn table_id(keys: &LineageKeys, table: &TableRef) -> Iid {

@@ -2,50 +2,32 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
 /// leaf. Internal to this module; no signature exposes it.
-type Map<K, V> = imbl::OrdMap<K, V>;
+pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
-use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, RefusalPolicy, SourceKindId, SourceRegister, UpstreamId}};
+use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, Reinstated, RefusalPolicy, SourceKindId, SourcePhase, SourceRegister, UpstreamId}};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
 mod addresses;
-mod definitions;
-mod erasure;
 mod fork_child;
-mod missing_key;
 mod pins;
-mod lineage;
-mod restore;
 mod retention;
-mod group_counts;
-mod schema;
 mod scoped_hold;
-mod shard_placement;
-mod source;
 pub use addresses::Addresses;
-pub(crate) use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
-pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use pins::HeldPin;
-pub use shard_placement::{
-    OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease, lease_effect, place_effect, prepare_effect,
-    stream_effect,
-};
-pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
-pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
-pub(crate) use lineage::Lineage;
-pub(crate) use definitions::Definitions;
-use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
-pub(crate) use source::Source;
 pub(crate) use retention::Retention;
-pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use source::{
-    EraseRef, Reinstated, SourcePhase, rebound as source_rebound,
+use crate::history::{
+    Absence, Definitions, Erasure, FeedRestore, Lineage, PlacedRange, Restore, RestoreCoverage, ShardPlacement, Source, TableSchema,
+    VersionLease, keeps_group_counts,
 };
+#[cfg(test)]
+use crate::history::RestoreRecord;
+use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 pub use scoped_hold::scoped_publication_version;
 use crate::scoped_hold::{ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
@@ -233,13 +215,13 @@ impl Carried {
 }
 
 impl Defined {
-    fn set_by(&self, time: Timestamp) -> bool { self.system_time.is_none_or(|set| set <= time) }
+    pub(crate) fn set_by(&self, time: Timestamp) -> bool { self.system_time.is_none_or(|set| set <= time) }
 
     /// Whether no read at or after `floor` resolves to this definition, given its successor `next`.
-    fn superseded_by(next: &Self, floor: Timestamp) -> bool { next.system_time.is_some_and(|set| set <= floor) }
+    pub(crate) fn superseded_by(next: &Self, floor: Timestamp) -> bool { next.system_time.is_some_and(|set| set <= floor) }
 
     /// The runs `next` continues from this definition, which is being evicted.
-    fn carry_into(&self, next: &mut Self) {
+    pub(crate) fn carry_into(&self, next: &mut Self) {
         let (previous, current) = (&self.definition, &next.definition);
         let mut carried = Carried::default();
         for (name, index) in &current.indexes {
@@ -248,7 +230,7 @@ impl Defined {
             }
         }
         for constraint in current.grouped_constraints.keys() {
-            if group_counts::keeps_group_counts(Some(previous), current, constraint) {
+            if keeps_group_counts(Some(previous), current, constraint) {
                 let epoch = self.carried.count_epochs.get(constraint).copied().unwrap_or(self.basis.position());
                 carried.count_epochs.insert(constraint.clone(), epoch);
             }
@@ -472,10 +454,10 @@ impl NamedMeta {
 
 /// How far the fold has read: the cut it stands at, and the keeper-witnessed lower bound on now it has folded.
 #[derive(Clone, Copy, Debug)]
-struct Head {
-    cut: Cut,
+pub(crate) struct Head {
+    pub(crate) cut: Cut,
     /// What a pin's expiry is judged against, rather than any node's clock. Absent until a witness folds.
-    witnessed_lo: Option<Timestamp>,
+    pub(crate) witnessed_lo: Option<Timestamp>,
 }
 
 impl Head {
@@ -497,19 +479,19 @@ pub struct CensusRegisterAt {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
-    head: Head,
-    lineage: Lineage,
-    definitions: Definitions,
-    retention: Retention,
-    admitted: AdmittedSchemas,
-    erasure: Erasure,
-    source: Source,
-    shard_placement: ShardPlacement,
-    census: Arc<crate::census::CensusFold>,
-    census_registers: Arc<Vec<CensusRegisterAt>>,
-    filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
+    pub(crate) head: Head,
+    pub(crate) lineage: Lineage,
+    pub(crate) definitions: Definitions,
+    pub(crate) retention: Retention,
+    pub(crate) admitted: AdmittedSchemas,
+    pub(crate) erasure: Erasure,
+    pub(crate) source: Source,
+    pub(crate) shard_placement: ShardPlacement,
+    pub(crate) census: Arc<crate::census::CensusFold>,
+    pub(crate) census_registers: Arc<Vec<CensusRegisterAt>>,
+    pub(crate) filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
     #[serde(skip)]
-    limits: FoldMetaLimits,
+    pub(crate) limits: FoldMetaLimits,
 }
 
 /// FoldMeta as it is encoded in a root, field for field, so that its CBOR bytes do not depend on how FoldMeta groups
@@ -957,7 +939,7 @@ impl FoldMeta {
     }
 
     pub fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
-        missing_key::explain_missing_key(erased)
+        crate::history::explain_missing_key(erased)
     }
 
     pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }

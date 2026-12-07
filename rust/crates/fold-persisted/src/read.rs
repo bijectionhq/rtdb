@@ -27,7 +27,8 @@ use crate::snapshot::{Snapshot, history_window};
 use crate::live::StagedWrite;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE};
+use crate::meta::{BranchTable, FoldMeta};
+use crate::history::UNIT_UNREADABLE;
 use rtdb_fold_core::erasure::{LineageErasures, MissingPage};
 
 /// What one change-feed page over `(after, upper]` reports of the restores: the marker it delivers ahead of any

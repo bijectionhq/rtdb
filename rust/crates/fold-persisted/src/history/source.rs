@@ -4,23 +4,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_source_state::{
-    CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, MapperSpec,
+    CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec,
     OwnedBinding, PendingRelease, Position, RefusalPolicy, SourceBinding, SourceFoldContext,
-    SourceKindId, SourceRegister, SourceSection, UpstreamId, not_owner,
+    Reinstated, SourceKindId, SourcePhase, SourceRegister, SourceSection, UpstreamId, not_owner,
 };
-pub use rtdb_source_state::{EraseRef, Reinstated, SourcePhase, rebound};
 use rtdb_value::{
     error::Result,
     id::{Iid, TableRef},
 };
 
-use super::{Cut, FoldMeta};
+use rtdb_value::coord::TimedCut as Cut;
+
+use crate::meta::FoldMeta;
 
 /// The external source state folded alongside a database's metadata, backed by Pass F's
 /// [`SourceRegister`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Source {
-    pub(super) register: SourceRegister,
+    pub(crate) register: SourceRegister,
 }
 
 impl FoldMeta {
@@ -89,7 +90,7 @@ impl Source {
 
     /// Fork-child projection: maps owned bindings to [`SourceBinding::Inherited`], clears
     /// `pending_releases`, and resets `lease_generation_high_water` to 0 (M24, X7-k).
-    pub(super) fn fork_for_child(&self) -> Self {
+    pub(crate) fn fork_for_child(&self) -> Self {
         Self {
             register: self.register.fork_for_child(),
         }
@@ -97,7 +98,7 @@ impl Source {
 
     /// In-place restore rewind: marks an owned binding `Rewound` without touching leases or
     /// `replay_below`.
-    pub(super) fn rewind(&self, own: [u8; 16], at: u64) -> Result<Self> {
+    pub(crate) fn rewind(&self, own: [u8; 16], at: u64) -> Result<Self> {
         let ctx = SourceFoldContext {
             database_id: own,
             record_position: at,
@@ -112,7 +113,7 @@ impl Source {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn bind(
+    pub(crate) fn bind(
         &mut self,
         owner: [u8; 16],
         kind: SourceKindId,
@@ -153,7 +154,7 @@ impl Source {
         Ok(())
     }
 
-    pub(super) fn unbind(&mut self, own: [u8; 16], at: u64) -> Result<()> {
+    pub(crate) fn unbind(&mut self, own: [u8; 16], at: u64) -> Result<()> {
         let ctx = SourceFoldContext {
             database_id: own,
             record_position: at,
@@ -162,7 +163,7 @@ impl Source {
         Ok(())
     }
 
-    pub(super) fn advance(
+    pub(crate) fn advance(
         &mut self,
         own: [u8; 16],
         at: u64,
@@ -187,7 +188,7 @@ impl Source {
         Ok(())
     }
 
-    pub(super) fn halt(&mut self, own: [u8; 16], at: u64, bound_at: u64, reason: HaltedReason) -> Result<()> {
+    pub(crate) fn halt(&mut self, own: [u8; 16], at: u64, bound_at: u64, reason: HaltedReason) -> Result<()> {
         let ctx = SourceFoldContext {
             database_id: own,
             record_position: at,
@@ -198,7 +199,7 @@ impl Source {
         Ok(())
     }
 
-    pub(super) fn lease_released(&mut self, own: [u8; 16], at: u64, generation: u64) -> Result<()> {
+    pub(crate) fn lease_released(&mut self, own: [u8; 16], at: u64, generation: u64) -> Result<()> {
         let ctx = SourceFoldContext {
             database_id: own,
             record_position: at,
@@ -220,7 +221,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::meta::fold_meta::FoldMetaEffect;
+    use crate::meta::FoldMetaEffect;
 
     const ID: [u8; 16] = [7; 16];
 

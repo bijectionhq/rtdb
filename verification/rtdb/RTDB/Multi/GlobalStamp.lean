@@ -22,7 +22,7 @@ Production correspondence (`shells/global-stamp.json`):
   `writer/src/speculation.rs` (`fold_global`), `tx/src/replay.rs` (`Committed::fold_global_effects`),
   `writer/src/multi/shard/exact.rs` (`fold_table_free_meta`), `writer/src/multi/shard/writer.rs`
   (`ShardWriter::apply_global`).
-- `fold_meta/restore.rs` `restored_global_replica`: the replica's definitions go back to home's `cap`.
+- `history/restore.rs` `restored_global_replica`: the replica's definitions go back to home's `cap`.
 
 The metadata is abstracted to its stamped effects; versions of one database are naturals, times integers, effects
 naturals.
