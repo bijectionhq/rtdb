@@ -135,7 +135,7 @@ impl ShardWriter {
     pub fn new(parts: ShardWriterParts) -> Result<Self> {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through } = parts;
         let applied = Version(durable.cut().basis.position());
-        let progress = ShardProgress::new(applied);
+        let progress = ShardProgress::new(applied, epoch);
         progress.publish(durable.head(), applied);
         Ok(Self {
             shard, epoch, home_epoch,
@@ -159,7 +159,7 @@ impl ShardWriter {
 
     /// This shard's read side, for fresh reads while the writer runs (SHARD-v1 §4).
     pub fn reader(&self) -> ShardReader {
-        ShardReader::new(self.shard, self.epoch, self.home_epoch, Arc::clone(&self.port), Arc::clone(&self.progress))
+        ShardReader::new(self.shard, self.home_epoch, Arc::clone(&self.port), Arc::clone(&self.progress))
     }
 
     /// The shard's acknowledged head.
@@ -479,7 +479,7 @@ impl ShardWriter {
         self.pipeline.withdraw();
         // The original is acknowledged and pending: only what follows it is in doubt.
         let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, original, vec![terminal]).await?;
-        self.epoch = reopened.epoch;
+        self.hold_epoch(reopened.epoch);
         let mut receipts = Vec::new();
         for frame in reopened.landed {
             self.note_frame(frame.version, frame.lsn);
@@ -639,6 +639,13 @@ impl ShardWriter {
             return Err(moved(placement.version(), ShardId::HOME));
         }
         Ok(())
+    }
+
+    /// Takes `epoch`, the epoch a fence of this writer's own stream gave it, and hands it to every reader of this writer
+    /// at once, so none reads under the fenced one (V9).
+    fn hold_epoch(&mut self, epoch: u64) {
+        self.epoch = epoch;
+        self.progress.hold_epoch(epoch);
     }
 
     /// A grant names this shard and its epochs (V9).

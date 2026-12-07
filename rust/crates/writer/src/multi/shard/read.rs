@@ -12,7 +12,7 @@
 //!
 //! At N = 1 a read touches one shard, home, whose grants are the database writer's own reservations: nothing waits.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, meta::ShardPlacement};
@@ -47,18 +47,31 @@ struct Progress {
 }
 
 /// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, the state it applied
-/// there, and the grant requests it has in flight. The writer updates it; any number of readers wait on it.
+/// there, the grant requests it has in flight, and the epoch it writes under. The writer updates it; any number of
+/// readers wait on it.
 #[derive(Debug)]
 pub struct ShardProgress {
     progress: watch::Sender<Progress>,
     /// The state the writer last applied, which the serving layer reads a fresh read from (SHARD-v1 §4).
     published: watch::Sender<Option<HeadState>>,
+    /// The `(shard, epoch)` epoch the writer holds now: a self-recovery fence moves it, and every reader of the writer
+    /// applies the one reader rule under it from then on (V9).
+    epoch: AtomicU64,
 }
 
 impl ShardProgress {
-    pub fn new(applied: Version) -> Arc<Self> {
-        Arc::new(Self { progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0 })
+    pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
+        Arc::new(Self {
+            progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
+            epoch: AtomicU64::new(epoch),
+        })
     }
+
+    /// The epoch the writer holds now.
+    pub fn epoch(&self) -> u64 { self.epoch.load(Ordering::Acquire) }
+
+    /// Records that the writer holds `epoch` from now on: the epoch a fence of its own stream gave it.
+    pub fn hold_epoch(&self, epoch: u64) { self.epoch.store(epoch, Ordering::Release); }
 
     /// The writer's acknowledged head.
     pub fn applied(&self) -> Version { self.progress.borrow().applied }
@@ -122,11 +135,11 @@ impl Drop for GrantRequested {
 }
 
 /// The read side of one shard writer: what a fresh read on its places needs, cheap to clone and usable while the
-/// writer runs a batch.
+/// writer runs a batch. It reads the writer's epoch from the writer's progress at each read, so a reader taken before
+/// the writer fenced its own stream reads under the fence's epoch, never under the fenced one (V9).
 #[derive(Clone)]
 pub struct ShardReader {
     shard: ShardId,
-    epoch: u64,
     home_epoch: Epoch,
     port: Arc<dyn ShardPort>,
     progress: Arc<ShardProgress>,
@@ -134,14 +147,17 @@ pub struct ShardReader {
 }
 
 impl ShardReader {
-    pub fn new(shard: ShardId, epoch: u64, home_epoch: Epoch, port: Arc<dyn ShardPort>, progress: Arc<ShardProgress>) -> Self {
-        Self { shard, epoch, home_epoch, port, progress, patience: READ_PATIENCE }
+    pub fn new(shard: ShardId, home_epoch: Epoch, port: Arc<dyn ShardPort>, progress: Arc<ShardProgress>) -> Self {
+        Self { shard, home_epoch, port, progress, patience: READ_PATIENCE }
     }
 
     /// This reader, waiting at most `patience` for completeness before refusing [`SHARD_INCOMPLETE`].
     pub fn with_patience(self, patience: Duration) -> Self { Self { patience, ..self } }
 
     pub fn shard(&self) -> ShardId { self.shard }
+
+    /// The epoch the shard's writer holds now, which this reader's next round names.
+    pub fn epoch(&self) -> u64 { self.progress.epoch() }
 
     /// The state the shard's writer last published. Once [`ShardReader::fresh`] or [`ShardReader::await_complete`]
     /// answered a version, it holds every frame of the shard's stream at or below that version.
@@ -188,7 +204,7 @@ impl ShardReader {
     /// voided (O-M1). It answers at the shard's head, or at `basis` once the shard is complete through it when the
     /// client's basis lies above the head.
     pub async fn fresh(&self, basis: Option<Version>) -> Result<Version> {
-        let round = self.port.stream_round(self.shard, self.epoch, self.home_epoch).await?;
+        let round = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?;
         // Counted after the round, so it covers every request sent before the read began and every frame the round saw.
         self.progress.settled(self.progress.issued()).await;
         let head = self.progress.applied();

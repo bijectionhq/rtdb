@@ -441,6 +441,8 @@ async fn a_lost_terminal_submission_is_settled_by_the_writer_itself_under_a_fenc
         database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
         let port = Arc::new(LoseTerminal { home: Arc::clone(&database.home), ack, armed: std::sync::atomic::AtomicBool::new(true) });
         let mut one = database.writer_on(ShardId(1), 1, port).await;
+        // Taken before the writer fences its own stream, as a running lane's reader is.
+        let reader = one.reader();
         let replies = one.transact(&[timed(b"a", ONE, 2_000)]).await;
         let receipt = replies[0].as_ref().unwrap_or_else(|error| panic!("ack {ack}: {error:?}"));
         assert_eq!(receipt.basis.position(), 3, "ack {ack}: the receipt is the terminal's, at v + 1");
@@ -459,6 +461,10 @@ async fn a_lost_terminal_submission_is_settled_by_the_writer_itself_under_a_fenc
         assert!(!one.fenced());
         assert_eq!(one.head().cut().basis.position(), 3, "ack {ack}: nothing is left pending");
         assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "ack {ack}: no granted version is unwritten");
+        assert_eq!(reader.epoch(), 2, "ack {ack}: a reader taken before the fence reads under the fence's epoch");
+        assert!(reader.fresh(None).await.unwrap() >= Version(3), "ack {ack}: and answers a fresh read at the writer's head");
+        let stale = database.home.stream_round(ShardId(1), 1, HOME_EPOCH).await.unwrap_err();
+        assert!(is_stale(&stale), "ack {ack}: a round under the fenced epoch is refused, so none serves under it");
 
         let next = one.transact(&[delete(b"b", ONE)]).await;
         assert!(version(&next[0]) > 3, "ack {ack}: the writer goes on under its new epoch");
