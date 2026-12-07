@@ -1,7 +1,7 @@
 use rtdb_keys::KeyRetirement;
 use rtdb_log::KeeperTime;
 use rtdb_reclaim::{
-    CheckedEnding, CondemnedSeries, DisposalEvidence, DisposalVerdict, LineageEvidence,
+    CheckedEnding, CondemnedSeries, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, disposal_verdict,
 };
 use rtdb_store::directory::log_ended::{EndKind, LogEnded};
@@ -69,7 +69,8 @@ impl Collector {
         let ending = match ended.kind() {
             EndKind::Dropped => CheckedEnding::dropped(database, ended.end().0, None),
             EndKind::Unborn => CheckedEnding::unborn(database),
-            EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0),
+            EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0, ended.end().0)
+                .ok_or_else(|| Anomaly::incorrect(rtdb_store::directory::log_ended::NOT_ENDED, "UnsealedFork end must match inherited cut"))?,
         };
         let evidence = DisposalEvidence {
             ending,
@@ -77,6 +78,7 @@ impl Collector {
             lineage_destroyed: false,
             successor_rooted_or_ended: true,
             predicates_resolved: true,
+            coverage: Coverage::Known,
             has_root_objects: matches!(stored, Disposal::Undisposed),
             has_root_register: matches!(stored, Disposal::Undisposed),
             has_final_retirement: false,

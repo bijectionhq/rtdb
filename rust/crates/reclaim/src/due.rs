@@ -48,7 +48,7 @@ pub fn due_items(evidence: &DueEvidence) -> Vec<DueItem> {
     {
         let due = match ending.kind {
             EndingKind::Dropped { retain_until } => retain_until,
-            EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => None,
+            EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
         };
         items.push(DueItem::Dispose { database: evidence.database, due });
     }
@@ -80,5 +80,44 @@ mod tests {
                 DueItem::Dispose { database: DB, due: Some(Timestamp(100)) },
             ]
         );
+    }
+
+    #[test]
+    fn retention_hold_never_defers_erasure_and_applies_only_to_dropped_endings() {
+        let items = due_items(&DueEvidence {
+            database: DB,
+            owed_erases: vec![(DB, Timestamp(50))],
+            collection_pending: false,
+            ending: Some(CheckedEnding::dropped(DB, 9, Some(Timestamp(1_000)))),
+            disposal_remaining: true,
+        });
+        assert_eq!(
+            items,
+            vec![
+                DueItem::Erase { issuer: DB, due: Timestamp(50) },
+                DueItem::Dispose { database: DB, due: Some(Timestamp(1_000)) },
+            ]
+        );
+
+        for ending in [
+            CheckedEnding::lost(DB, 9, Some(ANCESTOR)).unwrap(),
+            CheckedEnding::unborn(DB),
+            CheckedEnding::unsealed_fork(DB, 9, 9).unwrap(),
+        ] {
+            let items = due_items(&DueEvidence {
+                database: DB,
+                owed_erases: vec![(DB, Timestamp(50))],
+                collection_pending: false,
+                ending: Some(ending),
+                disposal_remaining: true,
+            });
+            assert_eq!(
+                items,
+                vec![
+                    DueItem::Erase { issuer: DB, due: Timestamp(50) },
+                    DueItem::Dispose { database: DB, due: None },
+                ]
+            );
+        }
     }
 }

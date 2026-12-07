@@ -3,13 +3,15 @@
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-use crate::evidence::{CheckedEnding, CondemnedSeries, EndingKind, LineageEvidence, TombstoneEvidence, Witness};
+use crate::evidence::{CheckedEnding, CondemnedSeries, Coverage, EndingKind, LineageEvidence, TombstoneEvidence, Witness};
 
 /// Why an ended database's disposal cannot advance yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AwaitReason {
     /// Scoped predicate erases on this database or its ancestors are not yet resolved.
     PredicateResolutionPending,
+    /// Generation-range certification coverage is unknown for an ending that cannot skip coverage.
+    UncertifiedCoverage,
     /// A declared-loss database's successor has neither registered a root nor ended.
     SuccessorUnrooted { successor: Uuid },
     /// A dropped database's terminal retention hold has not expired on a keeper-witnessed lower bound.
@@ -47,6 +49,7 @@ pub struct DisposalEvidence {
     pub lineage_destroyed: bool,
     pub successor_rooted_or_ended: bool,
     pub predicates_resolved: bool,
+    pub coverage: Coverage,
     pub has_root_objects: bool,
     pub has_root_register: bool,
     pub has_final_retirement: bool,
@@ -59,6 +62,52 @@ pub struct DisposalEvidence {
     pub ledger_swept: bool,
 }
 
+/// Only [`EndingKind::Unborn`] and [`EndingKind::UnsealedFork`] (with `end_position == inherited_cut`)
+/// skip generation-range coverage certification; [`EndingKind::Dropped`] and [`EndingKind::Lost`]
+/// never skip coverage (Pass D law 6).
+pub fn ending_skips_coverage(ending: &CheckedEnding) -> bool {
+    match ending.kind {
+        EndingKind::Unborn => true,
+        EndingKind::UnsealedFork { inherited_cut } => ending.end_position == inherited_cut,
+        EndingKind::Dropped { .. } | EndingKind::Lost { .. } => false,
+    }
+}
+
+/// Returns the active terminal retention (RH) hold deadline if and only if `ending` is
+/// [`EndingKind::Dropped`] with `retain_until: Some(until)` and the hold has not been released by
+/// an existing tombstone, whole-database lineage destruction, or a keeper-witnessed lower bound
+/// reaching `until` (Pass D law 7).
+pub fn retention_hold_active(
+    ending: &CheckedEnding,
+    tombstone_present: bool,
+    lineage_destroyed: bool,
+    witness: Option<Witness>,
+) -> Option<Timestamp> {
+    let EndingKind::Dropped { retain_until: Some(until) } = ending.kind else {
+        return None;
+    };
+    let released = tombstone_present
+        || lineage_destroyed
+        || witness.is_some_and(|w| w.lower >= until);
+    if released { None } else { Some(until) }
+}
+
+/// Returns the cert-compact floor pin (`Some(committed_floor)`) while an RH hold is active on a
+/// dropped database, or `None` once released or for any non-Dropped ending (Pass D law 7).
+pub fn retention_hold_pin(
+    ending: &CheckedEnding,
+    tombstone_present: bool,
+    lineage_destroyed: bool,
+    witness: Option<Witness>,
+    committed_floor: u64,
+) -> Option<u64> {
+    if retention_hold_active(ending, tombstone_present, lineage_destroyed, witness).is_some() {
+        Some(committed_floor)
+    } else {
+        None
+    }
+}
+
 /// Computes the next disposal step from fresh evidence alone.
 ///
 /// Key destruction happens ONLY on [`DisposalVerdict::Gone`], which is the sole constructor of
@@ -66,15 +115,15 @@ pub struct DisposalEvidence {
 pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let db = evidence.ending.database;
 
-    // Terminal retention hold: judged strictly on a keeper-witnessed lower bound, released early only if
-    // the database is already tombstoned or its whole lineage key has been destroyed.
-    if let EndingKind::Dropped { retain_until: Some(until) } = evidence.ending.kind {
-        let released = evidence.tombstone.present
-            || evidence.lineage_destroyed
-            || evidence.witness.is_some_and(|w| w.lower >= until);
-        if !released {
-            return DisposalVerdict::Await(AwaitReason::RetentionHeld { until });
-        }
+    // Terminal retention hold: Dropped-only, judged strictly on a keeper-witnessed lower bound,
+    // released early only if the database is already tombstoned or its whole lineage key has been destroyed.
+    if let Some(until) = retention_hold_active(
+        &evidence.ending,
+        evidence.tombstone.present,
+        evidence.lineage_destroyed,
+        evidence.witness,
+    ) {
+        return DisposalVerdict::Await(AwaitReason::RetentionHeld { until });
     }
 
     // Already completely absent on an ordinary drop: idempotently return Gone so a partial key-series
@@ -82,6 +131,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     if matches!(evidence.ending.kind, EndingKind::Dropped { .. })
         && !evidence.tombstone.present
         && evidence.predicates_resolved
+        && evidence.coverage == Coverage::Known
         && !evidence.has_fork_staging_writers
         && !evidence.has_root_objects
         && !evidence.has_final_retirement
@@ -103,6 +153,9 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         }
         if !evidence.predicates_resolved {
             return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);
+        }
+        if !ending_skips_coverage(&evidence.ending) && evidence.coverage != Coverage::Known {
+            return DisposalVerdict::Await(AwaitReason::UncertifiedCoverage);
         }
         let is_loss = matches!(evidence.ending.kind, EndingKind::Lost { .. });
         let parent_for_tombstone = if is_loss && evidence.lineage.has_lineage_holds() {
@@ -132,6 +185,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     // records), and lineage hold is clear.
     let swept = evidence.tombstone.present
         && evidence.predicates_resolved
+        && (evidence.coverage == Coverage::Known || ending_skips_coverage(&evidence.ending))
         && !evidence.has_root_objects
         && !evidence.has_root_register
         && !evidence.remaining_objects
@@ -162,6 +216,7 @@ mod tests {
             lineage_destroyed: false,
             successor_rooted_or_ended: false,
             predicates_resolved: true,
+            coverage: Coverage::Known,
             has_root_objects: true,
             has_root_register: true,
             has_final_retirement: false,
@@ -254,6 +309,7 @@ mod tests {
             lineage_destroyed: false,
             successor_rooted_or_ended: true,
             predicates_resolved: true,
+            coverage: Coverage::Known,
             has_root_objects: false,
             has_root_register: false,
             has_final_retirement: false,
@@ -279,5 +335,77 @@ mod tests {
             ..absent_drop
         };
         assert_eq!(disposal_verdict(&disposing), DisposalVerdict::Sweep);
+    }
+
+    #[test]
+    fn predicates_are_resolved_for_every_ending_kind_and_only_unborn_and_unsealed_fork_skip_coverage() {
+        assert!(CheckedEnding::unsealed_fork(DB, 7, 5).is_none());
+        let unsealed = CheckedEnding::unsealed_fork(DB, 5, 5).expect("end == inherited cut");
+        let unborn = CheckedEnding::unborn(DB);
+        let dropped = CheckedEnding::dropped(DB, 5, None);
+        let lost = CheckedEnding::lost(DB, 5, Some(SUCC)).unwrap();
+
+        // Every EndKind requires predicate resolution before Retire.
+        for ending in [dropped, lost, unborn, unsealed] {
+            let mut ev = base(ending);
+            ev.successor_rooted_or_ended = true;
+            ev.predicates_resolved = false;
+            assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::PredicateResolutionPending));
+        }
+
+        // Only Unborn and UnsealedFork (end == inherited cut) skip coverage; Dropped and Lost do not.
+        assert!(ending_skips_coverage(&unborn));
+        assert!(ending_skips_coverage(&unsealed));
+        assert!(!ending_skips_coverage(&dropped));
+        assert!(!ending_skips_coverage(&lost));
+
+        for skips in [unborn, unsealed] {
+            let mut ev = base(skips);
+            ev.coverage = Coverage::Unknown;
+            assert!(matches!(disposal_verdict(&ev), DisposalVerdict::Retire(_)));
+        }
+        for requires_coverage in [dropped, lost] {
+            let mut ev = base(requires_coverage);
+            ev.successor_rooted_or_ended = true;
+            ev.coverage = Coverage::Unknown;
+            assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
+        }
+    }
+
+    #[test]
+    fn drop_retention_hold_releases_early_on_whole_database_destroy_and_pins_cert_compact() {
+        use std::collections::BTreeSet;
+        use crate::evidence::CertifiedGenerations;
+
+        let held = CheckedEnding::dropped(DB, 10, Some(Timestamp(100)));
+        let mut ev = base(held);
+        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
+
+        // While held, cert-compact is pinned at the committed floor (5), preserving Coverage::Known for (5, 10].
+        let mut cert = CertifiedGenerations {
+            certified_prefix: 0,
+            certified_frames: (1..=10).collect::<BTreeSet<_>>(),
+        };
+        let pin = retention_hold_pin(&held, false, false, None, 5);
+        assert_eq!(pin, Some(5));
+        cert.compact(9, 10, 10, pin);
+        assert_eq!(cert.certified_prefix, 4);
+        assert_eq!(cert.project(5, 10), Coverage::Known);
+
+        // Non-Dropped endings never carry a hold or pin cert-compact.
+        let lost = CheckedEnding::lost(DB, 10, Some(SUCC)).unwrap();
+        assert_eq!(retention_hold_pin(&lost, false, false, None, 5), None);
+        assert_eq!(retention_hold_pin(&CheckedEnding::unborn(DB), false, false, None, 5), None);
+        assert_eq!(retention_hold_pin(&CheckedEnding::unsealed_fork(DB, 5, 5).unwrap(), false, false, None, 5), None);
+
+        // Whole-database destroy releases the RH hold early even with no keeper witness (or lower < until).
+        ev.witness = Some(Witness { lower: Timestamp(50), upper: Timestamp(60) });
+        ev.lineage_destroyed = true;
+        assert!(matches!(disposal_verdict(&ev), DisposalVerdict::Retire(_)));
+        assert_eq!(retention_hold_pin(&held, false, true, ev.witness, 5), None);
+
+        // Once released, cert-compact can fold up to retained_from - 1.
+        cert.compact(9, 10, 10, None);
+        assert_eq!(cert.certified_prefix, 8);
     }
 }

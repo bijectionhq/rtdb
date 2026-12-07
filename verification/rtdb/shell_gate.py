@@ -3783,13 +3783,13 @@ class ShellTests(unittest.TestCase):
         )
 
         retention_law = "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds"
-        lower_check = "|| evidence.witness.is_some_and(|w| w.lower >= until);"
+        lower_check = "|| witness.is_some_and(|w| w.lower >= until);"
         self.check_rejected_replacements(
             "disposal-tombstone",
             retention_law,
             lower_check,
             (
-                "|| evidence.witness.is_some_and(|w| w.upper >= until);",
+                "|| witness.is_some_and(|w| w.upper >= until);",
                 "|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok();",
             ),
         )
@@ -3804,6 +3804,7 @@ class ShellTests(unittest.TestCase):
         swept = (
             "let swept = evidence.tombstone.present\n"
             "        && evidence.predicates_resolved\n"
+            "        && (evidence.coverage == Coverage::Known || ending_skips_coverage(&evidence.ending))\n"
             "        && !evidence.has_root_objects\n"
             "        && !evidence.has_root_register\n"
             "        && !evidence.remaining_objects\n"
@@ -3820,6 +3821,7 @@ class ShellTests(unittest.TestCase):
             swept,
             (
                 swept.replace("        && evidence.predicates_resolved\n", ""),
+                swept.replace("        && (evidence.coverage == Coverage::Known || ending_skips_coverage(&evidence.ending))\n", ""),
                 swept.replace("        && !evidence.has_root_objects\n", ""),
                 swept.replace("        && !evidence.has_root_register\n", ""),
                 swept.replace("        && !evidence.remaining_objects\n", ""),
@@ -3862,6 +3864,124 @@ class ShellTests(unittest.TestCase):
             "CondemnedSeries cannot expose a public constructor",
             "impl RetirementGrant for CondemnedSeries {",
             ("pub fn make_condemned(id: DatabaseId) -> CondemnedSeries { CondemnedSeries(id) }\n\nimpl RetirementGrant for CondemnedSeries {",),
+        )
+
+    def test_pass_d_reclaim_kernel_laws_five_through_eight(self):
+        # Law (5): only Known-unreachable is reclaimed; uncertified ranges project to Unknown and Unknown is Keep.
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence",
+            "Coverage::Unknown => return Ok(RemovalDecision::Keep(KeepReason::UnknownCoverage)),",
+            ("Coverage::Unknown => return Ok(RemovalDecision::Delete),",),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "uncertified generation ranges project to Unknown",
+            "if after < self.certified_prefix || after > through {\n            return Coverage::Unknown;\n        }",
+            ("if after < self.certified_prefix || after > through {\n            return Coverage::Known;\n        }",),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "uncertified generation ranges project to Unknown",
+            "if covered == Some(expected) {\n            Coverage::Known\n        } else {\n            Coverage::Unknown\n        }",
+            ("if covered == Some(expected) {\n            Coverage::Known\n        } else {\n            Coverage::Known\n        }",),
+        )
+
+        # Law (6): predicates are resolved for every EndKind and only Unborn and UnsealedFork (end == inherited cut) skip coverage.
+        cov_law = "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage"
+        for original, replacement in (
+            ("EndingKind::Dropped { .. } | EndingKind::Lost { .. } => false,",
+             "EndingKind::Dropped { .. } => true,\n        EndingKind::Lost { .. } => false,"),
+            ("EndingKind::Dropped { .. } | EndingKind::Lost { .. } => false,",
+             "EndingKind::Dropped { .. } => false,\n        EndingKind::Lost { .. } => true,"),
+            ("EndingKind::UnsealedFork { inherited_cut } => ending.end_position == inherited_cut,",
+             "EndingKind::UnsealedFork { .. } => true,"),
+            ("if !evidence.predicates_resolved {\n            return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);\n        }",
+             "if !matches!(evidence.ending.kind, EndingKind::Unborn) && !evidence.predicates_resolved {\n            return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);\n        }"),
+            ("if !ending_skips_coverage(&evidence.ending) && evidence.coverage != Coverage::Known {\n            return DisposalVerdict::Await(AwaitReason::UncertifiedCoverage);\n        }",
+             ""),
+        ):
+            self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",
+            "if end_position != inherited_cut {\n            return None;\n        }",
+            ("if false {\n            return None;\n        }",),
+        )
+
+        # Law (7): RH hold is Dropped-only, judged on keeper-witnessed time, never defers erasure,
+        # releases early on whole-database destroy, and is pinned by cert-compact.
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",
+            "Lost { successor: Uuid },",
+            ("Lost { successor: Uuid, retain_until: Option<Timestamp> },",),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
+            "let EndingKind::Dropped { retain_until: Some(until) } = ending.kind else {\n        return None;\n    };",
+            ("let EndingKind::Dropped { retain_until: Some(until) } = ending.kind else {\n        return Some(Timestamp(1));\n    };",),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
+            "let released = tombstone_present\n        || lineage_destroyed\n        || witness.is_some_and(|w| w.lower >= until);",
+            ("let released = tombstone_present\n        || witness.is_some_and(|w| w.lower >= until);",),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
+            "if retention_hold_active(ending, tombstone_present, lineage_destroyed, witness).is_some() {\n        Some(committed_floor)\n    } else {\n        None\n    }",
+            ("None",),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "cert-compact pins certified generations at any active RH hold floor",
+            "Some(pin) => retained_from.min(pin),",
+            ("Some(_) => retained_from,",),
+        )
+        due_law = "RH hold never defers erasure and attaches hold deadlines only to Dropped endings"
+        for original, replacement in (
+            ("items.push(DueItem::Erase { issuer, due });",
+             "if evidence.ending.is_none() { items.push(DueItem::Erase { issuer, due }); }"),
+            ("items.push(DueItem::Erase { issuer, due });",
+             "items.push(DueItem::Erase { issuer, due: Timestamp(i64::MAX) });"),
+            ("EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,",
+             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => Some(Timestamp(1)),"),
+        ):
+            self.check_rejected_replacements("disposal-tombstone", due_law, original, (replacement,))
+        self.check_forbidden_replacements(
+            "disposal-tombstone",
+            "due_items never reads a local clock",
+            "let mut items = Vec::new();",
+            ("let _ = std::time::SystemTime::now();\n    let mut items = Vec::new();",),
+        )
+
+        # Law (8): forks protect only by reachability (never a non-reachability flag).
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "pure reach aborts on missing member roots, root objects, or birth catalog evidence",
+            "if protect_pages && evidence.birth_protects_page(child.root, key)? {\n                    return Ok(Some(child.database));\n                }",
+            ("if protect_pages {\n                    return Ok(Some(child.database));\n                }",),
+        )
+        self.check_forbidden_replacements(
+            "reverse-birth",
+            "forks protect only by reachability in reach",
+            "pub outgoing_births: BTreeMap<Uuid, Vec<BirthReference>>,",
+            (
+                "pub outgoing_births: BTreeMap<Uuid, Vec<BirthReference>>,\n    pub has_forks: bool,",
+                "pub outgoing_births: BTreeMap<Uuid, Vec<BirthReference>>,\n    pub has_live_children: bool,",
+            ),
+        )
+        self.check_forbidden_replacements(
+            "reverse-birth",
+            "forks protect only by reachability in removal",
+            "    Ok(RemovalDecision::Delete)\n}",
+            (
+                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(RemovalDecision::Delete)\n}",
+                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(RemovalDecision::Delete)\n}",
+            ),
         )
 
     def test_empty_glob_fails(self):

@@ -112,15 +112,80 @@ pub struct Witness {
     pub upper: Timestamp,
 }
 
+/// Generation-range certification coverage projected for reclamation and disposal (Pass D law 5).
+///
+/// Any uncertified generation range projects to [`Coverage::Unknown`], which is always kept.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Coverage {
+    Known,
+    Unknown,
+}
+
+/// Projected certified generation history for one database (Pass D laws 5 & 7).
+///
+/// Generations at or below `certified_prefix` have been folded by cert-compact; generations strictly
+/// above `certified_prefix` are certified individually in `certified_frames`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CertifiedGenerations {
+    pub certified_prefix: u64,
+    pub certified_frames: BTreeSet<u64>,
+}
+
+impl CertifiedGenerations {
+    /// Projects whether the generation range `(after, through]` is certified (`Coverage::Known`)
+    /// or uncertified (`Coverage::Unknown`).
+    pub fn project(&self, after: u64, through: u64) -> Coverage {
+        if after < self.certified_prefix || after > through {
+            return Coverage::Unknown;
+        }
+        if after == through {
+            return Coverage::Known;
+        }
+        let expected = through - after;
+        let covered = u64::try_from(self.certified_frames.range((after + 1)..=through).count()).ok();
+        if covered == Some(expected) {
+            Coverage::Known
+        } else {
+            Coverage::Unknown
+        }
+    }
+
+    /// Cert-compact: folds certified frame history strictly below the effective floor
+    /// (`retained_from.min(pin)` when an RH hold pins a floor), bounded also by `punctured_through`
+    /// and `settled_through`, so an active RH hold pins cert-compact at its floor.
+    pub fn compact(
+        &mut self,
+        retained_from: u64,
+        punctured_through: u64,
+        settled_through: u64,
+        rh_hold_pin: Option<u64>,
+    ) {
+        let floor = match rh_hold_pin {
+            Some(pin) => retained_from.min(pin),
+            None => retained_from,
+        };
+        let through = floor
+            .saturating_sub(1)
+            .min(punctured_through)
+            .min(settled_through);
+        if through <= self.certified_prefix {
+            return;
+        }
+        self.certified_frames = self.certified_frames.split_off(&(through + 1));
+        self.certified_prefix = through;
+    }
+}
+
 /// The closed checked ending variants built from a verified log head (Pass D §3.5, N7b).
 ///
 /// A declared loss without a successor cannot construct [`CheckedEnding`] and never retires.
+/// Only [`EndingKind::Dropped`] can carry a terminal retention hold (`retain_until`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EndingKind {
     Dropped { retain_until: Option<Timestamp> },
     Lost { successor: Uuid },
     Unborn,
-    UnsealedFork,
+    UnsealedFork { inherited_cut: u64 },
 }
 
 /// A verified ending of one database read from its checked log head or retirement receipt.
@@ -145,8 +210,11 @@ impl CheckedEnding {
         Self { database, end_position: 0, kind: EndingKind::Unborn }
     }
 
-    pub fn unsealed_fork(database: Uuid, inherited_position: u64) -> Self {
-        Self { database, end_position: inherited_position, kind: EndingKind::UnsealedFork }
+    pub fn unsealed_fork(database: Uuid, end_position: u64, inherited_cut: u64) -> Option<Self> {
+        if end_position != inherited_cut {
+            return None;
+        }
+        Some(Self { database, end_position, kind: EndingKind::UnsealedFork { inherited_cut } })
     }
 }
 

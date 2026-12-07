@@ -4,7 +4,7 @@
 //! unrooted declared-loss successor; this module maps it once into [`LossReleaseRefusal`].
 
 use rtdb_reclaim::{
-    AwaitReason, CheckedEnding, DisposalEvidence, DisposalVerdict, LineageEvidence,
+    AwaitReason, CheckedEnding, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, disposal_verdict,
 };
 use rtdb_unit_store::{ObjectStore, collection::CollectionRecords};
@@ -85,6 +85,7 @@ impl SuccessorRooted {
             lineage_destroyed: false,
             successor_rooted_or_ended,
             predicates_resolved: true,
+            coverage: Coverage::Known,
             has_root_objects: true,
             has_root_register: true,
             has_final_retirement: false,

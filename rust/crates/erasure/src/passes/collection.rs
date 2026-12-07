@@ -1271,6 +1271,7 @@ impl Reclamation<'_> {
             lineage_destroyed: false,
             successor_rooted_or_ended: true,
             predicates_resolved: true,
+            coverage: rtdb_reclaim::Coverage::Known,
             has_root_objects: false,
             has_root_register: false,
             has_final_retirement: true,
