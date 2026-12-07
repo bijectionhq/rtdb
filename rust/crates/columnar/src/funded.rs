@@ -15,6 +15,12 @@ use rtdb_budget::{
 };
 use rtdb_value::error::{Anomaly, AnomalyKind, Result};
 
+/// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
+/// (such as IPC decompression and alignment copies).
+#[repr(C, align(64))]
+#[derive(Clone, Copy)]
+pub struct AlignedBlock64(pub [u8; 64]);
+
 /// Typed custody payload carried alongside a [`FundedAllocation`] (for example, a read permit
 /// or ciphertext/plaintext view). Requiring `RefUnwindSafe` avoids `AssertUnwindSafe` wrappers.
 pub trait FundedCustody: Send + Sync + RefUnwindSafe + Debug + 'static {}
@@ -90,6 +96,38 @@ impl FundedAllocation {
         let allocation: Arc<dyn Allocation> = Arc::clone(&owner);
         // SAFETY: `owner` keeps the heap backing of `vec` alive and immutable at `ptr` for `byte_len`
         // bytes until the last `Arc<FundedAllocation>` drops; moving `vec` into `Box` does not move its heap buffer.
+        let buffer = unsafe { Buffer::from_custom_allocation(ptr, byte_len, allocation) };
+        (buffer, Some(owner))
+    }
+
+    /// Freezes a 64-byte aligned `BudgetAlloc`-backed vector of [`AlignedBlock64`] blocks into one
+    /// Arrow [`Buffer`] of `byte_len` bytes and its sole [`FundedAllocation`] owner without copying.
+    /// Empty lengths release the vector immediately and return an aligned empty buffer with no owner.
+    pub fn from_aligned_blocks(
+        blocks: FundedVec<AlignedBlock64>,
+        byte_len: usize,
+        custody: Option<Arc<dyn FundedCustody>>,
+    ) -> (Buffer, Option<Arc<Self>>) {
+        let capacity_bytes = blocks.capacity().saturating_mul(std::mem::size_of::<AlignedBlock64>());
+        let allocated_bytes = blocks.len().saturating_mul(std::mem::size_of::<AlignedBlock64>());
+        assert!(
+            byte_len <= allocated_bytes,
+            "byte_len ({byte_len}) exceeds initialized aligned block bytes ({allocated_bytes})"
+        );
+        if byte_len == 0 || capacity_bytes == 0 {
+            drop(blocks);
+            return (MutableBuffer::new(0).into_buffer(), None);
+        }
+        let ptr = NonNull::new(blocks.as_ptr() as *mut u8)
+            .expect("non-empty aligned block vector has non-null allocation pointer");
+        let owner = Arc::new(Self {
+            _backing: AllocationBacking::FundedVec(Box::new(blocks)),
+            custody,
+            charged_bytes: capacity_bytes,
+        });
+        let allocation: Arc<dyn Allocation> = Arc::clone(&owner);
+        // SAFETY: `owner` keeps `blocks` alive and immutable at `ptr` for `byte_len <= allocated_bytes`
+        // bytes until the last `Arc<FundedAllocation>` drops; moving `blocks` into `Box` does not move its heap buffer.
         let buffer = unsafe { Buffer::from_custom_allocation(ptr, byte_len, allocation) };
         (buffer, Some(owner))
     }

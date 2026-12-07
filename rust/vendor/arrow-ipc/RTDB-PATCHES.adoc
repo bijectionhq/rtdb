@@ -8,3 +8,4 @@ Every buffer the message declares must lie inside its body, and a misaligned den
 Struct and sparse-union children must match their parent's length exactly, as the checked constructors require, rather than being truncated.
 Arrow 59.1.0 makes `RecordBatchDecoder::try_new`, `with_skip_validation` and `read_record_batch` public, which is the same read, but does not add these checks.
 Remove this override when the pinned Arrow release offers both the read and the checks, and build the decoder directly where `read_record_batch_unchecked` is called.
+`reader::BufferAllocator` and `read_record_batch_funded` / `read_record_batch_unchecked_funded` / `read_dictionary_values_funded` direct IPC buffer decompression (`lz4_flex` / `zstd`), alignment copies, and synthetic empty dictionary buffers through a caller-supplied funded allocator instead of the global heap.

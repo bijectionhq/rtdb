@@ -12,6 +12,7 @@ mod execution;
 pub mod funded;
 mod iid;
 mod interleave;
+pub mod ipc;
 pub mod kernel;
 mod hash;
 mod memory;
@@ -53,7 +54,8 @@ pub use builders::{
     FundedUInt16Builder, FundedUInt32Builder, FundedUInt64Builder, FundedUnionBuilder,
 };
 pub use funded::{
-    FundedAllocation, FundedBatch, FundedColumn, FundedCustody, dedup_owners, retained_bytes_of,
+    AlignedBlock64, FundedAllocation, FundedBatch, FundedColumn, FundedCustody, dedup_owners,
+    retained_bytes_of,
 };
 pub use memory::{BatchBuilder, BufferIdentity, ColumnBuildOutcome, OwnedBatch, OwnedColumn,
     ResultArrayFunding, RetainedArray, Selection, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,

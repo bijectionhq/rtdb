@@ -2466,3 +2466,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(scratch,query-operators,unit-store,maintenance): create rtdb-scratch for always-sealed Frames spill and drop AES-128-CTR` (lx-storage, Pass L §1.6–1.7, §3.4, I07-24). Built: no. From `rust/`, run `cargo test --locked -p rtdb-scratch`, `cargo test --locked -p rtdb-query-operators spill`, `cargo test --locked -p rtdb-unit-store plaintext_cache`, and `cargo test --locked -p rtdb-maintenance merge`.
 
 - Per commit: `fix(value): fix ValueHash API calls in hash.rs` (hx-exit, urgent steer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value --all-features hash`.
+
+- Per commit: `refactor(arrow-ipc,columnar): decode Arrow IPC into funded allocations` (gx-budget, Pass G item 8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --test funded_ipc` and `cargo test --locked -p arrow-ipc`.

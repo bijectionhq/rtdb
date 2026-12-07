@@ -176,10 +176,11 @@ impl CompressionCodec {
     /// [8 bytes]:         uncompressed length
     /// [remaining bytes]: compressed data stream
     /// ```
-    pub(crate) fn decompress_to_buffer(
+    pub(crate) fn decompress_to_buffer<'alloc>(
         &self,
         input: &Buffer,
         context: &mut DecompressionContext,
+        allocator: Option<&mut (dyn crate::reader::BufferAllocator + 'alloc)>,
     ) -> Result<Buffer, ArrowError> {
         // read the first 8 bytes to determine if the data is
         // compressed
@@ -193,8 +194,16 @@ impl CompressionCodec {
         } else if let Ok(decompressed_length) = usize::try_from(decompressed_length) {
             // decompress data using the codec
             let input_data = &input[(LENGTH_OF_PREFIX_DATA as usize)..];
-            let v = self.decompress(input_data, decompressed_length as _, context)?;
-            Buffer::from_vec(v)
+            if let Some(allocator) = allocator {
+                // RTDB: allocate decompressed bytes directly into the caller's funded buffer.
+                let codec = *self;
+                allocator.allocate_aligned(decompressed_length, 64, &mut |dst| {
+                    codec.decompress_into(input_data, dst, context)
+                })?
+            } else {
+                let v = self.decompress(input_data, decompressed_length as _, context)?;
+                Buffer::from_vec(v)
+            }
         } else {
             return Err(ArrowError::IpcError(format!(
                 "Invalid uncompressed length: {decompressed_length}"
@@ -237,6 +246,19 @@ impl CompressionCodec {
         }
         Ok(ret)
     }
+
+    /// RTDB: Decompresses `input` directly into caller-allocated `output` (exact length required).
+    fn decompress_into(
+        &self,
+        input: &[u8],
+        output: &mut [u8],
+        context: &mut DecompressionContext,
+    ) -> Result<(), ArrowError> {
+        match self {
+            CompressionCodec::Lz4Frame => decompress_lz4_into(input, output),
+            CompressionCodec::Zstd => decompress_zstd_into(input, output, context),
+        }
+    }
 }
 
 #[cfg(feature = "lz4")]
@@ -266,9 +288,41 @@ fn decompress_lz4(input: &[u8], decompressed_size: usize) -> Result<Vec<u8>, Arr
     Ok(output)
 }
 
+#[cfg(feature = "lz4")]
+fn decompress_lz4_into(input: &[u8], output: &mut [u8]) -> Result<(), ArrowError> {
+    use std::io::Read;
+    let mut decoder = lz4_flex::frame::FrameDecoder::new(input);
+    let mut written = 0usize;
+    while written < output.len() {
+        let read = decoder.read(&mut output[written..])?;
+        if read == 0 {
+            return Err(ArrowError::IpcError(format!(
+                "Expected compressed length of {} got {written}",
+                output.len()
+            )));
+        }
+        written += read;
+    }
+    let mut trailing = [0u8; 1];
+    if decoder.read(&mut trailing)? != 0 {
+        return Err(ArrowError::IpcError(format!(
+            "Expected compressed length of {} got more bytes",
+            output.len()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(not(feature = "lz4"))]
 #[allow(clippy::ptr_arg)]
 fn decompress_lz4(_input: &[u8], _decompressed_size: usize) -> Result<Vec<u8>, ArrowError> {
+    Err(ArrowError::InvalidArgumentError(
+        "lz4 IPC decompression requires the lz4 feature".to_string(),
+    ))
+}
+
+#[cfg(not(feature = "lz4"))]
+fn decompress_lz4_into(_input: &[u8], _output: &mut [u8]) -> Result<(), ArrowError> {
     Err(ArrowError::InvalidArgumentError(
         "lz4 IPC decompression requires the lz4 feature".to_string(),
     ))
@@ -309,6 +363,24 @@ fn decompress_zstd(
     Ok(output)
 }
 
+#[cfg(feature = "zstd")]
+fn decompress_zstd_into(
+    input: &[u8],
+    output: &mut [u8],
+    context: &mut DecompressionContext,
+) -> Result<(), ArrowError> {
+    let written = context
+        .zstd_decompressor()
+        .decompress_to_buffer(input, output)?;
+    if written != output.len() {
+        return Err(ArrowError::IpcError(format!(
+            "Expected compressed length of {} got {written}",
+            output.len()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(not(feature = "zstd"))]
 #[allow(clippy::ptr_arg)]
 fn decompress_zstd(
@@ -316,6 +388,17 @@ fn decompress_zstd(
     _decompressed_size: usize,
     _context: &mut DecompressionContext,
 ) -> Result<Vec<u8>, ArrowError> {
+    Err(ArrowError::InvalidArgumentError(
+        "zstd IPC decompression requires the zstd feature".to_string(),
+    ))
+}
+
+#[cfg(not(feature = "zstd"))]
+fn decompress_zstd_into(
+    _input: &[u8],
+    _output: &mut [u8],
+    _context: &mut DecompressionContext,
+) -> Result<(), ArrowError> {
     Err(ArrowError::InvalidArgumentError(
         "zstd IPC decompression requires the zstd feature".to_string(),
     ))

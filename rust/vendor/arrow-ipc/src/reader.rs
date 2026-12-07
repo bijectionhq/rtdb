@@ -47,6 +47,19 @@ use crate::r#gen::Message::{self};
 use crate::{Block, CONTINUATION_MARKER, FieldNode, MetadataVersion};
 use DataType::*;
 
+/// RTDB: Allocator callback for IPC buffer decompression and alignment copies so decoded bytes
+/// are charged at allocation rather than allocated on the global heap.
+pub trait BufferAllocator {
+    /// Allocates a buffer of `len` bytes aligned to at least `align` (a power of two), invokes
+    /// `init` to populate it, and returns the resulting [`Buffer`].
+    fn allocate_aligned(
+        &mut self,
+        len: usize,
+        align: usize,
+        init: &mut dyn FnMut(&mut [u8]) -> Result<(), ArrowError>,
+    ) -> Result<Buffer, ArrowError>;
+}
+
 /// Read a buffer based on offset and length
 /// From <https://github.com/apache/arrow/blob/6a936c4ff5007045e86f65f1a6b6c3c955ad5103/format/Message.fbs#L58>
 /// Each constituent buffer is first compressed with the indicated
@@ -56,11 +69,12 @@ use DataType::*;
 /// uncompressed length may be set to -1 to indicate that the data that
 /// follows is not compressed, which can be useful for cases where
 /// compression does not yield appreciable savings.
-fn read_buffer(
+fn read_buffer<'alloc>(
     buf: &crate::Buffer,
     a_data: &Buffer,
     compression_codec: Option<CompressionCodec>,
     decompression_context: &mut DecompressionContext,
+    allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
 ) -> Result<Buffer, ArrowError> {
     // RTDB: a buffer the message places outside its body is an error, not a slicing panic.
     let start_offset = usize::try_from(buf.offset()).ok();
@@ -76,7 +90,7 @@ fn read_buffer(
     match (buf_data.is_empty(), compression_codec) {
         (true, _) | (_, None) => Ok(buf_data),
         (false, Some(decompressor)) => {
-            decompressor.decompress_to_buffer(&buf_data, decompression_context)
+            decompressor.decompress_to_buffer(&buf_data, decompression_context, allocator)
         }
     }
 }
@@ -195,7 +209,11 @@ impl RecordBatchDecoder<'_> {
                         // values in the column are null. In that case we synthesize an
                         // empty values array so decoding can proceed.
                         if let Dictionary(_, value_type) = data_type {
-                            arrow_array::new_empty_array(value_type.as_ref())
+                            if let Some(allocator) = self.buffer_allocator.as_deref_mut() {
+                                make_array(empty_array_data_funded(value_type.as_ref(), allocator)?)
+                            } else {
+                                arrow_array::new_empty_array(value_type.as_ref())
+                            }
                         } else {
                             unreachable!()
                         }
@@ -225,6 +243,16 @@ impl RecordBatchDecoder<'_> {
                         // RTDB: a misaligned offsets buffer is copied rather than asserted on.
                         let offsets: ScalarBuffer<i32> = if offsets.as_ptr().align_offset(std::mem::align_of::<i32>()) == 0 {
                             offsets.into()
+                        } else if offsets.is_empty() {
+                            MutableBuffer::new(0).into_buffer().into()
+                        } else if let Some(allocator) = self.buffer_allocator.as_deref_mut() {
+                            let slice = offsets.as_slice();
+                            allocator
+                                .allocate_aligned(slice.len(), std::mem::align_of::<i32>(), &mut |dst| {
+                                    dst.copy_from_slice(slice);
+                                    Ok(())
+                                })?
+                                .into()
                         } else {
                             Buffer::from_slice_ref(offsets.as_slice()).into()
                         };
@@ -278,46 +306,83 @@ impl RecordBatchDecoder<'_> {
         }
     }
 
+    /// RTDB: Aligns misaligned data buffers through `buffer_allocator` before `ArrayDataBuilder`
+    /// runs so alignment copies stay funded instead of hitting the global heap.
+    fn align_data_buffers(
+        &mut self,
+        data_type: &DataType,
+        buffers: &[Buffer],
+    ) -> Result<Vec<Buffer>, ArrowError> {
+        let Some(allocator) = self.buffer_allocator.as_deref_mut() else {
+            return Ok(buffers.to_vec());
+        };
+        if self.require_alignment {
+            return Ok(buffers.to_vec());
+        }
+        let layout = arrow_data::layout(data_type);
+        let mut aligned = Vec::with_capacity(buffers.len());
+        for (idx, buffer) in buffers.iter().enumerate() {
+            let needs_align = match layout.buffers.get(idx) {
+                Some(arrow_data::BufferSpec::FixedWidth { alignment, .. })
+                    if *alignment > 1 && buffer.as_ptr().align_offset(*alignment) != 0 =>
+                {
+                    Some(*alignment)
+                }
+                _ => None,
+            };
+            if let Some(alignment) = needs_align {
+                if buffer.is_empty() {
+                    aligned.push(MutableBuffer::new(0).into_buffer());
+                } else {
+                    let slice = buffer.as_slice();
+                    let copy = allocator.allocate_aligned(slice.len(), alignment, &mut |dst| {
+                        dst.copy_from_slice(slice);
+                        Ok(())
+                    })?;
+                    aligned.push(copy);
+                }
+            } else {
+                aligned.push(buffer.clone());
+            }
+        }
+        Ok(aligned)
+    }
+
     /// Reads the correct number of buffers based on data type and null_count, and creates a
     /// primitive array ref
     fn create_primitive_array(
-        &self,
+        &mut self,
         field_node: &FieldNode,
         data_type: &DataType,
         buffers: &[Buffer],
     ) -> Result<ArrayRef, ArrowError> {
         let length = field_node.length() as usize;
         let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
-        let mut builder = match data_type {
+        let data_buffers = match data_type {
             Utf8 | Binary | LargeBinary | LargeUtf8 => {
                 // read 3 buffers: null buffer (optional), offsets buffer and data buffer
-                ArrayData::builder(data_type.clone())
-                    .len(length)
-                    .buffers(buffers[1..3].to_vec())
-                    .null_bit_buffer(null_buffer)
+                self.align_data_buffers(data_type, &buffers[1..3])?
             }
-            BinaryView | Utf8View => ArrayData::builder(data_type.clone())
-                .len(length)
-                .buffers(buffers[1..].to_vec())
-                .null_bit_buffer(null_buffer),
+            BinaryView | Utf8View => self.align_data_buffers(data_type, &buffers[1..])?,
             _ if data_type.is_primitive() || matches!(data_type, Boolean | FixedSizeBinary(_)) => {
                 // read 2 buffers: null buffer (optional) and data buffer
-                ArrayData::builder(data_type.clone())
-                    .len(length)
-                    .add_buffer(buffers[1].clone())
-                    .null_bit_buffer(null_buffer)
+                self.align_data_buffers(data_type, &buffers[1..2])?
             }
             t => unreachable!("Data type {:?} either unsupported or not primitive", t),
         };
-
-        builder = builder.null_count(field_node.null_count() as usize);
+        let builder = ArrayData::builder(data_type.clone())
+            .len(length)
+            .buffers(data_buffers)
+            .null_bit_buffer(null_buffer)
+            .null_count(field_node.null_count() as usize);
 
         self.create_array_from_builder(builder)
     }
 
     /// Update the ArrayDataBuilder based on settings in this decoder
     fn create_array_from_builder(&self, builder: ArrayDataBuilder) -> Result<ArrayRef, ArrowError> {
-        let mut builder = builder.align_buffers(!self.require_alignment);
+        let align_in_builder = !self.require_alignment && self.buffer_allocator.is_none();
+        let mut builder = builder.align_buffers(align_in_builder);
         if self.skip_validation.get() {
             // SAFETY: flag can only be set via unsafe code
             unsafe { builder = builder.skip_validation(true) }
@@ -334,7 +399,7 @@ impl RecordBatchDecoder<'_> {
     /// Reads the correct number of buffers based on list type and null_count, and creates a
     /// list array ref
     fn create_list_array(
-        &self,
+        &mut self,
         field_node: &FieldNode,
         data_type: &DataType,
         buffers: &[Buffer],
@@ -344,11 +409,14 @@ impl RecordBatchDecoder<'_> {
         let length = field_node.length() as usize;
         let child_data = child_array.into_data();
         let mut builder = match data_type {
-            List(_) | LargeList(_) | Map(_, _) => ArrayData::builder(data_type.clone())
-                .len(length)
-                .add_buffer(buffers[1].clone())
-                .add_child_data(child_data)
-                .null_bit_buffer(null_buffer),
+            List(_) | LargeList(_) | Map(_, _) => {
+                let data_buffers = self.align_data_buffers(data_type, &buffers[1..2])?;
+                ArrayData::builder(data_type.clone())
+                    .len(length)
+                    .buffers(data_buffers)
+                    .add_child_data(child_data)
+                    .null_bit_buffer(null_buffer)
+            }
 
             FixedSizeList(_, _) => ArrayData::builder(data_type.clone())
                 .len(length)
@@ -364,7 +432,7 @@ impl RecordBatchDecoder<'_> {
     }
 
     fn create_list_view_array(
-        &self,
+        &mut self,
         field_node: &FieldNode,
         data_type: &DataType,
         buffers: &[Buffer],
@@ -375,12 +443,12 @@ impl RecordBatchDecoder<'_> {
         let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
         let length = field_node.length() as usize;
         let child_data = child_array.into_data();
+        let data_buffers = self.align_data_buffers(data_type, &buffers[1..3])?;
 
         self.create_array_from_builder(
             ArrayData::builder(data_type.clone())
                 .len(length)
-                .add_buffer(buffers[1].clone()) // offsets
-                .add_buffer(buffers[2].clone()) // sizes
+                .buffers(data_buffers) // offsets, sizes
                 .add_child_data(child_data)
                 .null_bit_buffer(null_buffer)
                 .null_count(field_node.null_count() as usize),
@@ -442,7 +510,7 @@ impl RecordBatchDecoder<'_> {
     /// Reads the correct number of buffers based on list type and null_count, and creates a
     /// list array ref
     fn create_dictionary_array(
-        &self,
+        &mut self,
         field_node: &FieldNode,
         data_type: &DataType,
         buffers: &[Buffer],
@@ -450,9 +518,10 @@ impl RecordBatchDecoder<'_> {
     ) -> Result<ArrayRef, ArrowError> {
         if let Dictionary(_, _) = *data_type {
             let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
+            let data_buffers = self.align_data_buffers(data_type, &buffers[1..2])?;
             let builder = ArrayData::builder(data_type.clone())
                 .len(field_node.length() as usize)
-                .add_buffer(buffers[1].clone())
+                .buffers(data_buffers)
                 .add_child_data(value_array.into_data())
                 .null_bit_buffer(null_buffer)
                 .null_count(field_node.null_count() as usize);
@@ -497,6 +566,8 @@ pub struct RecordBatchDecoder<'a> {
     ///
     /// See [`FileDecoder::with_skip_validation`] for details.
     skip_validation: UnsafeFlag,
+    /// RTDB: Optional funded buffer allocator for decompression and alignment copies.
+    buffer_allocator: Option<&'a mut (dyn BufferAllocator + 'a)>,
 }
 
 impl<'a> RecordBatchDecoder<'a> {
@@ -533,6 +604,7 @@ impl<'a> RecordBatchDecoder<'a> {
             projection: None,
             require_alignment: false,
             skip_validation: UnsafeFlag::new(),
+            buffer_allocator: None,
         })
     }
 
@@ -568,6 +640,12 @@ impl<'a> RecordBatchDecoder<'a> {
     /// certain that the data is valid
     pub(crate) fn with_skip_validation(mut self, skip_validation: UnsafeFlag) -> Self {
         self.skip_validation = skip_validation;
+        self
+    }
+
+    /// RTDB: Directs buffer decompression and alignment copies through `allocator`.
+    pub fn with_buffer_allocator(mut self, allocator: &'a mut (dyn BufferAllocator + 'a)) -> Self {
+        self.buffer_allocator = Some(allocator);
         self
     }
 
@@ -647,6 +725,7 @@ impl<'a> RecordBatchDecoder<'a> {
             self.data,
             self.compression,
             &mut self.decompression_context,
+            self.buffer_allocator.as_deref_mut(),
         )
     }
 
@@ -833,6 +912,140 @@ pub unsafe fn read_record_batch_unchecked(
         .with_require_alignment(false)
         .with_skip_validation(skip_validation)
         .read_record_batch()
+}
+
+/// RTDB: Rewraps any non-empty sentinel buffers in a synthetic empty `ArrayData` (such as a
+/// 4-byte `[0i32]` offset buffer for an omitted all-null dictionary column) through `allocator`.
+fn empty_array_data_funded<'alloc>(
+    data_type: &DataType,
+    allocator: &mut (dyn BufferAllocator + 'alloc),
+) -> Result<ArrayData, ArrowError> {
+    fn fund_data<'alloc>(
+        data: ArrayData,
+        allocator: &mut (dyn BufferAllocator + 'alloc),
+    ) -> Result<ArrayData, ArrowError> {
+        let buffers = data
+            .buffers()
+            .iter()
+            .map(|buffer| {
+                if buffer.capacity() == 0 {
+                    Ok(buffer.clone())
+                } else {
+                    let slice = buffer.as_slice();
+                    allocator.allocate_aligned(slice.len(), 64, &mut |dst| {
+                        dst.copy_from_slice(slice);
+                        Ok(())
+                    })
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let nulls = match data.nulls() {
+            Some(nulls) if nulls.buffer().capacity() != 0 => {
+                let slice = nulls.buffer().as_slice();
+                let funded = allocator.allocate_aligned(slice.len(), 64, &mut |dst| {
+                    dst.copy_from_slice(slice);
+                    Ok(())
+                })?;
+                Some(NullBuffer::new(BooleanBuffer::new(funded, nulls.offset(), nulls.len())))
+            }
+            other => other.cloned(),
+        };
+        let children = data
+            .child_data()
+            .iter()
+            .map(|child| fund_data(child.clone(), allocator))
+            .collect::<Result<Vec<_>, _>>()?;
+        data.into_builder()
+            .buffers(buffers)
+            .child_data(children)
+            .nulls(nulls)
+            .build()
+    }
+    fund_data(ArrayData::new_empty(data_type), allocator)
+}
+
+/// RTDB: Funded variant of [`read_record_batch`]: decompressed and realigned buffers are
+/// allocated through `allocator` instead of the global heap.
+pub fn read_record_batch_funded<A: BufferAllocator>(
+    buf: &Buffer,
+    batch: crate::RecordBatch<'_>,
+    schema: SchemaRef,
+    dictionaries_by_id: &HashMap<i64, ArrayRef>,
+    projection: Option<&[usize]>,
+    metadata: &MetadataVersion,
+    allocator: &mut A,
+) -> Result<RecordBatch, ArrowError> {
+    RecordBatchDecoder::try_new(buf, batch, schema, dictionaries_by_id, metadata)?
+        .with_projection(projection)
+        .with_require_alignment(false)
+        .with_buffer_allocator(allocator)
+        .read_record_batch()
+}
+
+/// RTDB: Funded variant of [`read_record_batch_unchecked`]: decompressed and realigned buffers
+/// are allocated through `allocator` instead of the global heap.
+///
+/// # Safety
+/// The batch must be valid for `schema`, or the caller must validate it before any other use.
+pub unsafe fn read_record_batch_unchecked_funded<A: BufferAllocator>(
+    buf: &Buffer,
+    batch: crate::RecordBatch<'_>,
+    schema: SchemaRef,
+    dictionaries_by_id: &HashMap<i64, ArrayRef>,
+    projection: Option<&[usize]>,
+    metadata: &MetadataVersion,
+    allocator: &mut A,
+) -> Result<RecordBatch, ArrowError> {
+    let mut skip_validation = UnsafeFlag::new();
+    // SAFETY: the caller upholds this function's contract.
+    unsafe { skip_validation.set(true) };
+    RecordBatchDecoder::try_new(buf, batch, schema, dictionaries_by_id, metadata)?
+        .with_projection(projection)
+        .with_require_alignment(false)
+        .with_skip_validation(skip_validation)
+        .with_buffer_allocator(allocator)
+        .read_record_batch()
+}
+
+/// RTDB: Decodes one IPC dictionary batch's values array using `allocator` for any decompressed
+/// or realigned buffers.
+pub fn read_dictionary_values_funded<A: BufferAllocator>(
+    buf: &Buffer,
+    batch: crate::DictionaryBatch<'_>,
+    schema: &Schema,
+    dictionaries_by_id: &HashMap<i64, ArrayRef>,
+    metadata: &MetadataVersion,
+    allocator: &mut A,
+) -> Result<ArrayRef, ArrowError> {
+    let id = batch.id();
+    #[allow(deprecated)]
+    let fields_using_this_dictionary = schema.fields_with_dict_id(id);
+    let first_field = fields_using_this_dictionary.first().ok_or_else(|| {
+        ArrowError::InvalidArgumentError(format!("dictionary id {id} not found in schema"))
+    })?;
+    let data = batch.data().ok_or_else(|| {
+        ArrowError::IpcError(format!("dictionary id {id} has no record batch data"))
+    })?;
+    match first_field.data_type() {
+        DataType::Dictionary(_, value_type) => {
+            let value = value_type.as_ref().clone();
+            let dict_schema = Arc::new(Schema::new(vec![Field::new("", value, true)]));
+            let record_batch = RecordBatchDecoder::try_new(
+                buf,
+                data,
+                dict_schema,
+                dictionaries_by_id,
+                metadata,
+            )?
+            .with_require_alignment(false)
+            .with_buffer_allocator(allocator)
+            .read_record_batch()?;
+            Ok(record_batch.column(0).clone())
+        }
+        _ => Err(ArrowError::InvalidArgumentError(format!(
+            "dictionary id {id} not found in schema"
+        ))),
+    }
 }
 
 /// Read the dictionary from the buffer and provided metadata,
