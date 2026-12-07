@@ -2631,7 +2631,7 @@ mod tests {
 
         // Native fork at the pre-edit cut inherits R1.
         let origin = parent_reader.cold_fork_point(native_before_edit, ForkFrom::Position(cut1.basis.position())).await.unwrap();
-        let cold = parent_reader.shared_birth(native_before_edit, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let cold = parent_reader.shared_birth(native_before_edit, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
         put_birth_root(cell.storage().store().as_ref(), native_before_edit, &cold).await.unwrap();
         cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_before_edit)
             .adopt_fork(cold.root, cold.basis).await.unwrap();
@@ -2641,7 +2641,7 @@ mod tests {
 
         // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
         let origin = parent_reader.cold_fork_point(native_at_head, ForkFrom::Head).await.unwrap();
-        let cold = parent_reader.shared_birth(native_at_head, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let cold = parent_reader.shared_birth(native_at_head, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
         put_birth_root(cell.storage().store().as_ref(), native_at_head, &cold).await.unwrap();
         cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_at_head)
             .adopt_fork(cold.root, cold.basis).await.unwrap();
@@ -2659,7 +2659,7 @@ mod tests {
         ] {
             let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
             let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
-            let birth = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at).await.unwrap();
+            let birth = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at, None).await.unwrap();
             put_birth_root(cell.storage().store().as_ref(), child, &birth).await.unwrap();
             cell.logs().database_log(Arc::new(cell.logs().handle(1)), child)
                 .adopt_fork(birth.root, birth.basis).await.unwrap();

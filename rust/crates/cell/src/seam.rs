@@ -233,7 +233,10 @@ pub trait ForkWriter: Send + Sync {
     /// first and stays this node's writer, and a fork from the head then cuts the parent at the rolled segment's end.
     /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root lacks a
     /// checkpoint. The child is born keeping `window` resolved over the parent's.
-    fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
+    fn fork_root(
+        &self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Fut<'_, ForkPoint>;
 }
 
 pub trait RestoreWriter: Send + Sync {
@@ -361,7 +364,10 @@ pub trait ForkStorage: Send + Sync {
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root lacks a checkpoint. The child is
     /// born keeping `window` resolved over the parent's.
-    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
+    fn cold_fork_root(
+        &self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Fut<'_, ForkPoint>;
 
     fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;
 

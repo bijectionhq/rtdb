@@ -8,6 +8,7 @@ mod directory_io;
 mod object;
 mod io;
 
+pub use directory::registers::fork_staging::UploadStaging;
 pub use directory_io::open_for_sync;
 pub use io::{ObjectStore, OpaqueUnitWriter, read_expecting, read_fresh_exact, unobserved};
 pub use object::{

@@ -1801,7 +1801,7 @@ mod suspension {
     impl ObjectStore for LosesASuspensionWrite {
         async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.inner.get_tagged(key).await }
 
-        async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
+        async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
             if key.as_str().starts_with("suspension/") {
                 let left = self.before_lost.load(Ordering::SeqCst);
                 if left == 0 {
@@ -1810,7 +1810,7 @@ mod suspension {
                 }
                 if left > 0 { self.before_lost.store(left - 1, Ordering::SeqCst); }
             }
-            self.inner.put_if(key, bytes, condition).await
+            self.inner.put_if(key, bytes, condition, staging).await
         }
 
         async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
@@ -1820,7 +1820,7 @@ mod suspension {
         }
         async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
         async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
-        async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file).await }
+        async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file, staging).await }
     }
 
     async fn suspended_over(registers: Registers) -> Suspended {

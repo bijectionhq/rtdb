@@ -1148,8 +1148,8 @@ mod tests {
             let _ = key;
             unreachable!()
         }
-        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { unreachable!() }
-        async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_blob::error::Result<()> { unreachable!() }
+        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { unreachable!() }
+        async fn put_file(&self, _: &ObjectKey, _: &Path, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { unreachable!() }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_blob::error::Result<()> { unreachable!() }
     }
@@ -1166,7 +1166,7 @@ mod tests {
             let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
                 .await
                 .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
-            self.put_file(name.key(), source).await?;
+            self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
             Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
         }
     }

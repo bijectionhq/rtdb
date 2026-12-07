@@ -386,8 +386,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             self.inner.get_tagged(key).await
         }
-        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
-        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, source).await }
+        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition, staging).await }
+        async fn put_file(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, source, staging).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
     }
@@ -404,7 +404,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
             let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
                 .await
                 .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
-            self.put_file(name.key(), source).await?;
+            self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
             Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
         }
     }

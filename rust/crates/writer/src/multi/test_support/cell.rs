@@ -47,17 +47,17 @@ impl rtdb_store::ObjectStore for Marks {
         }
         self.inner.get_tagged(key).await
     }
-    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
         if self.failing.load(Ordering::SeqCst) {
             return Err(rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
         }
-        self.inner.put_if(key, bytes, condition).await
+        self.inner.put_if(key, bytes, condition, staging).await
     }
     async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
     async fn list(&self, prefix: Option<&rtdb_blob::key::ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
     async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
     async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
-    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file).await }
+    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file, staging).await }
 }
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -219,7 +219,7 @@ impl Cell {
         let RootBasis::Checkpoint(checkpoint) = inherited.basis else { panic!("expected a fork checkpoint"); };
         let origin = ForkOrigin { point: ForkPoint { at, root, cap: Some(cap), window, depth }, parent: *checkpoint, exact: None, birth_time: Timestamp(self.time.load(Ordering::SeqCst)) };
         let mut database = self.storage.reader_state(parent).await.unwrap();
-        let cold = database.forks().shared_birth(child, &origin, window).await.unwrap();
+        let cold = database.forks().shared_birth(child, &origin, window, None).await.unwrap();
         put_birth_root(self.store.as_ref(), child, &cold).await.unwrap();
         self.logs.observer(child).adopt_fork(cold.root, cold.basis).await.unwrap();
     }

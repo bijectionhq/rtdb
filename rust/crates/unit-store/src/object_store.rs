@@ -211,6 +211,112 @@ pub trait ObjectStore: ReservedReads {
 }
 
 #[async_trait]
+impl ObjectStore for ForkStagedObjectStore {
+    async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
+        self.inner.put_unit(name, form, bytes).await
+    }
+    async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit> {
+        self.inner.put_unit_file(name, form, source).await
+    }
+    async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
+        self.inner.put_unit_scratch(name, form, source).await
+    }
+}
+
+/// Wraps an [`ObjectStore`] so every legacy upload forwards an explicit fork-staging context
+/// instead of reading a task-local (Pass G §3.2, §6).
+pub struct ForkStagedObjectStore {
+    inner: Arc<dyn ObjectStore>,
+    staging: rtdb_store::directory::registers::fork_staging::WritingForkStaging,
+}
+
+impl ForkStagedObjectStore {
+    pub fn new(
+        inner: Arc<dyn ObjectStore>,
+        staging: rtdb_store::directory::registers::fork_staging::WritingForkStaging,
+    ) -> Arc<dyn ObjectStore> {
+        Arc::new(Self { inner, staging })
+    }
+
+    fn resolve<'a>(&'a self, staging: rtdb_store::UploadStaging<'a>) -> rtdb_store::UploadStaging<'a> {
+        match staging {
+            rtdb_store::UploadStaging::Fork(staging) => rtdb_store::UploadStaging::Fork(staging),
+            rtdb_store::UploadStaging::Plain => rtdb_store::UploadStaging::Fork(&self.staging),
+        }
+    }
+}
+
+#[async_trait]
+impl rtdb_store::ObjectStore for ForkStagedObjectStore {
+    async fn head(&self, key: &ObjectKey) -> Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+    async fn head_fresh(&self, key: &ObjectKey) -> Result<rtdb_store::StoredObject> { self.inner.head_fresh(key).await }
+    async fn observe_head(&self, key: &ObjectKey) -> Result<rtdb_store::ObjectObservation<rtdb_store::StoredObject>> { self.inner.observe_head(key).await }
+    async fn read_object(&self, key: &ObjectKey, read: rtdb_store::ObjectRead<'_>) -> Result<Bytes> { self.inner.read_object(key, read).await }
+    async fn observe_object(&self, key: &ObjectKey, read: rtdb_store::ObservedRead) -> Result<rtdb_store::ObjectObservation<Bytes>> { self.inner.observe_object(key, read).await }
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> { self.inner.get_tail(key, length).await }
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_store::Tag)>> { self.inner.get_tagged(key).await }
+    async fn read_tagged(&self, key: &ObjectKey, known: &rtdb_store::Tag) -> Result<rtdb_store::TaggedRead> { self.inner.read_tagged(key, known).await }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
+        self.inner.put_if(key, bytes, condition, self.resolve(staging)).await
+    }
+    async fn settle_fork_upload(&self, upload: &rtdb_store::fork_upload::ForkUpload) -> Result<rtdb_store::fork_upload::UploadOutcome> {
+        self.inner.settle_fork_upload(upload).await
+    }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> Result<()> {
+        self.inner.put_file(key, source, self.resolve(staging)).await
+    }
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
+        self.inner.put_file_with_publication(key, source, self.resolve(staging)).await
+    }
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<rtdb_store::StoredObject>> { self.inner.list(directory).await }
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<rtdb_store::StoredObject>> { self.inner.list_page(directory, after, limit).await }
+    async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { self.inner.copy(source, destination).await }
+}
+
+#[async_trait]
+impl ReservedReads for ForkStagedObjectStore {
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
+    async fn forget(&self, key: &ObjectKey) -> Result<()> { self.inner.forget(key).await }
+    async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> { self.inner.local_file(key).await }
+    fn permits_shared_read_cache(&self) -> bool { self.inner.permits_shared_read_cache() }
+    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.inner.supports_scan_ranges(key) }
+    fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> { self.inner.authenticated_scan_alignment(key) }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.inner.keeps_scan_ranges(key) }
+    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.inner.get_reserved_range(key, range, reservation).await
+    }
+    fn whole_object_allocation(&self, key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> { self.inner.whole_object_allocation(key, length) }
+    fn exact_object_allocation(&self, key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> { self.inner.exact_object_allocation(key, length) }
+    async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.inner.get_reserved_object(key, reservation).await
+    }
+    fn scan_range_allocation(&self, key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> { self.inner.scan_range_allocation(key, length) }
+    async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.inner.get_reserved_scan_range(key, range, reservation).await
+    }
+    async fn get_reserved_scan_range_with_length(&self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.inner.get_reserved_scan_range_with_length(key, length, range, reservation).await
+    }
+    async fn get_reserved_versioned_scan_range(
+        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, length: u64,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        self.inner.get_reserved_versioned_scan_range(key, version, length, range, reservation).await
+    }
+    async fn get_reserved_exact_scan_range(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation, priority: ReadPriority,
+    ) -> Result<RetainedBytes> {
+        self.inner.get_reserved_exact_scan_range(key, length, version, range, reservation, priority).await
+    }
+    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, publish: ScanSink) -> Result<()> {
+        self.inner.get_reserved_scan_chunks(fetch, publish).await
+    }
+}
+
+#[async_trait]
 impl rtdb_store::OpaqueUnitWriter for dyn ObjectStore + '_ {
     async fn put_opaque_unit(&self, key: ObjectKey, bytes: Bytes) -> Result<[u8; 32]> {
         Ok(self.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?.sha256)

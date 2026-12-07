@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
-use crate::{Condition, ObjectRead, ObjectStore, PutOutcome, StoredObject, Tag};
+use crate::{Condition, ObjectRead, ObjectStore, PutOutcome, StoredObject, Tag, UploadStaging};
 
 #[derive(Default)]
 pub(super) struct MemoryStore(parking_lot::Mutex<BTreeMap<ObjectKey, Bytes>>);
@@ -15,7 +15,7 @@ impl ObjectStore for MemoryStore {
         Ok(self.0.lock().get(key).map(|bytes| (bytes.clone(), Tag::content(bytes))))
     }
 
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, _: UploadStaging<'_>) -> Result<PutOutcome> {
         let mut objects = self.0.lock();
         match (condition, objects.get(key)) {
             (Condition::Absent | Condition::AbsentOrIdentical, None) => {}
@@ -40,7 +40,7 @@ impl ObjectStore for MemoryStore {
     async fn read_object(&self, key: &ObjectKey, _: ObjectRead<'_>) -> Result<Bytes> {
         self.get_tagged(key).await?.map(|(bytes, _)| bytes).ok_or_else(|| Error::MissingObject(key.to_string()))
     }
-    async fn put_file(&self, _: &ObjectKey, _: &Path) -> Result<()> { unreachable!() }
+    async fn put_file(&self, _: &ObjectKey, _: &Path, _: UploadStaging<'_>) -> Result<()> { unreachable!() }
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         self.0.lock().remove(key);
         Ok(())

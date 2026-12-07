@@ -136,7 +136,7 @@ impl<'a> Archive<'a> {
 
     async fn replace_manifest(&self, manifest: &Manifest, tag: Option<Tag>) -> Result<bool> {
         let condition = tag.map_or(Condition::Absent, Condition::Matches);
-        let outcome = self.store.put_if(&self.manifest_key()?, manifest.encode(), condition).await?;
+        let outcome = self.store.put_if(&self.manifest_key()?, manifest.encode(), condition, rtdb_store::UploadStaging::Plain).await?;
         Ok(matches!(outcome, PutOutcome::Applied(_)))
     }
 

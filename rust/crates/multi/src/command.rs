@@ -310,7 +310,7 @@ async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectSto
         async fn get_tagged(&self, key: &rtdb_blob::ObjectKey) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             Ok(self.0.get_tagged(key).await?.map(|(b, t)| (b, rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned)).unwrap_or_else(|| rtdb_store::Tag::content(&b)))))
         }
-        async fn put_if(&self, key: &rtdb_blob::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::Result<rtdb_store::PutOutcome> {
+        async fn put_if(&self, key: &rtdb_blob::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::Result<rtdb_store::PutOutcome> {
             match condition {
                 rtdb_store::Condition::Absent | rtdb_store::Condition::AbsentOrIdentical => {
                     match self.0.create(key, bytes.clone()).await? {
@@ -337,7 +337,7 @@ async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectSto
                 .unwrap_or_else(|| rtdb_blob::Tag::new(""));
             self.0.delete_tagged(key, &blob_tag).await
         }
-        async fn put_file(&self, key: &rtdb_blob::ObjectKey, source: &Path) -> rtdb_blob::Result<()> {
+        async fn put_file(&self, key: &rtdb_blob::ObjectKey, source: &Path, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::Result<()> {
             let bytes = std::fs::read(source).map_err(|error| rtdb_blob::Error::io(source, error))?;
             let _ = self.0.create(key, bytes::Bytes::from(bytes)).await?;
             Ok(())

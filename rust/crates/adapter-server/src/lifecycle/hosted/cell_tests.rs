@@ -140,9 +140,9 @@ impl NodeRegisters {
 impl ObjectStore for NodeRegisters {
     async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
 
-    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
         if condition != rtdb_store::Condition::Absent { Self::protect(key.as_str())?; }
-        self.0.put_if(key, bytes, condition).await
+        self.0.put_if(key, bytes, condition, staging).await
     }
 
     async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
@@ -160,7 +160,7 @@ impl ObjectStore for NodeRegisters {
     }
     async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.0.head(key).await }
     async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.0.read_object(key, read).await }
-    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> { self.0.put_file(key, file).await }
+    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.0.put_file(key, file, staging).await }
 }
 
 /// [`local`], with the storage double its node writes through.

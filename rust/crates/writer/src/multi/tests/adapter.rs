@@ -412,7 +412,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let range = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut).await.unwrap();
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
     assert_eq!(fork.depth, 0);
@@ -521,7 +521,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
         ForkKeyRange::prefix(b"d/"),
         ForkKeyRange::new(b"z/".to_vec(), None).unwrap(),
     ]).unwrap();
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
@@ -1304,7 +1304,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     cell.logs.log().lock().unwrap().set_time(500_000);
     let head_origin = parent.forks().fork_root(head_child, ForkFrom::Head).await.unwrap();
     assert_eq!(head_origin.birth_time, Timestamp(500_000));
-    let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), head_child, &head_birth).await.unwrap();
     cell.logs.observer(head_child).adopt_fork(head_birth.root, head_birth.basis).await.unwrap();
     let head_reader = cell.reader(head_child).await;
@@ -1319,7 +1319,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let shared_child = Uuid::from_u128(0x5002);
     let shared_origin = parked.forks().cold_fork_point(shared_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(600_000));
-    let shared_birth = parked.forks().shared_birth(shared_child, &shared_origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    let shared_birth = parked.forks().shared_birth(shared_child, &shared_origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), shared_child, &shared_birth).await.unwrap();
     cell.logs.observer(shared_child).adopt_fork(shared_birth.root, shared_birth.basis).await.unwrap();
     let shared_reader = cell.reader(shared_child).await;
@@ -1332,7 +1332,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(700_000));
     let filter = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
-    let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1).await.unwrap();
+    let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth).await.unwrap();
     cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
     let filtered_reader = cell.reader(filtered_child).await;

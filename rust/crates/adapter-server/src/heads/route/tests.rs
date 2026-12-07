@@ -371,7 +371,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         rtdb_history::lineage::ForkKeyRange::prefix(b"private account"),
         rtdb_history::lineage::ForkKeyRange::new(b"public/".to_vec(), None).unwrap(),
     ]).unwrap();
-    let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+    let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
     let log = pool.database(child);
     let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();

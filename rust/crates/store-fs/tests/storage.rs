@@ -58,17 +58,17 @@ async fn immutable_file_upload(store: Arc<dyn ObjectStore>) {
     let mut data = vec![73u8; 2 * 1024 * 1024 + 19];
     data[65_536] = 4;
     std::fs::write(&path, &data).unwrap();
-    store.put_file(&key, &path).await.unwrap();
-    store.put_file(&key, &path).await.unwrap();
+    store.put_file(&key, &path, rtdb_store::UploadStaging::Plain).await.unwrap();
+    store.put_file(&key, &path, rtdb_store::UploadStaging::Plain).await.unwrap();
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), data.as_slice());
     data[65_536] = 5;
     std::fs::write(&path, &data).unwrap();
-    assert!(matches!(store.put_file(&key, &path).await, Err(Error::ConflictingObject(_))));
+    assert!(matches!(store.put_file(&key, &path, rtdb_store::UploadStaging::Plain).await, Err(Error::ConflictingObject(_))));
     assert_eq!(store.read_object(&key, ObjectRead::Range(65_536..65_537)).await.unwrap().as_ref(), &[4]);
     let empty = ObjectKey::new("empty").unwrap();
     std::fs::write(&path, []).unwrap();
-    store.put_file(&empty, &path).await.unwrap();
-    store.put_file(&empty, &path).await.unwrap();
+    store.put_file(&empty, &path, rtdb_store::UploadStaging::Plain).await.unwrap();
+    store.put_file(&empty, &path, rtdb_store::UploadStaging::Plain).await.unwrap();
     assert_eq!(store.head(&empty).await.unwrap().size, 0);
     assert_eq!(store.list(None).await.unwrap().len(), 2);
 }
@@ -94,7 +94,7 @@ async fn local_nested_publication_survives_reopen_and_accepts_exact_retries() {
     std::fs::write(&source, data).unwrap();
 
     let store = LocalStore::open(&storage, rtdb_testkit::monotonic()).unwrap();
-    store.put_file(&data_key, &source).await.unwrap();
+    store.put_file(&data_key, &source, rtdb_store::UploadStaging::Plain).await.unwrap();
     store.put(&table_key, table.clone()).await.unwrap();
     store.put(&root_key, root.clone()).await.unwrap();
     store.close_and_wait().await;
@@ -103,7 +103,7 @@ async fn local_nested_publication_survives_reopen_and_accepts_exact_retries() {
     assert_eq!(reopened.read_object(&data_key, ObjectRead::Whole).await.unwrap().as_ref(), data);
     assert_eq!(reopened.read_object(&table_key, ObjectRead::Whole).await.unwrap(), table);
     assert_eq!(reopened.read_object(&root_key, ObjectRead::Whole).await.unwrap(), root);
-    reopened.put_file(&data_key, &source).await.unwrap();
+    reopened.put_file(&data_key, &source, rtdb_store::UploadStaging::Plain).await.unwrap();
     reopened.put(&root_key, root).await.unwrap();
     assert!(matches!(reopened.put(&root_key, Bytes::from_static(b"conflict")).await, Err(Error::ConflictingObject(_))));
     reopened.close_and_wait().await;
@@ -124,7 +124,7 @@ async fn concurrent_local_file_publishers_never_replace_the_winner() {
     let directory = tempfile::tempdir().unwrap();
     let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
     let key = ObjectKey::new("winner").unwrap();
-    let (a, b) = tokio::join!(store.put_file(&key, &first), store.put_file(&key, &second));
+    let (a, b) = tokio::join!(store.put_file(&key, &first, rtdb_store::UploadStaging::Plain), store.put_file(&key, &second, rtdb_store::UploadStaging::Plain));
     assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
     let winner = if a.is_ok() { 1 } else { 2 };
     assert!(store.read_object(&key, ObjectRead::Whole).await.unwrap().iter().all(|byte| *byte == winner));
@@ -323,7 +323,7 @@ fn cancelled_file_publication_keeps_its_open_source_until_region_drain() {
     runtime.block_on(async {
         let (started, waiting) = tokio::sync::oneshot::channel(); let (resume, paused) = std::sync::mpsc::channel();
         let blocker = tokio::task::spawn_blocking(move || { started.send(()).unwrap(); paused.recv().unwrap(); }); waiting.await.unwrap();
-        let mut upload = Box::pin(store.put_file(&key, source.path()));
+        let mut upload = Box::pin(store.put_file(&key, source.path(), rtdb_store::UploadStaging::Plain));
         poll_fn(|context| { assert!(upload.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
         drop(upload); std::fs::remove_file(source.path()).unwrap();
         let mut close = Box::pin(store.close_and_wait());

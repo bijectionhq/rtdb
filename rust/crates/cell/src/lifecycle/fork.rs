@@ -22,9 +22,12 @@ impl CellLifecycle {
         self.fork_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
     }
 
-    async fn fork_root(&self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Result<ForkPoint> {
+    async fn fork_root(
+        &self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Result<ForkPoint> {
         let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-        writer.forks.fork_root(db, from, window, selection).await
+        writer.forks.fork_root(db, from, window, selection, staging).await
     }
 
     /// [`CellLifecycle::fork`] to the child database `planned`, when the caller chose its id before acting, as
@@ -79,9 +82,9 @@ impl CellLifecycle {
                 Place::Here => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     // The parent's writer rolls in place inside `fork_root` when it must, and stays this node's writer.
-                    self.fork_root(parent_db, db, from, window, None).await?
+                    self.fork_root(parent_db, db, from, window, None, None).await?
                 }
-                Place::Parked { .. } => self.storage.forks.cold_fork_root(parent_db, db, from, window, None).await?,
+                Place::Parked { .. } => self.storage.forks.cold_fork_root(parent_db, db, from, window, None, None).await?,
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
@@ -227,10 +230,10 @@ impl CellLifecycle {
         let from = cut.time_micros.map_or(ForkAt::Position(cut.position), |time_micros| {
             ForkAt::Exact { position: cut.position, time_micros }
         });
-        let point = self.write_fork_staging(child, async {
+        let point = self.write_fork_staging(child, |staging| async move {
             match place {
-                Place::Here => self.fork_root(parent, child, from, window, selection).await,
-                _ => self.storage.forks.cold_fork_root(parent, child, from, window, selection).await,
+                Place::Here => self.fork_root(parent, child, from, window, selection, Some(staging)).await,
+                _ => self.storage.forks.cold_fork_root(parent, child, from, window, selection, Some(staging)).await,
             }
         }).await?;
         let adopted = self.adopt_child(child, point).await;

@@ -219,7 +219,7 @@ fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
 /// A fork child's root: its resolved window, recorded as its birth window.
 /// Its basis is `Fork` over `parent`, the checkpoint the inherited root carries, capped at its `through`.
 async fn born_child(
-    objects: &crate::memory_store::MemoryStore, born: &Mutex<HashMap<Db, Duration>>, parent: Db, child: Db, parent_window: Duration,
+    objects: &dyn rtdb_unit_store::ObjectStore, born: &Mutex<HashMap<Db, Duration>>, parent: Db, child: Db, parent_window: Duration,
     window: ChildWindow, from: Checkpoint, selection: Option<ForkSelection>,
 ) -> Result<ForkPoint> {
     let resolved = birth_window(window.of(parent_window))?;
@@ -383,7 +383,10 @@ impl ParkWriter for FakeWriter {
 impl ForkWriter for FakeWriter {
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     /// The parent writes throughout: a flush cuts the root the child inherits.
-    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
+    fn fork_root(
+        &self, child: Db, _from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
@@ -393,7 +396,11 @@ impl ForkWriter for FakeWriter {
             };
             birth_window(window.of(parent))?;
             let from = self.flush().await?;
-            born_child(&self.objects, &self.born, self.db, child, parent, window, from, selection).await
+            let objects: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+                Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&self.objects) as Arc<dyn rtdb_unit_store::ObjectStore>, staging),
+                None => Arc::clone(&self.objects) as Arc<dyn rtdb_unit_store::ObjectStore>,
+            };
+            born_child(objects.as_ref(), &self.born, self.db, child, parent, window, from, selection).await
         })
     }
 }
@@ -727,14 +734,21 @@ impl ForkStorage for FakeStorage {
     }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
-    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(
+        &self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
             birth_window(window.of(parent_window))?;
             let Some(from) = self.newest(parent).await? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
             };
-            born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint, selection).await
+            let objects: Arc<dyn rtdb_unit_store::ObjectStore> = match staging {
+                Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&self.objects) as Arc<dyn rtdb_unit_store::ObjectStore>, staging),
+                None => Arc::clone(&self.objects) as Arc<dyn rtdb_unit_store::ObjectStore>,
+            };
+            born_child(objects.as_ref(), &self.born, parent, child, parent_window, window, from.checkpoint, selection).await
         })
     }
 

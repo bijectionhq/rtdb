@@ -13,9 +13,9 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::{IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, object_store::checked_range};
 use crate::durability::{AppleSync, sync_parents, sync_publication_parents};
-use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
+    ObjectRead, Condition, PutOutcome, Tag, StoredObject, UploadStaging, read_expecting, wrong_size,
     directory::registers::fork_staging::WritingForkStaging,
     fork_upload::{ForkUpload, UploadFence, UploadOutcome},
 };
@@ -403,7 +403,7 @@ impl LocalStore {
     }
 
     async fn publish_fork<T, F: std::future::Future<Output = Result<T>>>(
-        &self, staging: WritingForkStaging, key: &ObjectKey, digest: [u8; 32], length: u64,
+        &self, staging: &WritingForkStaging, key: &ObjectKey, digest: [u8; 32], length: u64,
         publish: impl FnOnce(File) -> F,
     ) -> Result<T> {
         let upload = ForkUpload { id: uuid::Uuid::new_v4(), key: key.clone(), length, digest, fence: UploadFence::Local };
@@ -578,8 +578,8 @@ impl rtdb_store::ObjectStore for LocalStore {
         }
     }
 
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
-        if let Some(staging) = WritingForkStaging::current().filter(|_| condition == Condition::AbsentOrIdentical) {
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: UploadStaging<'_>) -> Result<PutOutcome> {
+        if let UploadStaging::Fork(staging) = staging && condition == Condition::AbsentOrIdentical {
             let (digest, length) = (rtdb_store::sha256(&bytes), bytes.len() as u64);
             return self.publish_fork(staging, key, digest, length, |guard| self.publish_bytes(key, bytes, condition, Some(guard))).await;
         }
@@ -626,12 +626,12 @@ impl rtdb_store::ObjectStore for LocalStore {
         }).await
     }
 
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
         let admission = self.io.admit_read(self.root.clone(), source.to_path_buf())?;
         let file = File::open(source).map_err(|error| Error::io(source, error))?;
         let length = file.metadata().map_err(|error| Error::io(source, error))?.len();
         let mut input = AdmittedFile { file, _admission: admission };
-        if let Some(staging) = WritingForkStaging::current() {
+        if let UploadStaging::Fork(staging) = staging {
             let source = source.to_owned();
             let (digest, measured, file) = self.io.run(move || {
                 let (digest, measured) = rtdb_store::reader_sha256(&mut input.file, &source)?;
@@ -704,7 +704,7 @@ impl ObjectStore for LocalStore {
         let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
             .await
             .map_err(|error| Error::Task(error.to_string()))??;
-        self.put_file(name.key(), source).await?;
+        self.put_file(name.key(), source, UploadStaging::Plain).await?;
         Ok(StoredUnit { sha256, length, sealed: None })
     }
 }
@@ -838,10 +838,10 @@ mod mapping_tests {
         let memory = MemoryStore::default();
         for store in [&local as &dyn ObjectStore, &memory] {
             let key = ObjectKey::new("tables/t/data/claimed.arrow").unwrap();
-            store.put_if(&key, Bytes::from_static(b"one"), Condition::Absent).await.unwrap();
-            assert!(matches!(store.put_if(&key, Bytes::from_static(b"one"), Condition::Absent).await, Ok(PutOutcome::Conflict)));
-            store.put_if(&key, Bytes::from_static(b"one"), Condition::AbsentOrIdentical).await.unwrap();
-            assert!(matches!(store.put_if(&key, Bytes::from_static(b"two"), Condition::AbsentOrIdentical).await, Ok(PutOutcome::Conflict)));
+            store.put_if(&key, Bytes::from_static(b"one"), Condition::Absent, UploadStaging::Plain).await.unwrap();
+            assert!(matches!(store.put_if(&key, Bytes::from_static(b"one"), Condition::Absent, UploadStaging::Plain).await, Ok(PutOutcome::Conflict)));
+            store.put_if(&key, Bytes::from_static(b"one"), Condition::AbsentOrIdentical, UploadStaging::Plain).await.unwrap();
+            assert!(matches!(store.put_if(&key, Bytes::from_static(b"two"), Condition::AbsentOrIdentical, UploadStaging::Plain).await, Ok(PutOutcome::Conflict)));
             assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"one");
         }
         local.close_and_wait().await;
@@ -855,11 +855,11 @@ mod mapping_tests {
         let key = ObjectKey::new("route/c/orders").unwrap();
         let original = Bytes::from_static(b"first");
         assert!(a.get_tagged(&key).await.unwrap().is_none());
-        let tag = a.put_if(&key, original.clone(), Condition::Absent).await.unwrap().applied().unwrap();
+        let tag = a.put_if(&key, original.clone(), Condition::Absent, UploadStaging::Plain).await.unwrap().applied().unwrap();
         assert_eq!(b.get_tagged(&key).await.unwrap(), Some((original, tag.clone())));
         let (left, right) = tokio::join!(
-            a.put_if(&key, Bytes::from_static(b"left"), Condition::Matches(tag.clone())),
-            b.put_if(&key, Bytes::from_static(b"right"), Condition::Matches(tag.clone())),
+            a.put_if(&key, Bytes::from_static(b"left"), Condition::Matches(tag.clone()), UploadStaging::Plain),
+            b.put_if(&key, Bytes::from_static(b"right"), Condition::Matches(tag.clone()), UploadStaging::Plain),
         );
         assert!(matches!((left.unwrap(), right.unwrap()),
             (PutOutcome::Applied(_), PutOutcome::Conflict) | (PutOutcome::Conflict, PutOutcome::Applied(_))));
@@ -1186,5 +1186,36 @@ mod provider_lanes {
         drop(waiting.await.unwrap());
         drop(active);
         owner.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn explicit_fork_staging_gates_local_byte_and_file_uploads() {
+        use rtdb_store::directory::{Db, RegisterObjects, registers::fork_staging::ForkStaging};
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+        let registers = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let staging = ForkStaging::new(&registers, "domain", Db(uuid::Uuid::from_u128(1))).unwrap();
+        let attempt = uuid::Uuid::from_u128(2);
+        let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
+
+        let bytes_key = ObjectKey::new("tables/t/data/fork-bytes.arrow").unwrap();
+        store.put_if(&bytes_key, Bytes::from_static(b"fork bytes"), Condition::AbsentOrIdentical, UploadStaging::Fork(&writer)).await.unwrap();
+        assert_eq!(store.read_object(&bytes_key, ObjectRead::Whole).await.unwrap().as_ref(), b"fork bytes");
+
+        let source = directory.path().join("staged-source.bin");
+        std::fs::write(&source, b"fork file").unwrap();
+        let file_key = ObjectKey::new("tables/t/data/fork-file.arrow").unwrap();
+        store.put_file(&file_key, &source, UploadStaging::Fork(&writer)).await.unwrap();
+        assert_eq!(store.read_object(&file_key, ObjectRead::Whole).await.unwrap().as_ref(), b"fork file");
+
+        staging.close_expired(attempt, 51).await.unwrap();
+        let blocked_bytes = ObjectKey::new("tables/t/data/blocked-bytes.arrow").unwrap();
+        assert!(store.put_if(&blocked_bytes, Bytes::from_static(b"blocked"), Condition::AbsentOrIdentical, UploadStaging::Fork(&writer)).await.is_err());
+        let blocked_file = ObjectKey::new("tables/t/data/blocked-file.arrow").unwrap();
+        assert!(store.put_file(&blocked_file, &source, UploadStaging::Fork(&writer)).await.is_err());
+        assert!(matches!(store.read_object(&blocked_bytes, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
+        assert!(matches!(store.read_object(&blocked_file, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
+        store.close_and_wait().await;
     }
 }

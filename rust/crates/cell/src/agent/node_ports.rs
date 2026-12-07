@@ -70,9 +70,14 @@ fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_value::coord::Ti
 async fn publish_fork_birth(
     storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, cold: ColdImage,
     selection: Option<ForkSelection>,
+    staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
 ) -> Result<ForkPoint> {
     let buffers = storage.buffers();
-    match rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await {
+    let objects = match staging {
+        Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(buffers.object_store(), staging),
+        None => buffers.object_store(),
+    };
+    match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold).await {
         Ok(()) => Ok(ForkPoint { fork_root: cold.root, basis: cold.basis }),
         Err(error) => {
             if let Some(selection) = selection
@@ -187,17 +192,20 @@ impl ForkStorage for NodeStorage {
         })
     }
 
-    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(
+        &self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
             let birth_time = rtdb_log::KeeperTime::new(&self.log.database(parent.0)).witness(crate::timers::fresh_nonce()).await?.upper();
             let origin = database.cold_fork_point(child.0, fork_from(at)).await?.with_birth_time(birth_time);
             let window = window.of(origin.point.window);
             let cold = match &selection {
-                Some(selection) => database.filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
-                None => database.shared_birth(child.0, &origin, window).await?,
+                Some(selection) => database.filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection), staging.clone()).await?,
+                None => database.shared_birth(child.0, &origin, window, staging.clone()).await?,
             };
-            publish_fork_birth(self.databases.storage(), parent, child, cold, selection).await
+            publish_fork_birth(self.databases.storage(), parent, child, cold, selection, staging).await
         })
     }
 
@@ -469,11 +477,14 @@ impl ParkWriter for NodeWriter {
 }
 
 impl ForkWriter for NodeWriter {
-    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
+    fn fork_root(
+        &self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>,
+        staging: Option<rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let filter = selection.as_ref().map(|selection| (selection.filter.clone(), selection_cut(Db(self.db_id.uuid()), selection)));
-            let cold = self.serving.writer().fork_image(child.0, fork_from(at), window.asked, window.cap, filter).await?;
-            publish_fork_birth(&self.storage, Db(self.db_id.uuid()), child, cold, selection).await
+            let cold = self.serving.writer().fork_image(child.0, fork_from(at), window.asked, window.cap, filter, staging.clone()).await?;
+            publish_fork_birth(&self.storage, Db(self.db_id.uuid()), child, cold, selection, staging).await
         })
     }
 }

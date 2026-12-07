@@ -499,6 +499,11 @@ class ShellTests(unittest.TestCase):
             shell, "the staging timer is durable before admission and the write precedes its completion",
             admission, ("\n        ".join(reversed(admission.splitlines())),),
         )
+        completion = "let staged = write(writing.clone()).await?;\n        writing.finish().await?;"
+        self.check_rejected_replacements(
+            shell, "the staging timer is durable before admission and the write precedes its completion",
+            completion, ("\n        ".join(reversed(completion.splitlines())),),
+        )
         self.check_rejected_replacements(
             shell, "a staging sweep can only remove the version that it observed settled",
             "if observed.value.has_writers() { return Err(staging_pending()); }", ("",),

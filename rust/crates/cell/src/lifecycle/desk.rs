@@ -746,8 +746,8 @@ mod tests {
             async fn put(&self, key: &ObjectKey, data: Bytes) -> rtdb_blob::error::Result<()> {
                 self.inner.put(key, data).await
             }
-            async fn put_if(&self, key: &ObjectKey, data: Bytes, condition: Condition) -> rtdb_blob::error::Result<PutOutcome> {
-                let outcome = self.inner.put_if(key, data, condition).await?;
+            async fn put_if(&self, key: &ObjectKey, data: Bytes, condition: Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<PutOutcome> {
+                let outcome = self.inner.put_if(key, data, condition, staging).await?;
                 if key.as_str().contains("/receipt/") && self.armed.swap(false, Ordering::SeqCst) {
                     let wm = ObjectKey::new(&self.watermark_key).unwrap();
                     self.inner.put(&wm, self.watermark_bytes.clone()).await?;
@@ -769,8 +769,8 @@ mod tests {
             async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
                 self.inner.read_object(key, read).await
             }
-            async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> {
-                self.inner.put_file(key, file).await
+            async fn put_file(&self, key: &ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
+                self.inner.put_file(key, file, staging).await
             }
         }
 

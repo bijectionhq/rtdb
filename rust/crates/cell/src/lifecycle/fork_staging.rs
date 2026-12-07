@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use rtdb_log::KeeperTime;
-use rtdb_store::directory::{Db, registers::{fork_staging::{ForkStagingPhase, staging_pending}, named::ForkDisposition}};
+use rtdb_store::directory::{Db, registers::{fork_staging::{ForkStagingPhase, WritingForkStaging, staging_pending}, named::ForkDisposition}};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -12,7 +12,9 @@ use super::{CellLifecycle, Outcome};
 
 impl CellLifecycle {
     /// The preparer publishes its own cleanup before admitting any storage writes.
-    pub(super) async fn write_fork_staging<T>(&self, child: Db, write: impl Future<Output = Result<T>>) -> Result<T> {
+    pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
+        &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
+    ) -> Result<T> {
         let attempt = Uuid::new_v4();
         let token = attempt.simple().to_string();
         let pool = &self.options.pool;
@@ -40,7 +42,7 @@ impl CellLifecycle {
             return Err(error);
         }
 
-        let staged = writing.run(write).await?;
+        let staged = write(writing.clone()).await?;
         writing.finish().await?;
         Ok(staged)
     }

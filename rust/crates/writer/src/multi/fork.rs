@@ -92,7 +92,10 @@ impl WriterCore {
 
 impl Forks<'_> {
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
-    pub async fn filtered_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut) -> Result<ColdImage> {
+    pub async fn filtered_birth(
+        &mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut,
+        staging: Option<&rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_fold_persisted::catalog::CatalogEvent;
         use rtdb_value::coord::Version;
@@ -114,7 +117,15 @@ impl Forks<'_> {
         let mut catalog = empty.with_fold(head.catalog.fold().clone()).step(through, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
-        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
+        let units = match staging {
+            Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
+            None => self.database.options.units.clone(),
+        };
+        let tag_store = match staging {
+            Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&store), staging.clone()),
+            None => Arc::clone(&store),
+        };
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, Some(0));
         let memory = &self.database.catalogs.memory;
         let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
@@ -127,7 +138,7 @@ impl Forks<'_> {
             ).await?;
             if rows.row_count() == 0 { continue; }
             birth_census.add(&head.meta, head.snapshot.lineage_keys(), &rows, memory)?;
-            let (keys, output) = self.database.options.units.publication(tag.clone());
+            let (keys, output) = units.publication(tag.clone());
             let file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot.stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
@@ -135,7 +146,7 @@ impl Forks<'_> {
         let (census, birth_census) = birth_census.finish(fork.birth_time)?;
         let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
         let catalog = catalog.with_fold_meta(&meta)?;
-        let (keys, output) = self.database.options.units.publication(tag);
+        let (keys, output) = units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
@@ -152,7 +163,10 @@ impl Forks<'_> {
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
     }
 
-    pub async fn shared_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration) -> Result<ColdImage> {
+    pub async fn shared_birth(
+        &mut self, child: Uuid, origin: &ForkOrigin, window: Duration,
+        staging: Option<&rtdb_store::directory::registers::fork_staging::WritingForkStaging>,
+    ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_value::coord::Cut as Basis;
 
@@ -176,8 +190,16 @@ impl Forks<'_> {
         ).await?;
         census.start_moments(fork.birth_time);
         let head = head.with_census(census);
-        let tag = rtdb_unit_store::collection::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
-        let (keys, output) = self.database.options.units.publication(tag);
+        let units = match staging {
+            Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
+            None => self.database.options.units.clone(),
+        };
+        let tag_store = match staging {
+            Some(staging) => rtdb_unit_store::ForkStagedObjectStore::new(Arc::clone(&self.database.store), staging.clone()),
+            None => Arc::clone(&self.database.store),
+        };
+        let tag = rtdb_unit_store::collection::WriterUploadTag::new(tag_store, child, Some(0));
+        let (keys, output) = units.publication(tag);
         let (root, _) = write_root(&head.image()?, &head.catalog, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         fork.shared = Some(CappedFork { owner: child, digest: root.digest, time });
@@ -443,7 +465,7 @@ impl Forks<'_> {
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
-        Ok((self.shared_birth(child, &basis, window).await?, basis.basis()))
+        Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
     }
 
     /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits, whole, the lost

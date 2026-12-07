@@ -407,7 +407,7 @@ impl RegisterStore {
     }
 
     pub async fn put_if(&self, key: &str, bytes: impl Into<Bytes>, condition: Condition) -> Result<PutOutcome> {
-        self.0.put_if(&register_object_key(key)?, bytes.into(), condition).await.map_err(write_error)
+        self.0.put_if(&register_object_key(key)?, bytes.into(), condition, crate::UploadStaging::Plain).await.map_err(write_error)
     }
 
     pub async fn delete(&self, key: &str) -> Result<()> {

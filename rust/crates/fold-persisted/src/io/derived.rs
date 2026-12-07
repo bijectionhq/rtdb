@@ -75,7 +75,7 @@ pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn Deri
     let (version, stored) = match output {
         DerivedOutput::Unit(store) => (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?),
         DerivedOutput::Provider(store) => {
-            let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
+            let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file, rtdb_store::UploadStaging::Plain).await?.map(Into::into);
             (version, rtdb_unit_store::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
         }
     };

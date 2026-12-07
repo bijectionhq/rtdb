@@ -26,7 +26,7 @@ pub mod seal_archive;
 pub use rtdb_blob::io_region;
 pub use rtdb_blob::{HeldView, IoClass, IoLane, IoRegion, ReadLease};
 pub use reserved_reads::ReservedReads;
-pub use object_store::{LocalFile, LocalFileReader, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
+pub use object_store::{ForkStagedObjectStore, LocalFile, LocalFileReader, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 

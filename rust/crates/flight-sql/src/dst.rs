@@ -436,14 +436,14 @@ impl rtdb_store::ObjectStore for ScheduledObjects {
         self.complete("object.get", Some(key)).await?;
         self.store.get_tagged(key).await
     }
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
         self.complete("object.put", Some(key)).await?;
-        let written = self.store.put_if(key, bytes, precondition).await?;
+        let written = self.store.put_if(key, bytes, precondition, staging).await?;
         self.complete("object.put.reply", Some(key)).await?;
         Ok(written)
     }
 
-    async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_blob::error::Result<()> {
+    async fn put_file(&self, _: &ObjectKey, _: &Path, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
         Err(StorageError::Task(
             "The DST object store accepts only in-memory publications".to_owned(),
         ))

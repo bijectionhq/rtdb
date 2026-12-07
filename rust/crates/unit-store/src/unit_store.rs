@@ -24,7 +24,10 @@ use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
 pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
 use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
-use rtdb_store::{ExpectedObject, ObjectRead, Condition, StoredObject, digest_mismatch, sha256};
+use rtdb_store::{
+    ExpectedObject, ObjectRead, Condition, StoredObject, UploadStaging, digest_mismatch, sha256,
+    directory::registers::fork_staging::WritingForkStaging,
+};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::unit_name::{KeyFamily, UnitName};
 use crate::page_view::{PageView, UnitSource};
@@ -181,6 +184,7 @@ pub struct UnitStore {
     inner: UnitInner,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
+    fork_staging: Option<WritingForkStaging>,
     tiers: Option<Arc<ReadTiers>>,
     plaintext: Option<Arc<PlaintextCache>>,
     lineage: Option<LineageId>,
@@ -202,7 +206,7 @@ impl UnitStore {
                 PlaintextCache::enable(&config, budget, page_lock)?
             }
         };
-        Ok(Self { inner: UnitInner::Legacy(inner), keys, sealing: None, tiers: None, plaintext, lineage: None })
+        Ok(Self { inner: UnitInner::Legacy(inner), keys, sealing: None, fork_staging: None, tiers: None, plaintext, lineage: None })
     }
 
     /// Consumes a provider leaf's [`rtdb_blob::OpenedProvider`], moving its private
@@ -230,6 +234,7 @@ impl UnitStore {
                 inner: UnitInner::Provider(backend),
                 keys,
                 sealing: None,
+                fork_staging: None,
                 tiers: None,
                 plaintext,
                 lineage: None,
@@ -340,6 +345,11 @@ impl UnitStore {
         Ok(self.inner.head_fresh(key).await?.size)
     }
 
+    /// The same store, forwarding `staging` on every upload to its backing provider.
+    pub fn with_fork_staging(&self, staging: WritingForkStaging) -> Self {
+        Self { fork_staging: Some(staging), ..self.clone() }
+    }
+
     /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
     /// evidence with `tag` before upload.
     pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {
@@ -386,9 +396,10 @@ impl UnitStore {
     /// holds an object, which the caller compares as a retry.
     async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
         let key = unit.name.key();
+        let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let written = match &unit.body {
-            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone()).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path()).await,
+            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path(), staging).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -632,6 +643,11 @@ impl LineageStore {
     /// The confined store, as a unit store.
     pub fn units(&self) -> &UnitStore { &self.units }
 
+    /// The confined store, forwarding `staging` on every upload to its backing provider.
+    pub fn with_fork_staging(&self, staging: WritingForkStaging) -> Self {
+        Self { units: self.units.with_fork_staging(staging), lineage: self.lineage }
+    }
+
     /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
     /// each published object and catalog page with `tag` before uploading it.
     pub fn publication(&self, tag: Arc<dyn UploadTag>) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
@@ -740,9 +756,13 @@ impl rtdb_store::ObjectStore for UnitStore {
         raw_family(key)?;
         self.inner.get_tagged(key).await
     }
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition) -> Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition, staging: UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
         raw_family(key)?;
-        self.inner.put_if(key, bytes, precondition).await
+        let staging = match staging {
+            UploadStaging::Fork(staging) => UploadStaging::Fork(staging),
+            UploadStaging::Plain => self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork),
+        };
+        self.inner.put_if(key, bytes, precondition, staging).await
     }
 
     async fn settle_fork_upload(&self, upload: &rtdb_store::fork_upload::ForkUpload) -> Result<rtdb_store::fork_upload::UploadOutcome> {
@@ -754,9 +774,13 @@ impl rtdb_store::ObjectStore for UnitStore {
         self.inner.delete_tagged(key, tag).await
     }
 
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
         raw_family(key)?;
-        self.inner.put_file(key, source).await
+        let staging = match staging {
+            UploadStaging::Fork(staging) => UploadStaging::Fork(staging),
+            UploadStaging::Plain => self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork),
+        };
+        self.inner.put_file(key, source, staging).await
     }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
@@ -907,9 +931,9 @@ enum UnitInner {
 }
 
 impl UnitInner {
-    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>) -> Result<()> {
         match self {
-            Self::Legacy(store) => store.put(key, bytes).await,
+            Self::Legacy(store) => store.put_staged(key, bytes, staging).await,
             Self::Provider(provider) => {
                 let _ = provider.units.publish(key, bytes).await?;
                 Ok(())
@@ -917,9 +941,9 @@ impl UnitInner {
         }
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
         match self {
-            Self::Legacy(store) => store.put_file(key, source).await,
+            Self::Legacy(store) => store.put_file(key, source, staging).await,
             Self::Provider(provider) => {
                 let _ = provider.units.publish_file(key, source).await?;
                 Ok(())
@@ -1037,9 +1061,9 @@ impl UnitInner {
         }
     }
 
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition) -> Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition, staging: UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
         match self {
-            Self::Legacy(store) => store.put_if(key, bytes, precondition).await,
+            Self::Legacy(store) => store.put_if(key, bytes, precondition, staging).await,
             Self::Provider(provider) => match plain_space(KeyFamily::of(key)?) {
                 None => Err(Error::InvalidKey(key.to_string())),
                 Some(PlainSpace::Immutable) => match precondition {
@@ -1130,9 +1154,9 @@ impl UnitInner {
         }
     }
 
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
         match self {
-            Self::Legacy(store) => store.put_file(key, source).await,
+            Self::Legacy(store) => store.put_file(key, source, staging).await,
             // Provider-backed UnitStore never permits generic raw `put_file`; sealed units write
             // exclusively via `put_unit_file` -> `Sealer::seal_file` -> `UnitStore::store`.
             Self::Provider(_) => Err(Error::InvalidKey(key.to_string())),
@@ -1278,7 +1302,7 @@ impl rtdb_blob::BlobStore for ObjectStoreBlob {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<rtdb_blob::CreateOutcome> {
-        match self.0.put_if(key, bytes.clone(), Condition::Absent).await? {
+        match self.0.put_if(key, bytes.clone(), Condition::Absent, UploadStaging::Plain).await? {
             rtdb_store::PutOutcome::Applied(tag) => Ok(rtdb_blob::CreateOutcome::Created(
                 rtdb_blob::Tag::provider(tag.entity_tag().map(str::to_owned), tag.generation().map(str::to_owned))
                     .unwrap_or_else(|| rtdb_blob::Tag::content(&bytes)),
@@ -1290,7 +1314,7 @@ impl rtdb_blob::BlobStore for ObjectStoreBlob {
     async fn replace(&self, key: &ObjectKey, expected: &rtdb_blob::Tag, bytes: Bytes) -> Result<rtdb_blob::ReplaceOutcome> {
         let tag = rtdb_store::Tag::provider(expected.entity_tag().map(str::to_owned), expected.generation().map(str::to_owned))
             .unwrap_or_else(|| rtdb_store::Tag::content(&bytes));
-        match self.0.put_if(key, bytes.clone(), Condition::Matches(tag)).await? {
+        match self.0.put_if(key, bytes.clone(), Condition::Matches(tag), UploadStaging::Plain).await? {
             rtdb_store::PutOutcome::Applied(next) => Ok(rtdb_blob::ReplaceOutcome::Replaced(
                 rtdb_blob::Tag::provider(next.entity_tag().map(str::to_owned), next.generation().map(str::to_owned))
                     .unwrap_or_else(|| rtdb_blob::Tag::content(&bytes)),
@@ -1420,7 +1444,7 @@ impl rtdb_store::ObjectStore for TieredObjectStore {
         )))
     }
 
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition) -> Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition, _: UploadStaging<'_>) -> Result<rtdb_store::PutOutcome> {
         match precondition {
             Condition::Absent | Condition::AbsentOrIdentical => {
                 match self.0.provider().create(key, bytes.clone()).await? {
@@ -1445,7 +1469,7 @@ impl rtdb_store::ObjectStore for TieredObjectStore {
         }
     }
 
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+    async fn put_file(&self, key: &ObjectKey, source: &Path, _: UploadStaging<'_>) -> Result<()> {
         let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
         match self.0.provider().create(key, bytes.into()).await? {
             rtdb_blob::CreateOutcome::Created(_) => Ok(()),
@@ -1477,7 +1501,7 @@ impl ObjectStore for TieredObjectStore {
         let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
             .await
             .map_err(|error| Error::Task(error.to_string()))??;
-        self.put_file(name.key(), source).await?;
+        self.put_file(name.key(), source, UploadStaging::Plain).await?;
         Ok(StoredUnit { sha256, length, sealed: None })
     }
 }
@@ -1667,7 +1691,7 @@ mod tests {
             let key = ObjectKey::new(key).unwrap();
             for store in [&*writer, &store as &dyn ObjectStore] {
                 assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
-                assert!(matches!(store.put_file(&key, staged.path()).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
+                assert!(matches!(store.put_file(&key, staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
             }
             assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "and nothing reached the provider");
         }
@@ -1892,8 +1916,8 @@ mod tests {
         std::fs::write(staged.path(), b"raw-bytes").unwrap();
         let unsealed = ObjectKey::new("~objects/a/unsealed").unwrap();
         assert!(matches!(writer.put(&unsealed, Bytes::from_static(b"raw")).await, Err(Error::InvalidKey(_))));
-        assert!(matches!(writer.put_file(&unsealed, staged.path()).await, Err(Error::InvalidKey(_))));
-        assert!(matches!(store.put_file(&ObjectKey::new("roots/r").unwrap(), staged.path()).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(writer.put_file(&unsealed, staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.put_file(&ObjectKey::new("roots/r").unwrap(), staged.path(), UploadStaging::Plain).await, Err(Error::InvalidKey(_))));
         assert!(matches!(raw.read(&ObjectKey::new("data/test/units/~objects/a/unsealed").unwrap(), None).await, Err(Error::MissingObject(_))));
 
         // Non-unit families route to their own disjoint spaces, never `units/`.

@@ -5,7 +5,7 @@ use bytes::Bytes;
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
-use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, digest_mismatch, wrong_size};
+use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, UploadStaging, digest_mismatch, wrong_size};
 
 /// Writes an opaque publication unit and returns the digest of the bytes as stored.
 #[async_trait]
@@ -51,7 +51,7 @@ pub trait ObjectStore: Send + Sync {
         })
     }
 
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome>;
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: UploadStaging<'_>) -> Result<PutOutcome>;
 
     /// Fences the exact fork upload and verifies the payload under its authenticated provider key.
     async fn settle_fork_upload(&self, upload: &crate::fork_upload::ForkUpload) -> Result<crate::fork_upload::UploadOutcome> {
@@ -64,11 +64,15 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        self.put_if(key, bytes, Condition::AbsentOrIdentical).await?.publication(key).map(drop)
+        self.put_staged(key, bytes, UploadStaging::Plain).await
     }
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
-    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
-        self.put_file(key, source).await?;
+    /// Publishes an immutable object with an explicit fork-staging context.
+    async fn put_staged(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>) -> Result<()> {
+        self.put_if(key, bytes, Condition::AbsentOrIdentical, staging).await?.publication(key).map(drop)
+    }
+    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()>;
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
+        self.put_file(key, source, staging).await?;
         Ok(None)
     }
     /// Returns the object names reported under a directory, ordered lexicographically.

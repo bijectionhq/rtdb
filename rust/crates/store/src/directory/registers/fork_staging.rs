@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, future::Future};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -37,8 +37,20 @@ pub struct PendingForkStaging {
     tag: Tag,
 }
 
-tokio::task_local! {
-    static FORK_WRITER: WritingForkStaging;
+/// Explicit fork-staging parameter for legacy `ObjectStore` uploads (Pass G §3.2, §6).
+#[derive(Clone, Copy)]
+pub enum UploadStaging<'a> {
+    Plain,
+    Fork(&'a WritingForkStaging),
+}
+
+impl<'a> UploadStaging<'a> {
+    pub fn fork(self) -> Option<&'a WritingForkStaging> {
+        match self {
+            Self::Plain => None,
+            Self::Fork(staging) => Some(staging),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -48,11 +60,6 @@ pub struct WritingForkStaging {
 }
 
 impl WritingForkStaging {
-    pub fn current() -> Option<Self> { FORK_WRITER.try_with(Clone::clone).ok() }
-
-    pub async fn run<T>(&self, work: impl Future<Output = T>) -> T {
-        FORK_WRITER.scope(self.clone(), work).await
-    }
 
     /// The provider reserves a fence before this CAS and sends no bytes until it succeeds.
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {

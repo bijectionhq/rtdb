@@ -95,8 +95,8 @@ pub(super) enum WriterControl {
     PunctureParkedRecords { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
-    FilteredBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, filter: ForkFilter, cut: Cut, reply: Reply<ColdImage> },
-    SharedBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, reply: Reply<ColdImage> },
+    FilteredBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
+    SharedBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     ForkLost { durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
@@ -434,12 +434,12 @@ impl WriterControl {
                 let result = db.forks().cold_fork_point(child, from).await;
                 finish(db, status, reply, result);
             }
-            Self::FilteredBirth { child, origin, window, filter, cut, reply } => {
-                let result = db.forks().filtered_birth(child, &origin, window, &filter, cut).await;
+            Self::FilteredBirth { child, origin, window, filter, cut, staging, reply } => {
+                let result = db.forks().filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await;
                 finish(db, status, reply, result);
             }
-            Self::SharedBirth { child, origin, window, reply } => {
-                let result = db.forks().shared_birth(child, &origin, window).await;
+            Self::SharedBirth { child, origin, window, staging, reply } => {
+                let result = db.forks().shared_birth(child, &origin, window, staging.as_ref()).await;
                 finish(db, status, reply, result);
             }
             Self::ForkLost { durable, child, birth_time, reply } => {
@@ -507,19 +507,15 @@ impl AfterCutControl {
                 finish(db, status, reply, result);
             }
             Self::ForkImage { child, from, window, window_cap, selection, staging, reply } => {
-                let image = async {
+                let result = async {
                     let mut forks = db.forks();
                     let origin = forks.fork_root(child, from).await?;
                     let window = window.unwrap_or(origin.point.window).min(window_cap);
                     match selection {
-                        Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut).await,
-                        None => forks.shared_birth(child, &origin, window).await,
+                        Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await,
+                        None => forks.shared_birth(child, &origin, window, staging.as_ref()).await,
                     }
-                };
-                let result = match staging {
-                    Some(staging) => staging.run(image).await,
-                    None => image.await,
-                };
+                }.await;
                 finish(db, status, reply, result);
             }
             Self::ForkRoot { child, from, reply } => {
@@ -694,9 +690,8 @@ impl WriterHandle {
 
     pub async fn fork_image(
         &self, child: Uuid, from: ForkFrom, window: Option<Duration>, window_cap: Duration,
-        selection: Option<(ForkFilter, Cut)>,
+        selection: Option<(ForkFilter, Cut)>, staging: Option<WritingForkStaging>,
     ) -> Result<ColdImage> {
-        let staging = WritingForkStaging::current();
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
             child, from, window, window_cap, selection, staging, reply,
         }).await
@@ -853,14 +848,18 @@ impl WriterHandle {
 
     pub async fn filtered_birth(
         &self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut,
+        staging: Option<WritingForkStaging>,
     ) -> Result<ColdImage> {
         let (origin, filter) = (Box::new(origin.clone()), filter.clone());
-        self.call_control(|reply| WriterControl::FilteredBirth { child, origin, window, filter, cut, reply }).await
+        self.call_control(|reply| WriterControl::FilteredBirth { child, origin, window, filter, cut, staging, reply }).await
     }
 
-    pub async fn shared_birth(&self, child: Uuid, origin: &ForkOrigin, window: Duration) -> Result<ColdImage> {
+    pub async fn shared_birth(
+        &self, child: Uuid, origin: &ForkOrigin, window: Duration,
+        staging: Option<WritingForkStaging>,
+    ) -> Result<ColdImage> {
         let origin = Box::new(origin.clone());
-        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, reply }).await
+        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, reply }).await
     }
 
     pub async fn fork_lost(&self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {

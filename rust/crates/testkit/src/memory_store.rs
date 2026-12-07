@@ -64,7 +64,7 @@ macro_rules! memory_store_fixture {
                 Ok(self.objects.read().get(key).map(|bytes| (bytes.clone(), Tag::content(bytes))))
             }
 
-            async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
+            async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, _: rtdb_store::UploadStaging<'_>) -> Result<PutOutcome> {
                 let mut objects = self.objects.write();
                 match (objects.get(key), condition) {
                     (Some(existing), Condition::AbsentOrIdentical) if existing == &bytes =>
@@ -85,9 +85,9 @@ macro_rules! memory_store_fixture {
                 Ok(true)
             }
 
-            async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+            async fn put_file(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> Result<()> {
                 let bytes = tokio::fs::read(source).await.map_err(|error| Error::Io { path: source.to_owned(), source: Arc::new(error) })?;
-                self.put(key, Bytes::from(bytes)).await
+                self.put_staged(key, Bytes::from(bytes), staging).await
             }
 
             async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
@@ -118,7 +118,7 @@ macro_rules! memory_store_fixture {
                 let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
                     .await
                     .map_err(|error| Error::Task(error.to_string()))??;
-                self.put_file(name.key(), source).await?;
+                self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
                 Ok(StoredUnit { sha256, length, sealed: None })
             }
         }

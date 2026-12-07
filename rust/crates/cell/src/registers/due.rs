@@ -856,13 +856,13 @@ mod tests {
     #[async_trait::async_trait]
     impl ObjectStore for NoList {
         async fn get_tagged(&self, key: &ObjectKey) -> StoreResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key).await }
-        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> StoreResult<PutOutcome> { self.0.put_if(key, bytes, condition).await }
+        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: rtdb_store::UploadStaging<'_>) -> StoreResult<PutOutcome> { self.0.put_if(key, bytes, condition, staging).await }
         async fn delete(&self, key: &ObjectKey) -> StoreResult<()> { self.0.delete(key).await }
         async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> StoreResult<bool> { self.0.delete_tagged(key, tag).await }
         async fn list(&self, _: Option<&ObjectKey>) -> StoreResult<Vec<StoredObject>> { panic!("listed the timer queue") }
         async fn head(&self, key: &ObjectKey) -> StoreResult<StoredObject> { self.0.head(key).await }
         async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StoreResult<Bytes> { self.0.read_object(key, read).await }
-        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> StoreResult<()> { self.0.put_file(key, file).await }
+        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> StoreResult<()> { self.0.put_file(key, file, staging).await }
     }
 
     #[tokio::test]
