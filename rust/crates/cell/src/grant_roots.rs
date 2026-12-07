@@ -11,6 +11,41 @@ use {
     rtdb_identity::capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope},
 };
 
+/// Reads a public verification root through a cell control replica.
+pub struct RemoteFootprintRoots {
+    registers: crate::registers::Registers,
+    dialer: crate::peer::Dialer,
+    clock: &'static dyn HostClock,
+}
+
+impl RemoteFootprintRoots {
+    pub fn new(registers: crate::registers::Registers, dialer: crate::peer::Dialer, clock: &'static dyn HostClock) -> Self {
+        Self { registers, dialer, clock }
+    }
+
+    pub async fn read(&self, pool: &str, root_id: &str) -> Result<Option<Root>> {
+        use crate::peer::{Answer, Request};
+        use std::time::Duration;
+
+        let control = Pool::new(rtdb_identity::CONTROL_POOL);
+        let members = self.registers.members();
+        let ring = crate::registers::ring_position(pool);
+        let request = Request::ReadFootprintRoot { pool: Pool::new(pool), root_id: root_id.into() };
+        for key in members.ring_from(&control, &ring, crate::rank::K).await? {
+            let Some(member) = members.member(&control, &key).await? else { continue };
+            if member.expires_at <= self.clock.unix_millis() || member.draining { continue; }
+            let reply = tokio::time::timeout(Duration::from_secs(2), self.dialer.request(&member.addr, &request)).await;
+            if let Ok(Ok((Answer::FootprintRoot(root), _, peer))) = reply
+                && peer.scope.is_control() && peer.node.to_string() == key.node.as_str()
+                && crate::edge::writer_digest(peer.key) == member.key_digest
+            {
+                return Ok(root);
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/footprint-root", "No live control replica returned the pool's footprint root"))
+    }
+}
+
 pub struct GrantRoots {
     registers: Registers,
     feed: HeadFeed,
@@ -31,8 +66,9 @@ impl GrantRoots {
     pub async fn edit(&self, cell: &Cell, pool: &Pool, version: u64, edit: RootEdit) -> Result<()> {
         let (current, condition) = self.current(pool).await?;
         let mut birth = None;
-        if let RootEdit::Widen { root_id, maximum_scope: Scope::FeedKey { .. } } = &edit
-            && let Some(Scope::DatabaseId { database_id }) = current.roots.get(root_id).map(|root| &root.definition.maximum_scope)
+        if let RootEdit::Widen { root_id, maximum_scope } = &edit
+            && matches!(maximum_scope.coverage(), Scope::FeedKey { .. })
+            && let Some(Scope::DatabaseId { database_id }) = current.roots.get(root_id).map(|root| root.definition.maximum_scope.coverage())
         {
             let db = uuid::Uuid::from_bytes(*database_id);
             birth = self.registers.named_records().named(cell, Db(db)).await?

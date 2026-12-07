@@ -256,6 +256,11 @@ impl UnitStore {
         &self.keys
     }
 
+    /// The backing provider's byte length of a concrete stored object.
+    pub async fn physical_size(&self, key: &ObjectKey) -> Result<u64> {
+        Ok(self.inner.head_fresh(key).await?.size)
+    }
+
     /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
     /// evidence with `tag` before upload.
     pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {

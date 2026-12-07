@@ -115,19 +115,30 @@ pub enum Scope {
     Pool,
     FeedKey { start: Vec<u8>, end: Vec<u8> },
     DatabaseId { database_id: [u8; 16] },
+    Footprint { scope: Box<Scope> },
 }
 
 impl Scope {
+    pub fn coverage(&self) -> &Self {
+        match self {
+            Self::Footprint { scope } => scope,
+            scope => scope,
+        }
+    }
+
     fn valid(&self) -> bool {
         match self {
             Self::FeedKey { start, end } => FeedInterval { start: start.clone(), end: Some(end.clone()) }.valid(),
             Self::DatabaseId { database_id } => *database_id != [0; 16],
+            Self::Footprint { scope } => !matches!(scope.as_ref(), Self::Footprint { .. }) && scope.valid(),
             Self::Pool => true,
         }
     }
 
     fn contains(&self, scope: &Self, database: Option<([u8; 16], &[u8])>) -> bool {
         match (self, scope) {
+            (ceiling, Self::Footprint { scope }) => ceiling.coverage().contains(scope, database),
+            (Self::Footprint { .. }, _) => false,
             (Self::Pool, _) => true,
             (Self::FeedKey { start, end }, Self::FeedKey { start: lower, end: upper }) => start <= lower && upper <= end,
             (Self::FeedKey { start, end }, Self::DatabaseId { database_id }) => database
@@ -146,7 +157,9 @@ impl Scope {
                     && range.end.as_ref().is_some_and(|limit| limit <= end)),
                 Self::DatabaseId { .. } => false,
             },
-            Target::GrantRoots => true,
+            Target::GrantRoots => !matches!(self, Self::Footprint { .. }),
+            Target::Footprint(id, key) => matches!(self, Self::Footprint { scope }
+                if scope.admits(Target::Database(id, key))),
         }
     }
 }
@@ -154,6 +167,7 @@ impl Scope {
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     Database([u8; 16], &'a [u8]),
+    Footprint([u8; 16], &'a [u8]),
     Feed(&'a [FeedInterval]),
     /// Discovering the pool's public trust roots requires a delegation in the pool.
     GrantRoots,
@@ -362,7 +376,7 @@ impl Chain {
         {
             return None;
         }
-        let database = match target { Target::Database(id, key) => Some((id, key)), _ => None };
+        let database = match target { Target::Database(id, key) | Target::Footprint(id, key) => Some((id, key)), _ => None };
         let mut parent = [0; 32];
         let mut ceiling = &root.definition.maximum_scope;
         let mut expiry = i64::MAX;

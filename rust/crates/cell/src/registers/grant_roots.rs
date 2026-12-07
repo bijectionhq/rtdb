@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use rtdb_store::directory::{Pool, RegisterObjects, Tagged, registers::{component, encode_at, read_at}};
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +51,7 @@ mod tests {
         let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet { version: 1, roots: Default::default() } };
-        store.put_if(&GrantRootRegisters::key(&pool).unwrap(), encode_at(1, &legacy).unwrap(), Condition::Absent).await.unwrap();
+        store.put_if(&GrantRootRegisters::key(&pool).unwrap(), encode_at(2, &legacy).unwrap(), Condition::Absent).await.unwrap();
         let error = GrantRootRegisters { store: &store }.current(&pool).await.err().unwrap();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }

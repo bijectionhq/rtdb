@@ -128,6 +128,7 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
     Adapter { client_certificate: Option<[u8; 32]>, client_addr: Option<std::net::SocketAddr> },
+    ReadFootprintRoot { pool: rtdb_store::directory::Pool, root_id: String },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -157,6 +158,7 @@ pub enum Answer {
     FeedSplit { split: Vec<u8> },
     FeedRouteReset,
     Refused { code: String, message: String },
+    FootprintRoot(Option<rtdb_identity::capability::Root>),
 }
 
 impl Answer {
@@ -175,7 +177,8 @@ pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
         | Request::WakeFeedInterval { .. }
         | Request::RenewFeedSplit { .. }
         | Request::TimerChanged { .. } => !own.is_control() && peer.scope.same_pool(own),
-        Request::DisposeRegisters { .. } => own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } =>
+            own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { pool, version } =>
             !own.is_control() && peer.scope.is_control() && own.pool() == pool.as_str() && *version > 0,
         Request::Admin(crate::admin::Request::RotateGrantRoot { pool, .. }) =>
@@ -408,6 +411,16 @@ mod tests {
         assert!(admits(&control, &data, &request));
         assert!(!admits(&data.scope, &data, &request));
         assert!(!admits(&control, &certified(CONTROL_POOL), &request));
+        assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
+    }
+
+    #[test]
+    fn footprint_root_read_goes_from_any_data_pool_to_control() {
+        let request = Request::ReadFootprintRoot { pool: rtdb_store::directory::Pool::new("pool-b"), root_id: "billing".into() };
+        let control = certified(CONTROL_POOL).scope;
+        let data = certified("pool-a");
+        assert!(admits(&control, &data, &request));
+        assert!(!admits(&data.scope, &data, &request));
         assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
     }
 

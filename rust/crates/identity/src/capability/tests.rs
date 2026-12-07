@@ -52,6 +52,23 @@ fn admits_a_valid_chain_and_checks_the_immutable_database_key() {
 }
 
 #[test]
+fn footprint_delegates_only_footprint_within_its_coverage() {
+    let footprint = |scope| Scope::Footprint { scope: Box::new(scope) };
+    let database = Scope::DatabaseId { database_id: DB };
+    let root = root(single(&key(1)), footprint(interval()));
+    let chain = delegated(footprint(interval()), footprint(database.clone()), 100, 80, CERT);
+    let now = Timestamp(20);
+    assert_eq!(chain.admit(&root, Target::Footprint(DB, &[10]), CERT, now), Some(Timestamp(80)));
+    assert!(chain.admit(&root, Target::Footprint(DB, &[20]), CERT, now).is_none());
+    assert!(chain.admit(&root, Target::Footprint([5; 16], &[10]), CERT, now).is_none());
+    assert!(chain.admit(&root, Target::Database(DB, &[10]), CERT, now).is_none());
+    assert!(chain.admit(&root, Target::GrantRoots, CERT, now).is_none());
+    let escalation = delegated(footprint(interval()), database, 100, 80, CERT);
+    assert!(escalation.admit(&root, Target::Database(DB, &[10]), CERT, now).is_none());
+    assert!(escalation.admit(&root, Target::GrantRoots, CERT, now).is_none());
+}
+
+#[test]
 fn a_database_delegated_from_an_interval_can_discover_pool_roots() {
     let root = root(single(&key(1)), interval());
     let mut chain = delegated(interval(), Scope::DatabaseId { database_id: DB }, 100, 80, CERT);

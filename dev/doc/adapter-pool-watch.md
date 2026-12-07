@@ -41,6 +41,26 @@ A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.
 Use `rtdb.adapter.v1.grant_roots` with a current v8 grant for the pool to read the cached public root set.
+
+## Retained footprint
+
+Use the unary `rtdb.adapter.v1.retained_footprint` command with up to 1024 distinct database ids and no database route.
+The response preserves request order and gives each database its own result or refusal.
+A result identifies the recorded cut and inclusive restorable floor from the observed head version.
+An active writer quarantine, an awake head, missing inventory, or a head that changes during measurement yields a typed unknown bound.
+A keeper-fenced cut can be measured without an Exact writer frame.
+
+For a never-written empty head, the matching birth root is the complete published data inventory at cut zero.
+For other parked heads the matching cold root and a bounded sample of reachable catalog pages and files provide a lower bound in stored bytes.
+Provider sizes cover the database's published storage objects.
+Uncounted files, history below the measured root and asynchronous reclamation can account for additional bytes.
+Bijection's File purge markers are application facts with per-record scope.
+
+A principal who can read the heads of a database can read its footprint.
+To give a client only footprint access, configure a grant root or sign a capability link with scope `{"kind":"footprint","scope":{"kind":"pool"}}`.
+The nested scope can also be a `feed_key` interval or a `database_id`.
+Present the signed delegation with its bound client certificate.
+A node outside the granting pool obtains its verification root from a cell control replica.
 The response carries the set's version and each root's ID, installing version, signature rule and maximum scope.
 The read uses the node's fresh cache, so it can be refused while a rotation's version is being loaded.
 The control process pushes the committed version to pool nodes, which consume it on the head-change feed's control shard and swap their cached grant roots within feed delivery time.

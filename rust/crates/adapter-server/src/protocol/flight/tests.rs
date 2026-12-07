@@ -2357,6 +2357,23 @@ async fn a_heads_exchange_needs_no_database_route() {
     assert_eq!(read.heads, [parked(3), parked(4)]);
 }
 
+#[tokio::test]
+async fn retained_footprint_uses_the_directory_exchange_without_rows() {
+    let command = "rtdb.adapter.v1.retained_footprint";
+    assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
+        tonic::Code::Unimplemented);
+
+    let mut output = heads_exchange(ParkedHeads, schema(command), stream::iter([
+        frame(proto::RetainedFootprintRequest { databases: vec![head_query(1)] }, Rows::empty()),
+    ])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::RetainedFootprintReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::retained_footprint_reply::Outcome::Refusal(
+        refusal(proto::refusal::Reason::Unavailable(proto::Empty {})),
+    )));
+    assert!(output.next().await.is_none());
+}
+
 #[test]
 fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_default_stays_covering() {
     let segments = SealedSubmits::new(1);

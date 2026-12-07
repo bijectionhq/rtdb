@@ -500,6 +500,13 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
+            peer::Request::ReadFootprintRoot { pool, root_id } => {
+                let roots = crate::registers::grant_roots::GrantRootRegisters::new(self.plane.registers().shared().objects());
+                match roots.current(&pool).await {
+                    Ok(held) => Answer::FootprintRoot(held.and_then(|held| held.value.roots.get(&root_id).cloned())),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             peer::Request::DisposeRegisters { key } => {
                 match self.plane.registers().fire_register_disposal(
                     &self.plane.control.cell, &Pool::new(peer.scope.pool()), &key,

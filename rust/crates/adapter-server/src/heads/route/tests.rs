@@ -398,6 +398,49 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
 }
 
 #[tokio::test]
+async fn footprint_grant_is_certificate_bound_and_confined_to_its_database() {
+    use proto::retained_footprint_entry::Outcome;
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+
+    let store = Arc::new(MemoryStore::default());
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let allowed = fixture.create("orders", 1).await;
+    let denied = fixture.create("other", 2).await;
+    let scoped = Scope::Footprint { scope: Box::new(Scope::DatabaseId { database_id: *allowed.0.as_bytes() }) };
+    let key = NodeKey::generate().unwrap();
+    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    roots.replace(&Pool::new("pool"), 1, [("billing".into(), RootDefinition {
+        maximum_scope: scoped.clone(),
+        rule: RootRule::Single { key: PublicKey {
+            algorithm: Algorithm::EcdsaP256Sha256,
+            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
+        }},
+    })].into()).await.unwrap();
+    let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
+    let mut chain = DueSigner::new(1, &[1; 32]).issue("cell", "pool", *allowed.0.as_bytes(), [7; 32], now).unwrap();
+    chain.root_id = "billing".into();
+    chain.links[0].scope = scoped;
+    let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
+    chain.links[0].signatures = vec![Signature { key_id: None, signature }];
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let raw = serde_json::to_vec(&chain).unwrap();
+    assert!(auth.authenticate_capability_chain(&raw, Some([8; 32]), now).is_err());
+    let principal = auth.authenticate_capability_chain(&raw, Some([7; 32]), now).unwrap();
+    assert_eq!(principal.workload_grant().unwrap().kind(), GrantKind::Footprint);
+    assert!(principal.authorize_database("orders", DatabaseAccess::Read).is_err());
+    let route = HeadsRoute(fixture.heads.clone());
+    let backend = route.bind(principal, None);
+    let answer = backend.retained_footprint(vec![query(allowed), query(denied)]).await.unwrap();
+    assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
+    assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(backend.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.is_err());
+    assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Empty {}))));
+}
+
+#[tokio::test]
 async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
     use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
     use logkeeper_contract::{BoxFuture, Refusal};
@@ -1485,6 +1528,108 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     assert_eq!(Some(&checkpoint), parked.value.checkpoint());
     assert!(verify_parked_exact(&heads[0]).is_err());
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
+
+    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
+    let route = HeadsRoute(fixture.heads.clone());
+    let answer = route.bind(reader(&["parked"]).await, None).retained_footprint(vec![query(db)]).await.unwrap();
+    let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
+    assert_eq!(footprint.head_version, parked.version.0);
+    assert_eq!(footprint.cut.as_ref().unwrap().position, at.0);
+    assert_eq!(footprint.restorable_floor.as_ref().unwrap().position, 0);
+    assert_eq!(footprint.bound_reason, BoundReason::InventoryUnavailable as i32);
+    assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
+    assert!(fixture.take().0.is_empty());
+}
+
+#[tokio::test]
+async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
+    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
+    use rtdb_cell::head_access::FootprintInventory;
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
+    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+
+    let fixture = Fixture::new();
+    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
+    fixture.heads.attach_footprint_inventory(FootprintInventory::new(cell.storage().clone()));
+    let blank = fixture.bind("blank", 1).await;
+    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+    put_birth_root(cell.storage().store().as_ref(), blank.0, &birth).await.unwrap();
+    fixture.log.birth(&address(blank), logkeeper_contract::Birth::empty(address(blank).db, birth.root.clone())).await.unwrap();
+    let quarantined = fixture.create("incident", 2).await;
+    let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
+    fixture.registers.shared().quarantines().record(&Cell::new("cell"), quarantined, &incident).await.unwrap();
+    let denied = fixture.create("private", 3).await;
+    fixture.take();
+
+    let route = HeadsRoute(fixture.heads.clone());
+    let answer = route.bind(reader(&["blank", "incident"]).await, None)
+        .retained_footprint(vec![query(quarantined), query(denied), query(blank)]).await.unwrap();
+    let [incident, private, blank] = answer.as_slice() else { panic!("{answer:?}") };
+    let Some(Outcome::Footprint(incident)) = &incident.outcome else { panic!("{incident:?}") };
+    assert_eq!(incident.bound_reason, BoundReason::WriterQuarantined as i32);
+    assert_eq!(incident.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
+    assert!(matches!(private.outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    let Some(Outcome::Footprint(blank)) = &blank.outcome else { panic!("{blank:?}") };
+    assert_eq!(blank.cut.as_ref().unwrap().position, 0);
+    assert_eq!(blank.restorable_floor.as_ref().unwrap().position, 0);
+    assert_eq!(blank.retained_bytes.as_ref().unwrap().bound, Some(Bound::Exact(birth.object().encode().unwrap().len() as u64)));
+    assert!(fixture.take().0.is_empty());
+}
+
+#[tokio::test]
+async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
+    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
+    use rtdb_cell::head_access::FootprintInventory;
+    use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, root_object};
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let fixture = Fixture::new();
+    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
+    fixture.heads.attach_footprint_inventory(FootprintInventory::new(cell.storage().clone()));
+    let db = fixture.create("parked", 1).await;
+    let address = address(db);
+    let cold = fixture.log.head(&address).await.unwrap().unwrap();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let end = writer.unwrap().append(Lsn(1), vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
+    let root = ColdRoot::Root(RootRef {
+        through: end.end, last_masking: Lsn(0), depth: 0,
+        root_publish: rtdb_budget::kernel::RootPublish {
+            frontier: rtdb_value::position::Version(1), through: rtdb_value::position::Lsn(1),
+            root: [7; 32], codec: rtdb_format::FORMAT_VERSION.into(), chain: end.chain, fold: [8; 32],
+            t_through: rtdb_value::timestamp::Timestamp(9), reader_lease_floor: rtdb_value::timestamp::Timestamp(0),
+            writer_history_floor: 0,
+        },
+    }).encode().unwrap();
+    let parked = fixture.log.seal(&address, hot.version, Next::Park { root, through: end.end, chain: end.chain, last_masking: Lsn(0) })
+        .await.unwrap().into_head();
+    let image = ColdImage::of_cold_head(&parked.value).unwrap();
+    let stored = image.object().encode().unwrap();
+    root_object(db.0, image.through).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
+    fixture.take();
+
+    let route = HeadsRoute(fixture.heads.clone());
+    let backend = route.bind(reader(&["parked"]).await, None);
+    let answer = backend.retained_footprint(vec![query(db)]).await.unwrap();
+    let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
+    assert_eq!(footprint.head_version, parked.version.0);
+    assert_eq!(footprint.cut.as_ref().unwrap().position, 1);
+    assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::LowerBound(stored.len() as u64)));
+    assert!(fixture.take().0.is_empty());
+
+    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let key = head_key(&address);
+    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 1, time_micros: Some(9) })
+        .await.unwrap();
+    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    *fixture.changing.after_get.lock().unwrap() = Some(new);
+
+    let answer = backend.retained_footprint(vec![query(db)]).await.unwrap();
+    let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
+    assert_eq!(footprint.head_version, parked.version.0);
+    assert_eq!(footprint.bound_reason, BoundReason::HeadChanged as i32);
+    assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
 }
 
 #[tokio::test]

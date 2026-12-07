@@ -284,7 +284,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         ).await?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone(), due_keys);
         settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, grants);
+        let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::new(settings.runtime_clock))?;
+        settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
+            settings.registers.clone(), control_dialer, settings.runtime_clock,
+        ));
         settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(storage.buffers().object_store().clone(), storage.domain_name().into()));
+        settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(storage.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), storage.clone()));
         settings.heads.attach_domain_row_feed(rtdb_cell::head_access::DomainRowFeed::new(pool.clone(), storage.clone()));
         let databases = rtdb_cell::databases::writer_databases(

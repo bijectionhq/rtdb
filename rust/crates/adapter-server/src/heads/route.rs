@@ -21,6 +21,7 @@ use crate::lifecycle::refusal;
 use super::basis_bytes;
 
 mod pool_watch;
+mod footprint;
 mod row_deadlines;
 mod seal_history;
 mod sealed_changes;
@@ -36,6 +37,8 @@ pub struct NodeHeads {
     fork_filter_reader: OnceLock<ForkFilterReader>,
     row_feed_reader: OnceLock<Arc<dyn RowFeedReader>>,
     sealed_changes_reader: OnceLock<SealedChangesReader>,
+    footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
+    remote_footprint_roots: OnceLock<rtdb_cell::grant_roots::RemoteFootprintRoots>,
 }
 
 impl NodeHeads {
@@ -47,6 +50,8 @@ impl NodeHeads {
             fork_filter_reader: OnceLock::new(),
             row_feed_reader: OnceLock::new(),
             sealed_changes_reader: OnceLock::new(),
+            footprint_inventory: OnceLock::new(),
+            remote_footprint_roots: OnceLock::new(),
         })
     }
 
@@ -138,6 +143,10 @@ impl BoundHeads {
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
+    }
+
+    async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
+        Ok(self.footprints(queries).await)
     }
 
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {

@@ -976,6 +976,55 @@ message HeadsReply {
   }
 }
 
+// rtdb.adapter.v1.retained_footprint. Unary, with no rows or database route.
+// A footprint capability or permission to read the database's head admits
+// the exchange. It never wakes, attaches, or resumes a database.
+message RetainedFootprintRequest {
+  // At most 1024 entries, with distinct database ids.
+  repeated HeadQuery databases = 1;
+}
+
+message RetainedFootprints {
+  // One entry per query, in request order.
+  repeated RetainedFootprintEntry databases = 1;
+}
+
+message RetainedFootprintEntry {
+  bytes database_id = 1;
+  oneof outcome {
+    RetainedFootprint footprint = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message RetainedFootprint {
+  enum BoundReason {
+    BOUND_REASON_UNSPECIFIED = 0;
+    BOUND_REASON_WRITER_QUARANTINED = 1;
+    BOUND_REASON_AWAKE = 2;
+    BOUND_REASON_INVENTORY_UNAVAILABLE = 3;
+    BOUND_REASON_HEAD_CHANGED = 4;
+    BOUND_REASON_INCOMPLETE_INVENTORY = 5;
+  }
+
+  uint64 head_version = 1;
+  // The head register's recorded cut. For an unknown footprint this only
+  // identifies the observation.
+  Cut cut = 2;
+  WorkBound retained_bytes = 3;
+  // The inclusive restore boundary in the same head observation.
+  Cut restorable_floor = 4;
+  // Set for every non-exact bound.
+  BoundReason bound_reason = 5;
+}
+
+message RetainedFootprintReply {
+  oneof outcome {
+    RetainedFootprints read = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // rtdb.adapter.v1.seals_after. Unary, with no rows.
 message SealsAfterRequest {
   bytes database_id = 1;

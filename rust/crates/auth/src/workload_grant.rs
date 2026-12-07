@@ -299,6 +299,7 @@ pub struct VerifiedWorkloadGrant {
 
 enum Permission {
     Direct,
+    Footprint,
     Feed(Box<FeedClaim>),
     Create(WorkloadOperation),
     Assignment { authority: Box<Authority>, point: Point },
@@ -312,6 +313,7 @@ enum Permission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrantKind {
     Direct,
+    Footprint,
     Feed,
     Create,
     Assignment,
@@ -349,7 +351,11 @@ impl VerifiedWorkloadGrant {
         let grant = Self {
             database: String::new(),
             database_id: [0; 16],
-            permission: Permission::Direct,
+            permission: if matches!(leaf.scope, rtdb_identity::capability::Scope::Footprint { .. }) {
+                Permission::Footprint
+            } else {
+                Permission::Direct
+            },
             receipt_namespace: hash.finalize().into(),
             expires_at,
             client_certificate: Some(certificate),
@@ -517,6 +523,24 @@ impl VerifiedWorkloadGrant {
         roots.admit(chain, target, certificate, now)
     }
 
+    pub fn footprint_root(&self, cell: &str) -> Option<(&str, &str, u64)> {
+        let chain = self.capability_chain.as_ref().filter(|chain| chain.cell == cell)?;
+        matches!(self.permission, Permission::Footprint)
+            .then_some((chain.pool.as_str(), chain.root_id.as_str(), chain.root_version))
+    }
+
+    pub fn admit_footprint(
+        &self, roots: &Arc<CapabilityRoots>, cell: &str, pool: &str, target: Target<'_>, now: Timestamp,
+    ) -> Result<CapabilityAdmission> {
+        if !matches!(target, Target::Footprint(..)) || self.footprint_root(cell).is_none_or(|(own, _, _)| own != pool) {
+            return Err(invalid_grant());
+        }
+        let chain = self.capability_chain.as_ref().ok_or_else(invalid_grant)?;
+        let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
+        self.revalidate(now)?;
+        roots.admit(chain, target, certificate, now)
+    }
+
     pub(super) fn read_grant_roots(
         &self, cache: &Arc<CapabilityRoots>, cell: &str, pool: &str, now: Timestamp,
     ) -> Result<Arc<RootSet>> {
@@ -537,6 +561,7 @@ impl VerifiedWorkloadGrant {
     pub fn kind(&self) -> GrantKind {
         match &self.permission {
             Permission::Direct => GrantKind::Direct,
+            Permission::Footprint => GrantKind::Footprint,
             Permission::Feed(_) => GrantKind::Feed,
             Permission::Create(_) => GrantKind::Create,
             Permission::Assignment { authority, .. } => match authority.as_ref() {
@@ -555,7 +580,7 @@ impl VerifiedWorkloadGrant {
 
     pub(super) fn admit_route(&self, verb: super::Verb, database: Option<&str>) -> Result<()> {
         let kind = self.kind();
-        if kind.allows(verb) && (kind == GrantKind::Direct || database.is_none_or(|name| name == self.database))
+        if kind.allows(verb) && (matches!(kind, GrantKind::Direct | GrantKind::Footprint) || database.is_none_or(|name| name == self.database))
         {
             return Ok(());
         }
@@ -701,7 +726,7 @@ impl VerifiedWorkloadGrant {
 
     pub(super) fn memory_bytes(&self) -> usize {
         self.database.capacity() + self.capability_chain.as_ref().map_or(0, |chain| chain.links.len() * 8192) + match &self.permission {
-            Permission::Direct | Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
+            Permission::Direct | Permission::Footprint | Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
             Permission::Feed(scope) => scope.cell.capacity() + scope.pool.capacity() + scope.audience.capacity()
                 + scope.intervals.iter().map(|range| range.start.capacity() + range.end.as_ref().map_or(0, Vec::capacity)).sum::<usize>(),
             Permission::Store(grant) => {

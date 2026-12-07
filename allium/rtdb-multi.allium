@@ -1560,6 +1560,10 @@ rule ForkFilterOpening {
 }
 
 rule HeadsReadNeverWakes {
+    -- RetainedFootprint reads the durable head and its storage inventory on the caller's turn without attaching or resuming a database.
+    -- It returns the observed register version, recorded cut, restore boundary and a physical byte bound for each admitted database.
+    -- An active writer quarantine yields a typed unknown byte bound.
+    -- A footprint capability admits only RetainedFootprint within its pool and delegated coverage.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.
     -- The evidence matches the database, parked epoch, cut and chain of the head observation.
@@ -2172,7 +2176,8 @@ deferred LongTermSnapshotsAreParkedForks
   -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.
   -- No history pin or paid hold outlives the maximum window.
   -- A parked fork's billed bytes include the inherited files its fork edge keeps (ForkEdgeIsTheChildsReference).
-  -- Nothing counts any database's bytes for billing today, so neither a parked fork's own files nor the inherited files its pin holds are counted to it.
+  -- The retained-footprint exchange can report a lower bound from a parked fork's retained root, catalog pages and files.
+  -- A complete physical inventory for a parked fork includes each retained file its fork edge keeps.
 
 deferred SharedKeyringSuccessors
   -- Page patches are recorded in the keyring every fork reads through, scoped by lineage (EraseCoversTheIssuerAndItsDescendants); what stays deferred is below.

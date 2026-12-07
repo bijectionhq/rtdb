@@ -4,7 +4,7 @@ use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, Ro
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
-use rtdb_store::directory::registers::{named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
+use rtdb_store::directory::registers::{named::{LossStage, NamedRecord, TenantAccess}, parked_seal::ParkedSeal};
 use crate::registers::{name::NameRecord};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
@@ -201,14 +201,21 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
 pub async fn binding(
     registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
+    binding_for(registers, cell, db, |access| access.admits(user), may_read).await
+}
+
+pub(crate) async fn binding_for(
+    registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&TenantAccess) -> bool,
+    may_read: impl FnOnce(&str) -> bool,
+) -> Result<std::result::Result<Binding, BindingRefusal>> {
     let Some(named) = registers.shared().named_records().binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
     if let Some(provisioned) = &named.provisioned {
-        if matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Hidden) {
+        if matches!(provisioned.access, TenantAccess::Hidden) {
             return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
         }
-        if !provisioned.access.admits(user) {
+        if !admits(&provisioned.access) {
             return Ok(Err(BindingRefusal::Unauthorized));
         }
     }

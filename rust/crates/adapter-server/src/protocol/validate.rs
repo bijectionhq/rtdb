@@ -982,6 +982,43 @@ pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
     Ok(())
 }
 
+pub(super) fn footprint_request(request: &proto::RetainedFootprintRequest) -> Result<(), Status> {
+    require(request.databases.len() <= MAX_HEADS, "a retained footprint read names at most 1024 databases")?;
+    let mut ids = BTreeSet::new();
+    for query in &request.databases {
+        require(ids.insert(query.database_id.as_ref()), "a retained footprint read names each database once")?;
+    }
+    Ok(())
+}
+
+pub(super) fn footprint_reply(
+    request: &proto::RetainedFootprintRequest, databases: &[proto::RetainedFootprintEntry],
+) -> Result<(), Status> {
+    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
+
+    let invalid = || Status::internal("invalid adapter retained footprint");
+    if databases.len() != request.databases.len() { return Err(invalid()); }
+    for (query, entry) in request.databases.iter().zip(databases) {
+        if query.database_id != entry.database_id { return Err(invalid()); }
+        match entry.outcome.as_ref() {
+            Some(Outcome::Refusal(refusal)) if refusal.reason.is_some() && refusal.recorded_cut.is_none() => {}
+            Some(Outcome::Footprint(footprint)) => {
+                let cut = |cut: Option<&proto::Cut>| cut.is_some_and(|cut| cut.database_id == entry.database_id);
+                let bound = footprint.retained_bytes.as_ref().and_then(|bound| bound.bound.as_ref()).ok_or_else(invalid)?;
+                let reason = BoundReason::try_from(footprint.bound_reason).map_err(|_| invalid())?;
+                if entry.database_id.len() != 16 || footprint.head_version == 0
+                    || !cut(footprint.cut.as_ref()) || !cut(footprint.restorable_floor.as_ref())
+                    || matches!(bound, Bound::Exact(_)) != (reason == BoundReason::Unspecified)
+                {
+                    return Err(invalid());
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
     use proto::head_evidence::Head;
     use crate::protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};

@@ -98,7 +98,7 @@ impl GrantKind {
     pub(super) fn allows(self, verb: Verb) -> bool {
         use Verb::*;
         match self {
-            Self::Direct | Self::Feed | Self::Serving => matches!(verb, Connect | Close | Adapter | PoolAdapter),
+            Self::Direct | Self::Footprint | Self::Feed | Self::Serving => matches!(verb, Connect | Close | Adapter | PoolAdapter),
             Self::Provisioning => matches!(verb, Connect | Close | StoreRoute | StoreReadRoute | StoreContract
                 | Store(_) | PoolAdapter),
             Self::Store => matches!(verb, Connect | Close | StoreRoute | StoreReadRoute | StoreContract

@@ -19,6 +19,8 @@ use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatch, PoolWatchLog};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
+mod footprint;
+pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingRowSelection};
 
 pub struct HeadAccess {

@@ -680,7 +680,7 @@ impl Service {
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)) {
+            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)) {
                 None
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_)))
@@ -737,10 +737,10 @@ impl Service {
             }
         };
         let requested_database = requested_database
-            .or_else(|| session.caller.principal.workload_grant().filter(|grant| !matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)).map(|grant| grant.database()));
+            .or_else(|| session.caller.principal.workload_grant().filter(|grant| !matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)).map(|grant| grant.database()));
         let (database, attachment) = if store_close {
             (session.store_drain_database(requested_database)?, None)
-        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Direct) {
+        } else if session.caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Direct | GrantKind::Footprint)) {
             (requested_database.unwrap_or_default().into(), None)
         } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Feed) {
             (String::new(), None)
