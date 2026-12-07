@@ -1596,6 +1596,30 @@ class ShellTests(unittest.TestCase):
             (classify.replace("rtdb_fold_persisted::sections::is_idle_marker(record, sections)", "matches!(record, Record::Beacon) && sections.is_empty()"),),
         )
 
+    def test_the_copied_adopted_tail_and_the_merge_back(self):
+        shell = "copied-tail"
+        merge = "the merge back copies the frames it applies, read across home's log through Stream and its own log above, up to the Place"
+        for law, original, replacement in (
+            ("a copied Adopted folds only the giver frames at or below its Place, as a referenced one",
+             "if held <= place {", "if true {"),
+            ("each adopted frame folds at its own version above the head, restricted to the scope's places",
+             "|at| placement.owner(at).shard == own", "|_| true"),
+            ("a copied frame carries its version ahead of its body and decodes back to it",
+             "version.0.to_be_bytes()", "version.0.to_le_bytes()"),
+            (merge, "Version(own.since), giver.head().catalog.frontier()",
+             "giver.head().catalog.frontier(), giver.head().catalog.frontier()"),
+            ("the giver's database is disposed of only after its Adopted and Stream nil are durable",
+             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
+             "    databases.dispose(port.database()).await?;",
+             "    databases.dispose(port.database()).await?;\n"
+             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;"),
+            ("a failover takes the own database over before home's fence",
+             "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
+            ("only a prepared database no Stream names is disposed of",
+             "        if named.contains(&database) {\n            continue;\n        }\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_follower_s_merge_across_logs(self):
         shell = "stream-merge"
         for law, original, replacement in (

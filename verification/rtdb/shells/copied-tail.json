@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a copied Adopted folds only the giver frames at or below its Place, as a referenced one": "let\\s*Some\\(held\\)\\s*=\\s*giver\\.version\\(Lsn\\(at\\)\\)\\.filter\\(\\|held\\|\\s*\\*held\\s*<=\\s*place\\)\\s*else\\s*\\{\\s*continue\\s*\\};[\\s\\S]*?AdoptedTail::Copied\\(copied\\)\\s*=>\\s*\\{\\s*for\\s*bytes\\s*in\\s*copied\\s*\\{\\s*let\\s*\\(held,\\s*record,\\s*sections\\)\\s*=\\s*crate::log_entry::decode_copied\\(bytes\\)\\?;\\s*if\\s*held\\s*<=\\s*place\\s*\\{\\s*frames\\.extend\\(adopted_frame\\(held,\\s*\\&record,\\s*\\&sections\\)\\?\\);",
+        "each adopted frame folds at its own version above the head, restricted to the scope's places": "for\\s*\\(held,\\s*at,\\s*record\\)\\s*in\\s*frames\\s*\\{\\s*if\\s*self\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*self\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}[\\s\\S]*?let\\s*retained\\s*=\\s*tx\\.retaining_places\\(\\&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*own\\)\\?;\\s*self\\.transactions\\.apply\\(at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a copied frame carries its version ahead of its body and decodes back to it": "let\\s*mut\\s*bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);[\\s\\S]*?let\\s*\\(version,\\s*body\\)\\s*=\\s*bytes\\.split_first_chunk::<8>\\(\\)[\\s\\S]*?Ok\\(\\(rtdb_value::coord::Version\\(u64::from_be_bytes\\(\\*version\\)\\),\\s*record,\\s*sections\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "the merge back copies the frames it applies, read across home's log through Stream and its own log above, up to the Place": "let\\s*frames\\s*=\\s*tail_across\\(home_log,\\s*port\\.log\\(\\)\\.as_ref\\(\\),\\s*shard,\\s*Version\\(own\\.since\\),\\s*giver\\.head\\(\\)\\.catalog\\.frontier\\(\\),\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s*tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;[\\s\\S]*?home_writer\\.apply_tail\\(\\&frames,\\s*Vec::new\\(\\),\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;[\\s\\S]*?let\\s*adopted\\s*=\\s*home_writer\\.append_adopted\\(handoff\\.place,\\s*shard,\\s*root,\\s*tail\\)\\.await\\?;",
+        "the giver's database is disposed of only after its Adopted and Stream nil are durable": "let\\s*adopted\\s*=\\s*home_writer\\.append_adopted\\(handoff\\.place,\\s*shard,\\s*root,\\s*tail\\)\\.await\\?;[\\s\\S]*?let\\s*ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;\\s*home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard,\\s*database:\\s*uuid::Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;",
+        "a failover takes the own database over before home's fence": "let\\s*log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;[\\s\\S]*?let\\s*epoch\\s*=\\s*home\\.fence\\(shard\\)\\.await\\?;",
+        "only a prepared database no Stream names is disposed of": "let\\s*named:\\s*std::collections::BTreeSet<uuid::Uuid>\\s*=\\s*placement\\.own_streams\\(\\)\\.map\\(\\|\\(_,\\s*own\\)\\|\\s*own\\.database\\(\\)\\)\\.collect\\(\\);[\\s\\S]*?for\\s*\\(_,\\s*prepared\\)\\s*in\\s*placement\\.prepared\\(\\)\\s*\\{\\s*let\\s*database\\s*=\\s*prepared\\.database\\(\\);\\s*if\\s*named\\.contains\\(\\&database\\)\\s*\\{\\s*continue;\\s*\\}\\s*match\\s*databases\\.dispose\\(database\\)\\.await\\s*\\{"
+      }
+    }
+  ]
+}
