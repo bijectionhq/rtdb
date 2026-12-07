@@ -6,8 +6,11 @@ set_option linter.unusedSimpArgs false
 Pass C4: the membership agent's conditional own-tag advertisement and `PoolMembership`'s three-valued liveness.
 
 Production correspondence (`shells/membership.json`):
-- `rust/crates/cell/src/membership/agent.rs`: `MembershipConfig::new`, `MembershipAgent::renew_once` (`renew`) and the
-  displaced exit of `MembershipAgent::run` (`exitDrain`).
+- `rust/crates/cell/src/membership/agent.rs`: `MembershipConfig::new`, `MembershipAgent::renew_once` (its write and
+  readback classification, `classify`, and the pure steps `plan_renew` and `renew_step`, `renew`) and the displaced
+  exit of `MembershipAgent::run` (`exitDrain`). Since bd77185162 a conflicting write displaces only when the readback
+  finds a present record; an absent one (an expired record `expire_stale_members` deleted) is rejoined by an
+  Absent-CAS, and where that cannot complete the agent lapses with no last tag, so its next write is an Absent-CAS.
 - `rust/crates/cell/src/membership/pool.rs`: `PoolMembership::{install, invalidate, fresh_snapshot, by_writer_key,
   by_node}` (`install`, `fresh`, `lookup`).
 
@@ -24,10 +27,14 @@ inductive Presence (Tag : Type) where
   | displaced
   deriving DecidableEq
 
-/-- The result of one conditional write of `member/<pool>/<node>`. -/
+/-- `RenewWriteOutcome`: the classified result of one renewal's conditional write of `member/<pool>/<node>`. -/
 inductive Outcome (Tag : Type) where
   | applied (tag : Tag)
-  | conflict
+  /-- `ConflictForeignPresent`. -/
+  | conflictForeign
+  /-- `ConflictAbsent`. -/
+  | conflictAbsent
+  /-- `TransportError`. -/
   | failed
   deriving DecidableEq
 
@@ -50,13 +57,21 @@ def afterFailure {Tag : Type} (now : Int) : Presence Tag → Presence Tag
   | .lapsed since lastTag => .lapsed since lastTag
   | .displaced => .displaced
 
-/-- The answer to a write made by an agent that is not displaced. -/
+/-- The `since` of a lapse on an absent record: a lapsed agent keeps its own, any other takes its prior expiry
+(`plan_renew`'s), else now. -/
+def rejoinSince {Tag : Type} (now : Int) : Presence Tag → Int
+  | .lapsed since _ => since
+  | .active _ expiresAt => expiresAt
+  | _ => now
+
+/-- `renew_step` for an agent that is not displaced. -/
 def answered {Tag : Type} (ttl now : Int) (prior : Presence Tag) : Outcome Tag → Presence Tag
   | .applied tag => .active tag (now + ttl)
-  | .conflict => .displaced
+  | .conflictForeign => .displaced
+  | .conflictAbsent => .lapsed (rejoinSince now prior) none
   | .failed => afterFailure now prior
 
-/-- `MembershipAgent::renew_once`. -/
+/-- `MembershipAgent::renew_once`: `plan_renew` returns before any write for a displaced agent, else `renew_step`. -/
 def renew {Tag : Type} (ttl now : Int) : Presence Tag → Outcome Tag → Presence Tag
   | .displaced, _ => .displaced
   | .starting, outcome => answered ttl now .starting outcome
@@ -66,6 +81,41 @@ def renew {Tag : Type} (ttl now : Int) : Presence Tag → Outcome Tag → Presen
 /-- A conditional write applies only over the tag it expects (`Condition::Matches`, or `Condition::Absent`). -/
 def casApplies {Tag : Type} [DecidableEq Tag] (current expected : Option Tag) : Bool :=
   decide (current = expected)
+
+/-- A conditional write's reply: `PutOutcome::{Applied, Conflict}`, or a store error. -/
+inductive Cas (Tag : Type) where
+  | applied (tag : Tag)
+  | conflict
+  | error
+  deriving DecidableEq
+
+/-- A read of the member key after a conflict: `Ok(Some(_))`, `Ok(None)`, or an error. -/
+inductive Readback where
+  | present
+  | absent
+  | error
+  deriving DecidableEq
+
+/-- `renew_once`'s classification of its write: the write over the observed tag (`write`); after a conflict, a read of
+the key (`readback`); on an absent record, the Absent-CAS rejoin (`rejoin`) and, if that conflicts, a second read
+(`reread`). -/
+def classify {Tag : Type} (write : Cas Tag) (readback : Readback) (rejoin : Cas Tag) (reread : Readback) :
+    Outcome Tag :=
+  match write with
+  | .applied tag => .applied tag
+  | .error => .failed
+  | .conflict =>
+    match readback with
+    | .present => .conflictForeign
+    | .error => .failed
+    | .absent =>
+      match rejoin with
+      | .applied tag => .applied tag
+      | .error => .conflictAbsent
+      | .conflict =>
+        match reread with
+        | .present => .conflictForeign
+        | _ => .conflictAbsent
 
 /-- Successive renewals at the given instants with the given write outcomes. -/
 def renewAll {Tag : Type} (ttl : Int) : Presence Tag → List (Int × Outcome Tag) → Presence Tag
@@ -94,39 +144,92 @@ theorem displaced_stays_displaced {Tag : Type} (ttl : Int) (steps : List (Int ×
     obtain ⟨now, outcome⟩ := step
     simpa [renewAll, renew] using previous
 
-theorem a_conflict_displaces {Tag : Type} (ttl now : Int) (prior : Presence Tag) :
-    renew ttl now prior .conflict = .displaced := by
+theorem a_present_foreign_record_displaces {Tag : Type} (ttl now : Int) (prior : Presence Tag) :
+    renew ttl now prior .conflictForeign = .displaced := by
   cases prior <;> rfl
 
-theorem only_a_conflict_displaces {Tag : Type} (ttl now : Int) (prior : Presence Tag) (outcome : Outcome Tag)
-    (displaced : renew ttl now prior outcome = .displaced) : prior = .displaced ∨ outcome = .conflict := by
+theorem only_a_present_foreign_record_displaces {Tag : Type} (ttl now : Int) (prior : Presence Tag)
+    (outcome : Outcome Tag) (displaced : renew ttl now prior outcome = .displaced) :
+    prior = .displaced ∨ outcome = .conflictForeign := by
   cases prior with
   | displaced => exact Or.inl rfl
   | starting =>
     cases outcome with
-    | conflict => exact Or.inr rfl
+    | conflictForeign => exact Or.inr rfl
     | applied _ => simp [renew, answered] at displaced
+    | conflictAbsent => simp [renew, answered] at displaced
     | failed => simp [renew, answered, afterFailure] at displaced
   | active _ expiresAt =>
     cases outcome with
-    | conflict => exact Or.inr rfl
+    | conflictForeign => exact Or.inr rfl
     | applied _ => simp [renew, answered] at displaced
+    | conflictAbsent => simp [renew, answered] at displaced
     | failed =>
       by_cases expired : expiresAt ≤ now
       · simp [renew, answered, afterFailure, expired] at displaced
       · simp [renew, answered, afterFailure, expired] at displaced
   | lapsed _ _ =>
     cases outcome with
-    | conflict => exact Or.inr rfl
+    | conflictForeign => exact Or.inr rfl
     | applied _ => simp [renew, answered] at displaced
+    | conflictAbsent => simp [renew, answered] at displaced
     | failed => simp [renew, answered, afterFailure] at displaced
 
 theorem a_failed_renewal_never_displaces {Tag : Type} (ttl now : Int) (prior : Presence Tag)
     (live : prior ≠ .displaced) : renew ttl now prior .failed ≠ .displaced := by
   intro displaced
-  rcases only_a_conflict_displaces ttl now prior .failed displaced with gone | conflict
+  rcases only_a_present_foreign_record_displaces ttl now prior .failed displaced with gone | conflict
   · exact live gone
   · cases conflict
+
+/-- An absent record never displaces: the agent lapses with no last tag, so its next write expects the key's absence
+(an Absent-CAS rejoin). -/
+theorem an_absent_record_lapses_to_an_absent_cas_rejoin {Tag : Type} (ttl now : Int) (prior : Presence Tag)
+    (live : prior ≠ .displaced) :
+    ∃ since, renew ttl now prior .conflictAbsent = .lapsed since none ∧
+      (renew ttl now prior .conflictAbsent).observed = none := by
+  cases prior with
+  | displaced => exact absurd rfl live
+  | starting => exact ⟨now, rfl, rfl⟩
+  | active _ expiresAt => exact ⟨expiresAt, rfl, rfl⟩
+  | lapsed since _ => exact ⟨since, rfl, rfl⟩
+
+/-- The outcome is a present foreign record only when a read after a conflict found the key present: a write error,
+a readback error and an absent record never displace. -/
+theorem a_foreign_outcome_is_a_present_record_read_after_a_conflict {Tag : Type} (write : Cas Tag)
+    (readback : Readback) (rejoin : Cas Tag) (reread : Readback)
+    (foreign : classify write readback rejoin reread = .conflictForeign) :
+    write = .conflict ∧ (readback = .present ∨ (readback = .absent ∧ rejoin = .conflict ∧ reread = .present)) := by
+  cases write with
+  | applied _ => simp [classify] at foreign
+  | error => simp [classify] at foreign
+  | conflict =>
+    refine ⟨rfl, ?_⟩
+    cases readback with
+    | present => exact Or.inl rfl
+    | error => simp [classify] at foreign
+    | absent =>
+      cases rejoin with
+      | applied _ => simp [classify] at foreign
+      | error => simp [classify] at foreign
+      | conflict =>
+        cases reread with
+        | present => exact Or.inr ⟨rfl, rfl, rfl⟩
+        | absent => simp [classify] at foreign
+        | error => simp [classify] at foreign
+
+theorem a_transport_error_never_displaces {Tag : Type} (readback : Readback) (rejoin : Cas Tag)
+    (reread : Readback) :
+    classify (.error : Cas Tag) readback rejoin reread = .failed ∧
+      classify (.conflict : Cas Tag) .error rejoin reread = .failed :=
+  ⟨rfl, rfl⟩
+
+/-- An absent record is rejoined by the Absent-CAS when it applies, and lapses otherwise. -/
+theorem an_absent_record_is_rejoined_by_absent_cas {Tag : Type} (tag : Tag) (reread : Readback) :
+    classify (.conflict : Cas Tag) .absent (.applied tag) reread = .applied tag ∧
+      classify (.conflict : Cas Tag) .absent .error reread = .conflictAbsent ∧
+      classify (.conflict : Cas Tag) .absent .conflict .absent = .conflictAbsent :=
+  ⟨rfl, rfl, rfl⟩
 
 theorem an_advertisement_lapses_only_at_its_expiry {Tag : Type} (ttl now expiresAt since : Int) (tag : Tag)
     (lastTag : Option Tag) (lapsed : renew ttl now (.active tag expiresAt) .failed = .lapsed since lastTag) :
@@ -163,6 +266,13 @@ theorem only_a_displaced_agent_drains {Tag : Type} (membershipConfig : Config) (
   | starting => rfl
   | active _ _ => rfl
   | lapsed _ _ => rfl
+
+theorem an_absent_record_drains_nothing {Tag : Type} (membershipConfig : Config) (drainTakes ttl now : Int)
+    (prior : Presence Tag) (live : prior ≠ .displaced) :
+    exitDrain membershipConfig drainTakes (renew ttl now prior .conflictAbsent) = none := by
+  obtain ⟨since, lapsed, _⟩ := an_absent_record_lapses_to_an_absent_cas_rejoin ttl now prior live
+  rw [lapsed]
+  rfl
 
 /-! `PoolMembership`. -/
 
@@ -275,25 +385,74 @@ theorem a_displaced_agent_without_its_guard_writes_again :
     renewWithoutTerminal 10 0 .displaced (.applied 1) = .active 1 10 ∧
       renew 10 0 (.displaced : Presence Nat) (.applied 1) = .displaced := by decide
 
-/-- A conflict handled as a transport failure (`a_conflict_displaces`). -/
+/-- A present foreign record handled as a transport failure (`a_present_foreign_record_displaces`). -/
 private def answeredIgnoringConflict (ttl now : Int) (prior : Presence Nat) : Outcome Nat → Presence Nat
   | .applied tag => .active tag (now + ttl)
-  | .conflict => afterFailure now prior
+  | .conflictForeign => afterFailure now prior
+  | .conflictAbsent => .lapsed (rejoinSince now prior) none
   | .failed => afterFailure now prior
 
 theorem a_foreign_tag_handled_as_a_failure_keeps_advertising :
-    answeredIgnoringConflict 10 0 (.active 1 5) .conflict = .active 1 5 ∧
-      renew 10 0 (.active 1 5 : Presence Nat) .conflict = .displaced := by decide
+    answeredIgnoringConflict 10 0 (.active 1 5) .conflictForeign = .active 1 5 ∧
+      renew 10 0 (.active 1 5 : Presence Nat) .conflictForeign = .displaced := by decide
 
 /-- A transport failure that displaces (`a_failed_renewal_never_displaces`). -/
 private def answeredDisplacingOnFailure (ttl now : Int) (prior : Presence Nat) : Outcome Nat → Presence Nat
   | .applied tag => .active tag (now + ttl)
-  | .conflict => .displaced
+  | .conflictForeign => .displaced
+  | .conflictAbsent => .lapsed (rejoinSince now prior) none
   | .failed => if prior = .starting then .starting else .displaced
 
 theorem a_failure_that_displaces_drains_a_live_agent :
     answeredDisplacingOnFailure 10 0 (.active 1 5) .failed = .displaced ∧
       renew 10 0 (.active 1 5 : Presence Nat) .failed ≠ .displaced := by decide
+
+/-- The rule before bd77185162: every conflict displaces, so an agent whose expired record was deleted parks
+everything and exits (`an_absent_record_lapses_to_an_absent_cas_rejoin`, `an_absent_record_drains_nothing`). -/
+private def answeredDisplacingOnAbsent (ttl now : Int) (prior : Presence Nat) : Outcome Nat → Presence Nat
+  | .applied tag => .active tag (now + ttl)
+  | .conflictForeign => .displaced
+  | .conflictAbsent => .displaced
+  | .failed => afterFailure now prior
+
+theorem an_absent_record_that_displaces_drains_a_rejoinable_agent :
+    answeredDisplacingOnAbsent 10 20 (.active 1 5) .conflictAbsent = .displaced ∧
+      renew 10 20 (.active 1 5 : Presence Nat) .conflictAbsent = .lapsed 5 none := by decide
+
+/-- A lapse on an absent record that keeps its last tag: every later write expects a tag the key no longer holds,
+conflicts, and the agent never rejoins (`an_absent_record_lapses_to_an_absent_cas_rejoin`). -/
+private def answeredKeepingLastTag (ttl now : Int) (prior : Presence Nat) : Outcome Nat → Presence Nat
+  | .applied tag => .active tag (now + ttl)
+  | .conflictForeign => .displaced
+  | .conflictAbsent => .lapsed (rejoinSince now prior) prior.observed
+  | .failed => afterFailure now prior
+
+theorem a_lapse_that_keeps_its_tag_never_writes_absent :
+    (answeredKeepingLastTag 10 20 (.active 1 5) .conflictAbsent).observed = some 1 ∧
+      (renew 10 20 (.active 1 5 : Presence Nat) .conflictAbsent).observed = none := by decide
+
+/-- A readback error classified as a present foreign record
+(`a_foreign_outcome_is_a_present_record_read_after_a_conflict`). -/
+private def classifyDisplacingOnReadError (write : Cas Nat) (readback : Readback) (rejoin : Cas Nat)
+    (reread : Readback) : Outcome Nat :=
+  match write, readback with
+  | .conflict, .error => .conflictForeign
+  | _, _ => classify write readback rejoin reread
+
+theorem a_readback_error_that_displaces_breaks_the_classification :
+    classifyDisplacingOnReadError .conflict .error .error .error = .conflictForeign ∧
+      classify (.conflict : Cas Nat) .error .error .error = .failed := by decide
+
+/-- A conflict classified without its readback, every conflict foreign (the rule before bd77185162). -/
+private def classifyWithoutReadback (write : Cas Nat) : Outcome Nat :=
+  match write with
+  | .applied tag => .applied tag
+  | .conflict => .conflictForeign
+  | .error => .failed
+
+theorem a_conflict_without_its_readback_displaces_on_an_absent_record :
+    classifyWithoutReadback .conflict = .conflictForeign ∧
+      classify (.conflict : Cas Nat) .absent (.applied 2) .absent = .applied 2 := by decide
 
 /-- The park-all drain without its timeout (`a_displaced_agent_exits_within_its_park_deadline`). -/
 private def drainWithoutTimeout (drainTakes : Int) : Presence Nat → Option Int
