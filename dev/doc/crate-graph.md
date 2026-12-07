@@ -560,19 +560,13 @@ The checker resolves oracle fixture paths from the Lake project root and skips g
 The baseline can only decrease against its committed values in `HEAD` and `origin/main`, when those revisions contain it.
 After fixing references, use `stalerefs.py --count` to record the lower total in the same commit.
 
-### 9.4 Purity and the node's clock
+### 9.4 Purity and host effects
 
-`purity.py` flags effects in the crates §13 wants pure: `types`, `text`, `affinity`, `temporal`, `lineage`, `java-date`, `columnar`, `format`, `trie`, `fold`, `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector` and `spatial`.
-An effect is the async runtime, the file system, the network, a clock, a sleep, a spawned thread, the environment, a subprocess or ambient randomness.
-Separately, across the kernel crates the pure list does not already cover (`logkeeper`, `directory`, `storage`, `store`, `crypt`, `index`, `maintenance`, `tx`, `replication`, `db`, `log`, `reclaim`, `multi`, `cell` and `edge`), it flags each read of the node's clock (`SystemTime::now`, `Instant::now`, `Utc::now`), because deadlines and holds take witnessed time and `drift_micros` is an ordering hint only.
-Test code and the `dst` and `testing` features are skipped.
-At this commit the pure crates hold 122 effects (53 runtime, 40 file system, 23 clock, 5 environment, 1 randomness), most in `query` (47) and `search` (33), and those kernel crates read the node's clock 56 times: `storage` 28, `multi` 19, `db` 4, `replication` 2, and one each in `directory`, `logkeeper` and `tx`.
-Pacing and the monotonic half of a lease read the runtime's clock, written out as `tokio::time::Instant::now`, which tests and the simulator pause and advance; `purity.py` counts those reads as a separate category, runtime clock (pacing), allowlisted in `runtime-clock.allow` under the same ratchet.
-[clock-audit.md](clock-audit.md) classifies each read as pacing, metrics, lease or decision, with its file and line; after it the kernel crates read the node's clock 28 times: `storage` 23, `db` 2, `replication` 2 and `directory` 1.
-The backend leaves (`s3`, `gcs`, `azure`, `kafka`, `pg-source`) are not checked, because they may read the node's clock for retries and backoff.
-`purity.allow` holds those counts per file and kind; `purity.py --check` fails when a file gains one, and reports the counts that fell.
-After a move, `purity.py --write-moves` re-records the counts only if no crate's total of any kind rose, so a move cannot launder a new effect.
-A crate directory that is gone, and whose allowlisted files all reappear at the same paths under exactly one directory the allowlist did not name, counts as renamed to it, so renaming a crate re-records its counts under the new directory.
+Pass G replaced the source-pattern purity and runtime-clock ratchets with typed boundaries.
+Decision time is a keeper-witnessed interval (`rtdb_log::Witnessed`, minted only by `KeeperTime`) judging `WitnessedDeadline` three-valued.
+Append system time is `rtdb_tx::time::SystemTime`, produced only by `rtdb_tx::time::assign(predecessor, &Witnessed)`.
+Host monotonic waits (`Tick`), civil wall readings (`WallTime`), randomness (`Entropy`), and thread CPU (`CpuMeter`) enter through narrow injected `rtdb-effects` ports built by `rtdb-host` or `rtdb_effects::deterministic::DeterministicEffects`.
+The `rtdb-observe` ports carry no clock and no budget edge, and owners hold their registered metric and incident handles directly.
 
 ### 9.4a Raw writes of a sealed family
 

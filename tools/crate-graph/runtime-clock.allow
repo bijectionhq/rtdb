@@ -1,2 +1,0 @@
-# Runtime-clock (tokio::time::Instant::now) reads in kernel crates, each pacing work or cutting a lease short;
-# dev/doc/clock-audit.md says which. check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.

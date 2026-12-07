@@ -300,8 +300,8 @@ No other upward test dependency exists.
 
 ## Review checks
 
-- Purity beyond the source patterns in `purity.py` and the effect behavior of external libraries are **not machine-checked**.
-  Review call paths for ambient clocks, I/O, randomness and task creation, and trace each effect to the port and its root-supplied implementation.
+- Ambient std/tokio clocks and the effect behavior of external libraries are **not machine-checked**.
+  Review call paths for ambient clocks, I/O, randomness and task creation, and trace each effect to the narrow `rtdb-effects` port and its root-supplied implementation.
 - Ownership within a crate, including traits-only observation and the use of plan and result-schema types as contracts, is **not machine-checked**.
   Review public signatures and their implementations for policy in the wrong layer and for access that bypasses the intended ports.
 - Keeping SQL knowledge out of execution beyond the Cargo edge and keeping protocol code translation-only are **not machine-checked**.

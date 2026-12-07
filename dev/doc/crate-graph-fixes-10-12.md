@@ -147,7 +147,7 @@ The session keeps the static pre-check it runs at submit (`prepare_submission`: 
 - the writer's `admit` is the act of resolving a transaction in sequence, which `rtdb-tx`'s pipeline performs by calling `Resolve`.
 
 `rtdb-resolve` sits in the writer band, ranked above `rtdb-tx`, because it reads the transaction vocabulary `rtdb-tx` owns (`TxOp`, `SourceTransaction`, `TransactionResult`, `DecisionClock`).
-It joins `PURE` in `tools/crate-graph/purity.py`: no runtime, file system or clock of its own, and every effect it has enters through a port the writer passes.
+It has no runtime, file system or clock of its own, and every effect it has enters through a port the writer passes.
 
 The spatial edge goes without a move of its own:
 - `spatial::path_geometry_encoding` reads a declared encoding out of a catalog cell; the parse becomes `SpatialGeometryEncoding::parse_declared(Option<&str>)` beside the enum in `rtdb-types`, and the resolver reads the cell;
@@ -226,7 +226,7 @@ Each slice updates the Verus `area.json` bindings that name the files it moves (
    The key is not an input: the resolver assigns its system time from the predecessor head and the request.
    A second method, `head_receipt_time`, reads the receipt clock the head installed, which `TxResolver` seeds when a term claims the role.
    `TxResolver`'s methods still take `&ResolveContext` and build `SqlResolve` from it and their plan memo for each call, so the replication driver's calls are unchanged.
-5. `refactor(resolve,tx,node)`: create `rtdb-resolve` with the modules placed above, have `rtdb-node` inject it, delete `tx → sql` and `tx → query`, add the crate to `ideal.py` (writer band, above `rtdb-tx`) and to `purity.py`'s `PURE`.
+5. `refactor(resolve,tx,node)`: create `rtdb-resolve` with the modules placed above, have `rtdb-node` inject it, delete `tx → sql` and `tx → query`, and add the crate to `ideal.py` (writer band, above `rtdb-tx`).
    What slice 4 left for it:
    - the port's vocabulary stays in `rtdb-tx` but is defined in `resolver.rs`: `ResolvedTx` (with a private constructor), `SourceFailure`, `WriterPublication`, `TransactionWriter` and `WriterResult` move to tx-owned modules, with what `rtdb-resolve` must call made public;
    - `TransactionWriter::write` takes `&mut OpenTransaction`, which moves, so the external input needs a write surface `rtdb-tx` declares and `OpenTransaction` implements;

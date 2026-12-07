@@ -6,6 +6,8 @@
 -- One DueRunner Active Object per node owns due/ families, report application, T34 escalation at a non-zero ceiling, X7 lease releases, X12 source wakes, and Amendment 7 row deadlines.
 -- One MembershipAgent Active Object per process writes member/<pool>/<node> conditionally on its own tag; PoolMembership answers Live | Absent | Unknown.
 -- Keepers' head-advance stream is the only pool feed, read by one cell PoolFeed over LKVIEW-v1 opaque FeedPosition.
+-- Decision time is keeper-witnessed (`rtdb_log::Witnessed` minted only by `KeeperTime::new(&DatabaseLog)` over every log provider's `Clock`); every persisted deadline is a `WitnessedDeadline` judged three-valued (`Due::Now | Due::By(WitnessedDeadline)`).
+-- Host monotonic waits (`Tick`), civil wall readings (`WallTime`), randomness (`Entropy`), and thread CPU (`CpuMeter`) enter through narrow injected `rtdb-effects` ports built by `rtdb-host` or `rtdb_effects::deterministic::DeterministicEffects`; `rtdb-observe` ports carry no clock and owners hold their registered metric and incident handles directly.
 
 external entity Directory {}
 external entity ActivationLog {}

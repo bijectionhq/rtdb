@@ -432,6 +432,7 @@
 -- An ordinary SQL transaction can assert that this time precedes an exclusive bound.
 -- Subsequent SQL mutations can use the same time plus intervals in values, encoded keys and validity endpoints.
 -- An idle SQL session can pin its clock with `SET CLOCK_TIME = TIMESTAMP '...'` and clear it with `SET CLOCK_TIME = DEFAULT` (or `RESET CLOCK_TIME`).
+-- Each statement receives one immutable `StatementInstant` in `StatementEnv` borrowing the session's `SessionEnv` generation: observed (`max(wall, cut system_time)`, never waiting) or pinned (exact `SET CLOCK_TIME`, never floored).
 -- Reads use that pinned instant verbatim (never floored by the cut) for the query clock and default valid time.
 -- The session refuses writes until `CLOCK_TIME` is reset to default.
 -- A native SQL insert can put many documents in one operation with distinct valid-time bounds.
