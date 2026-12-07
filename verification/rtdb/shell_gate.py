@@ -1076,9 +1076,11 @@ class ShellTests(unittest.TestCase):
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
             ("a restore marker resolves its cap before the batch predecessor",
-             "return Ok((restore.cap != Timestamp::MIN).then_some(restore.cap));", ""),
-            ("a restore marker resolves its cap before the batch predecessor",
-             "return Ok(scope.cut_time_micros.map(Timestamp));", ""),
+             "return Ok(rtdb_format::log_record::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));", ""),
+            ("the shared restore cap function resolves scoped cut time before awake cap",
+             "(cap_micros != i64::MIN).then_some(cap_micros)", "None"),
+            ("the shared restore cap function resolves scoped cut time before awake cap",
+             "scope.cut_time_micros", "None"),
             ("parking resolves and installs the time at the parked root cut",
              "let time = self.database.fork_history().restore_cap_time(through.0).await?;",
              "let time = Some(root.root_publish.t_through);"),
@@ -1246,8 +1248,10 @@ class ShellTests(unittest.TestCase):
 
     def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):
         for law, original, replacement in (
-            ("the birth digest and leaf share the record salt", "fork_filter_digest(self.salt(), filter)",
+            ("the birth digest and leaf share the record salt", "fork_filter_digest(&fork_filter_salt(self.salt()), filter)",
              "fork_filter_digest(&[0; 32], filter)"),
+            ("the birth digest and leaf share the record salt", "fork_filter_digest(&fork_filter_salt(self.salt()), filter)",
+             "fork_filter_digest(self.salt(), filter)"),
             ("filter opening selects the ciphertext of the original signed position",
              "if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {",
              "if false {"),

@@ -506,7 +506,7 @@ impl DomainStorage {
         };
         let at = birth.witness.genesis.base;
         let frame = &birth.frame.opening;
-        let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. })) =
+        let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. }, _)) =
             protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
         else { return Ok(None); };
         let header = frame.header.birth.as_ref().and_then(rtdb_log::frame_header::FrameBirth::forked)

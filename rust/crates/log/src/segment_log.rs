@@ -261,6 +261,7 @@ pub struct PreparedFrame {
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
     pub fork_filter_digest: Option<[u8; 32]>,
+    pub restore_opening: Option<crate::frame_header::RestoredRecordOpening>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -535,6 +536,7 @@ impl SegmentLog {
     pub async fn frame(
         &self, lsn: Lsn, coordinates: crate::frame_header::FrameCoordinates, epoch: Epoch, record: &[u8], fold_witness: bool,
         masking: bool, time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::BirthRecord<'_>>,
+        restore: Option<crate::frame_header::RestoredControlFields>,
     ) -> Result<PreparedFrame> {
         let record = pack_record(record)?;
         let witnessed = match &self.seat {
@@ -544,14 +546,32 @@ impl SegmentLog {
         let plain = encode_entry(epoch.0, &witnessed, &record);
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let staged = birth.as_ref().filter(|birth| birth.filter().is_some()).and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
-        let (opening, ciphertext) = protection.seal(lsn, coordinates, time, kind, birth, staged, &plain).await?;
+        let (opening, ciphertext, restore_opening) = protection.seal(lsn, coordinates, time, kind, birth, restore, staged, &plain).await?;
         let fork_filter_digest = opening.header.birth.as_ref().and_then(|birth| birth.filter_digest());
         let commit = opening.commitment()?;
         let digest = opening.header.digest;
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
         let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
         let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
-        Ok(PreparedFrame { record, accepted, digest, witnessed, fork_filter_digest })
+        Ok(PreparedFrame { record, accepted, digest, witnessed, fork_filter_digest, restore_opening })
+    }
+
+    pub async fn open_restore_opening(
+        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+    ) -> SegmentLogResult<Option<crate::frame_header::RestoredRecordOpening>> {
+        let fault = || self.commitment_fault(segment, at, batch.seal);
+        let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
+        match commitment::verify_opening(segment, at, record, batch) {
+            Ok(_) => {}
+            Err(_) => return Err(fault().await),
+        }
+        let protection = self.protection.as_ref().ok_or(SegmentLogError::Corrupted)?;
+        match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
+            Ok(opening) => Ok(opening),
+            Err(error) if error.code == "rtdb.log/plain-commitment" => Err(fault().await),
+            Err(error) if error.category == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
+            Err(_) => Err(SegmentLogError::Corrupted),
+        }
     }
 
     pub async fn open_frame(
@@ -583,6 +603,9 @@ impl SegmentLog {
             return Ok(());
         }
         let frame = commitment::StoredFrame::decode(&record.bytes)?;
+        if frame.opening.header.restore_digest.is_some() {
+            return Ok(());
+        }
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         protection.puncture(at, &frame.opening, frame.ciphertext).await
     }

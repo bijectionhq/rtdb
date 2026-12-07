@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
-use crate::{applied_cut::{DeclaredLossBasis, RestoreMark}, sealed_frame::SealedBirth, writer_seal::{VerifiedSeal, WriterSeal}};
+use crate::{applied_cut::{DeclaredLossBasis, RestoreMark}, sealed_frame::{SealedBirth, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
@@ -12,9 +12,9 @@ use crate::head_annex::HeadAnnex;
 use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
 
-const TAG: &[u8] = b"rtdb/head-scope/v10\0";
+const TAG: &[u8] = b"rtdb/head-scope/v11\0";
 
-const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v6\0";
+const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v7\0";
 
 const HEADER_SIZE: usize = 16 + PublicationId::SIZE;
 
@@ -120,23 +120,7 @@ pub struct HeadObservation {
     register: Option<ObservedRegister>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LastRestoreEvidence {
-    pub marker_position: u64,
-    pub cap_position: u64,
-    pub cap_time_micros: Option<i64>,
-    pub sealed: WriterSeal,
-}
-
-impl LastRestoreEvidence {
-    pub fn mark(&self) -> RestoreMark {
-        RestoreMark {
-            position: self.cap_position,
-            cap: self.cap_time_micros.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp),
-            at: self.marker_position,
-        }
-    }
-}
+pub type LastRestoreEvidence = SealedRestore;
 
 struct RestoreHeadEvidence {
     last: LastRestoreEvidence,
@@ -271,7 +255,7 @@ impl AdoptedHead {
             return Err(Refusal::InvalidBasis);
         }
         let restores = decode_restores(&self.db, &self.restores)?;
-        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position > self.through.0) {
+        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > self.through.0) {
             return Err(Refusal::InvalidBasis);
         }
         if annex.position == 0 {
@@ -554,7 +538,7 @@ impl ScopedHeadRegisters {
             if head.db != *db { return Err(Refusal::Corrupted); }
             if let Some(existing) = decode_restores(db, prior.restores)? {
                 if existing.last == *last_restore { return Ok(()); }
-                if existing.last.marker_position >= last_restore.marker_position {
+                if existing.last.marker_position() >= last_restore.marker_position() {
                     return Ok(());
                 }
             }
@@ -688,25 +672,12 @@ fn decode_loss(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<(RestorableFloor, 
 
 fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvidence>> {
     if bytes.is_empty() { return Ok(None); }
-    let (marker, rest) = bytes.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
-    let marker_position = u64::from_be_bytes(*marker);
-    let (cap, mut rest) = rest.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
-    let cap_position = u64::from_be_bytes(*cap);
-    let cap_time_micros = take_option(&mut rest, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
-    let (sealed_bytes, rest) = take_evidence(rest).ok_or(Refusal::Corrupted)?;
+    let (sealed_bytes, rest) = take_evidence(bytes).ok_or(Refusal::Corrupted)?;
     let (count, mut rest) = rest.split_first_chunk::<4>().ok_or(Refusal::Corrupted)?;
     let count = u32::from_be_bytes(*count) as usize;
-    if marker_position <= cap_position || (cap_position == 0 && cap_time_micros.is_some()) {
-        return Err(Refusal::Corrupted);
-    }
-    let sealed = WriterSeal::decode(sealed_bytes).ok_or(Refusal::Corrupted)?;
-    let batch = sealed.seal.as_ref().ok_or(Refusal::Corrupted)?;
-    if !sealed.genesis.db.same_database(db)
-        || VerifiedSeal::verify(&sealed.genesis, batch).is_err()
-        || !batch.holds(Lsn(marker_position))
-    {
-        return Err(Refusal::Corrupted);
-    }
+    let last = SealedRestore::decode(sealed_bytes).map_err(|_| Refusal::Corrupted)?;
+    last.verify(db).map_err(|_| Refusal::Corrupted)?;
+    let marker_position = last.marker_position();
     let mut prior = Vec::with_capacity(count.min(64));
     for _ in 0..count {
         let (at, next) = rest.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
@@ -722,26 +693,24 @@ fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvi
         prior.push(RestoreMark { position, cap, at });
     }
     if !rest.is_empty() { return Err(Refusal::Corrupted); }
-    Ok(Some(RestoreHeadEvidence {
-        last: LastRestoreEvidence { marker_position, cap_position, cap_time_micros, sealed },
-        prior,
-    }))
+    Ok(Some(RestoreHeadEvidence { last, prior }))
 }
 
 fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -> ReadResult<Vec<u8>> {
+    next.verify(db).map_err(|_| Refusal::Corrupted)?;
     let existing = decode_restores(db, prior_bytes)?;
     if let Some(existing) = &existing {
         if existing.last == *next { return Ok(prior_bytes.to_vec()); }
-        if existing.last.marker_position >= next.marker_position {
+        if existing.last.marker_position() >= next.marker_position() {
             return Err(Refusal::Corrupted);
         }
     }
-    let sealed_bytes = next.sealed.bytes().ok_or(Refusal::Corrupted)?;
+    let sealed_bytes = next.encode().map_err(|_| Refusal::Corrupted)?;
     let mut prior = Vec::new();
     if let Some(existing) = existing {
         for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
             // A nested restore whose cap is at or below an earlier restore's cap subsumes its interval.
-            if next.cap_position <= mark.position && mark.at <= next.marker_position {
+            if next.cap_position() <= mark.position && mark.at <= next.marker_position() {
                 continue;
             }
             prior.push(mark);
@@ -750,10 +719,6 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -
     let count = u32::try_from(prior.len()).map_err(|_| Refusal::Corrupted)?;
     let sealed_len = u32::try_from(sealed_bytes.len()).map_err(|_| Refusal::Corrupted)?;
     let mut out = Vec::new();
-    out.extend_from_slice(&next.marker_position.to_be_bytes());
-    out.extend_from_slice(&next.cap_position.to_be_bytes());
-    put_option(&mut out, next.cap_time_micros.is_some());
-    if let Some(time) = next.cap_time_micros { out.extend_from_slice(&time.to_be_bytes()); }
     out.extend_from_slice(&sealed_len.to_be_bytes());
     out.extend_from_slice(&sealed_bytes);
     out.extend_from_slice(&count.to_be_bytes());
@@ -1186,6 +1151,25 @@ mod tests {
         legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE + 12..]);
         assert_eq!(decode_head_record(&current), Some(record));
         assert_eq!(decode_head_record(&legacy), None);
+    }
+
+    #[test]
+    fn a_scoped_head_without_authenticated_restore_openings_is_refused() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let record = HeadRecord {
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let current = encode(1, RecordedCut::default(), &record.bytes());
+        let mut legacy = b"rtdb/head-scope/v10\0".to_vec();
+        legacy.extend_from_slice(&current[TAG.len()..]);
+        assert_eq!(decode_head_record(&current), Some(record));
+        assert_eq!(decode_head_record(&legacy), None);
+
+        let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        let mut legacy_restore = b"rtdb/head-restore/v6\0".to_vec();
+        legacy_restore.extend_from_slice(&pending[RESTORE_TAG.len()..]);
+        assert!(PendingRestore::decode(&legacy_restore).is_none());
     }
 
     #[tokio::test]

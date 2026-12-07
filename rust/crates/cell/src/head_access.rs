@@ -384,6 +384,25 @@ impl HeadAccess {
         Ok(SealHistoryRead(self.logs.of(&Pool::new(pool))?.database(database)))
     }
 
+    pub async fn restore_chain(
+        &self, pool: &str, database: Uuid, writer_epoch: Option<u64>,
+        history: &SealHistory, from_marker: Option<u64>, limit: usize,
+    ) -> std::result::Result<crate::seal_history::RestoreChainPage, HistoryError> {
+        let pool_log = self.logs.of(&Pool::new(pool))?;
+        let db = Db(database);
+        if let Some(epoch) = writer_epoch {
+            let observed = head_evidence::observe(&pool_log, db).await?;
+            match &observed.head.value {
+                Head::End { cause: EndCause::Moved { to: (dest, _) }, .. } => {
+                    return Err(HistoryError::Moved(dest.as_str().to_owned()));
+                }
+                Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
+                _ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,
+            }
+        }
+        history.restore_chain(&pool_log.database(database), &self.registers, from_marker, limit).await
+    }
+
     pub fn domain_row_feed(&self, feed: DomainRowFeed) -> Arc<dyn crate::pool_watch::row_feed::RowFeedReader> {
         Arc::new(crate::pool_watch::row_feed::DomainRowFeedReader::new(
             feed.pool,

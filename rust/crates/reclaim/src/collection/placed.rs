@@ -14,7 +14,7 @@ pub enum Coverage {
     Unknown,
 }
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// A readback of a committed frame, including the actual leaf its ciphertext opens with.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -23,6 +23,7 @@ pub struct ReplicaFrame {
     pub digest: Digest,
     pub seal: UnitSeal,
     pub objects: BTreeSet<String>,
+    pub is_restore: bool,
 }
 
 /// The inventory and inclusive evidence of intake at one applied database cut.
@@ -196,6 +197,10 @@ impl Clip {
     pub fn permits_puncture(&self, position: u64, seal: UnitSeal, digest: Digest) -> bool {
         self.first.is_some_and(|first| (first..=self.through).contains(&position))
             && self.history.frames.get(&position).is_some_and(|frame| frame.seal == seal && frame.digest == digest)
+    }
+
+    pub fn excludes_from_puncture(&self, position: u64) -> bool {
+        self.history.frames.get(&position).is_some_and(|frame| frame.is_restore)
     }
 }
 
@@ -445,7 +450,27 @@ mod tests {
             digest: [position; 32],
             seal: UnitSeal { lineage: LineageId(database.into_bytes()), keyring: [position; 16], object: 0 },
             objects: BTreeSet::new(),
+            is_restore: false,
         }
+    }
+
+    #[tokio::test]
+    async fn placed_clip_excludes_restored_control_records_from_puncture() {
+        let database = Uuid::from_u128(1);
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let keys = LocalKeyService::default();
+        let reclaim = PlacedReclaim::open(&registers, &keys, "test", database).unwrap();
+        reclaim.install_writer(1).await.unwrap();
+        let tx = frame(database, 1);
+        let mut restored = frame(database, 2);
+        restored.is_restore = true;
+        reclaim.record_readback(1, 1, &tx, None, None).await.unwrap();
+        reclaim.record_readback(1, 2, &restored, Some((2, [2; 32])), None).await.unwrap();
+        let clip = reclaim.authorize_clip(1, 2, (2, [2; 32]), 2).await.unwrap();
+        assert!(clip.permits_puncture(1, tx.seal, tx.digest));
+        assert!(!clip.excludes_from_puncture(1));
+        assert!(clip.permits_puncture(2, restored.seal, restored.digest));
+        assert!(clip.excludes_from_puncture(2));
     }
 
     #[tokio::test]

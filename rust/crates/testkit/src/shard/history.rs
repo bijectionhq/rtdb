@@ -67,7 +67,7 @@ impl LogRecord {
             Body::Tx { time, .. } => (FrameKind::Batch, *time),
             Body::Seal { .. } | Body::Place { .. } | Body::Marker { .. } => (FrameKind::Control, 0),
         };
-        let header = FrameHeader { recorded_micros, kind, coordinates, digest: [0; 32], birth: None }.encode()?;
+        let header = FrameHeader { recorded_micros, kind, coordinates, digest: [0; 32], birth: None, restore_digest: None }.encode()?;
         Ok(Self { lsn, header, body, step })
     }
 
@@ -84,7 +84,7 @@ impl LogRecord {
             Body::Marker { shard, epoch, home_epoch } => (FrameKind::Control, 0, shard_stream(*shard, *epoch, *home_epoch)),
         };
         let header = FrameHeader {
-            recorded_micros, kind, coordinates: FrameCoordinates { stream, offset, ordinal: 0 }, digest: [0; 32], birth: None,
+            recorded_micros, kind, coordinates: FrameCoordinates { stream, offset, ordinal: 0 }, digest: [0; 32], birth: None, restore_digest: None,
         };
         header.encode()
     }

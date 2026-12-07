@@ -90,6 +90,156 @@ impl ForkFilterOpening {
     }
 }
 
+/// The four control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
+/// `restore_time_micros` is the shared restore-cap cut time already public in `Heads`, never a wall clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestoredControlFields {
+    pub marker_position: u64,
+    pub cap_position: u64,
+    pub cap_time_micros: Option<i64>,
+    pub previous_marker: Option<u64>,
+    pub restore_time_micros: Option<i64>,
+}
+
+const CANONICAL_RESTORE_VERSION: u8 = 1;
+
+impl RestoredControlFields {
+    pub fn valid(&self) -> bool {
+        self.marker_position > 0
+            && self.cap_position < self.marker_position
+            && (self.cap_position > 0 || (self.cap_time_micros.is_none() && self.restore_time_micros.is_none()))
+            && self.previous_marker.is_none_or(|prev| prev > 0 && prev < self.marker_position)
+            && self.restore_time_micros == self.cap_time_micros
+    }
+
+    /// Closed canonical encoding of `{marker, cap, previous_marker, restore_time}`: no other fields,
+    /// no padding, no tenant-derived bytes.
+    pub fn encode_canonical(&self) -> Result<Vec<u8>> {
+        if !self.valid() {
+            return Err(malformed());
+        }
+        let mut bytes = Vec::with_capacity(1 + 8 + 8 + 9 + 9 + 9);
+        bytes.push(CANONICAL_RESTORE_VERSION);
+        bytes.extend_from_slice(&self.marker_position.to_be_bytes());
+        bytes.extend_from_slice(&self.cap_position.to_be_bytes());
+        match self.cap_time_micros {
+            None => bytes.push(0),
+            Some(time) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&time.to_be_bytes());
+            }
+        }
+        match self.previous_marker {
+            None => bytes.push(0),
+            Some(prev) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&prev.to_be_bytes());
+            }
+        }
+        match self.restore_time_micros {
+            None => bytes.push(0),
+            Some(time) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&time.to_be_bytes());
+            }
+        }
+        Ok(bytes)
+    }
+
+    /// Decodes the closed canonical encoding of `{marker, cap, previous_marker, restore_time}`,
+    /// refusing any trailing or extra bytes.
+    pub fn decode_canonical(bytes: &[u8]) -> Result<Self> {
+        let mut cursor = bytes.strip_prefix(&[CANONICAL_RESTORE_VERSION]).ok_or_else(malformed)?;
+        let marker_position = u64::from_be_bytes(take(&mut cursor)?);
+        let cap_position = u64::from_be_bytes(take(&mut cursor)?);
+        let cap_time_micros = match take::<1>(&mut cursor)? {
+            [0] => None,
+            [1] => Some(i64::from_be_bytes(take(&mut cursor)?)),
+            _ => return Err(malformed()),
+        };
+        let previous_marker = match take::<1>(&mut cursor)? {
+            [0] => None,
+            [1] => Some(u64::from_be_bytes(take(&mut cursor)?)),
+            _ => return Err(malformed()),
+        };
+        let restore_time_micros = match take::<1>(&mut cursor)? {
+            [0] => None,
+            [1] => Some(i64::from_be_bytes(take(&mut cursor)?)),
+            _ => return Err(malformed()),
+        };
+        if !cursor.is_empty() {
+            return Err(malformed());
+        }
+        let fields = Self {
+            marker_position,
+            cap_position,
+            cap_time_micros,
+            previous_marker,
+            restore_time_micros,
+        };
+        if !fields.valid() {
+            return Err(malformed());
+        }
+        Ok(fields)
+    }
+}
+
+const RESTORED_OPENING_VERSION: u8 = 2;
+
+/// Keyless opening of a `Record::Restored` control record's fields `{marker, cap, previous_marker, restore_time}`
+/// against `FrameHeader.restore_digest`. Carries the domain-separated derived sub-salt `salt_r`, never the
+/// record's salt, so `record_leaf` and `FrameHeader.digest` keep hiding the full record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestoredRecordOpening {
+    pub fields: RestoredControlFields,
+    pub salt: [u8; 32],
+}
+
+impl RestoredRecordOpening {
+    pub fn plaintext(&self) -> Result<Vec<u8>> {
+        self.fields.encode_canonical()
+    }
+
+    pub fn from_plaintext(salt: [u8; 32], plaintext: &[u8]) -> Result<Self> {
+        let fields = RestoredControlFields::decode_canonical(plaintext)?;
+        Ok(Self { fields, salt })
+    }
+
+    pub fn digest(&self) -> Result<[u8; 32]> {
+        restore_digest(&self.salt, &self.fields)
+    }
+
+    pub fn verifies(&self, header: &FrameHeader) -> Result<bool> {
+        if !self.fields.valid() || header.kind != FrameKind::Control || header.birth.is_some() {
+            return Ok(false);
+        }
+        Ok(header.restore_digest == Some(self.digest()?))
+    }
+
+    pub fn verify_plaintext(salt: &[u8; 32], plaintext: &[u8], header: &FrameHeader) -> Result<Self> {
+        let opening = Self::from_plaintext(*salt, plaintext)?;
+        if !opening.verifies(header)? {
+            return Err(malformed());
+        }
+        Ok(opening)
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let canonical = self.fields.encode_canonical()?;
+        let mut bytes = Vec::with_capacity(1 + 32 + canonical.len());
+        bytes.push(RESTORED_OPENING_VERSION);
+        bytes.extend_from_slice(&self.salt);
+        bytes.extend_from_slice(&canonical);
+        Ok(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut cursor = bytes.strip_prefix(&[RESTORED_OPENING_VERSION]).ok_or_else(malformed)?;
+        let salt = take(&mut cursor)?;
+        Self::from_plaintext(salt, cursor)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameKind {
     Control,
@@ -169,9 +319,10 @@ impl FrameAddress {
     }
 }
 
-const HEADER_VERSION: u8 = 4;
+const HEADER_VERSION: u8 = 5;
 const BIRTH_CREATED: u8 = 0;
 const BIRTH_FORKED: u8 = 1;
+const HEADER_RESTORE: u8 = 2;
 const KIND: u8 = 0x0f;
 const OFFSET: u8 = 0x10;
 const SHARD: u8 = 0x20;
@@ -180,7 +331,8 @@ const ORDINAL: u8 = 0x40;
 const NEGATIVE: u8 = 0x80;
 
 /// The recorded time is write metadata. The digest is hiding, and the header carries
-/// no subject or user identifier. Fork metadata identifies databases and the parent cut.
+/// no subject or user identifier. Fork metadata identifies databases and the parent cut;
+/// `restore_digest` is present only for `Record::Restored` control frames.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameHeader {
     pub recorded_micros: i64,
@@ -188,6 +340,7 @@ pub struct FrameHeader {
     pub coordinates: FrameCoordinates,
     pub digest: [u8; 32],
     pub birth: Option<FrameBirth>,
+    pub restore_digest: Option<[u8; 32]>,
 }
 
 impl FrameHeader {
@@ -219,6 +372,14 @@ impl FrameHeader {
             bytes.extend(home_epoch.to_be_bytes());
         }
         if ordinal != 0 { bytes.extend(ordinal.to_be_bytes()); }
+        if let Some(digest) = self.restore_digest {
+            if self.birth.is_some() || self.kind != FrameKind::Control {
+                return Err(malformed());
+            }
+            bytes.push(HEADER_RESTORE);
+            bytes.extend(digest);
+            return Ok(bytes);
+        }
         let Some(birth) = &self.birth else { return Ok(bytes); };
         match birth {
             FrameBirth::Created(created) => {
@@ -280,11 +441,11 @@ impl FrameHeader {
             0
         };
         let coordinates = FrameCoordinates { stream, offset, ordinal };
-        let birth = if bytes.is_empty() {
-            None
+        let (birth, restore_digest) = if bytes.is_empty() {
+            (None, None)
         } else {
-            let (&kind, bytes) = bytes.split_first().ok_or_else(malformed)?;
-            match kind {
+            let (&tag_kind, bytes) = bytes.split_first().ok_or_else(malformed)?;
+            match tag_kind {
                 BIRTH_CREATED => {
                     let (database, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
                     let (history, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
@@ -295,7 +456,7 @@ impl FrameHeader {
                     if !rest.is_empty() || database.is_nil() || history.is_nil() || writer_epoch == 0 {
                         return Err(malformed());
                     }
-                    Some(FrameBirth::Created(CreatedBirth { database, history, writer_epoch }))
+                    (Some(FrameBirth::Created(CreatedBirth { database, history, writer_epoch })), None)
                 }
                 BIRTH_FORKED => {
                     let (child, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
@@ -309,18 +470,28 @@ impl FrameHeader {
                         }
                         _ => return Err(malformed()),
                     };
-                    Some(FrameBirth::Forked(ForkBirth {
+                    (Some(FrameBirth::Forked(ForkBirth {
                         cut: ForkBirthCut {
                             child: Uuid::from_bytes(*child), parent: Uuid::from_bytes(*parent),
                             position: u64::from_be_bytes(*position), time_micros,
                         },
                         filter_digest: if digest.is_empty() { None } else { Some(digest.try_into().map_err(|_| malformed())?) },
-                    }))
+                    })), None)
+                }
+                HEADER_RESTORE => {
+                    if kind != FrameKind::Control {
+                        return Err(malformed());
+                    }
+                    let (digest, rest) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
+                    if !rest.is_empty() {
+                        return Err(malformed());
+                    }
+                    (None, Some(*digest))
                 }
                 _ => return Err(malformed()),
             }
         };
-        Ok(Self { recorded_micros: i64::from_be_bytes(*time), kind, coordinates, digest: *digest, birth })
+        Ok(Self { recorded_micros: i64::from_be_bytes(*time), kind, coordinates, digest: *digest, birth, restore_digest })
     }
 
     /// What the frame at `at` binds besides its database.
@@ -366,8 +537,25 @@ pub fn hiding_digest(salt: &[u8; 32], plaintext: &[u8]) -> [u8; 32] {
     hash(b"rtdb/frame-digest/v1\0", &[salt, plaintext])
 }
 
-pub fn fork_filter_digest(salt: &[u8; 32], filter: &ForkFilter) -> Result<[u8; 32]> {
-    Ok(hash(b"rtdb/fork-filter/v1\0", &[salt, &filter.split_bytes()?]))
+pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
+    hash(b"rtdb/fork-filter-salt/v1\0", &[record_salt])
+}
+
+pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkFilter) -> Result<[u8; 32]> {
+    Ok(hash(b"rtdb/fork-filter/v2\0", &[salt_f, &filter.split_bytes()?]))
+}
+
+pub fn restore_open_salt(record_salt: &[u8; 32]) -> [u8; 32] {
+    hash(b"rtdb/restore-open-salt/v1\0", &[record_salt])
+}
+
+pub fn restore_digest(salt_r: &[u8; 32], fields: &RestoredControlFields) -> Result<[u8; 32]> {
+    Ok(hash(b"rtdb/restore-open/v1\0", &[salt_r, &fields.encode_canonical()?]))
+}
+
+pub fn restore_digest_from_plaintext(salt_r: &[u8; 32], plaintext: &[u8]) -> Result<[u8; 32]> {
+    let fields = RestoredControlFields::decode_canonical(plaintext)?;
+    restore_digest(salt_r, &fields)
 }
 
 fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
@@ -407,7 +595,7 @@ mod tests {
     #[test]
     fn public_header_contains_only_time_and_a_hiding_digest_for_a_data_frame() {
         let plaintext = b"subject=patient-123;value=yes";
-        let first = FrameHeader { recorded_micros: -17, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: hiding_digest(&[1; 32], plaintext), birth: None };
+        let first = FrameHeader { recorded_micros: -17, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: hiding_digest(&[1; 32], plaintext), birth: None, restore_digest: None };
         let second = FrameHeader { digest: hiding_digest(&[2; 32], plaintext), ..first.clone() };
         let bytes = first.encode().unwrap();
         assert_eq!(bytes.len(), 1 + 8 + 32 + 1);
@@ -422,7 +610,7 @@ mod tests {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: Some(-7) },
             filter_digest: Some([5; 32]),
         });
-        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth) };
+        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth), restore_digest: None };
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
@@ -438,7 +626,7 @@ mod tests {
         let birth = FrameBirth::Created(CreatedBirth {
             database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2,
         });
-        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth) };
+        let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth), restore_digest: None };
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
@@ -459,13 +647,15 @@ mod tests {
     }
 
     #[test]
-    fn a_version_three_header_is_refused() {
+    fn a_version_four_header_is_refused() {
         let header = FrameHeader {
-            recorded_micros: 21, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: None,
+            recorded_micros: 21, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: None, restore_digest: None,
         };
-        let mut v3 = header.encode().unwrap();
-        v3[0] = 3;
-        assert_eq!(FrameHeader::decode(&v3).unwrap_err().code, "rtdb.adapter/frame-header");
+        for legacy_version in [3, 4] {
+            let mut legacy = header.encode().unwrap();
+            legacy[0] = legacy_version;
+            assert_eq!(FrameHeader::decode(&legacy).unwrap_err().code, "rtdb.adapter/frame-header");
+        }
     }
 
     #[test]
@@ -490,7 +680,7 @@ mod tests {
     fn a_home_frame_at_its_own_position_elides_every_coordinate_and_a_terminal_names_its_original_by_version() {
         let header = FrameHeader {
             recorded_micros: 3, kind: FrameKind::Terminal(Version(41)), coordinates: FrameCoordinates::aligned(0),
-            digest: [1; 32], birth: None,
+            digest: [1; 32], birth: None, restore_digest: None,
         };
         let bytes = header.encode().unwrap();
         assert_eq!(bytes.len(), 1 + 8 + 32 + 1 + 8);
@@ -511,14 +701,15 @@ mod tests {
         for offset in [0, 7, -7, i64::MIN] {
             for stream in [FrameStream::Home, shard(3)] {
                 for ordinal in [0, 1] {
-                    for (kind, birth) in [
-                        (FrameKind::Batch, None),
-                        (FrameKind::Terminal(Version(12)), None),
-                        (FrameKind::Control, Some(fork.clone())),
-                        (FrameKind::Control, Some(created.clone())),
+                    for (kind, birth, restore_digest) in [
+                        (FrameKind::Batch, None, None),
+                        (FrameKind::Terminal(Version(12)), None, None),
+                        (FrameKind::Control, Some(fork.clone()), None),
+                        (FrameKind::Control, Some(created.clone()), None),
+                        (FrameKind::Control, None, Some([7; 32])),
                     ] {
                         let coordinates = FrameCoordinates { stream, offset, ordinal };
-                        let header = FrameHeader { recorded_micros: 3, kind, coordinates, digest: [1; 32], birth };
+                        let header = FrameHeader { recorded_micros: 3, kind, coordinates, digest: [1; 32], birth, restore_digest };
                         let bytes = header.encode().unwrap();
                         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header, "{coordinates:?} {kind:?}");
                         let elided = FrameHeader { coordinates: FrameCoordinates::default(), ..header.clone() }.encode().unwrap();
@@ -536,7 +727,7 @@ mod tests {
     #[test]
     fn a_coordinate_flagged_at_its_elided_value_or_an_unknown_flag_is_refused() {
         let header = FrameHeader {
-            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [1; 32], birth: None,
+            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [1; 32], birth: None, restore_digest: None,
         };
         let mut bytes = header.encode().unwrap();
         bytes[1 + 8 + 32] |= OFFSET;
@@ -566,7 +757,7 @@ mod tests {
     #[test]
     fn an_aligned_offset_keeps_the_bytes_it_had_before_offsets_were_signed_and_a_negative_one_flags_its_sign() {
         let header = |offset| FrameHeader {
-            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::aligned(offset), digest: [1; 32], birth: None,
+            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::aligned(offset), digest: [1; 32], birth: None, restore_digest: None,
         };
         let mut aligned = vec![HEADER_VERSION];
         aligned.extend(3_i64.to_be_bytes());
@@ -586,7 +777,7 @@ mod tests {
     #[test]
     fn the_commitment_binds_each_coordinate() {
         let header = FrameHeader {
-            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [1; 32], birth: None,
+            recorded_micros: 3, kind: FrameKind::Batch, coordinates: FrameCoordinates::default(), digest: [1; 32], birth: None, restore_digest: None,
         };
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
@@ -595,5 +786,95 @@ mod tests {
         {
             assert_ne!(FrameHeader { coordinates, ..header.clone() }.commitment(&leaf).unwrap(), commit, "{coordinates:?}");
         }
+    }
+
+    #[test]
+    fn restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes() {
+        let record_salt = [0xaa; 32];
+        let salt_r = restore_open_salt(&record_salt);
+        let salt_f = fork_filter_salt(&record_salt);
+        assert_ne!(salt_r, record_salt);
+        assert_ne!(salt_f, record_salt);
+        assert_ne!(salt_r, salt_f);
+
+        let fields = RestoredControlFields {
+            marker_position: 9,
+            cap_position: 4,
+            cap_time_micros: Some(400),
+            previous_marker: Some(5),
+            restore_time_micros: Some(400),
+        };
+        let opening = RestoredRecordOpening { fields, salt: salt_r };
+        let digest = opening.digest().unwrap();
+        let header = FrameHeader {
+            recorded_micros: 950,
+            kind: FrameKind::Control,
+            coordinates: FrameCoordinates::default(),
+            digest: hiding_digest(&record_salt, b"full-record-entry"),
+            birth: None,
+            restore_digest: Some(digest),
+        };
+        assert!(opening.verifies(&header).unwrap());
+
+        let encoded = opening.encode().unwrap();
+        assert_eq!(RestoredRecordOpening::decode(&encoded).unwrap(), opening);
+        assert!(!encoded.windows(32).any(|window| window == record_salt));
+        assert_ne!(opening.salt, record_salt);
+
+        let mut extra_plaintext = opening.plaintext().unwrap();
+        extra_plaintext.push(0);
+        assert!(RestoredControlFields::decode_canonical(&extra_plaintext).is_err());
+        assert!(restore_digest_from_plaintext(&salt_r, &extra_plaintext).is_err());
+        assert!(RestoredRecordOpening::from_plaintext(salt_r, &extra_plaintext).is_err());
+        assert!(RestoredRecordOpening::verify_plaintext(&salt_r, &extra_plaintext, &header).is_err());
+        let mut extra_encoded = encoded.clone();
+        extra_encoded.push(0);
+        assert!(RestoredRecordOpening::decode(&extra_encoded).is_err());
+
+        let raw_salt_opening = RestoredRecordOpening { fields, salt: record_salt };
+        assert!(!raw_salt_opening.verifies(&header).unwrap());
+        let swapped_domain = RestoredRecordOpening { fields, salt: salt_f };
+        assert!(!swapped_domain.verifies(&header).unwrap());
+
+        let mut tampered_prev = opening;
+        tampered_prev.fields.previous_marker = Some(3);
+        assert!(!tampered_prev.verifies(&header).unwrap());
+
+        let mut cleared_prev = opening;
+        cleared_prev.fields.previous_marker = None;
+        assert!(!cleared_prev.verifies(&header).unwrap());
+
+        let mut tampered_cap = opening;
+        tampered_cap.fields.cap_position = 3;
+        assert!(!tampered_cap.verifies(&header).unwrap());
+
+        let mut tampered_marker = opening;
+        tampered_marker.fields.marker_position = 10;
+        assert!(!tampered_marker.verifies(&header).unwrap());
+
+        let bad_kind = FrameHeader { kind: FrameKind::Batch, ..header.clone() };
+        assert!(bad_kind.encode().is_err());
+        let bad_both = FrameHeader {
+            birth: Some(FrameBirth::Created(CreatedBirth {
+                database: Uuid::from_u128(1), history: Uuid::from_u128(2), writer_epoch: 1,
+            })),
+            ..header.clone()
+        };
+        assert!(bad_both.encode().is_err());
+
+        let filter = ForkFilter::prefix(b"orders/");
+        let v1_digest = hash(b"rtdb/fork-filter/v1\0", &[&record_salt, &filter.split_bytes().unwrap()]);
+        let v2_digest = fork_filter_digest(&salt_f, &filter).unwrap();
+        assert_ne!(v1_digest, v2_digest);
+        let birth_v2 = ForkBirth {
+            cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 4, time_micros: None },
+            filter_digest: Some(v2_digest),
+        };
+        assert!(ForkFilterOpening { filter: filter.clone(), salt: salt_f }.verifies(&birth_v2).unwrap());
+        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(&birth_v2).unwrap());
+        assert!(!ForkFilterOpening { filter: filter.clone(), salt: salt_r }.verifies(&birth_v2).unwrap());
+        let birth_v1 = ForkBirth { filter_digest: Some(v1_digest), ..birth_v2 };
+        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(&birth_v1).unwrap());
+        assert!(!ForkFilterOpening { filter, salt: salt_f }.verifies(&birth_v1).unwrap());
     }
 }

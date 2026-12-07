@@ -4,7 +4,7 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, sealed_changes, hold, unhold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, pool_head_replay, feed_position, seals_after, fork_filter_opening, grant_roots, capabilities, retained_footprint, logical_census,
+// confirm_scopes, pool_watch, pool_head_replay, feed_position, seals_after, restore_chain, fork_filter_opening, grant_roots, capabilities, retained_footprint, logical_census,
 // watch_session, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
@@ -1234,8 +1234,9 @@ message ForkFilterOpening {
   // {"ranges":[{"start":[...],"end":[...]},{"start":[...],"end":null}]}, sorted, non-overlapping,
   // non-adjacent and containing 1 to 64 ranges. A bounded range uses a byte array for end.
   bytes canonical_filter = 1;
-  // The birth record's 32-byte salt. Verify the signed birth header, then check
-  // its filter digest against SHA-256("rtdb/fork-filter/v1\0" || salt || canonical_filter).
+  // The derived 32-byte fork-filter sub-salt salt_f = SHA-256("rtdb/fork-filter-salt/v1\0" || record_salt).
+  // Verify the signed birth header, then check its filter digest against
+  // SHA-256("rtdb/fork-filter/v2\0" || salt_f || canonical_filter). Never the birth record's salt.
   bytes salt = 2;
 }
 
@@ -1257,6 +1258,68 @@ message SealsAfterPage {
 message SealsAfterReply {
   oneof outcome {
     SealsAfterPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// Keyless opening of a Restored control record's four control fields
+// {marker, cap, previous_marker, restore_time} against FrameHeader.restore_digest.
+// Carries the derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt)
+// and the closed canonical encoding of those four fields; never reveals the record salt,
+// record key, other control fields, or tenant row data.
+message RestoredRecordOpening {
+  // The Restored marker position (log version).
+  uint64 marker_position = 1;
+  // The surviving cut the restore rolled back to.
+  Cut cap = 2;
+  // The immediately preceding Restored marker position, or absent for the first restore after birth.
+  optional uint64 previous_marker = 3;
+  // The shared restore-cap cut time already public in Heads, or absent when untimed.
+  optional int64 restore_time_micros = 4;
+  // Derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt).
+  // FrameHeader.restore_digest equals SHA-256("rtdb/restore-open/v1\0" || salt_r || plaintext).
+  bytes salt = 5;
+  // Closed canonical encoding of {marker, cap, previous_marker, restore_time}; extra bytes are refused.
+  bytes plaintext = 6;
+}
+
+// One authenticated Restored control record in a database's restore chain.
+message SealedRestore {
+  // Exact batch seal authenticating the Restored marker frame at opening.marker_position.
+  SealEvidence sealed = 1;
+  // Keyless opening of the marker frame in sealed's plaintext root.
+  FrameEvidence frame = 2;
+  // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
+  RestoredRecordOpening opening = 3;
+}
+
+// rtdb.adapter.v1.restore_chain. Unary, with no rows. Authorized like heads.
+// Returns successive authenticated Restored-record openings backward from
+// from_marker (or the head's newest restore when absent) to birth or to the restorable floor.
+message RestoreChainRequest {
+  // 16 bytes.
+  bytes database_id = 1;
+  // Optional starting Restored marker position (inclusive). When absent, starts
+  // from the newest restore recorded on the database's head.
+  optional uint64 from_marker = 2;
+}
+
+message RestoreChainPage {
+  // Authenticated Restored-record openings in reverse marker order (newest to oldest).
+  repeated SealedRestore entries = 1;
+  oneof end {
+    // Pass as from_marker for the next page.
+    uint64 next_marker = 2;
+    // The chain reached birth (the oldest entry has no previous_marker, or the database has no restores).
+    Empty birth = 3;
+    // The chain reached the database's restorable floor; earlier openings lie below this authenticated floor.
+    RestorableFloor floor = 4;
+  }
+}
+
+message RestoreChainReply {
+  oneof outcome {
+    RestoreChainPage page = 1;
     Refusal refusal = 2;
   }
 }
@@ -1732,6 +1795,10 @@ message LastRestoreEvidence {
   Cut cap = 2;
   // Exact batch seal authenticating the Restored marker frame at marker.position.
   SealEvidence sealed = 3;
+  // Keyless opening of the marker frame in sealed's plaintext root.
+  FrameEvidence frame = 4;
+  // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
+  RestoredRecordOpening opening = 5;
 }
 
 message RestorableFloor {

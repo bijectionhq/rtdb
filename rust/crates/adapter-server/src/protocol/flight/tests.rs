@@ -2354,6 +2354,28 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
 }
 
 #[tokio::test]
+async fn restore_chain_uses_the_directory_exchange_and_validates_from_marker() {
+    let database_id = head_query(1).database_id;
+    let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None };
+    let command = schema("rtdb.adapter.v1.restore_chain");
+    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::RestoreChainReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        reply.outcome,
+        Some(proto::restore_chain_reply::Outcome::Refusal(proto::Refusal::new(
+            proto::refusal::Reason::Unavailable(proto::Empty {}),
+            RefusalEffect::NotApplied,
+        ))),
+    );
+    assert!(output.next().await.is_none());
+    assert!(validate::restore_chain_request(&request).is_ok());
+    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: Some(5) }).is_ok());
+    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id, from_marker: Some(0) }).is_err());
+    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), from_marker: None }).is_err());
+}
+
+#[tokio::test]
 async fn feed_position_uses_the_directory_exchange() {
     let request = proto::FeedPositionRequest {
         pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],

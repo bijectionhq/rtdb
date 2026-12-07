@@ -121,11 +121,50 @@ fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_log::frame_header
         (FrameKind::Batch, i64::from_be_bytes(bytes))
     });
     let salt = [6; 32];
-    let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: hiding_digest(&salt, bytes), birth };
+    let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: hiding_digest(&salt, bytes), birth, restore_digest: None };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
     let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode().unwrap();
     Record::plain(bytes, commit)
+}
+
+fn restored_evidence_record(
+    fields: rtdb_log::frame_header::RestoredControlFields,
+    record_salt: [u8; 32],
+    plaintext: &[u8],
+) -> (Record, rtdb_log::frame_header::FrameOpening, rtdb_log::frame_header::RestoredRecordOpening) {
+    use rtdb_log::frame_header::{FrameHeader, FrameKind, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
+    let restore_opening = RestoredRecordOpening {
+        fields,
+        salt: restore_open_salt(&record_salt),
+    };
+    let header = FrameHeader {
+        recorded_micros: fields.restore_time_micros.unwrap_or(0),
+        kind: FrameKind::Control,
+        coordinates: Default::default(),
+        digest: hiding_digest(&record_salt, plaintext),
+        birth: None,
+        restore_digest: Some(restore_opening.digest().unwrap()),
+    };
+    let frame_opening = FrameOpening { header, record_leaf: record_leaf(&record_salt, plaintext) };
+    let commit = frame_opening.commitment().unwrap();
+    let bytes = rtdb_log::segment_log::commitment::StoredFrame {
+        opening: frame_opening.clone(),
+        ciphertext: b"fixture restored ciphertext",
+    }.encode().unwrap();
+    (Record::masking(bytes, commit), frame_opening, restore_opening)
+}
+
+fn sealed_restore_from_singleton(
+    genesis: &logkeeper_contract::SegmentGenesis,
+    seal: logkeeper_contract::BatchSeal,
+    frame_opening: rtdb_log::frame_header::FrameOpening,
+    opening: rtdb_log::frame_header::RestoredRecordOpening,
+) -> rtdb_log::sealed_frame::SealedRestore {
+    let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
+    let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening]).unwrap();
+    let [frame] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(batch.frames).unwrap();
+    rtdb_log::sealed_frame::SealedRestore { sealed: witness, frame, opening }
 }
 
 struct NoHttp;
@@ -2046,7 +2085,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
     use logkeeper_contract::chain_base;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::scoped_head::LastRestoreEvidence;
+    use rtdb_log::frame_header::RestoredControlFields;
     use rtdb_testkit::memory_store::MemoryStore;
     use proto::seals_after_request::Start;
 
@@ -2061,9 +2100,22 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
-    for at in 1_u64..=5 {
+    for at in 1_u64..=4 {
         writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
     }
+    let first_fields = RestoredControlFields {
+        marker_position: 5,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        previous_marker: None,
+        restore_time_micros: Some(2),
+    };
+    let (first_record, first_frame, first_opening) = restored_evidence_record(
+        first_fields,
+        [0xa1; 32],
+        b"first restore plaintext",
+    );
+    writer.append(Lsn(5), vec![first_record]).await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
     let principal = reader(&["orders"]).await;
@@ -2076,12 +2128,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &before_heads).unwrap();
 
     // Publish first restore: marker=5, cap=2 (undone interval (2, 5)).
-    let first_restore = LastRestoreEvidence {
-        marker_position: 5,
-        cap_position: 2,
-        cap_time_micros: Some(2),
-        sealed: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seals[4]) },
-    };
+    let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
     let after_first_heads = route.heads(vec![query(db)]).await.unwrap();
@@ -2090,6 +2137,8 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
     assert_eq!(observed_restore.cap, Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }));
     assert!(observed_restore.sealed.is_some());
+    assert!(observed_restore.frame.is_some());
+    assert!(observed_restore.opening.is_some());
 
     let from_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
@@ -2120,17 +2169,23 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     };
     assert_eq!(route.seals_after(start_undone).await, Err(expected_first_undone));
 
-    // Nested second restore: append 6..=7, publish marker=7, cap=1.
-    for at in 6_u64..=7 {
-        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
-    }
-    let more = fixture.log.seals_after(&segment, Lsn(5), 2).await.unwrap();
-    let second_restore = LastRestoreEvidence {
+    // Nested second restore: append 6 and Restored at 7, publish marker=7, cap=1, previous_marker=5.
+    writer.append(Lsn(6), vec![evidence_record(&6_u64.to_be_bytes())]).await.unwrap();
+    let second_fields = RestoredControlFields {
         marker_position: 7,
         cap_position: 1,
         cap_time_micros: Some(1),
-        sealed: WriterSeal { genesis: segment.genesis.clone(), seal: Some(more[1]) },
+        previous_marker: Some(5),
+        restore_time_micros: Some(1),
     };
+    let (second_record, second_frame, second_opening) = restored_evidence_record(
+        second_fields,
+        [0xa2; 32],
+        b"second restore plaintext",
+    );
+    writer.append(Lsn(7), vec![second_record]).await.unwrap();
+    let more = fixture.log.seals_after(&segment, Lsn(5), 2).await.unwrap();
+    let second_restore = sealed_restore_from_singleton(&segment.genesis, more[1], second_frame, second_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
     let after_second_heads = route.heads(vec![query(db)]).await.unwrap();
@@ -2274,7 +2329,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     use proto::seals_after_request::Start;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::{restorable_floor::RestorableFloor, scoped_head::LastRestoreEvidence};
+    use rtdb_log::{frame_header::RestoredControlFields, restorable_floor::RestorableFloor};
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 42).await;
@@ -2287,20 +2342,28 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
-    for at in 1_u64..=5 {
+    for at in 1_u64..=4 {
         writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
     }
+    let fields = RestoredControlFields {
+        marker_position: 5,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        previous_marker: None,
+        restore_time_micros: Some(2),
+    };
+    let (restore_record, restore_frame, restore_opening) = restored_evidence_record(
+        fields,
+        [0xb1; 32],
+        b"restore payload",
+    );
+    writer.append(Lsn(5), vec![restore_record]).await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
     let route = HeadsRoute(fixture.heads.clone()).bind(reader(&["orders"]).await, None);
     let id = query(db).database_id;
 
-    let restore = LastRestoreEvidence {
-        marker_position: 5,
-        cap_position: 2,
-        cap_time_micros: Some(2),
-        sealed: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seals[4]) },
-    };
+    let restore = sealed_restore_from_singleton(&segment.genesis, seals[4], restore_frame, restore_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
 
     let expected_undone = Reason::Undone(proto::refusal::Undone {
@@ -2344,4 +2407,159 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id, position: 5, time_micros: None }),
     };
     assert_eq!(route.seals_after(retired_genesis).await, Err(expected_retired));
+}
+
+#[tokio::test]
+async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering() {
+    use proto::restore_chain_page::End;
+    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_log::{frame_header::RestoredControlFields, restorable_floor::RestorableFloor};
+
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 43).await;
+    let db_address = address(db);
+    let pool = Pool::new("pool");
+    let store = Arc::new(MemoryStore::default());
+    fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
+
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let segment = hot.value.segment().unwrap();
+    let writer = writer.unwrap();
+
+    for at in 1_u64..=3 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let first_record_salt = [0xc1; 32];
+    let first_fields = RestoredControlFields {
+        marker_position: 4,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        previous_marker: None,
+        restore_time_micros: Some(2),
+    };
+    let (first_record, first_frame, first_opening) = restored_evidence_record(
+        first_fields,
+        first_record_salt,
+        b"kept_name=secret-first-fork;row=tenant-secret-1",
+    );
+    writer.append(Lsn(4), vec![first_record]).await.unwrap();
+
+    for at in 5_u64..=6 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let second_record_salt = [0xc2; 32];
+    let second_fields = RestoredControlFields {
+        marker_position: 7,
+        cap_position: 1,
+        cap_time_micros: Some(1),
+        previous_marker: Some(4),
+        restore_time_micros: Some(1),
+    };
+    let (second_record, second_frame, second_opening) = restored_evidence_record(
+        second_fields,
+        second_record_salt,
+        b"kept_name=secret-second-fork;row=tenant-secret-2",
+    );
+    writer.append(Lsn(7), vec![second_record]).await.unwrap();
+
+    let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
+    let first_sealed = sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening);
+    let second_sealed = sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening);
+    rtdb_unit_store::receipt_seals::record_restore_opening(
+        store.as_ref(), "domain", db.0, first_sealed.marker_position(), first_sealed.encode().unwrap().into(),
+    ).await.unwrap();
+    rtdb_unit_store::receipt_seals::record_restore_opening(
+        store.as_ref(), "domain", db.0, second_sealed.marker_position(), second_sealed.encode().unwrap().into(),
+    ).await.unwrap();
+
+    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_sealed).await.unwrap();
+    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_sealed).await.unwrap();
+
+    let id = query(db).database_id;
+    let route = HeadsRoute(fixture.heads.clone()).bind(reader(&["orders"]).await, None);
+    let denied = HeadsRoute(fixture.heads.clone()).bind(reader(&["other"]).await, None);
+
+    // Authorization matches heads: unauthorized principal is refused Unauthorized.
+    assert_eq!(
+        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None }).await,
+        Err(Reason::Unauthorized(Empty {})),
+    );
+    assert_eq!(
+        route.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0) }).await,
+        Err(Reason::InvalidRequest(Empty {})),
+    );
+
+    // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
+    let heads = route.heads(vec![query(db)]).await.unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &heads).unwrap();
+    let last_restore = heads[0].last_restore.as_ref().unwrap();
+    let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
+        &id, last_restore.sealed.as_ref().unwrap(), last_restore.frame.as_ref().unwrap(), last_restore.opening.as_ref().unwrap(),
+    ).unwrap();
+    assert_eq!(verified_head_restore, second_fields);
+    let opening_bytes = last_restore.opening.as_ref().unwrap().encode_to_vec();
+    assert!(!opening_bytes.windows(32).any(|w| w == second_record_salt));
+    assert!(!opening_bytes.windows(b"secret-second-fork".len()).any(|w| w == b"secret-second-fork"));
+    assert_ne!(last_restore.opening.as_ref().unwrap().salt.as_ref(), second_record_salt.as_slice());
+
+    // restore_chain returns both openings back to End::Birth and verifies end to end.
+    let full_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: None };
+    let page = route.restore_chain(full_req.clone()).await.unwrap();
+    crate::protocol::validate::restore_chain_reply(&full_req, &page).unwrap();
+    assert_eq!(page.entries.len(), 2);
+    assert_eq!(page.end, Some(End::Birth(Empty {})));
+    let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(&id, None, &page).unwrap();
+    assert_eq!(verified_chain, vec![second_fields, first_fields]);
+    assert_eq!(end, crate::protocol::seal_evidence::VerifiedChainEnd::Birth);
+
+    // Starting at the earlier marker returns the remaining tail back to End::Birth.
+    let tail_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4) };
+    let tail = route.restore_chain(tail_req.clone()).await.unwrap();
+    crate::protocol::validate::restore_chain_reply(&tail_req, &tail).unwrap();
+    assert_eq!(tail.entries.len(), 1);
+    assert_eq!(tail.end, Some(End::Birth(Empty {})));
+
+    // Tampering previous_marker or appending an extra byte to plaintext fails verification.
+    let mut tampered_prev = page.clone();
+    tampered_prev.entries[0].opening.as_mut().unwrap().previous_marker = Some(3);
+    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0]).is_err());
+    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &tampered_prev).is_err());
+
+    let mut tampered_plaintext = page.clone();
+    let mut extra = tampered_plaintext.entries[0].opening.as_ref().unwrap().plaintext.to_vec();
+    extra.push(0);
+    tampered_plaintext.entries[0].opening.as_mut().unwrap().plaintext = Bytes::from(extra);
+    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0]).is_err());
+    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &tampered_plaintext).is_err());
+
+    // A chain skipping a link or omitting `end` fails verification.
+    let mut skipped_link = page.clone();
+    skipped_link.entries.pop();
+    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &skipped_link).is_err());
+    let mut missing_end = page.clone();
+    missing_end.end = None;
+    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &missing_end).is_err());
+
+    // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }).await.unwrap();
+    let floored_page = route.restore_chain(full_req.clone()).await.unwrap();
+    crate::protocol::validate::restore_chain_reply(&full_req, &floored_page).unwrap();
+    assert_eq!(floored_page.entries.len(), 1);
+    let Some(End::Floor(floor)) = &floored_page.end else {
+        panic!("expected typed End::Floor, got {:?}", floored_page.end);
+    };
+    assert_eq!(floor.cut.as_ref().map(|cut| cut.position), Some(6));
+    assert!(floor.evidence.is_some());
+
+    // An evidence-less End::Floor is refused.
+    let mut no_evidence_floor = floored_page.clone();
+    let Some(End::Floor(bad_floor)) = no_evidence_floor.end.as_mut() else { unreachable!() };
+    bad_floor.evidence = None;
+    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &no_evidence_floor).is_err());
+
+    let mut tampered_heads = heads.clone();
+    tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;
+    assert!(crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &tampered_heads).is_err());
 }

@@ -641,6 +641,7 @@ fn created_birth() -> proto::BirthEvidence {
             coordinates: Default::default(),
             digest: [3; 32],
             birth: Some(FrameBirth::Created(CreatedBirth { database: id, history: id, writer_epoch: 1 })),
+            restore_digest: None,
         },
         record_leaf: [5; 32],
     };

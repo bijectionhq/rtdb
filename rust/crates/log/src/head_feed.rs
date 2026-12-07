@@ -1374,7 +1374,8 @@ mod tests {
             birth: Some(FrameBirth::Forked(ForkBirth {
                 cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 1, time_micros: Some(40) },
                 filter_digest: None,
-            })) },
+            })),
+            restore_digest: None },
             record_leaf: [7; 32] };
         let root = plain_root(Lsn(2), [opening.commitment().unwrap()].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(2), Lsn(1), chain_base(genesis.id()), [9; 32], root, Lsn(2));

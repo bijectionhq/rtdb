@@ -62,7 +62,8 @@ impl RecordLog for SegmentLog {
             }
             _ => None,
         };
-        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth).await?;
+        let restore = restored_control_fields(lsn.0, &entry.record);
+        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth, restore).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         entry.fork_filter_digest = frame.fork_filter_digest;
@@ -118,12 +119,39 @@ pub fn payload_record(plain: &[u8]) -> Result<Record> {
     Record::decode(&framed.record)
 }
 
+pub fn restored_control_fields(
+    marker_position: u64, record: &Record,
+) -> Option<rtdb_log::frame_header::RestoredControlFields> {
+    let Record::Restored { cap, position, scope_change, previous_marker, .. } = record else {
+        return None;
+    };
+    let restore_time_micros = if position.0 == 0 {
+        None
+    } else {
+        rtdb_format::log_record::restore::restore_cap_time_micros(*cap, scope_change.as_ref())
+    };
+    Some(rtdb_log::frame_header::RestoredControlFields {
+        marker_position,
+        cap_position: position.0,
+        cap_time_micros: restore_time_micros,
+        previous_marker: previous_marker.map(|marker| marker.0),
+        restore_time_micros,
+    })
+}
+
 pub fn agrees_with_header(
-    database: uuid::Uuid, record: &Record, header: &FrameHeader,
+    database: uuid::Uuid, at: u64, record: &Record, header: &FrameHeader,
     filter_digest: impl FnOnce(&ForkFilter) -> Result<[u8; 32]>,
+    restore_digest: impl FnOnce(&rtdb_log::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
     let (kind, time) = frame_kind(record, header.recorded_micros)?;
     if (header.kind, header.recorded_micros) != (kind, time) { return Ok(false); }
+    if let Some(fields) = restored_control_fields(at, record) {
+        return Ok(header.birth.is_none() && header.restore_digest == Some(restore_digest(&fields)?));
+    }
+    if header.restore_digest.is_some() {
+        return Ok(false);
+    }
     match (record, &header.birth) {
         (Record::Created { database: record_db, history, writer_epoch }, Some(FrameBirth::Created(birth))) => Ok(
             birth.database == database
@@ -351,7 +379,7 @@ mod tests {
 
         let beacon = Record::Beacon;
         let (kind, recorded_micros) = frame_kind(&beacon, 29).unwrap();
-        let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: [3; 32], birth: None };
+        let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: [3; 32], birth: None, restore_digest: None };
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(StoredFrame::decode(&frame).unwrap().opening.header.recorded_micros, 29);
@@ -368,12 +396,12 @@ mod tests {
         let (kind, _) = frame_kind(&Record::Settle { tx: Version(14) }, 29).unwrap();
         assert_eq!(kind, FrameKind::Terminal(Version(14)));
         for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], birth: None };
+            let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], birth: None, restore_digest: None };
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
             let (_, time) = frame_evidence(&frame).unwrap();
             assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
         }
-        let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], birth: None };
+        let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], birth: None, restore_digest: None };
         let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(frame_evidence(&frame).unwrap_err().code, "rtdb/version-unmapped");
     }

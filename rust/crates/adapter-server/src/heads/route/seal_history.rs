@@ -7,6 +7,7 @@ use rtdb_log::{feed_key, writer_seal::WriterSeal};
 use super::*;
 
 const PAGE_SEALS: usize = 32;
+const PAGE_RESTORES: usize = 32;
 
 impl NodeHeads {
     pub fn attach_seal_history(&self, history: SealHistory) {
@@ -78,6 +79,7 @@ impl BoundHeads {
                     cap: Some(proto::Cut { database_id: request.database_id, position: mark.position, time_micros }),
                 })
             }
+            HistoryError::Moved(pool) => crate::heads::name_gone(NameGone::Moved(pool)),
             HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(through.clone()) }),
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
             HistoryError::Read(error) => refusal(&error),
@@ -90,6 +92,50 @@ impl BoundHeads {
             Ok::<_, Reason>(proto::SealedFrames { sealed: Some(wire(&entry.witness)), frames })
         }).collect::<std::result::Result<_, _>>()?;
         Ok(proto::SealsAfterPage { entries, continuation })
+    }
+
+    pub(super) async fn restore_chain_page(&self, request: proto::RestoreChainRequest) -> Reply<proto::RestoreChainPage> {
+        if request.from_marker == Some(0) {
+            return Err(invalid());
+        }
+        let Binding { database: db, pool, .. } = self.heads.resolve(&self.principal, &request.database_id, None)
+            .await.map_err(|error| refusal(&error))??;
+        let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let page = self.heads.access
+            .restore_chain(&pool, db, self.writer_epoch, history, request.from_marker, PAGE_RESTORES)
+            .await
+            .map_err(|error| match error {
+                HistoryError::Moved(dest) => crate::heads::name_gone(NameGone::Moved(dest)),
+                HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
+                    cut: Some(proto::Cut { database_id: request.database_id.clone(), position, time_micros: None }),
+                }),
+                HistoryError::Undone(mark) => {
+                    let time_micros = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+                    Reason::Undone(proto::refusal::Undone {
+                        restored_marker: Some(proto::Cut { database_id: request.database_id.clone(), position: mark.at, time_micros }),
+                        cap: Some(proto::Cut { database_id: request.database_id.clone(), position: mark.position, time_micros }),
+                    })
+                }
+                HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
+                    cut: request.from_marker.map(|position| proto::Cut {
+                        database_id: request.database_id.clone(), position, time_micros: None,
+                    }),
+                }),
+                HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
+                HistoryError::Read(error) => refusal(&error),
+            })?;
+        let entries = page.entries.iter()
+            .map(|entry| crate::protocol::seal_evidence::sealed_restore(&request.database_id, entry))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| refusal(&error))?;
+        let end = match page.end {
+            rtdb_cell::seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next),
+            rtdb_cell::seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
+            rtdb_cell::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
+                crate::heads::floor_evidence(&request.database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
+            ),
+        };
+        Ok(proto::RestoreChainPage { entries, end: Some(end) })
     }
 }
 

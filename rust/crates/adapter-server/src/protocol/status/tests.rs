@@ -31,6 +31,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::PoolHeadReplay,
         Verb::FeedPosition,
         Verb::SealsAfter,
+        Verb::RestoreChain,
         Verb::ForkFilterOpening,
         Verb::GrantRoots,
         Verb::Capabilities,

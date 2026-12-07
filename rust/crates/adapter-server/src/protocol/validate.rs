@@ -887,6 +887,20 @@ pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Stat
     }
 }
 
+pub(super) fn restore_chain_request(request: &proto::RestoreChainRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    require(request.from_marker != Some(0), "restore chain from_marker must be nonzero")
+}
+
+pub(super) fn restore_chain_reply(
+    request: &proto::RestoreChainRequest, page: &proto::RestoreChainPage,
+) -> Result<(), Status> {
+    let invalid = || internal("invalid adapter restore chain page");
+    seal_evidence::verify_restore_chain_page(&request.database_id, request.from_marker, page)
+        .map_err(|_| invalid())?;
+    Ok(())
+}
+
 fn feed_covers(outer: &proto::FeedKeyInterval, inner: &proto::FeedKeyInterval) -> bool {
     inner.start >= outer.start
         && outer.end.as_ref().is_none_or(|end| inner.end.as_ref().is_some_and(|inner_end| inner_end <= end))
@@ -1273,7 +1287,6 @@ fn head_last_restore(
     database_id: &[u8], scope: &proto::ServingScope, cut: &proto::Cut,
     last_restore: &proto::LastRestoreEvidence, awake: Option<&logkeeper_contract::SegmentGenesis>,
 ) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::decode;
     let invalid = || internal("invalid adapter head last_restore evidence");
     let marker = last_restore.marker.as_ref()
         .filter(|marker| marker.database_id.as_ref() == database_id && marker.position > 0)
@@ -1284,14 +1297,15 @@ fn head_last_restore(
     if (cap.position == 0 && cap.time_micros.is_some()) || marker.time_micros != cap.time_micros {
         return Err(invalid());
     }
-    let exact = last_restore.sealed.as_ref()
-        .filter(|sealed| sealed.kind == proto::SealKind::Exact as i32)
-        .ok_or_else(invalid)?;
-    let (genesis, batch) = decode(exact, None).map_err(|_| invalid())?;
-    let batch = batch.as_ref().and_then(|batch| VerifiedSeal::verify(&genesis, batch).ok()).ok_or_else(invalid)?;
-    if genesis.db.db.0.to_be_bytes().as_slice() != database_id
+    let exact = last_restore.sealed.as_ref().ok_or_else(invalid)?;
+    let frame = last_restore.frame.as_ref().ok_or_else(invalid)?;
+    let opening = last_restore.opening.as_ref().ok_or_else(invalid)?;
+    let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening)
+        .map_err(|_| invalid())?;
+    if fields.marker_position != marker.position
+        || fields.cap_position != cap.position
+        || fields.cap_time_micros != cap.time_micros
         || genesis.db.cell.as_str() != scope.cell.as_str()
-        || !batch.holds(logkeeper_contract::Lsn(marker.position))
         || (marker.position > cut.position && awake != Some(&genesis))
     {
         return Err(invalid());

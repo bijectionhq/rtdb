@@ -243,7 +243,9 @@ impl WriteView<'_> {
                 let name = rtdb_unit_store::record_payload::record_object(database, stored.opening.header.address(at)?)?;
                 let seal = rtdb_unit_store::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
                 if !clip.permits_puncture(at.0, seal, stored.opening.header.digest) { return Err(uncertified()); }
-                self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
+                if !clip.excludes_from_puncture(at.0) && stored.opening.header.restore_digest.is_none() {
+                    self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
+                }
                 next = rtdb_log::segment_log::next(at)?;
             }
         }

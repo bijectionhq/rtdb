@@ -1133,7 +1133,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session {
             return self.adapter_watch_session(call, first, requests);
         }
-        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
+        if matches!(verb, Some(Verb::Heads | Verb::RestoreChain | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
             | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes))
         {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;

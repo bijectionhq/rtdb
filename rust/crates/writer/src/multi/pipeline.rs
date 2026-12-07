@@ -623,6 +623,7 @@ pub(super) struct Appended {
     upper: Timestamp,
     accepted: Acknowledged<Append>,
     frame_digests: Vec<[u8; 32]>,
+    restore_opening: Option<rtdb_log::frame_header::RestoredRecordOpening>,
 }
 
 impl Authority {
@@ -642,6 +643,7 @@ impl Authority {
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         let mut records = Vec::with_capacity(writes.len());
         let mut frame_digests = Vec::with_capacity(writes.len());
+        let mut restore_opening = None;
         let mut tail = [0; 32];
         let mut writes = writes;
         for (offset, write) in writes.iter_mut().enumerate() {
@@ -655,6 +657,9 @@ impl Authority {
             }
             let frame = self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref(), (self.clock)().0)
                 .await.map_err(AttemptError::Local)?;
+            if let Some(opening) = frame.restore_opening {
+                restore_opening = Some(opening);
+            }
             frame_digests.push(frame.digest);
             tail = Sha256::digest(&frame.accepted).into();
             records.push((write.at, frame.record));
@@ -749,7 +754,7 @@ impl Authority {
             }
         }
         hold_store_gate(gate, store_fields.as_ref(), "after_choice").await;
-        Ok(Appended { upper, accepted, frame_digests })
+        Ok(Appended { upper, accepted, frame_digests, restore_opening })
     }
 }
 
@@ -1335,7 +1340,7 @@ async fn burst(
                 }
             }
         };
-        let Appended { upper, accepted, frame_digests } = match result {
+        let Appended { upper, accepted, frame_digests, .. } = match result {
             Ok(appended) => appended,
             Err(error) => {
                 fail(database, status, &mut staged, waiters, error).await;
@@ -2232,7 +2237,7 @@ impl Writes<'_> {
         Box::pin(async move {
         self.database.write_view().require_append_admitted(&write.entry.record)?;
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { upper, accepted, frame_digests } = match authority.append(vec![write], reserve).await {
+        let Appended { upper, accepted, frame_digests, .. } = match authority.append(vec![write], reserve).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
@@ -2561,6 +2566,24 @@ impl Writes<'_> {
         let write = self.reserve_control(writer_epoch, record)?;
         self.commit_one(writer_epoch, write).await?;
         Ok(())
+        }).await
+    }
+
+    pub(super) async fn append_restore(
+        &mut self, writer_epoch: WriterEpoch, record: Record,
+    ) -> Result<Option<rtdb_log::frame_header::RestoredRecordOpening>> {
+        Box::pin(async move {
+            let write = self.reserve_control(writer_epoch, record)?;
+            self.database.write_view().require_append_admitted(&write.entry.record)?;
+            let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
+            let Appended { accepted, frame_digests, restore_opening, .. } = match authority.append(vec![write], 0).await {
+                Ok(appended) => appended,
+                Err(error) => return Err(self.append_failed(error).await),
+            };
+            self.publish_staged(writer_epoch, accepted, frame_digests)
+                .await
+                .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+            Ok(restore_opening)
         }).await
     }
 

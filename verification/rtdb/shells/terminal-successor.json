@@ -101,9 +101,17 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+position:\\s+u64\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+position\\)\\s+\\{\\s+if\\s+let\\s+Some\\(scope\\)\\s+=\\s+\\&restore\\.scope_change\\s+\\{\\s+return\\s+Ok\\(scope\\.cut_time_micros\\.map\\(Timestamp\\)\\);\\s+\\}\\s+return\\s+Ok\\(\\(restore\\.cap\\s+!=\\s+Timestamp::MIN\\)\\.then_some\\(restore\\.cap\\)\\);\\s+\\}\\s+rtdb_fold_persisted::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+position\\)\\.await\\s+\\}",
+        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+position:\\s+u64\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+position\\)\\s+\\{\\s+return\\s+Ok\\(rtdb_format::log_record::restore::restore_cap_time_micros\\(restore\\.cap\\.0,\\s+restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);\\s+\\}\\s+rtdb_fold_persisted::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+position\\)\\.await\\s+\\}",
         "cold restore stages a head with the resolved marker time": "let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(at\\.0\\)\\.await\\?;\\s+let\\s+cut\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+recorded\\.marker\\.frame_digest\\);\\s+let\\s+sealed\\s+=\\s+log\\.seal_parked\\(hot\\.version,\\s+root\\.park\\(keeper_chain\\)\\?,\\s+cut\\)\\.await\\.map_err\\(write_anomaly\\)\\?;\\s+self\\.expose_restore\\(log,\\s+\\&sealed,\\s+\\&recorded\\)\\.await\\?;",
         "exposing the restore checks its scope time against the staged cut": "let\\s+evidence\\s+=\\s+RecordedCut::parked\\(scope\\.cut_time_micros,\\s+recorded\\.marker\\.frame_digest\\);[\\s\\S]*?registers\\.expose_restore\\(\\&log\\.db,\\s+scope\\.retry_digest,\\s+head\\.version,\\s+evidence,\\s+\\&last_restore,\\s+\\&recorded\\.encode\\(\\)\\?\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/restore.rs"
+      ],
+      "require": {
+        "the shared restore cap function resolves scoped cut time before awake cap": "pub\\s+fn\\s+restore_cap_time_micros\\(cap_micros:\\s+i64,\\s+scope_change:\\s+Option<\\&RestoreScopeChange>\\)\\s+\\->\\s+Option<i64>\\s+\\{\\s+if\\s+let\\s+Some\\(scope\\)\\s+=\\s+scope_change\\s+\\{\\s+scope\\.cut_time_micros\\s+\\}\\s+else\\s+\\{\\s+\\(cap_micros\\s+!=\\s+i64::MIN\\)\\.then_some\\(cap_micros\\)\\s+\\}\\s+\\}"
       }
     },
     {

@@ -29,6 +29,20 @@ pub async fn record_restore(store: &dyn ObjectStore, domain: &str, database: Uui
     keep(store, restore_key(domain, database, retry)?, receipt).await
 }
 
+fn restore_opening_key(domain: &str, database: Uuid, marker_position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/restore-openings/{marker_position:020}", prefix(domain, database)))?)
+}
+
+pub async fn restore_opening(store: &dyn ObjectStore, domain: &str, database: Uuid, marker_position: u64) -> Result<Option<Bytes>> {
+    read(store, &restore_opening_key(domain, database, marker_position)?).await
+}
+
+pub async fn record_restore_opening(
+    sealing: &dyn ObjectStore, domain: &str, database: Uuid, marker_position: u64, opening: Bytes,
+) -> Result<()> {
+    keep(sealing, restore_opening_key(domain, database, marker_position)?, opening).await
+}
+
 pub(super) async fn keep(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = crate::unit_name::UnitName::new(key)?;
     match sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await {

@@ -350,7 +350,8 @@ impl super::MultiDatabase {
             Record::Pin(pin) => { objects.insert(pin.manifest.to_string()); }
             _ => {}
         }
-        Ok((ReplicaFrame { digest, seal, objects }, decoded))
+        let is_restore = matches!(decoded, Record::Restored { .. });
+        Ok((ReplicaFrame { digest, seal, objects, is_restore }, decoded))
     }
 
     pub(super) async fn certify_parked_checkpoint(

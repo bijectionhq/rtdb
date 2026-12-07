@@ -2,7 +2,7 @@ use bytes::Bytes;
 use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Reason, Rescope}}};
-use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, seal_evidence};
+use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, last_restore_evidence, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
@@ -28,14 +28,10 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     );
     let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     let birth = head.birth.as_ref().map(birth_evidence).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-    let last_restore = head.last_restore.map(|restore| {
-        let time_micros = (restore.cap_position > 0).then_some(restore.cap_time_micros).flatten();
-        proto::LastRestoreEvidence {
-            marker: Some(proto::Cut { database_id: database_id.clone(), position: restore.marker_position, time_micros }),
-            cap: Some(proto::Cut { database_id: database_id.clone(), position: restore.cap_position, time_micros }),
-            sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
-        }
-    });
+    let last_restore = head.last_restore.as_ref()
+        .map(|restore| last_restore_evidence(&database_id, restore))
+        .transpose()
+        .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
@@ -45,7 +41,7 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     })
 }
 
-fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::error::Result<proto::RestorableFloor> {
+pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
     let (position, time_micros, evidence) = match floor {
         FloorEvidence::Exact { floor, witness } => (

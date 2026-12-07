@@ -184,7 +184,8 @@ pub(crate) fn created_birth_evidence(
                 database: uuid::Uuid::from_bytes(database),
                 history: uuid::Uuid::from_bytes(history),
                 writer_epoch,
-            })) },
+            })),
+            restore_digest: None },
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
@@ -206,7 +207,8 @@ pub(crate) fn birth_evidence(
             birth: Some(FrameBirth::Forked(ForkBirth {
                 cut: ForkBirthCut { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros },
                 filter_digest: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap()),
-            })) },
+            })),
+            restore_digest: None },
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();

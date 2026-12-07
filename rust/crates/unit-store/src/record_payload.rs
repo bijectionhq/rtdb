@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_log::frame_header::{BirthRecord, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, fork_filter_digest, hiding_digest, record_leaf};
+use rtdb_log::frame_header::{BirthRecord, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening, fork_filter_digest, fork_filter_salt, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -34,25 +34,64 @@ impl RecordPayload {
         &self.0[32..]
     }
 
+    pub fn restore_open_salt(&self) -> [u8; 32] {
+        restore_open_salt(self.salt())
+    }
+
+    pub fn restore_digest(&self, fields: &RestoredControlFields) -> Result<[u8; 32]> {
+        restore_digest(&self.restore_open_salt(), fields)
+    }
+
+    pub fn restored_opening(&self, fields: RestoredControlFields) -> Result<RestoredRecordOpening> {
+        if !fields.valid() {
+            return Err(invalid_payload());
+        }
+        let salt = self.restore_open_salt();
+        debug_assert_ne!(salt, *self.salt());
+        Ok(RestoredRecordOpening { fields, salt })
+    }
+
     pub fn opening(
         &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
     ) -> Result<FrameOpening> {
+        self.opening_with_restore(recorded_micros, kind, coordinates, birth, None).map(|(opening, _)| opening)
+    }
+
+    pub fn opening_with_restore(
+        &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
+        restore: Option<RestoredControlFields>,
+    ) -> Result<(FrameOpening, Option<RestoredRecordOpening>)> {
+        if let Some(fields) = restore {
+            if birth.is_some() || kind != FrameKind::Control {
+                return Err(invalid_payload());
+            }
+            let restored = self.restored_opening(fields)?;
+            let restore_digest = Some(restored.digest()?);
+            let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth: None, restore_digest };
+            return Ok((FrameOpening { header, record_leaf: self.leaf() }, Some(restored)));
+        }
         let birth = birth.map(|birth| match birth {
             BirthRecord::Created(created) => Ok::<_, Anomaly>(FrameBirth::Created(created)),
             BirthRecord::Forked(birth) => Ok(FrameBirth::Forked(ForkBirth {
                 cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?,
             })),
         }).transpose()?;
-        let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth };
-        Ok(FrameOpening { header, record_leaf: self.leaf() })
+        let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth, restore_digest: None };
+        Ok((FrameOpening { header, record_leaf: self.leaf() }, None))
+    }
+
+    pub fn fork_filter_salt(&self) -> [u8; 32] {
+        fork_filter_salt(self.salt())
     }
 
     pub fn fork_filter_digest(&self, filter: &ForkFilter) -> Result<[u8; 32]> {
-        fork_filter_digest(self.salt(), filter)
+        fork_filter_digest(&fork_filter_salt(self.salt()), filter)
     }
 
     pub fn fork_filter_opening(&self, filter: ForkFilter, birth: &ForkBirth) -> Result<ForkFilterOpening> {
-        let opening = ForkFilterOpening { filter, salt: *self.salt() };
+        let salt = fork_filter_salt(self.salt());
+        debug_assert_ne!(salt, *self.salt());
+        let opening = ForkFilterOpening { filter, salt };
         if !opening.verifies(birth)? {
             return Err(Anomaly::fault("rtdb.log/plain-commitment", "The fork filter differs from its signed commitment"));
         }
@@ -64,7 +103,7 @@ impl RecordPayload {
     }
 
     fn salt(&self) -> &[u8; 32] {
-        self.0.first_chunk::<32>().expect("record payload contains its salt")
+        self.0[..32].try_into().expect("record payload contains its salt")
     }
 
     fn digest(&self) -> [u8; 32] {
@@ -271,6 +310,77 @@ mod tests {
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();
         assert_eq!(RecordPayload::open(&keys, &name, &bytes, &header, &wrong).err().unwrap().code, "rtdb.log/plain-commitment");
     }
+
+    #[test]
+    fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_reveal_record_salt() {
+        let keys = Keyring::new().unwrap();
+        let plain = b"kept=secret-tenant-name;tenant_row=do-not-leak";
+        let fields = RestoredControlFields {
+            marker_position: 7,
+            cap_position: 2,
+            cap_time_micros: Some(200),
+            previous_marker: Some(4),
+            restore_time_micros: Some(200),
+        };
+        let payload = RecordPayload::new(plain).unwrap();
+        let (frame_opening, restored) = payload.opening_with_restore(
+            750, FrameKind::Control, FrameCoordinates::default(), None, Some(fields),
+        ).unwrap();
+        let restored = restored.expect("restored opening");
+        let commit = frame_opening.commitment().unwrap();
+        let (seal, name) = coordinate(0);
+        let sealed = payload.seal(&keys, seal, &name).unwrap();
+
+        let salt_r = restored.salt;
+        let salt_f = payload.fork_filter_salt();
+        assert_ne!(salt_r, *payload.salt(), "restore opening never reveals record salt");
+        assert_ne!(salt_f, *payload.salt(), "fork filter opening never reveals record salt");
+        assert_ne!(salt_r, salt_f, "restore and fork filter sub-salts are domain separated");
+        assert_eq!(salt_r, restore_open_salt(payload.salt()));
+        assert_eq!(salt_f, fork_filter_salt(payload.salt()));
+
+        let encoded = restored.encode().unwrap();
+        assert!(!encoded.windows(32).any(|w| w == payload.salt()), "encoded opening never contains record salt");
+        assert!(!encoded.windows(b"secret-tenant-name".len()).any(|w| w == b"secret-tenant-name"), "opening never reveals other fields");
+        assert!(restored.verifies(&frame_opening.header).unwrap());
+
+        let opened = RecordPayload::open(&keys, &name, &sealed, &frame_opening.header, &commit).unwrap().unwrap();
+        assert_eq!(opened.restored_opening(fields).unwrap(), restored);
+        assert_eq!(frame_opening.header.restore_digest, Some(opened.restore_digest(&fields).unwrap()));
+
+        let tampered = RestoredControlFields { previous_marker: Some(3), ..fields };
+        assert_ne!(frame_opening.header.restore_digest, Some(opened.restore_digest(&tampered).unwrap()));
+        assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies(&frame_opening.header).unwrap());
+        assert!(!RestoredRecordOpening { fields, salt: *payload.salt() }.verifies(&frame_opening.header).unwrap());
+        assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies(&frame_opening.header).unwrap());
+
+        // Fresh SystemRandom per payload: non-Restored payloads never take a salt from an opening.
+        let other = RecordPayload::new(b"non-restored-tx").unwrap();
+        assert_ne!(other.salt(), payload.salt());
+        assert_ne!(*other.salt(), salt_r);
+        assert_ne!(*other.salt(), salt_f);
+
+        // Fork filter opening carries salt_f, never record_salt, and refuses v1 digest.
+        let filter = ForkFilter::prefix(b"orders/");
+        let fork_payload = RecordPayload::new(b"fork-birth-record").unwrap();
+        let birth_record = BirthRecord::Forked(rtdb_log::frame_header::ForkBirthRecord {
+            cut: rtdb_log::frame_header::ForkBirthCut {
+                child: uuid::Uuid::from_u128(2),
+                parent: uuid::Uuid::from_u128(1),
+                position: 3,
+                time_micros: Some(30),
+            },
+            filter: Some(&filter),
+        });
+        let fork_frame = fork_payload.opening(30, FrameKind::Control, FrameCoordinates::default(), Some(birth_record)).unwrap();
+        let fork_birth = fork_frame.header.birth.as_ref().and_then(FrameBirth::forked).unwrap();
+        let filter_opening = fork_payload.fork_filter_opening(filter.clone(), fork_birth).unwrap();
+        assert_ne!(filter_opening.salt, *fork_payload.salt(), "fork opening never reveals record salt");
+        assert_eq!(filter_opening.salt, fork_filter_salt(fork_payload.salt()));
+        assert_ne!(filter_opening.salt, restore_open_salt(fork_payload.salt()));
+        assert!(filter_opening.verifies(fork_birth).unwrap());
+        assert!(!ForkFilterOpening { filter, salt: *fork_payload.salt() }.verifies(fork_birth).unwrap());
+    }
 }
 
 /// The keyring unit a log frame's payload is sealed as: its database, stream, version and ordinal, never its log position
@@ -279,6 +389,11 @@ mod tests {
 pub fn record_object(database: uuid::Uuid, address: FrameAddress) -> Result<ObjectKey> {
     let FrameAddress { stream, version, ordinal } = address;
     Ok(ObjectKey::new(format!("log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}", database.simple(), version.0))?)
+}
+
+struct StagedForkFilter {
+    salt: [u8; 32],
+    filter: ForkFilter,
 }
 
 pub struct RecordKeys {
@@ -321,21 +436,26 @@ impl RecordKeys {
         let seal = self.unit_seal(&name, staged)?;
         let assigned = self.keys.fresh_assignment(&name, seal).await?;
         let keys = assigned.current().ok_or_else(expired_lease)?;
-        let opening = Self::open_staged(keys, &name, staged)?.ok_or_else(invalid_payload)?;
+        let opening = Self::open_staged_raw(keys, &name, staged)?.ok_or_else(invalid_payload)?;
         if &opening.filter != filter { return Err(invalid_payload()); }
         let payload = RecordPayload::with_salt(&opening.salt, plain);
         let sealed = payload.seal(&assigned, seal, &name)?;
         Ok((payload, sealed))
     }
 
-    fn open_staged(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
+    fn open_staged_raw(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<StagedForkFilter>> {
         let plain = match unit::open(keys, name, sealed) {
             Ok(plain) => plain,
             Err(Error::KeyPunctured { .. }) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
         let (salt, filter) = plain.split_first_chunk::<32>().ok_or_else(invalid_payload)?;
-        Ok(Some(ForkFilterOpening { salt: *salt, filter: ForkFilter::from_split_bytes(filter)? }))
+        Ok(Some(StagedForkFilter { salt: *salt, filter: ForkFilter::from_split_bytes(filter)? }))
+    }
+
+    fn open_staged(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
+        let Some(staged) = Self::open_staged_raw(keys, name, sealed)? else { return Ok(None); };
+        Ok(Some(ForkFilterOpening { salt: fork_filter_salt(&staged.salt), filter: staged.filter }))
     }
 
     /// Opens an unpunctured payload after the caller has checked the commitment against the signed batch.

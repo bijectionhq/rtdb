@@ -274,3 +274,213 @@ pub fn verify_fork_filter_opening(
     if !opening.verifies(&birth).map_err(|_| SealRefused::Malformed)? { return Err(SealRefused::BadSignature); }
     Ok(opening.filter)
 }
+
+pub fn restored_record_opening(
+    database_id: &Bytes,
+    opening: &rtdb_log::frame_header::RestoredRecordOpening,
+) -> rtdb_value::error::Result<proto::RestoredRecordOpening> {
+    let plaintext = opening.plaintext()?;
+    Ok(proto::RestoredRecordOpening {
+        marker_position: opening.fields.marker_position,
+        cap: Some(proto::Cut {
+            database_id: database_id.clone(),
+            position: opening.fields.cap_position,
+            time_micros: opening.fields.cap_time_micros,
+        }),
+        previous_marker: opening.fields.previous_marker,
+        restore_time_micros: opening.fields.restore_time_micros,
+        salt: Bytes::copy_from_slice(&opening.salt),
+        plaintext: Bytes::from(plaintext),
+    })
+}
+
+pub fn sealed_restore(
+    database_id: &Bytes,
+    restore: &rtdb_log::sealed_frame::SealedRestore,
+) -> rtdb_value::error::Result<proto::SealedRestore> {
+    Ok(proto::SealedRestore {
+        sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
+        frame: Some(frame_evidence(&restore.frame)?),
+        opening: Some(restored_record_opening(database_id, &restore.opening)?),
+    })
+}
+
+pub fn last_restore_evidence(
+    database_id: &Bytes, restore: &rtdb_log::sealed_frame::SealedRestore,
+) -> rtdb_value::error::Result<proto::LastRestoreEvidence> {
+    let time_micros = restore.cap_time_micros();
+    Ok(proto::LastRestoreEvidence {
+        marker: Some(proto::Cut {
+            database_id: database_id.clone(),
+            position: restore.marker_position(),
+            time_micros,
+        }),
+        cap: Some(proto::Cut {
+            database_id: database_id.clone(),
+            position: restore.cap_position(),
+            time_micros,
+        }),
+        sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
+        frame: Some(frame_evidence(&restore.frame)?),
+        opening: Some(restored_record_opening(database_id, &restore.opening)?),
+    })
+}
+
+pub fn verify_restored_opening(
+    database_id: &[u8],
+    sealed: &proto::SealEvidence,
+    frame: &proto::FrameEvidence,
+    opening: &proto::RestoredRecordOpening,
+) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
+    use rtdb_log::frame_header::{FrameKind, RestoredControlFields, RestoredRecordOpening};
+
+    let cap = opening.cap.as_ref()
+        .filter(|cap| cap.database_id.as_ref() == database_id)
+        .ok_or(SealRefused::Malformed)?;
+    let expected_fields = RestoredControlFields {
+        marker_position: opening.marker_position,
+        cap_position: cap.position,
+        cap_time_micros: cap.time_micros,
+        previous_marker: opening.previous_marker,
+        restore_time_micros: opening.restore_time_micros,
+    };
+    let salt: [u8; 32] = opening.salt.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
+    let parsed = RestoredRecordOpening::from_plaintext(salt, &opening.plaintext)
+        .map_err(|_| SealRefused::Malformed)?;
+    if parsed.fields != expected_fields {
+        return Err(SealRefused::Malformed);
+    }
+    let (genesis, batch) = decode(sealed, None)?;
+    let batch = batch.ok_or(SealRefused::Malformed)?;
+    if genesis.db.db.0.to_be_bytes().as_slice() != database_id
+        || !genesis.well_formed()
+        || !batch.holds(Lsn(parsed.fields.marker_position))
+    {
+        return Err(SealRefused::Discontinuous);
+    }
+    let header = verify_frame(frame, sealed, Lsn(parsed.fields.marker_position))?;
+    if header.kind != FrameKind::Control || header.birth.is_some() {
+        return Err(SealRefused::Malformed);
+    }
+    if !parsed.verifies(&header).map_err(|_| SealRefused::Malformed)? {
+        return Err(SealRefused::BadSignature);
+    }
+    Ok((parsed.fields, genesis))
+}
+
+pub fn verify_sealed_restore(
+    database_id: &[u8], entry: &proto::SealedRestore,
+) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
+    let sealed = entry.sealed.as_ref().ok_or(SealRefused::Malformed)?;
+    let frame = entry.frame.as_ref().ok_or(SealRefused::Malformed)?;
+    let opening = entry.opening.as_ref().ok_or(SealRefused::Malformed)?;
+    verify_restored_opening(database_id, sealed, frame, opening)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifiedChainEnd {
+    More(u64),
+    Birth,
+    Floor(u64),
+}
+
+/// Verifies a reverse-order page of `SealedRestore` entries, their backward `previous_marker`
+/// linkage, and the page's typed `end` (`next_marker`, `birth`, or authenticated `floor`).
+pub fn verify_restore_chain_page(
+    database_id: &[u8],
+    from_marker: Option<u64>,
+    page: &proto::RestoreChainPage,
+) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
+    use proto::restore_chain_page::End;
+
+    let mut verified = Vec::with_capacity(page.entries.len());
+    let mut expected_marker: Option<u64> = from_marker;
+    for entry in &page.entries {
+        let (fields, _) = verify_sealed_restore(database_id, entry)?;
+        if let Some(expected) = expected_marker && fields.marker_position != expected {
+            return Err(SealRefused::Discontinuous);
+        }
+        expected_marker = fields.previous_marker;
+        verified.push(fields);
+    }
+    let end = match page.end.as_ref().ok_or(SealRefused::Malformed)? {
+        End::NextMarker(next) => {
+            if *next == 0 || verified.is_empty() || expected_marker != Some(*next) {
+                return Err(SealRefused::Discontinuous);
+            }
+            VerifiedChainEnd::More(*next)
+        }
+        End::Birth(_) => {
+            if expected_marker.is_some() {
+                return Err(SealRefused::Discontinuous);
+            }
+            VerifiedChainEnd::Birth
+        }
+        End::Floor(floor) => {
+            let floor_pos = verify_restorable_floor(database_id, floor)?;
+            let Some(stopped_at) = expected_marker else {
+                return Err(SealRefused::Discontinuous);
+            };
+            if stopped_at >= floor_pos {
+                return Err(SealRefused::Discontinuous);
+            }
+            VerifiedChainEnd::Floor(floor_pos)
+        }
+    };
+    Ok((verified, end))
+}
+
+pub fn verify_restorable_floor(
+    database_id: &[u8], floor: &proto::RestorableFloor,
+) -> Result<u64, SealRefused> {
+    use proto::restorable_floor::Evidence;
+
+    let start = floor.cut.as_ref()
+        .filter(|cut| cut.database_id.as_ref() == database_id)
+        .ok_or(SealRefused::Malformed)?;
+    match floor.evidence.as_ref().ok_or(SealRefused::Malformed)? {
+        Evidence::Exact(exact) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
+            let (genesis, batch) = decode(exact, None)?;
+            let batch = batch.ok_or(SealRefused::Malformed)?;
+            if genesis.db.db.0.to_be_bytes().as_slice() != database_id
+                || !batch.holds(Lsn(start.position))
+            {
+                return Err(SealRefused::Discontinuous);
+            }
+            Ok(start.position)
+        }
+        Evidence::Genesis(genesis) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
+            match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
+                Ok(id) if genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
+                    logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => Ok(0),
+                Err(_) if genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => Ok(0),
+                _ => Err(SealRefused::Malformed),
+            }
+        }
+        Evidence::ForkBirth(proof) => {
+            let birth = verify_fork_birth(proof)?.cut;
+            if birth.child.as_bytes().as_slice() != database_id
+                || birth.parent == birth.child
+                || birth.position != start.position
+                || birth.time_micros != start.time_micros
+            {
+                return Err(SealRefused::Discontinuous);
+            }
+            Ok(start.position)
+        }
+        Evidence::DeclaredLoss(loss) => {
+            let prefix = loss.surviving_prefix.as_ref().ok_or(SealRefused::Malformed)?;
+            let predecessor = prefix.database_id.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
+            let proof = rtdb_log::applied_cut::DeclaredLossBasis { predecessor, basis: loss.basis.to_vec() };
+            if prefix.database_id.as_ref() == database_id
+                || prefix.position != start.position
+                || prefix.time_micros != start.time_micros
+                || !proof.covers(start.position)
+            {
+                return Err(SealRefused::Discontinuous);
+            }
+            Ok(start.position)
+        }
+        _ => Err(SealRefused::Malformed),
+    }
+}

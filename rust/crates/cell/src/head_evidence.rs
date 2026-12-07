@@ -31,7 +31,7 @@ fn floor_unavailable() -> Anomaly {
         "The observed restorable floor's evidence is unavailable")
 }
 
-async fn restorable_floor(
+pub(crate) async fn restorable_floor(
     log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, registers: &Registers,
 ) -> Result<FloorEvidence> {
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;

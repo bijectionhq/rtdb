@@ -62,6 +62,7 @@ pub enum Verb {
     PoolHeadReplay,
     FeedPosition,
     SealsAfter,
+    RestoreChain,
     ForkFilterOpening,
     GrantRoots,
     Capabilities,
@@ -113,6 +114,7 @@ impl Verb {
             b"rtdb.adapter.v1.retained_footprint" => Some(Self::RetainedFootprint),
             b"rtdb.adapter.v1.logical_census" => Some(Self::LogicalCensus),
             b"rtdb.adapter.v1.seals_after" => Some(Self::SealsAfter),
+            b"rtdb.adapter.v1.restore_chain" => Some(Self::RestoreChain),
             b"rtdb.adapter.v1.fork_filter_opening" => Some(Self::ForkFilterOpening),
             b"rtdb.adapter.v1.grant_roots" => Some(Self::GrantRoots),
             b"rtdb.adapter.v1.capabilities" => Some(Self::Capabilities),
@@ -420,6 +422,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
     }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
+    async fn restore_chain(&self, _request: proto::RestoreChainRequest) -> Outcome<proto::RestoreChainPage> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
     async fn pending_row_dues(&self, _request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
@@ -456,6 +461,7 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
+    async fn restore_chain(&self, request: proto::RestoreChainRequest) -> Outcome<proto::RestoreChainPage> { (**self).restore_chain(request).await }
     async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
         (**self).pending_row_dues(request).await
     }
@@ -608,7 +614,7 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
+    if !matches!(verb, Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
         | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
     {
         return Err(unsupported_status("adapter.command", "expected an adapter directory read"));
@@ -620,6 +626,7 @@ pub fn heads_exchange(
             Verb::LogicalCensus => logical_census(&backend, frame, &options).await,
             Verb::ConfirmScopes => confirm_scopes(&backend, frame, &options).await,
             Verb::SealsAfter => seals_after(&backend, frame, &options).await,
+            Verb::RestoreChain => restore_chain(&backend, frame, &options).await,
             Verb::SealedChanges => sealed_changes(&backend, frame, &options).await,
             Verb::PendingRowDues => pending_row_dues(&backend, frame, &options).await,
             Verb::ForkFilterOpening => fork_filter_opening(&backend, frame, &options).await,
@@ -655,7 +662,7 @@ pub fn exchange(
             "adapter.lifecycle",
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
+        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(unsupported_status(
             "adapter.directory",
             "adapter directory reads are served without a database route",
         )),
@@ -1116,7 +1123,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
+        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
@@ -1468,6 +1475,22 @@ async fn seals_after(
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
     };
     encode_frame(proto::SealsAfterReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn restore_chain(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::restore_chain_reply::Outcome;
+    let request: proto::RestoreChainRequest = decode_control(frame)?;
+    validate::restore_chain_request(&request)?;
+    let outcome = match backend.restore_chain(request.clone()).await {
+        Ok(page) => {
+            validate::restore_chain_reply(&request, &page)?;
+            Outcome::Page(page)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
+    };
+    encode_frame(proto::RestoreChainReply { outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn pending_row_dues(

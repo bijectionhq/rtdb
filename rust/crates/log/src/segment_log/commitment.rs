@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{BirthRecord, FrameCoordinates, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{BirthRecord, FrameCoordinates, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening}, sealed_frame::FrameProof}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -12,10 +12,15 @@ const OPENED: &[u8] = b"RTDB-OPENED\x01";
 pub trait RecordProtection: Send + Sync {
     async fn seal(
         &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<BirthRecord<'_>>,
-        staged_filter: Option<&[u8]>, plain: &[u8],
-    ) -> Result<(FrameOpening, Bytes)>;
+        restore: Option<RestoredControlFields>, staged_filter: Option<&[u8]>, plain: &[u8],
+    ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
+
+    /// Recovers the keyless `RestoredRecordOpening` of a committed `Record::Restored` frame using its record key.
+    async fn open_restore_opening(
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+    ) -> Result<Option<RestoredRecordOpening>>;
 
     /// Erases the frame at `at`, whose keyring unit `opening` names (SHARD-v1 §11 F3).
     async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()>;

@@ -157,6 +157,10 @@ impl HeadsBackend for BoundHeads {
         self.seal_history(request).await
     }
 
+    async fn restore_chain(&self, request: proto::RestoreChainRequest) -> Reply<proto::RestoreChainPage> {
+        self.restore_chain_page(request).await
+    }
+
     async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<crate::protocol::PendingRowDuesResponse> {
         self.read_pending_row_dues(request).await
     }

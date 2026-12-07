@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_unit_store::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
-use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}}};
+use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrames, SealedRestore}, writer_seal::{VerifiedSeal, WriterSeal}}};
 
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
@@ -19,9 +19,21 @@ pub enum HistoryStart {
 pub enum HistoryError {
     Retired(u64),
     Undone(rtdb_log::applied_cut::RestoreMark),
+    Moved(String),
     Unsealable,
     Discontinuous,
     Read(Anomaly),
+}
+
+pub enum ChainEnd {
+    More(u64),
+    Birth,
+    Floor(crate::head_evidence::FloorEvidence),
+}
+
+pub struct RestoreChainPage {
+    pub entries: Vec<SealedRestore>,
+    pub end: ChainEnd,
 }
 
 impl From<Anomaly> for HistoryError {
@@ -64,6 +76,65 @@ impl SealHistory {
         let page = Self::read_page(&archive, log, start, at, through, max).await;
         check_head(log, at, through).await?;
         page
+    }
+
+    pub async fn restore_chain(
+        &self, log: &DatabaseLog, registers: &crate::registers::Registers, from_marker: Option<u64>, max: usize,
+    ) -> Result<RestoreChainPage, HistoryError> {
+        let observed = log.observe_head().await.map_err(log_error)?;
+        log.check_head(&observed.head.value).map_err(log_error)?;
+        match &observed.head.value {
+            logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Moved { to: (pool, _) }, .. } => {
+                return Err(HistoryError::Moved(pool.as_str().to_owned()));
+            }
+            logkeeper_contract::Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
+            _ => {}
+        }
+        let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
+        let last = observed.last_restore(&log.db).map_err(log_error)?;
+        let mut current = match from_marker {
+            None => match &last {
+                Some(last) => Some(last.marker_position()),
+                None => return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Birth }),
+            },
+            Some(0) => return Err(HistoryError::Discontinuous),
+            Some(marker) => {
+                if marker < floor.position {
+                    let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self), registers).await?;
+                    return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Floor(evidence) });
+                }
+                if last.as_ref().is_none_or(|last| marker > last.marker_position()) {
+                    return Err(HistoryError::Unsealable);
+                }
+                Some(marker)
+            }
+        };
+        let database = rtdb_log::log_address::database(&log.db);
+        let mut entries = Vec::new();
+        while let Some(marker) = current {
+            if entries.len() >= max {
+                return Ok(RestoreChainPage { entries, end: ChainEnd::More(marker) });
+            }
+            if marker < floor.position {
+                let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self), registers).await?;
+                return Ok(RestoreChainPage { entries, end: ChainEnd::Floor(evidence) });
+            }
+            let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_position() == marker) {
+                head_last.clone()
+            } else {
+                let bytes = rtdb_unit_store::receipt_seals::restore_opening(
+                    self.store.as_ref(), &self.domain, database, marker,
+                ).await?.ok_or(HistoryError::Unsealable)?;
+                SealedRestore::decode(&bytes).map_err(|_| HistoryError::Discontinuous)?
+            };
+            entry.verify(&log.db).map_err(|_| HistoryError::Discontinuous)?;
+            if entry.marker_position() != marker {
+                return Err(HistoryError::Discontinuous);
+            }
+            current = entry.previous_marker();
+            entries.push(entry);
+        }
+        Ok(RestoreChainPage { entries, end: ChainEnd::Birth })
     }
 
     async fn read_page(
