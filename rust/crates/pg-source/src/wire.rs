@@ -294,7 +294,7 @@ pub(crate) fn server_error(bytes: &[u8]) -> Result<Anomaly> {
     let mut input = Input::new(bytes); let mut fields = BTreeMap::new();
     loop { let kind = input.u8()?; if kind == 0 { break; } fields.insert(kind, input.string()?.to_owned()); }
     let mut error = Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "xtdb.postgres/server-error", fields.remove(&b'M').unwrap_or_else(|| "PostgreSQL rejected the command".into()));
-    if let Some(state) = fields.remove(&b'C') { error = error.with_context("sql-state", state.into()); }
+    if let Some(state) = fields.remove(&b'C') { error = error.with_context("pg-source-sqlstate", state.into()); }
     if let Some(detail) = fields.remove(&b'D') { error = error.with_context("detail", detail.into()); }
     Ok(error)
 }

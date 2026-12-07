@@ -37,7 +37,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
             Box::pin(startup(self.process, &mut stream, self.address, self.encrypted, &self.node, &self.auth, &self.config, &self.registry, &self.cancellation)))).await;
         let (session, settings) = match startup {
             None | Some(Err(_)) | Some(Ok(Ok(None))) => return Ok(()),
-            Some(Ok(Err(error))) => { if let Some(stream) = &mut stream { let mut writer = Writer::new(stream, Arc::clone(&memory)); let send = writer.error(&error, PgType::Json, error.context.get("sql-state").and_then(serde_json::Value::as_str) == Some("3D000")); let _ = tokio::time::timeout(std::time::Duration::from_secs(1), self.cancellation.run_until_cancelled(send)).await; } return Err(error); },
+            Some(Ok(Err(error))) => { if let Some(stream) = &mut stream { let mut writer = Writer::new(stream, Arc::clone(&memory)); let send = writer.error(&error, PgType::Json, matches!(error.typed_kind(), rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::Database))); let _ = tokio::time::timeout(std::time::Duration::from_secs(1), self.cancellation.run_until_cancelled(send)).await; } return Err(error); },
             Some(Ok(Ok(Some(session)))) => session,
         };
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
@@ -148,29 +148,47 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
                     && gateway_session_state;
                 let database = requested.get("database").map_or("xtdb", String::as_str);
                 node.reopen_settled(database).await;
-                let local = node.attachment(database).map_err(|_| Anomaly::incorrect("xtdb.pgwire/invalid-catalog", format!("database '{database}' does not exist")).with_context("sql-state", "3D000".into()))?;
+                let local = node.attachment(database).map_err(|_| Anomaly::from_code(
+                    rtdb_value::error::Code::new("rtdb.pgwire/invalid-catalog", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::Database)),
+                    format!("database '{database}' does not exist"),
+                ))?;
                 let verified_attachment = if let Some(required) = &required_installation {
                     let verifier = config.capabilities.as_ref().ok_or_else(installation_changed)?;
                     verifier.require_installation(required, &local).map_err(|_| installation_changed())?;
                     Some(local)
                 } else { None };
                 let user = requested.get("user").map(String::as_str); let remote = address.ip().to_string();
-                let method = if capability.is_some() { Method::Trust } else { auth.method_for(user, Some(&remote)).ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authn/no-matching-rule", format!("no authentication record found for user: {}", user.unwrap_or_default())))? };
+                let method = if capability.is_some() { Method::Trust } else { auth.method_for(user, Some(&remote)).ok_or_else(|| Anomaly::from_code(
+                    rtdb_value::error::Code::new("rtdb.auth/no-matching-rule", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoMatchingRule)),
+                    format!("no authentication record found for user: {}", user.unwrap_or_default()),
+                ))? };
                 let identity: Arc<dyn SessionIdentity> = if let Some(token) = &capability {
-                    let verifier = config.capabilities.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authn/capability-not-accepted", "This server does not accept capabilities").with_context("sql-state", "28000".into()))?;
-                    let granted = verifier.verify(token, database).map_err(|error| error.with_context("sql-state", "28000".into()))?;
-                    if user.is_some_and(|user| user != granted.principal) { return Err(Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authn/capability-principal", "The capability was granted to another user").with_context("sql-state", "28000".into())); }
+                    let verifier = config.capabilities.as_ref().ok_or_else(|| Anomaly::from_code(
+                        rtdb_value::error::Code::new("rtdb.auth/capability-not-accepted", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoMatchingRule)),
+                        "This server does not accept capabilities",
+                    ))?;
+                    let granted = verifier.verify(token, database).map_err(|error| error.with_typed_kind(rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoMatchingRule)))?;
+                    if user.is_some_and(|user| user != granted.principal) { return Err(Anomaly::from_code(
+                        rtdb_value::error::Code::new("rtdb.auth/capability-principal", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoMatchingRule)),
+                        "The capability was granted to another user",
+                    )); }
                     Arc::new(CapabilityIdentity { principal: auth.authenticate_trusted(&granted.principal)?, read_only: granted.read_only })
                 } else { match method {
                     Method::Trust => match auth.trust_outcome(user, Some(&remote))? {
                         MethodOutcome::Named(name) => auth.configured(AccountIdentity::Local(name))?,
                         MethodOutcome::Proved(account) => auth.configured(account)?,
-                        MethodOutcome::NoRule => return Err(Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authn/no-matching-rule", "Authentication is required")),
+                        MethodOutcome::NoRule => return Err(Anomaly::from_code(
+                            rtdb_value::error::Code::new("rtdb.auth/no-matching-rule", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoMatchingRule)),
+                            "Authentication is required",
+                        )),
                     },
                     Method::Password | Method::ClientCredentials => {
                         Writer::new(&mut **stream, Arc::clone(node.memory())).auth(3).await?;
                         let password = Reader::new(&mut **stream, Arc::clone(node.memory())).read(STARTUP_LIMIT).await?.ok_or_else(|| protocol("Connection closed during authentication"))?;
-                        if password.tag != b'p' { return Err(Anomaly::incorrect("xtdb.pgwire/invalid-auth-spec", format!("password authentication failed for user: {}", user.unwrap_or_default())).with_context("sql-state", "28000".into())); }
+                        if password.tag != b'p' { return Err(Anomaly::from_code(
+                            rtdb_value::error::Code::new("rtdb.pgwire/invalid-auth-spec", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoMatchingRule)),
+                            format!("password authentication failed for user: {}", user.unwrap_or_default()),
+                        )); }
                         let mut input = Input::new(&password.body); let secret = input.string()?; input.end()?;
                         if method == Method::Password { auth.verify_password(user.unwrap_or_default(), secret).await? }
                         else { let (id, secret) = client_credentials(secret)?; auth.verify_client_credentials(id, secret).await? }
@@ -216,8 +234,10 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
 }
 
 fn installation_changed() -> Anomaly {
-    Anomaly::incorrect("rtdb.pgwire/installation", "The node does not hold the requested installation")
-        .with_context("sql-state", "3D000".into())
+    Anomaly::from_code(
+        rtdb_value::error::Code::new("rtdb.pgwire/installation", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::Database)),
+        "The node does not hold the requested installation",
+    )
 }
 
 /// A principal admitted by a capability: the access the capability grants bounds what the principal may do.

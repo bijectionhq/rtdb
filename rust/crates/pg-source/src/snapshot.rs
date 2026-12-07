@@ -102,7 +102,7 @@ fn slot_creation_error(slot_name: &str, mut error: Anomaly) -> Anomaly {
         return error;
     }
 
-    let sql_state = error.context.remove("sql-state");
+    let sql_state = error.context.remove("pg-source-sqlstate");
     let (category, code, mut message) = if sql_state.as_ref().and_then(serde_json::Value::as_str) == Some("42710") {
         (AnomalyCategory::Conflict, "xtdb.postgres/slot-exists", format!("Replication slot '{slot_name}' already exists"))
     } else {

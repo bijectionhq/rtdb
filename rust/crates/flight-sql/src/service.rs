@@ -356,7 +356,7 @@ impl Service {
         let follower_attachment: Option<Arc<rtdb_session::node_runtime::Database>> = None;
         #[cfg(feature = "multi")]
         let (requested_database, follower_attachment) = if let Some(follower) = self.follower() {
-            (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::follower)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::follower)?))
+            (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::anomaly)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::anomaly)?))
         } else { (requested_database, follower_attachment) };
         #[cfg(feature = "multi")]
         let pool_adapter = kind.is_adapter()

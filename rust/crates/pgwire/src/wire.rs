@@ -164,10 +164,12 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.code.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
         let retained = error.context.iter().try_fold(retained, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).ok_or_else(|| protocol("Error detail too large")))?;
         let _scratch = self.memory.reserve(retained.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("Error detail too large"))?)?;
-        let detail = if error.context.contains_key("sql-state") { None } else { rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok()) };
+        let detail = rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+        let hint = error.retry_after().map(|delay| format!("retry after {} ms", delay.as_millis()));
         let severity = if fatal { "FATAL" } else { "ERROR" };
         let mut fields = vec![(b'S', severity), (b'V', severity), (b'C', crate::error::frame_state(error)), (b'M', error.message.as_deref().unwrap_or(""))];
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
+        if let Some(hint) = &hint { fields.push((b'H', hint)); }
         if matches!(error.code.as_str(), rtdb_value::error::NOT_HELD | "xtdb/ingestion-stopped" | "rtdb.storage/closed")
             || (self.gateway && error.code == rtdb_value::error::REPLICA_BEHIND)
         {

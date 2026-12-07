@@ -112,12 +112,12 @@ impl Service {
         let guard = cancellation.clone().drop_guard();
         let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
         let (database, cut, context) = tokio::time::timeout_at(deadline, async {
-            let database = route.current(&self.0.node).map_err(error::follower)?;
+            let database = route.current(&self.0.node).map_err(error::anomaly)?;
             let read = route
                 .reader
                 .retained_head(basis, self.0.node.now(), &call.cancellation)
                 .await
-                .map_err(error::follower)?;
+                .map_err(error::anomaly)?;
             if read.cut.basis != basis {
                 return Err(expired());
             }
@@ -131,7 +131,7 @@ impl Service {
                 .reader
                 .check_retained_delivery(&call.cancellation)
                 .await
-                .map_err(error::follower)?;
+                .map_err(error::anomaly)?;
             Ok((database, selected, context))
         })
         .await

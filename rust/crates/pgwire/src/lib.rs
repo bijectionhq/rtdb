@@ -5,6 +5,7 @@ mod connection;
 mod error;
 mod protocol;
 mod server;
+pub mod sqlstate;
 mod wire;
 pub use wire::ANOMALY_CODE_FIELD;
 mod copy;

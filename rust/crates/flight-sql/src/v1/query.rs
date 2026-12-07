@@ -130,7 +130,7 @@ impl Service {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
             let (view, progress) = route.reader.query(source, now, request.observe_applied_position, &_call.cancellation)
-                .await.map_err(error::follower)?;
+                .await.map_err(error::anomaly)?;
             return Ok(SelectedQuery { view, follower: follower_progress(route, progress) });
         }
         let view = admitted.query(source, request.track, now).await.map_err(error::anomaly)?;
@@ -299,7 +299,7 @@ impl Service {
             #[cfg(feature = "multi")]
             if let Some(route) = self.follower() {
                 route.reader.check_retained_delivery(&call.cancellation)
-                    .await.map_err(error::follower)?;
+                    .await.map_err(error::anomaly)?;
                 return read.check();
             }
             return Err(error::unsupported(super::exact_read::FEATURE));
@@ -310,7 +310,7 @@ impl Service {
     pub(super) async fn check_query_delivery(&self, call: &Call, database: &Arc<Database>, basis: Basis, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
-            return route.reader.check_delivery(basis, self.0.node.now(), &call.cancellation).await.map_err(error::follower);
+            return route.reader.check_delivery(basis, self.0.node.now(), &call.cancellation).await.map_err(error::anomaly);
         }
         self.admit_attached(call, database, Verb::Query)?.check_query_delivery(basis, generation, groups)
             .await.map_err(error::anomaly)

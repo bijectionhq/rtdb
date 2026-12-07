@@ -207,7 +207,7 @@ impl Service {
         require_main_source(branch, layer)?;
         #[cfg(feature = "multi")]
         if let Some(follower) = self.follower() {
-            return follower.current(&self.0.node).map_err(error::follower);
+            return follower.current(&self.0.node).map_err(error::anomaly);
         }
         let database = self.wire_attachment(call, verb).await?;
         let admitted = self.admit_attached(call, &database, verb)?;

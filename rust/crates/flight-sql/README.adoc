@@ -279,14 +279,9 @@ A workload grant may only create: DeleteDeployment needs the deployment administ
 
 [cols="1,3"]
 |===
-| Error category | Caller action
-| `incorrect` | Correct the request before retrying.
-| `unsupported` | Consult `Capabilities` for the named feature.
-| `not-found` | Re-plan from a fresh query or resolve the missing resource.
-| `forbidden` | Obtain the required access before retrying.
-| `conflict` | Re-read the relevant state before deciding whether to retry.
-| `busy` | Wait for the returned `retry_after_millis` before retrying.
-| `unavailable` | Retry a write with the same transaction key.
-| `interrupted` | Check `TxStatus` for the outcome of an interrupted write.
-| `fault` | Report the server fault with its stable error code.
+| `Kind::retry()` action | Caller action
+| `Never` | Definite refusal or client-requested cancellation (`Incorrect`, `Unsupported`, `NotFound`, `Forbidden`, `Fault`, `Interrupted::Cancelled`, `Route::Gone`); do not retry automatically.
+| `Later` | Re-run after your own backoff, waiting at least `diagnostics.retry_after` when present, within your budget; if waiting would cross the budget, do not start the wait (`Interrupted::DeadlineExceeded`, `Busy`, `Conflict::SerializationFailure`, `Unavailable`).
+| `ResolveFirst` | Outcome is unknown (`Interrupted::CompletionUnknown`): do not re-run blindly; re-run under a held `Client` key, read status by key (`TxStatus`), or reconcile by reading your own data.
+| `Now` | Another node may take this request now (`Busy::Overloaded`, `Unavailable::{Stopping, PeerIo, TerminalUnsealed}`, `Route::{NotHere, WriterClosing, NoWriter}`); try the next candidate immediately without reading `retry_after`.
 |===
