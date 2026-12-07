@@ -51,7 +51,6 @@ pub mod head_access;
 pub mod head_evidence;
 pub mod handoff;
 pub mod pool_feed;
-pub mod pool_watch;
 pub mod seal_history;
 pub mod standing;
 pub mod lifecycle;

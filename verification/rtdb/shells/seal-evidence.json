@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_watch.rs"
+        "rust/crates/cell/src/pool_feed.rs"
       ],
       "require": {
         "the keeper path accepts only links and genuine reseals": "if\\s+seal\\.reseals\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(if\\s+seal\\.commit\\s*>\\s*before\\.commit\\s*\\{\\s*SealStep::Advance\\s*\\}\\s*else\\s*\\{\\s*SealStep::Duplicate\\s*\\}\\);\\s*\\}[\\s\\S]*?if\\s+seal\\.links_onto\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(SealStep::Advance\\);\\s*\\}",
@@ -60,9 +60,9 @@
         "rust/crates/adapter-server/src/heads/route/pool_watch.rs"
       ],
       "require": {
-        "the adapter passes its authenticated cursor to the cell continuity check": "let\\s+previous\\s+=\\s+cursor_head\\(log,\\s+db,\\s+state\\)\\?;\\s+let\\s+last\\s+=\\s+last_seal\\(log,\\s+db,\\s+state\\)\\?;\\s+log\\.links_head\\(previous,\\s+last,\\s+\\&observed\\.head\\.value,\\s+change\\.kind\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)",
-        "the adapter checks continuity before updating the cursor": "if\\s+!links_head\\(log,\\s+\\&change\\.db,\\s+\\&state,\\s+change,\\s+\\&head\\)\\?\\s+\\{\\s+return\\s+Ok\\(Applied::AwaitingPredecessor\\);\\s+\\}(?:(?!state\\.head\\s*=)[\\s\\S])*?state\\.head\\s+=\\s+Some\\(head\\);",
-        "the adapter authenticates the held seal under the cursor database's genesis": "if\\s+\\&genesis\\.db\\s+!=\\s+db\\s+\\|\\|\\s+!log\\.verify_genesis\\(\\&genesis\\)\\s+\\|\\|\\s+VerifiedSeal::verify\\(\\&genesis,\\s+\\&seal\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+Ok\\(\\(genesis,\\s+seal\\)\\)"
+        "the adapter passes its authenticated cursor to the cell continuity check": "let\\s+previous\\s+=\\s+cursor_head\\(verifier,\\s+db,\\s+state\\)\\?;\\s+let\\s+last\\s+=\\s+last_seal\\(verifier,\\s+db,\\s+state\\)\\?;\\s+verifier\\s*\\.links_head\\(previous,\\s+last,\\s+\\&observed\\.head\\.value,\\s+is_lost\\)\\s*\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)",
+        "the adapter checks continuity before updating the cursor": "if\\s+!links_head\\(verifier,\\s+\\&change\\.db,\\s+\\&state,\\s+\\&observed,\\s+is_lost,\\s+\\&head\\)\\?\\s+\\{\\s+return\\s+Ok\\(Applied::AwaitingPredecessor\\);\\s+\\}(?:(?!state\\.head\\s*=)[\\s\\S])*?state\\.head\\s+=\\s+Some\\(head\\.clone\\(\\)\\);",
+        "the adapter authenticates the held seal under the cursor database's genesis": "if\\s+\\&genesis\\.db\\s+!=\\s+db\\s+\\|\\|\\s+!verifier\\.verify_genesis\\(\\&genesis\\)\\s+\\|\\|\\s+VerifiedSeal::verify\\(\\&genesis,\\s+\\&seal\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+Ok\\(\\(genesis,\\s+seal\\)\\)"
       }
     },
     {

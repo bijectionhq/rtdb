@@ -33,7 +33,7 @@ impl Fixture {
         cell.create(database).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), database);
         let registers = Registers::new(Arc::new(MemoryStore::default()));
-        let access = HeadAccess::new(registers, Arc::new(TestPool(log.pool())), None, None, Cell::new("cell"));
+        let access = HeadAccess::new(registers, Arc::new(TestPool(log.pool())), None, Cell::new("cell"));
         let inventory = FootprintInventory::new(cell.storage().clone());
         Self { cell, log, access, inventory }
     }
@@ -396,7 +396,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
-    use rtdb_log::{head_feed::HeadFeed, keeper::{LogTier, Placement}};
+    use rtdb_log::keeper::{LogTier, Placement};
     use rtdb_testkit::{cell::FakeStorage, placed::FixedWitnesses};
 
     use crate::{
@@ -439,7 +439,6 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let cell_id = CellId::new("cell").unwrap();
     let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
     let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
-    let feed = Arc::new(HeadFeed::new(raw.clone()));
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
     let open = |pool: &Pool| {
         let scope = scope_of(pool);
@@ -447,7 +446,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
-        ).unwrap().with_head_feed(feed.clone(), || 1_000);
+        ).unwrap().with_feed_key_lookup(raw.clone());
         let handle = tier.log(&scope.pool).unwrap();
         let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
         (handle, log)
@@ -460,7 +459,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         let mut storage = fake.lifecycle_ports();
         storage.parked = Arc::new(StorageParked(cell.storage().clone()));
         CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             storage, Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
@@ -468,7 +467,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         ).unwrap()
     };
     let (source, destination) = (lifecycle(&from), lifecycle(&to));
-    let access = HeadAccess::new(registers.clone(), logs, None, None, Cell::new("cell"));
+    let access = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
     let inventory = FootprintInventory::new(cell.storage().clone());
 
     let register = CensusRegister::new(2, vec![

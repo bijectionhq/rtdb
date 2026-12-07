@@ -4,11 +4,23 @@ use std::{
     time::Duration,
 };
 
-use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs, log_registers::LogRegisters, pool_watch};
+use rtdb_cell::{
+    PoolLogs,
+    lifecycle::LifecycleLogs,
+    log_registers::LogRegisters,
+    pool_feed::{
+        KeeperAdvance, KeeperAdvanceSource, PoolFeed as CellPoolFeed, RangeCursor, RangeId,
+        RangePage, RangePageEnd, RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
+    },
+};
 use rtdb_fold_persisted::placed_roots::cold_root_time;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
-use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, AdvanceRouting, AdvanceStream, CellId, FeedKeyRange, HeadReads, IdentityVerifier, OwnerCursor, OwnerRoute, PoolFeed, PoolId, ReadResult, Refusal, RootFetch, Scope, SegmentKeys};
+use logkeeper_contract::{
+    AdvanceStream, AdvanceVector, CellId, DbRef, FeedKey, FeedKeyRange, HeadReads,
+    IdentityVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
+    SegmentKeys,
+};
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
@@ -163,8 +175,7 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(tier_error)?
-        .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)),
-            move || u64::try_from(wall.now().as_secs().max(0)).unwrap_or_default())
+        .with_feed_key_lookup(heads)
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
@@ -203,65 +214,320 @@ impl PoolLogs for LogkeeperLogs {
 }
 
 impl LogkeeperLogs {
-    pub(crate) fn head_feed(&self) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
-        self.tier.head_feed()
+    pub(crate) fn pool_feed(self: &Arc<Self>) -> Arc<CellPoolFeed> {
+        Arc::new(CellPoolFeed::new(
+            Arc::clone(self) as Arc<dyn KeeperAdvanceSource>,
+            Arc::new(tokio::sync::Notify::new()),
+        ))
     }
 
     pub(crate) fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {
         LifecycleLogs {
             pools: self.clone(),
-            head_feed: self.head_feed(),
             parent_roots: Some(Arc::clone(&self.parent_roots)),
         }
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeeperCursorToken {
+    owner: u128,
+    generation: u128,
+    seq: u64,
+    delivered: Vec<(u128, u128, u64)>,
+}
+
+fn keeper_range(interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<FeedKeyRange, Refusal> {
+    let start = FeedKey::new(interval.start.clone()).ok_or(Refusal::Corrupted)?;
+    let end = interval.end.as_ref().map(|e| FeedKey::new(e.clone()).ok_or(Refusal::Corrupted)).transpose()?;
+    Ok(FeedKeyRange { start, end })
+}
+
+fn stream_interval(stream: &AdvanceStream) -> rtdb_log::feed_key::FeedInterval {
+    rtdb_log::feed_key::FeedInterval {
+        start: stream.range.start.as_bytes().to_vec(),
+        end: stream.range.end.as_ref().map(|e| e.as_bytes().to_vec()),
+    }
+}
+
+fn encode_cursor_token(cursor: &OwnerCursor, delivered: &AdvanceVector) -> Vec<u8> {
+    let token = KeeperCursorToken {
+        owner: cursor.owner.0,
+        generation: cursor.generation,
+        seq: cursor.seq,
+        delivered: delivered
+            .iter()
+            .map(|(src, &seq)| (src.keeper.0, src.generation(), seq))
+            .collect(),
+    };
+    serde_json::to_vec(&token).expect("KeeperCursorToken serializes")
+}
+
+fn decode_cursor_token(
+    scope: &Scope,
+    range_id: &RangeId,
+    bytes: &[u8],
+) -> std::result::Result<(OwnerCursor, AdvanceVector), ReadRangeError> {
+    let token: KeeperCursorToken = serde_json::from_slice(bytes).map_err(|e| ReadRangeError::MalformedFrame {
+        detail: format!("Malformed keeper cursor token: {e}"),
+    })?;
+    let range = keeper_range(&range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
+        detail: "Invalid feed key interval in cursor".into(),
+    })?;
+    let cursor = OwnerCursor {
+        stream: AdvanceStream { scope: scope.clone(), range, birth: range_id.birth_view },
+        owner: KeeperId(token.owner),
+        generation: token.generation,
+        seq: token.seq,
+    };
+    let mut delivered = AdvanceVector::new();
+    for (keeper, generation, seq) in token.delivered {
+        let point = logkeeper_contract::AdvanceReplayPoint::new(KeeperId(keeper), generation, seq);
+        delivered.insert(point.source, point.sequence);
+    }
+    Ok((cursor, delivered))
+}
+
 #[async_trait::async_trait]
-impl pool_watch::KeeperWatch for LogkeeperLogs {
-    async fn watch_routes(&self, scope: &Scope, interval: &FeedKeyRange, held: &[AdvanceStream])
-        -> ReadResult<AdvanceRouting>
-    {
-        if scope.cell != self.cell_id || scope.pool != self.own { return Err(Refusal::NotInScope); }
-        let log = self.tier.log(&scope.pool).map_err(|_| Refusal::Unreachable)?;
-        log.advance_routes(interval, held).await
+impl KeeperAdvanceSource for LogkeeperLogs {
+    async fn lookup(&self, interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal> {
+        let log = self.tier.log(&self.own).map_err(|_| Refusal::Unreachable)?;
+        let range = keeper_range(interval)?;
+        let routing = log.advance_routes(&range, &[]).await?;
+        let mut refs = Vec::new();
+        for route in routing.routes {
+            if !route.active {
+                continue;
+            }
+            let cursor = log.advance_position(&route.stream, routing.view, &route.owners).await?;
+            let delivered = if cursor.seq != 0 {
+                log.advance_replay_vector(&cursor).await?
+            } else {
+                AdvanceVector::new()
+            };
+            let range_id = RangeId {
+                interval: stream_interval(&route.stream),
+                birth_view: route.stream.birth,
+            };
+            let start_cursor = RangeCursor {
+                range_id: range_id.clone(),
+                at: encode_cursor_token(&cursor, &delivered),
+            };
+            refs.push(RangeRef { range_id, start_cursor });
+        }
+        Ok(refs)
     }
 
-    async fn watch_owner_tail(&self, route: &OwnerRoute, view: u64) -> ReadResult<OwnerCursor> {
-        let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        log.advance_position(&route.stream, view, &route.owners).await
-    }
+    async fn read(&self, cursor: &RangeCursor, limit: usize) -> std::result::Result<RangePage, ReadRangeError> {
+        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
+        let (owner_cursor, mut delivered) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
+            detail: "Invalid feed key interval".into(),
+        })?;
+        let routing = log
+            .advance_routes(&range, std::slice::from_ref(&owner_cursor.stream))
+            .await
+            .map_err(ReadRangeError::Unavailable)?;
+        let route = routing
+            .routes
+            .into_iter()
+            .find(|r| r.stream == owner_cursor.stream)
+            .ok_or_else(|| ReadRangeError::CursorExpired { keeper_floor: Vec::new() })?;
+        let page = match log
+            .advances_from(
+                &route.stream,
+                routing.view,
+                &route.owners,
+                Some(&owner_cursor),
+                Some(&delivered),
+                &range,
+                limit,
+            )
+            .await
+        {
+            Ok(page) => page,
+            Err(Refusal::CursorExpired { floor }) => {
+                let floor_vec = if floor.seq != 0 {
+                    log.advance_replay_vector(&floor).await.unwrap_or_default()
+                } else {
+                    AdvanceVector::new()
+                };
+                return Err(ReadRangeError::CursorExpired {
+                    keeper_floor: encode_cursor_token(&floor, &floor_vec),
+                });
+            }
+            Err(error) => return Err(ReadRangeError::Unavailable(error)),
+        };
 
-    async fn watch_advances(
-        &self, route: &OwnerRoute, cursor: Option<&OwnerCursor>, delivered: Option<&AdvanceVector>,
-        interval: &FeedKeyRange, limit: usize, view: u64,
-    ) -> ReadResult<pool_watch::KeeperWatchPage> {
-        let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        let page = log.advances_from(&route.stream, view, &route.owners, cursor, delivered, interval, limit).await?;
-        Ok(pool_watch::KeeperWatchPage {
-            entries: page.entries.into_iter().map(|entry| {
-                let evidence = entry.advance.evidence;
-                pool_watch::KeeperWatchEntry {
-                    encoded_bytes: evidence.genesis.bytes().len() + evidence.feed_key.as_bytes().len()
-                        + logkeeper_contract::BATCH_SEAL_BYTES,
-                    sequence: entry.seq, feed_key: evidence.feed_key.into(), genesis: evidence.genesis, seal: evidence.seal,
+        let scoped_heads = self.tier.scoped_heads();
+        let mut entries = Vec::with_capacity(page.entries.len());
+        for entry in page.entries {
+            let evidence = entry.advance.evidence;
+            let db = evidence.genesis.db.clone();
+            let observed = scoped_heads.read(&db).await.map_err(ReadRangeError::Unavailable)?;
+            let birth = observed
+                .birth(&db)
+                .ok()
+                .flatten()
+                .and_then(|b| b.encode().ok())
+                .map(bytes::Bytes::from);
+            entries.push(KeeperAdvance {
+                db,
+                feed_key: evidence.feed_key.into(),
+                head_version: observed.head.version.0,
+                head: observed.head.value,
+                annex_bytes: observed.head.annex,
+                previous_fired_root: None,
+                source_id: page.next.owner.0 as u64,
+                source_seq: entry.seq,
+                seal: Some((evidence.genesis, evidence.seal)),
+                birth,
+            });
+        }
+
+        let end = if !page.successors.is_empty() {
+            let mut ranges = Vec::with_capacity(page.successors.len());
+            let mut start_cursors = Vec::with_capacity(page.successors.len());
+            for succ in page.successors {
+                let succ_vec = if succ.seq != 0 {
+                    log.advance_replay_vector(&succ)
+                        .await
+                        .map_err(ReadRangeError::Unavailable)?
+                } else {
+                    AdvanceVector::new()
+                };
+                let range_id = RangeId {
+                    interval: stream_interval(&succ.stream),
+                    birth_view: succ.stream.birth,
+                };
+                let start_cursor = RangeCursor {
+                    range_id: range_id.clone(),
+                    at: encode_cursor_token(&succ, &succ_vec),
+                };
+                ranges.push(RangeRef { range_id, start_cursor: start_cursor.clone() });
+                start_cursors.push(start_cursor);
+            }
+            RangePageEnd::Successors { ranges, start_cursors }
+        } else {
+            if page.next.seq != 0 {
+                let local = log
+                    .advance_replay_vector(&page.next)
+                    .await
+                    .map_err(ReadRangeError::Unavailable)?;
+                for (source, seq) in local {
+                    delivered.entry(source).and_modify(|s| *s = (*s).max(seq)).or_insert(seq);
                 }
-            }).collect(),
-            next: page.next,
-            successors: page.successors,
-        })
+            }
+            RangePageEnd::More {
+                next_cursor: RangeCursor {
+                    range_id: cursor.range_id.clone(),
+                    at: encode_cursor_token(&page.next, &delivered),
+                },
+            }
+        };
+
+        Ok(RangePage { entries, end })
     }
 
-    async fn watch_replay_vector(&self, cursor: &OwnerCursor) -> ReadResult<AdvanceVector> {
-        let log = self.tier.log(&cursor.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        log.advance_replay_vector(cursor).await
-    }
+    async fn replay(
+        &self,
+        cursor: &RangeCursor,
+        span: &ReplaySpan,
+    ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
+        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
+        let (after_cursor, after_vec) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        let to_bytes = span.to.as_deref().unwrap_or(&[]);
+        if to_bytes.is_empty() {
+            return Ok(ReplayOutcome::ReplayRefused {
+                gap: ReplayGap {
+                    range: cursor.range_id.clone(),
+                    from: cursor.at.clone(),
+                    to: Vec::new(),
+                },
+            });
+        }
+        let (through_cursor, through_vec) = decode_cursor_token(&scope, &cursor.range_id, to_bytes)?;
+        let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
+            detail: "Invalid feed key interval".into(),
+        })?;
+        let routing = log
+            .advance_routes(&range, std::slice::from_ref(&after_cursor.stream))
+            .await
+            .map_err(ReadRangeError::Unavailable)?;
+        let Some(route) = routing.routes.into_iter().find(|r| r.stream == after_cursor.stream) else {
+            return Ok(ReplayOutcome::ReplayRefused {
+                gap: ReplayGap {
+                    range: cursor.range_id.clone(),
+                    from: cursor.at.clone(),
+                    to: to_bytes.to_vec(),
+                },
+            });
+        };
+        let page = match log
+            .replay_advances(
+                &route.stream,
+                routing.view,
+                &route.owners,
+                &range,
+                &after_vec,
+                &through_vec,
+                None,
+                span.limit,
+            )
+            .await
+        {
+            Ok(page) => page,
+            Err(Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted) => {
+                return Ok(ReplayOutcome::ReplayRefused {
+                    gap: ReplayGap {
+                        range: cursor.range_id.clone(),
+                        from: cursor.at.clone(),
+                        to: to_bytes.to_vec(),
+                    },
+                });
+            }
+            Err(error) => return Err(ReadRangeError::Unavailable(error)),
+        };
 
-    async fn watch_replay(
-        &self, route: &OwnerRoute, view: u64, interval: &FeedKeyRange,
-        after: &AdvanceVector, through: &AdvanceVector, point: Option<AdvanceReplayPoint>, limit: usize,
-    ) -> ReadResult<AdvanceReplayPage> {
-        let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        log.replay_advances(&route.stream, view, &route.owners, interval, after, through, point, limit).await
+        let scoped_heads = self.tier.scoped_heads();
+        let mut entries = Vec::with_capacity(page.changes.len());
+        for change in page.changes {
+            let db = DbRef { cell: self.cell_id.clone(), pool: self.own.clone(), db: change.db };
+            let observed = match scoped_heads.read(&db).await {
+                Ok(obs) => obs,
+                Err(Refusal::NotFound) => continue,
+                Err(error) => return Err(ReadRangeError::Unavailable(error)),
+            };
+            let birth = observed
+                .birth(&db)
+                .ok()
+                .flatten()
+                .and_then(|b| b.encode().ok())
+                .map(bytes::Bytes::from);
+            entries.push(KeeperAdvance {
+                db,
+                feed_key: change.feed_key.into(),
+                head_version: observed.head.version.0,
+                head: observed.head.value,
+                annex_bytes: observed.head.annex,
+                previous_fired_root: None,
+                source_id: change.point.source.keeper.0 as u64,
+                source_seq: change.point.sequence,
+                seal: None,
+                birth,
+            });
+        }
+        Ok(ReplayOutcome::Page(RangePage {
+            entries,
+            end: RangePageEnd::More {
+                next_cursor: RangeCursor {
+                    range_id: cursor.range_id.clone(),
+                    at: encode_cursor_token(&through_cursor, &through_vec),
+                },
+            },
+        }))
     }
 }
 

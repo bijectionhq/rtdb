@@ -271,7 +271,7 @@ impl Cell {
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),
             registers: self.registers.clone(),
-            logs: LifecycleLogs { pools: Arc::clone(&logs), head_feed: None, parent_roots: Some(parent_roots) },
+            logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources: Arc::new(NoopSourceRuntime),
             retries: None,
@@ -298,7 +298,7 @@ impl Cell {
             let cancellation = cancellation.clone();
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
-        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, None, agent.cell().cell().clone());
+        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.cell().cell().clone());
         Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 

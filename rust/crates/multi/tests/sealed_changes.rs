@@ -198,7 +198,6 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         registers.clone(),
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
-        None,
         Cell::new("cell"),
     ));
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
@@ -411,7 +410,6 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
         registers.clone(),
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
-        None,
         Cell::new("cell"),
     ));
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
@@ -531,7 +529,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
     let due_keys = || DueSigningKeys::new(&domain, &cell_name, &pool_name, due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone());
     let signer = due_keys().stage(1).await.unwrap();
-    GrantRoots::new(directory, rtdb_testkit::monotonic()).activate_signer(&pool, 1, &due_keys()).await.unwrap();
+    GrantRoots::new(directory).activate_signer(&pool, 1, &due_keys()).await.unwrap();
 
     let db = Db(Uuid::from_u128(31));
     register_database(&registers, "orders", db).await;
@@ -570,7 +568,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let effects = rtdb_testkit::effects();
     let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys());
     let roots = follower.freshness();
-    let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
+    let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), pool.clone());
     let cancellation = tokio_util::sync::CancellationToken::new();
     drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
     let _stop_follower = cancellation.drop_guard();
@@ -582,7 +580,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     }).await.unwrap();
 
     let route = || {
-        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
+        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")));
         heads.attach_pool_watch(
             pool.to_string(),
             Arc::clone(effects.monotonic()),
@@ -655,7 +653,6 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
-        None,
         None,
         Cell::new("cell"),
     ));

@@ -66,7 +66,7 @@ impl PoolWatch {
         let from = request.from.as_ref().map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
         let interval = self.confirm_interval(&node, &principal, id).await?;
-        let signal = node.access.database_feed_signal(&self.pool, &interval.start, id)
+        let signal = node.access.feed_signal(&self.pool)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let resume = decode_resume(&self.pool, request.resume_cursor)?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
@@ -285,9 +285,9 @@ mod tests {
             pool.as_str(), host.lifecycle.cell().as_str(),
         );
         let signals = crate::heads::route::tests::fixture_heads();
-        let signal = signals.access.database_feed_signal(pool.as_str(), &database_id, db.0).unwrap();
+        let signal = signals.access.feed_signal(pool.as_str()).unwrap();
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, None, host.lifecycle.cell().clone())),
+            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.lifecycle.cell().clone())),
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,

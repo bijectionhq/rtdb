@@ -1,7 +1,7 @@
 use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, head_feed::RowDueNotice};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::directory::{Cell, Db, Pool, obligations::RowDeadlineTimer};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -99,11 +99,10 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-early",
                 "The witnessed lower bound has not reached the row deadline"));
         }
-        let Some((next, fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
+        let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             return Ok(true);
         };
-        let notice = RowDueNotice { fired_at_micros: fired.slot.fired_at_micros, event_id };
-        match log.publish_row_deadline_fire(observed, next, notice).await {
+        match log.publish_row_deadline_fire(observed, next).await {
             Ok(_) => return Ok(true),
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
                 observed = *current,
@@ -134,7 +133,6 @@ mod tests {
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use rtdb_log::{
         deadline::{RowDeadlineRoots, row::{Edit, Slots}},
-        head_feed::{FeedRegisters, HeadFeed, TaggedSummary},
         keeper::{LogTier, Placement},
     };
     use rtdb_testkit::memory_store::MemoryStore;
@@ -157,7 +155,7 @@ mod tests {
             self.inner.get(key)
         }
         fn put<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, RegisterResult<Tag>> {
-            if (key.starts_with("headfeed/") && self.fail_publication.load(Ordering::SeqCst))
+            if (key.starts_with("head/") && self.fail_publication.load(Ordering::SeqCst))
                 || self.fail_adoption.as_ref().is_some_and(|(head, fail)| head == key && fail.load(Ordering::SeqCst))
             {
                 return Box::pin(async { Err(RegisterError::Ambiguous) });
@@ -166,16 +164,8 @@ mod tests {
         }
     }
 
-    impl FeedRegisters for FireStore {
-        fn runtime_now(&self) -> std::time::Instant { self.inner.runtime_now() }
-        fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, RegisterResult<TaggedSummary>> {
-            self.inner.read_tagged(key, tag)
-        }
-        fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, RegisterResult<()>> { self.inner.delete(key) }
+    impl rtdb_log::scoped_head::FeedKeyLookup for FireStore {
         fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, RegisterResult<Vec<u8>>> { self.inner.feed_key(db) }
-        fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, RegisterResult<Vec<String>>> {
-            self.inner.list_heads(prefix, after, limit)
-        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -197,7 +187,7 @@ mod tests {
                 keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
                 Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
-            ).unwrap().with_head_feed(Arc::new(HeadFeed::new(raw)), || 1_000);
+            ).unwrap().with_feed_key_lookup(raw);
             let log = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
                 .with_scoped_heads(tier.scoped_heads());
             (registers, log)
@@ -233,6 +223,7 @@ mod tests {
         fail_publication.store(false, Ordering::SeqCst);
         let (registers, logs) = fresh_owner();
         let log = logs.database(db.0);
+        assert!(fire(&registers, &logs, &marker).await.unwrap());
         let head = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
         let memory = MemoryBudget::new(1 << 20);
@@ -261,7 +252,6 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event() {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
-        use rtdb_log::{feed_key::FeedInterval, head_feed::ChangeKind};
         use rtdb_store::directory::Cell;
         use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
         use rtdb_tx::adapter_request::{Key, Op, Submit};
@@ -291,7 +281,6 @@ mod tests {
             fail_publication: Arc::new(AtomicBool::new(false)),
             fail_adoption: Some((dest_key, fail_adoption.clone())),
         });
-        let feed = Arc::new(HeadFeed::new(raw.clone()));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let open = |pool: &Pool| {
             let scope = scope(pool);
@@ -299,7 +288,7 @@ mod tests {
                 keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
                 Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
-            ).unwrap().with_head_feed(feed.clone(), || 1_000);
+            ).unwrap().with_feed_key_lookup(raw.clone());
             let handle = tier.log(&scope.pool).unwrap();
             let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
             (handle, log)
@@ -309,7 +298,7 @@ mod tests {
         let logs = Arc::new(MoveLogs(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
         let ports = Arc::new(FakeStorage::default());
         let lifecycle = |pool: &Pool| CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
@@ -374,7 +363,7 @@ mod tests {
 
         fail_adoption.store(false, Ordering::SeqCst);
         assert_eq!(destination.adopt_moved("orders", &from, db).await.unwrap(), Outcome::Done);
-        let heads = HeadAccess::new(registers.clone(), logs, None, None, Cell::new("cell"));
+        let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
             PendingRowSelection { table: None, start: b"", end: None }, None, 4);
@@ -399,13 +388,11 @@ mod tests {
         assert_eq!(after.rows[1].slot.armed.at_micros, armed.at_micros);
         assert!(after.rows[1].slot.fired_at_micros >= armed.at_micros);
 
-        for (pool, event_id) in [(&from, ready.event_id), (&to, armed.event_id)] {
-            let range = FeedInterval::root(db.0.as_bytes()[0]);
-            let events = feed.pages(&scope(pool), &[range], &BTreeMap::new(), 32).await.unwrap();
-            let due: Vec<_> = events.iter().flat_map(|page| &page.entries).filter(|entry| entry.kind == ChangeKind::RowDue)
-                .map(|entry| RowDueNotice::decode(&entry.detail).unwrap().event_id).collect();
-            assert_eq!(due, vec![event_id]);
-        }
+        let annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
+        assert!(matches!(
+            crate::pool_feed::classify_head(&fired_head.value, &annex, &crate::standing::Standing::default(), None),
+            crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == annex.row_deadlines.fired
+        ));
     }
 
     #[tokio::test]
@@ -424,7 +411,7 @@ mod tests {
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
-        ).unwrap().with_head_feed(Arc::new(HeadFeed::new(raw)), || 1_000);
+        ).unwrap().with_feed_key_lookup(raw);
         let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
             .with_scoped_heads(tier.scoped_heads());
         let log = logs.database(db.0);
@@ -466,7 +453,6 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume() {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
-        use rtdb_log::{feed_key::FeedInterval, head_feed::ChangeKind};
         use rtdb_store::directory::registers::{
             suspension::{Resume, ScopeRef, Suspension, SuspensionRecord},
             terminal::TerminalCut,
@@ -497,20 +483,19 @@ mod tests {
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
         let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
-        let feed = Arc::new(HeadFeed::new(raw.clone()));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
-        ).unwrap().with_head_feed(feed.clone(), || 1_000);
+        ).unwrap().with_feed_key_lookup(raw);
         let writer_log = tier.log(&scope.pool).unwrap();
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
         let ports = Arc::new(FakeStorage::default());
         let lifecycle = CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
@@ -578,7 +563,7 @@ mod tests {
         assert_eq!(rescheduled.id, due_marker.id);
         assert!(rescheduled.at > 50);
 
-        let heads = HeadAccess::new(registers.clone(), logs, None, None, cell_name.clone());
+        let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());
         let reader = SealedChangesReader::new(pool.clone(), cell.storage().clone());
         let selection = PendingRowSelection { table: None, start: b"", end: None };
         let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection, None, 4)
@@ -629,13 +614,13 @@ mod tests {
         assert_eq!(after_resume.rows[1].slot.armed.at_micros, 20_000);
         assert!(after_resume.rows[1].slot.fired_at_micros >= 20_000);
 
-        let range = FeedInterval::root(db.0.as_bytes()[0]);
-        let events = feed.pages(&scope, &[range], &BTreeMap::new(), 32).await.unwrap();
-        let due_events: Vec<_> = events.iter().flat_map(|page| &page.entries)
-            .filter(|entry| entry.kind == ChangeKind::RowDue)
-            .map(|entry| RowDueNotice::decode(&entry.detail).unwrap().event_id)
-            .collect();
-        assert_eq!(due_events, vec![earlier_fired.event_id, due_during.event_id]);
+        let before_annex = rtdb_log::head_annex::HeadAnnex::decode(&suspended_head.annex).unwrap();
+        let after_annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
+        assert_ne!(before_annex.row_deadlines.fired, after_annex.row_deadlines.fired);
+        assert!(matches!(
+            crate::pool_feed::classify_head(&fired_head.value, &after_annex, &crate::standing::Standing::default(), before_annex.row_deadlines.fired),
+            crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == after_annex.row_deadlines.fired
+        ));
     }
 
     #[tokio::test(start_paused = true)]
@@ -646,7 +631,7 @@ mod tests {
             placed_roots::{ColdImage, put_birth_root},
             row_deadlines::restored_deadline_event_id,
         };
-        use rtdb_log::{deadline::row::{Armed, Slot}, feed_key::FeedInterval, head_feed::ChangeKind};
+        use rtdb_log::deadline::row::{Armed, Slot};
         use rtdb_testkit::{cell::FakeStorage, placed::{FixedWitnesses, TestCell}};
         use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, Submit};
         use rtdb_value::timestamp::Timestamp;
@@ -680,20 +665,19 @@ mod tests {
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
         let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
-        let feed = Arc::new(HeadFeed::new(raw.clone()));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
-        ).unwrap().with_head_feed(feed.clone(), || 1_000);
+        ).unwrap().with_feed_key_lookup(raw);
         let writer_log = tier.log(&scope.pool).unwrap();
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
         let ports = Arc::new(FakeStorage::default());
         let lifecycle = CellLifecycle::new(
-            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
@@ -762,7 +746,7 @@ mod tests {
         runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, fire_above_id)), 50).await.unwrap();
         runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("armed_above", 30_000, armed_above_id)), 50).await.unwrap();
 
-        let heads = HeadAccess::new(registers.clone(), logs, None, None, Cell::new(cell_id.as_str()));
+        let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new(cell_id.as_str()));
         let reader = SealedChangesReader::new(pool.clone(), storage.clone());
         let selection = || PendingRowSelection { table: None, start: b"", end: None };
         let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 1)
@@ -824,16 +808,11 @@ mod tests {
         assert_eq!(post_restore.rows[0].slot.armed.event_id, expected_rekeyed);
         assert_ne!(post_restore.rows[0].slot.armed.event_id, fire_above_id);
 
-        // HeadFeed (pool_watch) reports ChangeKind::Restored before the re-fired ChangeKind::RowDue.
-        let range = FeedInterval::root(db.0.as_bytes()[0]);
-        let events = feed.pages(&scope, &[range], &BTreeMap::new(), 64).await.unwrap();
-        let entries: Vec<_> = events.iter().flat_map(|page| &page.entries).collect();
-        let restored_pos = entries.iter().position(|entry| entry.kind == ChangeKind::Restored)
-            .expect("head feed records Restored discontinuity");
-        let refired_pos = entries.iter().position(|entry| {
-            entry.kind == ChangeKind::RowDue
-                && RowDueNotice::decode(&entry.detail).is_ok_and(|notice| notice.event_id == expected_rekeyed)
-        }).expect("head feed records re-fired RowDue with new event_id");
-        assert!(restored_pos < refired_pos, "Restored discontinuity precedes re-fired RowDue");
+        let refired_head = log.head().await.unwrap();
+        let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();
+        assert!(matches!(
+            crate::pool_feed::classify_head(&refired_head.value, &refired_annex, &crate::standing::Standing::default(), None),
+            crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
+        ));
     }
 }

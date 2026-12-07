@@ -117,11 +117,11 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
     }
     let history_policy = rtdb_cell::records::HistoryPolicy::default();
-    let head_feed = logs.head_feed();
+    let pool_feed = logs.pool_feed();
     let heads = rtdb_adapter_server::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(),
-        head_feed.map(|feed| (rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), feed)),
-        Some(logs.clone()), rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
+        Some((rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), pool_feed)),
+        rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     ));
     let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_adapter_server::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.trust_roots = Some(heads.clone());
@@ -188,7 +188,7 @@ pub async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effe
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
     let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
-    rtdb_cell::grant_roots::GrantRoots::new(store, Arc::clone(effects.monotonic())).activate_signer(&pool, version, &keys).await
+    rtdb_cell::grant_roots::GrantRoots::new(store).activate_signer(&pool, version, &keys).await
 }
 
 /// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.

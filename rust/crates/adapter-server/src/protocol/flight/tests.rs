@@ -2289,10 +2289,9 @@ async fn grant_roots_uses_the_directory_exchange_without_rows() {
 async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     let command = schema("rtdb.cell.v1.pool_head_replay");
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
-    let range = rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
     let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
     let through = proto::PoolWatchPosition {
-        head_shards: vec![proto::HeadFeedCursor { shard: rtdb_log::head_feed::summary_cursor(&range), ..Default::default() }],
+        feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
         ..after.clone()
     };
     let request = proto::PoolHeadReplayRequest {
@@ -2301,7 +2300,7 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     };
     assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
     let mut invalid = request.clone();
-    invalid.through.as_mut().unwrap().head_shards.clear();
+    invalid.through.as_mut().unwrap().feed_position.clear();
     assert!(validate::pool_head_replay(&invalid).is_err());
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
@@ -2400,7 +2399,7 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
-            head_shards: vec![proto::HeadFeedCursor { shard: "610".into(), sequence: 3, through: 8, replay_base: None }],
+            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(),
     };
@@ -2861,7 +2860,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
         pool: "p".into(), databases: Vec::new(),
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
-            head_shards: vec![proto::HeadFeedCursor { shard: format!("~{}", "0".repeat(64)), sequence: 3, through: 3, replay_base: None }],
+            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
             ..Default::default()
         }),
         intervals,

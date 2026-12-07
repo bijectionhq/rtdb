@@ -10,15 +10,14 @@ use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
 use crate::head_annex::HeadAnnex;
-use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
 use crate::segment_log::commitment::{FrameTime, frame_evidence};
 
-const TAG: &[u8] = b"rtdb/head-scope/v12\0";
+const TAG: &[u8] = b"rtdb/head-scope/v13\0";
 
-const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v7\0";
+const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v8\0";
 
-const HEADER_SIZE: usize = 16 + PublicationId::SIZE;
+const HEADER_SIZE: usize = 16;
 
 /// Maximum CAS attempts for a single head register update before returning `Refusal::Busy` (I04-46).
 const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
@@ -67,7 +66,6 @@ impl<'a> PendingRestore<'a> {
         let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + HEADER_SIZE + 44 + self.base.len() + self.working.len());
         bytes.extend_from_slice(RESTORE_TAG);
         bytes.extend_from_slice(Uuid::new_v4().as_bytes());
-        bytes.extend_from_slice(&PublicationId::ABSENT);
         bytes.extend_from_slice(&self.retry);
         bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
         bytes.extend_from_slice(&length.to_be_bytes());
@@ -94,7 +92,6 @@ tokio::task_local! {
     pub(crate) static ROLLING_FROM: SegmentId;
     pub(crate) static PARK_CUT: (DbRef, HeadVersion, Lsn, RecordedCut);
     pub(crate) static ADOPT: AdoptedHead;
-    pub(crate) static ROW_DUE: (DbRef, HeadVersion, RowDueNotice);
     pub(crate) static RESTORE_ROW_DEADLINES: (DbRef, RowDeadlineRoots);
     static SEAL_READ_HEAD: ObservedRegister;
 }
@@ -262,50 +259,34 @@ impl AdoptedHead {
 
 pub type RootTime = fn(&[u8]) -> rtdb_value::error::Result<Option<i64>>;
 
-pub(crate) type PublicationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
+/// Looks up a database's immutable birth feed key from cell records.
+pub trait FeedKeyLookup: Send + Sync {
+    fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>>;
+}
 
 pub struct ScopedHeadRegisters {
     store: Arc<dyn RegisterStore>,
     source: OnceLock<(Weak<Log>, Option<RootTime>)>,
-    pub(crate) feed: Option<(Arc<HeadFeed>, PublicationClock)>,
+    pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
 }
 
 impl ScopedHeadRegisters {
-    pub fn new(store: Arc<dyn RegisterStore>) -> Self { Self { store, source: OnceLock::new(), feed: None } }
+    pub fn new(store: Arc<dyn RegisterStore>) -> Self { Self { store, source: OnceLock::new(), feed_keys: None } }
 
     pub fn bind_log(&self, log: &Arc<Log>, root_time: Option<RootTime>) {
         let _ = self.source.set((Arc::downgrade(log), root_time));
     }
 
     pub(crate) fn for_pool(&self) -> Self {
-        Self { feed: self.feed.clone(), ..Self::new(Arc::clone(&self.store)) }
+        Self { feed_keys: self.feed_keys.clone(), ..Self::new(Arc::clone(&self.store)) }
     }
 
-    pub(crate) fn head_feed(&self) -> Option<&Arc<HeadFeed>> {
-        self.feed.as_ref().map(|(feed, _)| feed)
+    pub(crate) fn feed_keys(&self) -> Option<&Arc<dyn FeedKeyLookup>> {
+        self.feed_keys.as_ref()
     }
 
-    async fn write_head(
-        &self, record: &HeadRecord, key: &str, bytes: Bytes, condition: Condition,
-        prior: Option<&[u8]>, event: Option<(ChangeKind, &[u8])>,
-    ) -> Result<Tag, RegisterError> {
-        let pending = prior.map(publication_id).transpose()?.flatten();
-        match (&self.feed, event) {
-            (Some((feed, second)), Some((kind, detail))) => {
-                let previous_epoch = if kind == ChangeKind::Forked {
-                    None
-                } else {
-                    prior.map(|prior| {
-                        if let Some(restore) = PendingRestore::decode(prior) { return Ok(restore.predecessor_epoch); }
-                        visible(prior).map(|(_, epoch, _, _, _)| epoch)
-                    }).transpose()?
-                };
-                feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, pending,
-                    (kind, previous_epoch, detail), second()).await
-            }
-
-            _ => self.store.put(key, with_publication(bytes, pending)?, condition).await,
-        }
+    async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
+        self.store.put(key, bytes, condition).await
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -324,7 +305,6 @@ impl ScopedHeadRegisters {
             return Err(Refusal::Corrupted);
         }
         let evidence = birth.encode().map_err(|_| Refusal::Corrupted)?;
-        let event = birth.is_forked().then_some((ChangeKind::Forked, evidence.as_slice()));
         let db = &birth.witness.genesis.db;
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
@@ -338,7 +318,7 @@ impl ScopedHeadRegisters {
                 return Err(Refusal::Busy);
             }
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal);
-            match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), event).await {
+            match self.write_head(&key, next, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
@@ -402,7 +382,7 @@ impl ScopedHeadRegisters {
                 return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
             }
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
-            match self.write_head(&base, &key, staged, Condition::Matches(tag), Some(&bytes), None).await {
+            match self.write_head(&key, staged, Condition::Matches(tag)).await {
                 Ok(_) => return Ok((base.clone().into(), base.into())),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
@@ -434,8 +414,8 @@ impl ScopedHeadRegisters {
             && pending.retry == retry && pending.base == pending.working
         {
             pending.base(db).ok_or(Refusal::Corrupted)?;
-            let (base, epoch, cut, raw, last_seal) = decode(pending.base).ok_or(Refusal::Corrupted)?;
-            self.write_head(&base, &key, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal), Condition::Matches(tag), Some(&bytes), None).await.map_err(read_error)?;
+            let (_base, epoch, cut, raw, last_seal) = decode(pending.base).ok_or(Refusal::Corrupted)?;
+            self.write_head(&key, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal), Condition::Matches(tag)).await.map_err(read_error)?;
         }
         Ok(())
     }
@@ -443,7 +423,7 @@ impl ScopedHeadRegisters {
     /// Exposes the parked successor after the writer saved its root and retry receipt.
     pub async fn expose_restore(
         &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
-        last_restore: &LastRestoreEvidence, restored: &[u8],
+        last_restore: &LastRestoreEvidence, _restored: &[u8],
     ) -> ReadResult<()> {
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
@@ -465,9 +445,9 @@ impl ScopedHeadRegisters {
         let prior = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
         let next_restores = encode_restores(prior.restores, db, last_restore)?;
         self.write_head(
-            &working, &key,
+            &key,
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
-            Condition::Matches(tag), Some(&bytes), Some((ChangeKind::Restored, restored)),
+            Condition::Matches(tag),
         ).await.map_err(read_error)?;
         Ok(())
     }
@@ -491,7 +471,7 @@ impl ScopedHeadRegisters {
             }
             let next_restores = encode_restores(prior.restores, db, last_restore)?;
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal);
-            match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), None).await {
+            match self.write_head(&key, next, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
@@ -564,27 +544,6 @@ struct BirthEvidence<'a> {
 fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let (length, rest) = bytes.split_first_chunk::<4>()?;
     rest.split_at_checked(u32::from_be_bytes(*length) as usize)
-}
-
-fn publication_offset(bytes: &[u8]) -> Result<usize, RegisterError> {
-    [TAG, RESTORE_TAG].into_iter().find(|tag| bytes.starts_with(tag))
-        .map(|tag| tag.len() + 16)
-        .filter(|offset| bytes.len() >= offset + PublicationId::SIZE)
-        .ok_or_else(malformed)
-}
-
-pub(crate) fn publication_id(bytes: &[u8]) -> Result<Option<PublicationId>, RegisterError> {
-    if UnbornFenceReceipt::decode(bytes).is_some() { return Ok(None); }
-    let offset = publication_offset(bytes)?;
-    PublicationId::decode_optional(bytes[offset..offset + PublicationId::SIZE].try_into().unwrap()).ok_or_else(malformed)
-}
-
-pub(crate) fn with_publication(bytes: Bytes, id: Option<PublicationId>) -> Result<Bytes, RegisterError> {
-    let Some(id) = id else { return Ok(bytes); };
-    let offset = publication_offset(&bytes)?;
-    let mut bytes = bytes::BytesMut::from(bytes);
-    bytes[offset..offset + PublicationId::SIZE].copy_from_slice(&id.bytes());
-    Ok(bytes.freeze())
 }
 
 fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
@@ -673,7 +632,6 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEv
     let mut bytes = Vec::new();
     bytes.extend_from_slice(TAG);
     bytes.extend_from_slice(Uuid::new_v4().as_bytes());
-    bytes.extend_from_slice(&PublicationId::ABSENT);
     for evidence in [birth.birth, birth.restores] {
         bytes.extend_from_slice(&(evidence.len() as u32).to_be_bytes());
         bytes.extend_from_slice(evidence);
@@ -857,9 +815,7 @@ impl RegisterStore for ScopedHeadRegisters {
                 if cut.pending.is_some() || next.head.recorded() == Lsn(0) && cut != RecordedCut::default() {
                     return Err(malformed());
                 }
-                let kind = ChangeKind::for_head(&next.head, &condition);
-                let event = (kind != ChangeKind::Forked).then_some((kind, [].as_slice()));
-                return self.write_head(&next, key, birth, condition, None, event).await;
+                return self.write_head(key, birth, condition).await;
             }
             let turn = restore_turn(&next.db);
             let roll = ROLLING_FROM.try_with(|segment| *segment).ok();
@@ -888,11 +844,7 @@ impl RegisterStore for ScopedHeadRegisters {
                     return Err(RegisterError::Busy);
                 }
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);
-                let fire = ROW_DUE.try_with(|(db, expected, notice)| {
-                    (*db == next.db && *expected == current.version).then(|| notice.bytes())
-                }).ok().flatten();
-                let event = fire.as_ref().map(|detail| (ChangeKind::RowDue, detail.as_slice()));
-                return self.write_head(&next, key, annex, condition, prior.as_deref(), event).await;
+                return self.write_head(key, annex, condition).await;
             }
             let bytes = if let Some(through) = terminal_end(&next.head) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
@@ -925,7 +877,7 @@ impl RegisterStore for ScopedHeadRegisters {
                     };
                     let working = encode_with_birth(epoch, cut, &bytes, birth, next.version);
                     let staged = PendingRestore { working: &working, ..pending }.encode()?;
-                    return self.write_head(&next, key, staged, condition, Some(prior), None).await;
+                    return self.write_head(key, staged, condition).await;
                 }
                 let current = &before.as_ref().ok_or_else(malformed)?.0;
                 let working = encode_with_birth(next.version.0, cut, &bytes, birth, next.version);
@@ -936,7 +888,7 @@ impl RegisterStore for ScopedHeadRegisters {
                 };
                 if let Some(base) = base {
                     let staged = PendingRestore { retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working }.encode()?;
-                    return self.write_head(&next, key, staged, condition, Some(prior), None).await;
+                    return self.write_head(key, staged, condition).await;
                 }
             }
             let epoch = match (roll, before.as_ref(), &next.head) {
@@ -945,12 +897,7 @@ impl RegisterStore for ScopedHeadRegisters {
                 (Some(_), _, _) => return Err(RegisterError::Lost),
                 (None, _, _) => next.version.0,
             };
-            let kind = match (before.as_ref(), &next.head) {
-                (Some((previous, _, _, _)), Head::Hot { .. }) if matches!(previous.head, Head::Hot { .. }) => ChangeKind::Continued,
-                _ => ChangeKind::for_head(&next.head, &condition),
-            };
-            let event = (kind != ChangeKind::Forked).then_some((kind, [].as_slice()));
-            self.write_head(&next, key, encode_with_birth(epoch, cut, &bytes, birth, next.version), condition, prior.as_deref(), event).await
+            self.write_head(key, encode_with_birth(epoch, cut, &bytes, birth, next.version), condition).await
         })
     }
 }
@@ -1029,27 +976,25 @@ mod tests {
     }
 
     #[test]
-    fn scoped_heads_and_private_restores_refuse_uuid_only_publication_pointers() {
+    fn scoped_heads_and_private_restores_refuse_legacy_publication_pointers() {
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
-        let mut legacy = b"rtdb/head-scope/v8\0".to_vec();
-        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + 16]);
-        legacy.extend_from_slice(Uuid::new_v4().as_bytes());
+        let mut legacy = b"rtdb/head-scope/v12\0".to_vec();
+        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + HEADER_SIZE]);
+        legacy.extend_from_slice(&[0u8; 24]);
         legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE..]);
         assert!(decode_head_record(&legacy).is_none());
-        assert!(publication_id(&legacy).is_err());
 
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
-        let mut legacy = b"rtdb/head-restore/v5\0".to_vec();
-        legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + 16]);
-        legacy.extend_from_slice(Uuid::new_v4().as_bytes());
+        let mut legacy = b"rtdb/head-restore/v7\0".to_vec();
+        legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + HEADER_SIZE]);
+        legacy.extend_from_slice(&[0u8; 24]);
         legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
         assert!(PendingRestore::decode(&legacy).is_none());
-        assert!(publication_id(&legacy).is_err());
     }
 
     #[test]

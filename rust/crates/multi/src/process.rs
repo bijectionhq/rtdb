@@ -366,7 +366,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         ).await?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-        let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.logs.head_feed.clone(), own_log.scope.pool.clone());
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), pool.clone());
         settings.heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
         let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::clone(effects.wall()))?;
         settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(

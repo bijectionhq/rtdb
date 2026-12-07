@@ -232,36 +232,24 @@ async fn the_keepers_transport_presents_the_node_certificates_key() {
 
 
 #[tokio::test]
-async fn pool_watch_refuses_a_roll_with_a_different_predecessor_roster() {
-    use rtdb_cell::{head_access::HeadAccess, pool_watch::{ChangeKind, IncompleteHistory}, registers::Registers};
+async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
+    use rtdb_cell::pool_feed::{IncompleteHistory, PoolFeedVerifier};
     use logkeeper_contract::Predecessor;
 
     use rtdb_testkit::cell::{FakeStorage, SharedLog};
 
-    struct TestPool(PoolLog);
-    impl PoolLogs for TestPool {
-        fn of(&self, pool: &Pool) -> Result<PoolLog> {
-            assert_eq!(self.0.scope.pool.as_str(), pool.as_str());
-            Ok(self.0.clone())
-        }
-    }
-
     let pool = Pool::new("pool");
     let log = SharedLog::default().as_writer([1; 32]).pool_log(&pool, &FakeStorage::default());
-    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-    let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(Arc::new(LogRegisters::new(RegisterObjects::new(store.clone()), rtdb_testkit::monotonic()))));
-    let registers = Registers::new(store);
-    let heads = HeadAccess::new(registers, Arc::new(TestPool(log.clone())), Some((pool, feed)), None, rtdb_store::directory::Cell::new("cell"));
-    let watch = heads.watch_log("pool").unwrap().unwrap();
+    let verifier = PoolFeedVerifier::new(log.clone());
     let db = log.database(uuid::Uuid::from_u128(1));
     let created = db.heads.birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();
     let (previous, _prior_writer) = wake_as(&db, created.version).await;
     let (next, _successor_writer) = wake_as(&db, previous.version).await;
-    assert!(watch.links_head(Some(previous.value.clone()), None, &next.value, ChangeKind::Continued).unwrap());
+    assert!(verifier.links_head(Some(previous.value.clone()), None, &next.value, false).unwrap());
 
     let mut genesis = next.value.segment().unwrap().genesis;
     let Predecessor::Segment { members, .. } = &mut genesis.predecessor else { unreachable!() };
     members[0].zone = logkeeper_contract::Zone::new("wrong-zone").unwrap();
-    assert!(matches!(watch.links_head(Some(previous.value), None, &Head::hot(genesis), ChangeKind::Continued),
+    assert!(matches!(verifier.links_head(Some(previous.value), None, &Head::hot(genesis), false),
         Err(IncompleteHistory)));
 }

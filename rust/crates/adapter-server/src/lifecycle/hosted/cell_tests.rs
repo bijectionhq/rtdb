@@ -165,13 +165,9 @@ impl ObjectStore for NodeRegisters {
 
 /// [`local`], with the storage double its node writes through.
 fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
-    local_with_feed(registers, None)
-}
-
-fn local_with_feed(registers: &Registers, feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
     let log = SharedLog::default().as_writer(key(1));
-    let node = cell::node_with_head_feed(registers, &storage, vec![(pool("p"), log)], "x", key(1), feed);
+    let node = cell::node(registers, &storage, vec![(pool("p"), log)], "x", key(1));
     let local = Local::on(node, SealFault::None);
     (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), local, storage)
 }

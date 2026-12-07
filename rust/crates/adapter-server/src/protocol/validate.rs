@@ -927,12 +927,9 @@ pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPositio
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
         && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
-    let mut shards = BTreeSet::new();
-    for cursor in &position.head_shards {
-        require(rtdb_log::head_feed::valid_cursor(&cursor.shard)
-            && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str())
-            && cursor.replay_base.is_none_or(|base| base <= cursor.sequence && rtdb_log::head_feed::valid_shard(&cursor.shard)),
-            "invalid adapter pool watch shard cursor")?;
+    if !position.feed_position.is_empty() {
+        rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position)
+            .map_err(|_| invalid_request_status("invalid adapter pool feed position"))?;
     }
     let mut streams = BTreeSet::new();
     for cursor in &position.keeper_streams {
@@ -992,12 +989,7 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
                 && (cursor.owner_id != floor.owner_id || cursor.generation != floor.generation || cursor.seq < floor.seq)),
             "keeper repair requires the exclusive floor of one held Logkeeper range")?;
     }
-    let summary = rtdb_log::head_feed::summary_cursor(&rtdb_log::feed_key::FeedInterval {
-        start: interval.start.to_vec(), end: interval.end.as_ref().map(|end| end.to_vec()),
-    });
-    require(through.head_shards.iter().any(|cursor| cursor.shard == summary)
-        && through.head_shards.iter().all(|cursor| cursor.sequence == cursor.through
-            && (cursor.shard == summary || cursor.replay_base.is_some())),
+    require(!through.feed_position.is_empty() || !through.keeper_streams.is_empty(),
         "head replay through must be a sampled horizon")
 }
 
@@ -2210,12 +2202,6 @@ mod owner_cursor_tests {
         };
         let position = proto::PoolWatchPosition {
             cell: "cell".into(), pool: "pool".into(), intervals: vec![selection.clone()],
-            head_shards: vec![proto::HeadFeedCursor {
-                shard: rtdb_log::head_feed::summary_cursor(&rtdb_log::feed_key::FeedInterval {
-                    start: b"a".to_vec(), end: Some(b"b".to_vec()),
-                }),
-                sequence: 0, through: 0, replay_base: None,
-            }],
             keeper_streams: vec![held.clone()], ..Default::default()
         };
         let old_floor = proto::KeeperFeedCursor { seq: 2, source_vector: None, ..held.clone() };

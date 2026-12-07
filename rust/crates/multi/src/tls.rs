@@ -135,7 +135,7 @@ mod grant_rotation_tests {
         let effects = crate::host_effects::os_effects();
         let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
-        GrantRoots::new(store.clone(), Arc::clone(effects.monotonic())).activate_signer(&pool, 1, &home()).await.unwrap();
+        GrantRoots::new(store.clone()).activate_signer(&pool, 1, &home()).await.unwrap();
         let registers = Registers::new(store);
         let cancellation = tokio_util::sync::CancellationToken::new();
         let _cancel_tasks = cancellation.clone().drop_guard();
@@ -143,7 +143,7 @@ mod grant_rotation_tests {
         let node = || async {
             let follower = TrustRootFollower::new(Arc::clone(&monotonic), GrantSource::new(registers.shared().clone(), pool.clone()), home());
             let monitor = follower.freshness();
-            let rotations = GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
+            let rotations = GrantRotations::new(registers.shared().clone(), pool.clone());
             drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
             monitor.for_version(1).await.unwrap();
             tokio::time::timeout(std::time::Duration::from_secs(1), async {

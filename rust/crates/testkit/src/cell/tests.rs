@@ -1063,7 +1063,7 @@ async fn a_restricted_history_policy_borns_at_one_day_and_refuses_more() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let one_day = HistoryPolicy::new(DAY, DAY).unwrap();
-    let x = node_with_history_policy(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1), None, one_day);
+    let x = node_with_history_policy(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1), one_day);
     let log = x.log.clone();
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     control.registers.control_records().claim_route(&control.cell, "n", &p).await.expect("route");
@@ -1094,7 +1094,7 @@ async fn a_fork_inherits_the_parents_window_capped_by_history_policy() {
     let shared_log = SharedLog::default();
     let x = node(&registers, &storage, vec![(p.clone(), shared_log.as_writer(key(1)))], "x", key(1));
     let one_day = HistoryPolicy::new(DAY, DAY).unwrap();
-    let capped = node_with_history_policy(&registers, &storage, vec![(p.clone(), shared_log.as_writer(key(1)))], "x", key(1), None, one_day);
+    let capped = node_with_history_policy(&registers, &storage, vec![(p.clone(), shared_log.as_writer(key(1)))], "x", key(1), one_day);
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     control.registers.control_records().claim_route(&control.cell, "n", &p).await.expect("route");
     let Outcome::Created { db: parent } = x.lifecycle.create_windowed("n", Some(3 * DAY)).await.expect("create") else { panic!("not created") };

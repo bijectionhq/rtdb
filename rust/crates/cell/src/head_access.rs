@@ -1,21 +1,20 @@
 use std::sync::Arc;
 
-use logkeeper_contract::{DbRef, EndCause, Head, Lsn, PoolId, Refusal, Versioned};
-use rtdb_log::{DatabaseLog, KeeperTime, head_feed::{HeadFeed, notifier::FeedListener}, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
+use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
+use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::records::NameRecord;
 use crate::registers::Registers;
-use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters}, terminal::TerminalEvidence};
+use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension}, terminal::TerminalEvidence};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
-use rtdb_log::feed_key::FeedInterval;
 use uuid::Uuid;
 
 use crate::PoolLogs;
 use crate::database_handle::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
-use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatch, PoolWatchLog};
+use crate::pool_feed::{PoolFeed, PoolFeedVerifier};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
@@ -28,8 +27,7 @@ pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition,
 pub struct HeadAccess {
     registers: Registers,
     logs: Arc<dyn PoolLogs>,
-    head_feed: Option<(Pool, Arc<HeadFeed>)>,
-    keeper_watch: Option<Arc<dyn KeeperWatch>>,
+    pool_feed: Option<(Pool, Arc<PoolFeed>)>,
     cell: Cell,
 }
 
@@ -146,10 +144,12 @@ pub enum ServingEpoch {
 
 impl HeadAccess {
     pub fn new(
-        registers: Registers, logs: Arc<dyn PoolLogs>, head_feed: Option<(Pool, Arc<HeadFeed>)>,
-        keeper_watch: Option<Arc<dyn KeeperWatch>>, cell: Cell,
+        registers: Registers,
+        logs: Arc<dyn PoolLogs>,
+        pool_feed: Option<(Pool, Arc<PoolFeed>)>,
+        cell: Cell,
     ) -> Self {
-        Self { registers, logs, head_feed, keeper_watch, cell }
+        Self { registers, logs, pool_feed, cell }
     }
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
@@ -301,28 +301,21 @@ impl HeadAccess {
         })
     }
 
-    fn head_feed(&self, pool: &str) -> Option<&Arc<HeadFeed>> {
-        let (own, feed) = self.head_feed.as_ref()?;
+    pub fn pool_feed(&self, pool: &str) -> Option<&Arc<PoolFeed>> {
+        let (own, feed) = self.pool_feed.as_ref()?;
         (own.as_str() == pool).then_some(feed)
     }
 
-    pub fn watch_log(&self, pool: &str) -> Result<Option<PoolWatchLog>> {
-        let Some(feed) = self.head_feed(pool) else { return Ok(None) };
-        Ok(Some(PoolWatchLog::new(self.logs.of(&Pool::new(pool))?, Arc::clone(feed))))
+    pub fn feed_verifier(&self, pool: &str) -> Result<Option<PoolFeedVerifier>> {
+        if self.pool_feed(pool).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(PoolFeedVerifier::new(self.logs.of(&Pool::new(pool))?)))
     }
 
-    pub fn feed_signal(&self, pool: &str, ranges: Arc<[FeedInterval]>) -> Option<FeedSignal> {
-        let feed = self.head_feed(pool)?;
-        Some(FeedSignal(feed.notifier().listen_ranges(&PoolId::new(pool)?, ranges)))
-    }
-
-    pub fn database_feed_signal(&self, pool: &str, key: &[u8], database: Uuid) -> Option<FeedSignal> {
-        let feed = self.head_feed(pool)?;
-        Some(FeedSignal(feed.notifier().listen_database(&PoolId::new(pool)?, key, database.as_u128())))
-    }
-
-    pub fn keeper_watch(&self) -> Option<&dyn KeeperWatch> {
-        self.keeper_watch.as_deref()
+    pub fn feed_signal(&self, pool: &str) -> Option<FeedSignal> {
+        let feed = self.pool_feed(pool)?;
+        Some(FeedSignal(Arc::clone(feed.advance_signal())))
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
@@ -387,10 +380,10 @@ impl HeadAccess {
     }
 }
 
-pub struct FeedSignal(FeedListener);
+pub struct FeedSignal(Arc<tokio::sync::Notify>);
 
 impl FeedSignal {
-    pub async fn changed(&mut self) { self.0.changed().await; }
+    pub async fn changed(&mut self) { self.0.notified().await; }
 }
 
 pub struct SealHistoryRead(DatabaseLog);
@@ -444,22 +437,4 @@ impl<'a> From<&'a Resume> for ResumptionEvidence<'a> {
             position: resume.resumed.position, time_micros: resume.resumed.time_micros, sealed: resume.sealed.as_deref(),
         }
     }
-}
-
-pub enum SuspensionChange {
-    Suspended(Suspension),
-    Resumed { resume: Resume, successor_epoch: u64 },
-}
-
-pub fn suspension_change(change: &HeadChange) -> Result<Option<SuspensionChange>> {
-    let database = Db(rtdb_log::log_address::database(&change.db));
-    Ok(match SuspensionRegisters::decode_feed_change(&change.detail)? {
-        SuspensionRecord::Suspended { suspension, .. }
-            if change.kind == ChangeKind::Suspended && suspension.scope.database_id == database =>
-            Some(SuspensionChange::Suspended(suspension)),
-        SuspensionRecord::Resumed { resume, successor_epoch, .. }
-            if change.kind == ChangeKind::Resumed && resume.suspension.scope.database_id == database =>
-            Some(SuspensionChange::Resumed { resume, successor_epoch }),
-        _ => None,
-    })
 }

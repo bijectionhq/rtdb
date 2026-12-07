@@ -1,84 +1,153 @@
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::head_access::FeedSignal;
+use rtdb_cell::pool_feed::{
+    Continuity, FeedEnd, FeedPosition, FeedSubscription, SubscriptionConfig,
+};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::protocol::{PoolFeedSubscription, watch_bytes_refusal};
 
-struct PoolFeedSubscriber {
-    node: Arc<NodeHeads>,
-    principal: Arc<Principal>,
-    selection: proto::PoolWatchRequest,
-    cursors: DatabaseCursors,
-    _position_memory: Option<Arc<MemoryReservation>>,
-    signal: FeedSignal,
-    catch_up: bool,
-    memory: Arc<MemoryBudget>,
-}
-
 impl PoolWatch {
     pub(in crate::heads::route) async fn subscribe_feed(
-        &self, node: Arc<NodeHeads>, principal: Arc<Principal>, mut selection: proto::PoolWatchRequest,
+        &self,
+        node: Arc<NodeHeads>,
+        principal: Arc<Principal>,
+        mut selection: proto::PoolWatchRequest,
         memory: Arc<MemoryBudget>,
     ) -> Reply<PoolFeedSubscription> {
         let ranges: Vec<_> = selection.intervals.iter().map(interval).collect();
         let target_ranges = key_ranges(&ranges)?;
-        self.admit(&node, &principal, &selection.pool, AccessTarget::Feed(&target_ranges))?;
-        let signal = node.access.feed_signal(&self.pool, ranges.into())
+        let capability = self.admit(&node, &principal, &selection.pool, AccessTarget::Feed(&target_ranges))?;
+        let feed = Arc::clone(
+            node.access
+                .pool_feed(&self.pool)
+                .ok_or(Reason::Unavailable(Empty {}))?,
+        );
+        let verifier = node
+            .access
+            .feed_verifier(&self.pool)
+            .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let cursors = database_cursors(std::mem::take(&mut selection.databases));
-        let subscriber = PoolFeedSubscriber {
-            node, principal, selection, cursors, _position_memory: None, signal, catch_up: true, memory,
+        let initial_position = match selection.position.as_ref().filter(|p| !p.feed_position.is_empty()) {
+            Some(pos) => Some(
+                FeedPosition::decode(&pos.feed_position)
+                    .map_err(|_| Reason::InvalidRequest(Empty {}))?,
+            ),
+            None => None,
         };
-        Ok(stream::try_unfold(subscriber, |mut subscriber| async move {
-            let page = subscriber.next_page().await?;
-            Ok(Some((page, subscriber)))
-        }).boxed())
-    }
-}
+        let combined = combined_interval(&ranges).ok_or(Reason::InvalidRequest(Empty {}))?;
+        let mut cursors = database_cursors(std::mem::take(&mut selection.databases));
+        let intervals_wire = selection.intervals.clone();
+        let pool = self.pool.clone();
+        let (tx, rx) = mpsc::channel::<Reply<proto::PoolWatchPage>>(4);
+        let cancellation = CancellationToken::new();
+        let cancel_on_drop = cancellation.clone().drop_guard();
 
-impl PoolFeedSubscriber {
-    async fn next_page(&mut self) -> Reply<proto::PoolWatchPage> {
-        let watch = self.node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        loop {
-            if !self.catch_up {
-                self.signal.changed().await;
-            }
-
-            let _read = self.memory.try_reserve(2 * CHANGE_BYTES).ok_or_else(watch_bytes_refusal)?;
-            let read = watch.poll_interval(
-                &self.node, &self.principal, self.selection.clone(), None, &self.cursors,
-            ).await;
-            let ReadPage { page, full } = match read {
-                Err(Reason::Unavailable(_)) => {
-                    drop(_read);
-                    self.catch_up = true;
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                    continue;
+        let subscription = FeedSubscription::new(feed, combined, initial_position, SubscriptionConfig::default());
+        tokio::spawn(async move {
+            let mut position_memory: Option<Arc<MemoryReservation>> = None;
+            let end = subscription
+                .run(cancellation, |feed_page| {
+                    let node = Arc::clone(&node);
+                    let ranges = ranges.clone();
+                    let intervals_wire = intervals_wire.clone();
+                    let pool = pool.clone();
+                    let tx = tx.clone();
+                    let memory = Arc::clone(&memory);
+                    let verifier = &verifier;
+                    let capability = &capability;
+                    let cursors = &mut cursors;
+                    let position_memory = &mut position_memory;
+                    async move {
+                        let Some(watch) = node.pool_watch.get() else {
+                            let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
+                            return false;
+                        };
+                        if matches!(feed_page.continuity, Continuity::Reset { .. }) {
+                            let _ = tx.send(Err(expired())).await;
+                            return false;
+                        }
+                        let Ok(_read) = memory.try_reserve(2 * CHANGE_BYTES).ok_or_else(watch_bytes_refusal) else {
+                            let _ = tx.send(Err(watch_bytes_refusal())).await;
+                            return false;
+                        };
+                        let mut changes = PageChanges::default();
+                        for change in &feed_page.changes {
+                            match watch
+                                .apply_feed_change(verifier, capability, &ranges, change, cursors, &mut changes)
+                                .await
+                            {
+                                Ok(Applied::Consumed) => {}
+                                Ok(Applied::AwaitingPredecessor) => {
+                                    let _ = tx.send(Err(incomplete())).await;
+                                    return false;
+                                }
+                                Ok(Applied::PageFull) => break,
+                                Err(reason) => {
+                                    let _ = tx.send(Err(reason)).await;
+                                    return false;
+                                }
+                            }
+                        }
+                        let encoded = match feed_page.position.encode() {
+                            Ok(bytes) => bytes,
+                            Err(err) => {
+                                let _ = tx.send(Err(refusal(&err))).await;
+                                return false;
+                            }
+                        };
+                        let position = proto::PoolWatchPosition {
+                            cell: node.access.cell().into(),
+                            pool,
+                            intervals: intervals_wire,
+                            root_set_version: watch.roots.version(),
+                            next_source: 0,
+                            keeper_streams: Vec::new(),
+                            feed_position: encoded.into(),
+                        };
+                        let pos_bytes = position.encoded_len();
+                        let Ok(pos_mem) = memory.try_reserve(4 * pos_bytes).ok_or_else(watch_bytes_refusal) else {
+                            let _ = tx.send(Err(watch_bytes_refusal())).await;
+                            return false;
+                        };
+                        *position_memory = Some(pos_mem);
+                        let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
+                        for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
+                            let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
+                            let Ok(mem) = memory.try_reserve(bytes).ok_or_else(watch_bytes_refusal) else {
+                                let _ = tx.send(Err(watch_bytes_refusal())).await;
+                                return false;
+                            };
+                            cursors.insert(
+                                cursor.database_id.clone(),
+                                HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
+                            );
+                        }
+                        let page = proto::PoolWatchPage {
+                            changes: wire_changes,
+                            position: Some(position),
+                            pool_lifecycle: Vec::new(),
+                            row_dues: Vec::new(),
+                        };
+                        tx.send(Ok(page)).await.is_ok()
+                    }
+                })
+                .await;
+            match end {
+                FeedEnd::Unavailable { .. } => {
+                    let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                 }
-                read => read?,
-            };
-            self.catch_up = full;
-            let advanced = self.selection.position != page.position;
-            if advanced {
-                let bytes = page.position.as_ref().map_or(0, Message::encoded_len);
-                self._position_memory = Some(self.memory.try_reserve(4 * bytes).ok_or_else(watch_bytes_refusal)?);
-                self.selection.position = page.position.clone();
+                FeedEnd::MalformedFrame { .. } => {
+                    let _ = tx.send(Err(incomplete())).await;
+                }
+                FeedEnd::Cancelled => {}
             }
-            for cursor in page.changes.iter().filter_map(|change| change.cursor.as_ref()) {
-                let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
-                let memory = self.memory.try_reserve(bytes).ok_or_else(watch_bytes_refusal)?;
-                self.cursors.insert(cursor.database_id.clone(), HeldCursor {
-                    cursor: cursor.clone(), _memory: Some(memory),
-                });
-            }
-            if advanced
-                || full
-                || !page.changes.is_empty()
-                || !page.pool_lifecycle.is_empty()
-                || !page.row_dues.is_empty()
-            {
-                return Ok(page);
-            }
-        }
+        });
+
+        Ok(stream::unfold((rx, cancel_on_drop), |(mut rx, guard)| async move {
+            rx.recv().await.map(|item| (item, (rx, guard)))
+        })
+        .boxed())
     }
 }

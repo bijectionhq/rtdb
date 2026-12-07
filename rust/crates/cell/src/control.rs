@@ -129,7 +129,7 @@ impl ControlPlane {
     ) -> Arc<Self> {
         let registers = Registers::new(store.clone());
         Arc::new(Self {
-            grant_roots: crate::grant_roots::GrantRoots::new(store, monotonic),
+            grant_roots: crate::grant_roots::GrantRoots::new(store),
             edge: CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)),
             wall,
             control: RouteControl { registers, cell },

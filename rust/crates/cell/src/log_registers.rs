@@ -5,18 +5,17 @@ use rtdb_effects::Monotonic;
 use logkeeper::{Condition, HintStore, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
 use rtdb_store::directory::{OUTCOME_UNKNOWN, RegisterObjects};
-use rtdb_log::head_feed::TaggedSummary;
-use rtdb_store::{Condition as RegisterCondition, PutOutcome, TaggedRead};
+use rtdb_store::{Condition as RegisterCondition, PutOutcome};
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 
-/// The byte-store adapter for Logkeeper heads, keeper hints and head feed registers.
+/// The byte-store adapter for Logkeeper heads and keeper hints.
 pub struct LogRegisters {
     objects: RegisterObjects,
-    monotonic: Arc<dyn Monotonic>,
+    _monotonic: Arc<dyn Monotonic>,
 }
 
 impl LogRegisters {
-    pub fn new(objects: RegisterObjects, monotonic: Arc<dyn Monotonic>) -> Self { Self { objects, monotonic } }
+    pub fn new(objects: RegisterObjects, monotonic: Arc<dyn Monotonic>) -> Self { Self { objects, _monotonic: monotonic } }
 }
 
 fn keeper_tag(tag: rtdb_store::Tag) -> std::result::Result<Tag, RegisterError> {
@@ -56,24 +55,7 @@ impl RegisterStore for LogRegisters {
     }
 }
 
-impl rtdb_log::head_feed::FeedRegisters for LogRegisters {
-    fn runtime_now(&self) -> std::time::Instant { self.monotonic.now().into_std() }
-
-    fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, Result<Vec<String>, RegisterError>> {
-        Box::pin(async move { self.objects.list(prefix, Some(after), limit).await.map_err(register_error) })
-    }
-
-    fn read_tagged<'a>(&'a self, key: &'a str, tag: &'a Tag) -> BoxFuture<'a, std::result::Result<TaggedSummary, RegisterError>> {
-        Box::pin(async move {
-            let tag = rtdb_store::Tag::new(tag.0.clone());
-            Ok(match self.objects.read_tagged(key, &tag).await.map_err(register_error)? {
-                TaggedRead::Missing => TaggedSummary::Missing,
-                TaggedRead::Unchanged => TaggedSummary::Unchanged,
-                TaggedRead::Changed(bytes, tag) => TaggedSummary::Changed(bytes, keeper_tag(tag)?),
-            })
-        })
-    }
-
+impl rtdb_log::scoped_head::FeedKeyLookup for LogRegisters {
     fn feed_key<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
         Box::pin(async move {
             let id = rtdb_log::log_address::database(db);
@@ -82,10 +64,6 @@ impl rtdb_log::head_feed::FeedRegisters for LogRegisters {
                 .await.map_err(register_error)?;
             Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
         })
-    }
-
-    fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        Box::pin(async move { self.objects.delete(key).await.map_err(register_error) })
     }
 }
 

@@ -8,7 +8,8 @@
         "terminal and split heads expose the frozen fired index": "Head::End \\{ end, cause: EndCause::Terminal \\{ \\.\\. \\} \\| EndCause::Split \\{ \\.\\. \\}, \\.\\. \\} =>\\s+Self::Frozen \\{ through: \\*end, fired: roots\\.fired \\}",
         "only an open head exposes the active slot index": "Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(_\\) => Self::Open\\(roots\\)",
         "the observed head version fences publication against a seal": "if matches!\\(observed\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s+return Err\\(Refusal::Ended \\{ current: Box::new\\(observed\\) \\}\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?self\\.heads\\.set_annex\\(\\&self\\.db, observed\\.version, annex\\.encode\\(\\)\\)\\.await",
-        "settling a row append verifies the exact frame commitment before selecting new roots": "if !batch\\.seal\\.verifies_plain_commitment\\(\\&segment\\.genesis\\.header\\(\\), append\\.at, commit, \\&path\\) \\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+Ok\\(if \\*commit == append\\.plain_commit \\{ append\\.next \\} else \\{ annex\\.row_deadlines \\}\\)"
+        "settling a row append verifies the exact frame commitment before selecting new roots": "if !batch\\.seal\\.verifies_plain_commitment\\(\\&segment\\.genesis\\.header\\(\\), append\\.at, commit, \\&path\\) \\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+Ok\\(if \\*commit == append\\.plain_commit \\{ append\\.next \\} else \\{ annex\\.row_deadlines \\}\\)",
+        "the row due notice shares the fired roots' head CAS": "if next\\.fired\\.is_none\\(\\) \\|\\| next\\.fired == current\\.fired \\|\\| next\\.slots == current\\.slots \\{\\s+return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+self\\.compare_row_deadline_roots\\(observed, next\\)\\.await"
       }
     },
     {
@@ -32,9 +33,16 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the row due notice shares the fired roots' head CAS": "let event = fire\\.as_ref\\(\\)\\.map\\(\\|detail\\| \\(ChangeKind::RowDue, detail\\.as_slice\\(\\)\\)\\);\\s+return self\\.write_head\\(\\&next, key, annex, condition, prior\\.as_deref\\(\\), event\\)\\.await;",
         "the seal clears active slots, freezes pending slots and removes the append reservation": "annex\\.row_deadlines = RowDeadlineRoots \\{ slots: None, fired: roots\\.fired \\};\\s+annex\\.row_deadline_append = None;\\s+next\\.annex = annex\\.encode\\(\\);",
-        "the frozen row deadline root is written by the terminal head CAS": "let bytes = if let Some\\(through\\) = terminal_end\\(\\&next\\.head\\) \\{\\s+let \\(current, \\.\\.\\) = before\\.as_ref\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.retire_row_deadlines\\(\\&mut next, current, through\\)\\.await\\?;\\s+Bytes::from\\(next\\.bytes\\(\\)\\)\\s+\\}[\\s\\S]*?self\\.write_head\\(\\&next, key, encode_with_birth\\(epoch, cut, \\&bytes, birth, next\\.version\\), condition, prior\\.as_deref\\(\\), event\\)\\.await"
+        "the frozen row deadline root is written by the terminal head CAS": "let bytes = if let Some\\(through\\) = terminal_end\\(\\&next\\.head\\) \\{\\s+let \\(current, \\.\\.\\) = before\\.as_ref\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.retire_row_deadlines\\(\\&mut next, current, through\\)\\.await\\?;\\s+Bytes::from\\(next\\.bytes\\(\\)\\)\\s+\\}[\\s\\S]*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, \\&bytes, birth, next\\.version\\), condition\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_feed.rs"
+      ],
+      "require": {
+        "the pool feed derives row due changes from the committed fired root in the head annex": "if let Some\\(fired_root\\) = annex\\.row_deadlines\\.fired\\s+\\&\\& previous_fired_root != Some\\(fired_root\\)\\s+\\{\\s+return FeedChangeKind::RowDue \\{ fired_root \\};\\s+\\}"
       }
     }
   ]

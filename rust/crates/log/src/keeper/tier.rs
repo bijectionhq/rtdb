@@ -144,12 +144,10 @@ impl LogTier {
         self
     }
 
-    pub fn with_head_feed(mut self, feed: Arc<crate::head_feed::HeadFeed>, second: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
-        Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed = Some((feed, Arc::new(second)));
+    pub fn with_feed_key_lookup(mut self, lookup: Arc<dyn crate::scoped_head::FeedKeyLookup>) -> Self {
+        Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed_keys = Some(lookup);
         self
     }
-
-    pub fn head_feed(&self) -> Option<Arc<crate::head_feed::HeadFeed>> { self.registers.head_feed().cloned() }
 
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 

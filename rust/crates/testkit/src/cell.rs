@@ -1292,19 +1292,12 @@ impl Node {
 }
 
 pub fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest) -> Node {
-    node_with_head_feed(registers, storage, logs, name, me, None)
-}
-
-pub fn node_with_head_feed(
-    registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest,
-    head_feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>,
-) -> Node {
-    node_with_history_policy(registers, storage, logs, name, me, head_feed, HistoryPolicy::default())
+    node_with_history_policy(registers, storage, logs, name, me, HistoryPolicy::default())
 }
 
 pub fn node_with_history_policy(
     registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest,
-    head_feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>, history_policy: HistoryPolicy,
+    history_policy: HistoryPolicy,
 ) -> Node {
     let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs.into_iter()
         .map(|(pool, log)| { let bound = log.bind(&pool, &storage.roots); (pool, bound) }).collect();
@@ -1315,7 +1308,7 @@ pub fn node_with_history_policy(
         cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(), history_policy,
     };
     let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect() };
-    let logs = LifecycleLogs { pools: Arc::new(pools), head_feed, parent_roots: None };
+    let logs = LifecycleLogs { pools: Arc::new(pools), parent_roots: None };
     let lifecycle = CellLifecycle::new(registers.clone(), logs, storage.lifecycle_ports(), options, crate::monotonic(), crate::wall()).expect("lifecycle");
     Node { lifecycle, log, handle }
 }

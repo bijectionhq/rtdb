@@ -127,20 +127,6 @@ class ShellTests(unittest.TestCase):
                     driver.write_text(sources[relative].replace(original, replacement, 1))
                     self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
-    def test_head_cas_cannot_acknowledge_before_publication(self):
-        publication = "self.publish_committed(&db.pool, feed_key, id, previous, second).await.map_err(|_| RegisterError::Ambiguous)?;"
-        self.check_rejected_replacements(
-            "head-feed-publication", "the head CAS and exact readback both publish before acknowledging",
-            f"{publication}\n        Ok(tag)",
-            (f"return Ok(tag);\n        {publication}",),
-        )
-
-    def test_head_publisher_cannot_drop_the_inline_summary_advance(self):
-        self.check_rejected_replacements(
-            "head-feed-publication", "summary advance before the publisher returns",
-            "        self.advance_summary(pool, shard, state.tail).await?;\n", ("",),
-        )
-
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(
@@ -181,20 +167,6 @@ class ShellTests(unittest.TestCase):
             "row-deadline-move", "destination work before the head exists remains eligible for retry",
             "rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })",
             ("rtdb_log::log_error(error)",),
-        )
-
-    def test_pool_head_replay_cannot_drop_replaced_writer_transitions(self):
-        selection = "if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::RowDue) { continue; }"
-        self.check_rejected_replacements(
-            "pool-head-replay", "every selected head or lifecycle transition reaches the replay page",
-            selection, (selection.replace("ChangeKind::RowDue", "ChangeKind::RowDue | ChangeKind::Continued"),),
-        )
-
-    def test_pool_head_replay_cannot_treat_history_loss_as_a_proven_empty_span(self):
-        self.check_rejected_replacements(
-            "pool-head-replay", "the pinned span refuses a position below its durable replay floor",
-            "if start < floor { return Err(history_loss(&shard, floor)); }",
-            ("if start < floor { return Ok(HeadReplayPlan { fragments: Vec::new(), floors: BTreeMap::new() }); }",),
         )
 
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
@@ -2061,8 +2033,9 @@ class ShellTests(unittest.TestCase):
             ("the watch advances only once its cursor reaches the certified end and chain", "if before != (through, chain)",
              "if before.0 != through"),
             ("the adapter passes its authenticated cursor to the cell continuity check",
-             "log.links_head(previous, last, &observed.head.value, change.kind).map_err(|_| incomplete())", "Ok(true)"),
-            ("the adapter checks continuity before updating the cursor", "if !links_head(log, &change.db, &state, change, &head)? { return Ok(Applied::AwaitingPredecessor); }", ""),
+             "verifier\n        .links_head(previous, last, &observed.head.value, is_lost)\n        .map_err(|_| incomplete())", "Ok(true)"),
+            ("the adapter checks continuity before updating the cursor",
+             "if !links_head(verifier, &change.db, &state, &observed, is_lost, &head)? {\n                return Ok(Applied::AwaitingPredecessor);\n            }", ""),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -2245,8 +2218,8 @@ class ShellTests(unittest.TestCase):
              "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);",
              "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal);"),
             ("writes without events go directly to the per-database register",
-             "match (&self.feed, event) {",
-             "match (&self.feed, event.or(Some((ChangeKind::Woken, &[])))) {"),
+             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put(key, bytes, condition).await",
+             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put(key, bytes, Condition::Absent).await"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
@@ -3503,8 +3476,14 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "row-deadline-head",
             "the row due notice shares the fired roots' head CAS",
-            "let event = fire.as_ref().map(|detail| (ChangeKind::RowDue, detail.as_slice()));",
-            ("let event = None;",),
+            "self.compare_row_deadline_roots(observed, next).await",
+            ("Ok(observed)",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "the pool feed derives row due changes from the committed fired root in the head annex",
+            "return FeedChangeKind::RowDue { fired_root };",
+            ("",),
         )
 
     def test_empty_glob_fails(self):

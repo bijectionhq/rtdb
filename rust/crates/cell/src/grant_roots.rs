@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use logkeeper::{Condition, RegisterError, Tag};
-use rtdb_effects::{Monotonic, WallClock};
-use rtdb_log::head_feed::HeadFeed;
+use rtdb_effects::WallClock;
 use rtdb_store::{
-    ObjectStore,
+    Condition as StoreCondition, ObjectStore, PutOutcome,
     directory::{
         Cell, Pool, RegisterObjects, Registers, Tagged,
         registers::{component, encode_at, read_at},
@@ -119,15 +117,11 @@ impl RemoteFootprintRoots {
 
 pub struct GrantRoots {
     registers: Registers,
-    feed: HeadFeed,
 }
 
 impl GrantRoots {
-    pub fn new(store: Arc<dyn ObjectStore>, monotonic: Arc<dyn Monotonic>) -> Self {
-        Self {
-            registers: Registers::new(store.clone()),
-            feed: HeadFeed::new(Arc::new(crate::registers::log::LogRegisters::new(RegisterObjects::new(store), monotonic))),
-        }
+    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
+        Self { registers: Registers::new(store) }
     }
 
     fn admin<'a>(&'a self, pool: &'a Pool) -> TrustRootAdmin<PoolRegister<'a>> {
@@ -155,40 +149,30 @@ struct PoolRegister<'a> {
 }
 
 impl RootRegisterWrite for PoolRegister<'_> {
-    type Tag = Condition;
+    type Tag = StoreCondition;
 
-    async fn current(&self) -> Result<Held<Condition>> {
+    async fn current(&self) -> Result<Held<StoreCondition>> {
         let held = GrantRootRegisters::new(self.grants.registers.objects()).current(self.pool).await?;
         Ok(held.map_or_else(
-            || Held::new(RootSet::genesis(), Condition::Absent),
-            |held| {
-                let tag = held.tag.entity_tag().expect("Logkeeper registers supply entity tags").to_owned();
-                Held::new(held.value, Condition::Matches(Tag(tag)))
-            },
+            || Held::new(RootSet::genesis(), StoreCondition::Absent),
+            |held| Held::new(held.value, StoreCondition::Matches(held.tag)),
         ))
     }
 
-    async fn publish(&self, successor: Successor<Condition>) -> Result<()> {
+    async fn publish(&self, successor: Successor<StoreCondition>) -> Result<()> {
         let (value, condition) = successor.into_parts();
-        let pool_id = crate::pool_id(self.pool)?;
-        self.grants
-            .feed
-            .put_roots(
-                &pool_id,
-                GrantRootRegisters::key(self.pool)?,
-                GrantRootRegisters::encode(&value)?.into(),
-                condition,
-                value.version(),
-            )
-            .await
-            .map_err(|error| {
-                let category = match error {
-                    RegisterError::Lost => AnomalyCategory::Busy,
-                    _ => AnomalyCategory::Unavailable,
-                };
-                Anomaly::new(category, "rtdb.cell/grant-root-write", format!("{error:?}"))
-            })?;
-        Ok(())
+        match self.grants.registers.objects().put_if(
+            &GrantRootRegisters::key(self.pool)?,
+            GrantRootRegisters::encode(&value)?,
+            condition,
+        ).await? {
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => Err(Anomaly::new(
+                AnomalyCategory::Busy,
+                "rtdb.cell/grant-root-write",
+                "Grant root register changed concurrently",
+            )),
+        }
     }
 }
 
@@ -216,9 +200,9 @@ mod tests {
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), rtdb_testkit::monotonic());
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
-        let scope = crate::pool_id(&pool).unwrap();
+        let rotations = GrantRotations::new(grants.registers.clone(), pool.clone());
         let database_id = [8; 16];
         let custodian = RootId::try_from("custodian".to_owned()).unwrap();
 
@@ -259,17 +243,15 @@ mod tests {
         assert_eq!(held.version(), 4);
         assert!(held.roots().is_empty());
         assert_eq!(held.pool_signer(), Some(&slot));
-        for version in 1..=4 {
-            assert_eq!(grants.feed.roots_rotated_after(&scope, version - 1).await.unwrap(), Some((version, version)));
-        }
-        assert_eq!(grants.feed.roots_rotated_after(&scope, 4).await.unwrap(), None);
+        assert_eq!(rotations.after(0).await.unwrap(), Some((4, 4)));
+        assert_eq!(rotations.after(4).await.unwrap(), None);
     }
 
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version_to_the_pool_feed() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), rtdb_testkit::monotonic());
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
-        let scope = crate::pool_id(&pool).unwrap();
+        let rotations = GrantRotations::new(grants.registers.clone(), pool.clone());
         let register = |name: &str| RootTransition::Register {
             id: RootId::try_from(name.to_owned()).unwrap(),
             ceiling: RootCeiling { coverage: Coverage::Pool, rights: RightSet::only(Right::Read) },
@@ -280,8 +262,8 @@ mod tests {
             grants.apply(&pool, 1, register("root")),
         );
         assert_ne!(one.is_ok(), other.is_ok());
-        assert_eq!(grants.feed.roots_rotated_after(&scope, 0).await.unwrap(), Some((1, 1)));
-        assert_eq!(grants.feed.roots_rotated_after(&scope, 1).await.unwrap(), None);
+        assert_eq!(rotations.after(0).await.unwrap(), Some((1, 1)));
+        assert_eq!(rotations.after(1).await.unwrap(), None);
         let installed = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert_eq!(installed.version(), 1);
         assert!(grants.apply(&pool, 3, register("other")).await.is_err());
@@ -289,7 +271,7 @@ mod tests {
             .apply(&pool, 2, RootTransition::Remove { id: RootId::try_from("root".to_owned()).unwrap() })
             .await
             .unwrap();
-        assert_eq!(grants.feed.roots_rotated_after(&scope, 1).await.unwrap(), Some((2, 2)));
+        assert_eq!(rotations.after(1).await.unwrap(), Some((2, 2)));
         assert!(
             GrantRootRegisters::new(grants.registers.objects())
                 .current(&pool)
@@ -304,9 +286,9 @@ mod tests {
 
     #[tokio::test]
     async fn pool_signer_rotation_publishes_the_version_that_refuses_old_chains() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), rtdb_testkit::monotonic());
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
-        let scope = crate::pool_id(&pool).unwrap();
+        let rotations = GrantRotations::new(grants.registers.clone(), pool.clone());
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
         let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
         let first = PoolSigner::new(1, &[1; 32]);
@@ -314,13 +296,13 @@ mod tests {
         let (db, subject_key, now) = ([1; 16], [2; 32], Timestamp(1));
         let old = first.issue(&cell_name, &pool_name, db, vec![0], subject_key, now).unwrap();
         grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
-        let (cursor, version) = grants.feed.roots_rotated_after(&scope, 0).await.unwrap().unwrap();
+        let (cursor, version) = rotations.after(0).await.unwrap().unwrap();
         assert_eq!(version, 1);
         let before = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert!(old.verify(&before, subject_key, now).is_ok());
 
         grants.activate_signer(&pool, 2, &SeedCustody(2)).await.unwrap();
-        let (_, version) = grants.feed.roots_rotated_after(&scope, cursor).await.unwrap().unwrap();
+        let (_, version) = rotations.after(cursor).await.unwrap().unwrap();
         let after = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert_eq!(version, 2);
         assert_eq!(after.version(), version);
@@ -369,23 +351,22 @@ impl RootRegisterRead for GrantSource {
 }
 
 pub struct GrantRotations {
-    feed: Option<Arc<HeadFeed>>,
-    pool: logkeeper_contract::PoolId,
+    registers: Registers,
+    pool: Pool,
 }
 
 impl GrantRotations {
-    pub fn new(feed: Option<Arc<HeadFeed>>, pool: logkeeper_contract::PoolId) -> Self {
-        Self { feed, pool }
+    pub fn new(registers: Registers, pool: Pool) -> Self {
+        Self { registers, pool }
     }
 }
 
 impl RootRotationFeed for GrantRotations {
     async fn after(&self, position: u64) -> Result<Option<(u64, u64)>> {
-        let Some(feed) = &self.feed else {
+        let Some(held) = GrantRootRegisters::new(self.registers.objects()).current(&self.pool).await? else {
             return Ok(None);
         };
-        feed.roots_rotated_after(&self.pool, position).await.map_err(|_| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
-        })
+        let version = held.value.version();
+        Ok((version > position).then_some((version, version)))
     }
 }
