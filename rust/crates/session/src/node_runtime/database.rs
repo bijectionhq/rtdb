@@ -141,13 +141,22 @@ impl crate::connection::PlacedWriteHost for Database {
         Arc::clone(&self.resolve).open(read.into_engine_read(), now, options)
     }
 
+    /// The batch reads every part of `shards` as one read (SHARD-v1 §4, §6.2).
+    fn open_across(&self, shards: rtdb_tx::session_write::ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch> {
+        Arc::clone(&self.resolve).open_across(shards, now, options)
+    }
+
     async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
         batch.apply(operation.into_operation()).await
     }
 
     fn batch_read(batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
+        let read = match batch.shard_reads()? {
+            Some(shards) => DatabaseRead::across(shards)?,
+            None => batch.read()?.into(),
+        };
         Ok(crate::connection::PlacedBatchRead {
-            read: batch.read()?.into(),
+            read,
             inflight: rtdb_cell::database_handle::read_progress::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,
             claim_reads: Arc::clone(batch.claim_reads()),

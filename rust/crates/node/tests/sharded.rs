@@ -82,9 +82,9 @@ async fn view_notes(view: QueryView, files: &QueryFiles, placed: &Placed) -> Vec
     rows(PreparedQuery::from_prepared(prepared, &memory).unwrap().execute(context, Vec::new()).await.unwrap()).await
 }
 
-/// At N = 2 a session writes each placed row on the shard owning its place and refuses a write spanning both; a
-/// bounded query reads one shard, an unbounded one both, once each; the change feed merges both shards' streams;
-/// and a follower folds both shards from home's log and reads where both are complete.
+/// At N = 2 a session writes each placed row on the shard owning its place; a bounded query reads one shard, an
+/// unbounded one both, once each; the change feed merges both shards' streams; and a follower folds both shards from
+/// home's log and reads where both are complete. Writes spanning shards are [`session_dml_spanning_shards`]'s.
 #[tokio::test]
 async fn a_full_query_at_two_shards_through_the_session() {
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -110,13 +110,6 @@ async fn a_full_query_at_two_shards_through_the_session() {
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
-        let spanning = session.state_mut().execute_tx(vec![insert(4, far, "both"), insert(5, near, "both")], AutonomousTxOptions::default()).await;
-        let code = match spanning {
-            Err(error) => error.code,
-            Ok(result) => result.error().expect("a write spanning shards does not commit").code.clone(),
-        };
-        assert_eq!(code, "rtdb.shard/cross-shard");
-
         // Bounded: one shard's part answers. Unbounded: every shard's, each row once.
         let bounded = rows(session.query_sql(&format!("SELECT note FROM orders WHERE customer = {far} ORDER BY _id"), vec![]).await.unwrap()).await;
         assert_eq!(bounded, [note("far"), note("far again")]);
@@ -170,4 +163,123 @@ async fn a_full_query_at_two_shards_through_the_session() {
         assert_eq!(view.cut.basis, fresh, "shard 1's write is the writer's latest");
         placed.stop().await;
     }).await.unwrap();
+}
+
+/// The places home gives away, in turn, to make `shards` shards: `[0x40, 0x80)` to shard 1, `[0x80, 0xc0)` to shard 2
+/// and `[0xc0, ..)` to shard 3, the last shard taking every prefix above its start. Home keeps `[0, 0x40)`.
+fn splits(shards: u32) -> Vec<Vec<PlaceRange>> {
+    (1..shards).map(|shard| {
+        let start = [u8::try_from(shard * 0x40).unwrap(), 0, 0, 0];
+        let end = (shard + 1 < shards).then(|| [u8::try_from((shard + 1) * 0x40).unwrap(), 0, 0, 0]);
+        vec![PlaceRange::Prefixes { start, end }]
+    }).collect()
+}
+
+/// The shard owning `place` once home gave away [`splits`]`(shards)`.
+fn owner(place: Place, shards: u32) -> u32 {
+    match place {
+        Place::At([first, ..]) => (u32::from(first) / 0x40).min(shards - 1),
+        Place::Home => 0,
+    }
+}
+
+fn sql(text: &str) -> TxOp { TxOp::Sql { sql: text.into(), args: None } }
+
+/// The code a write that does not commit is answered with.
+fn refusal(written: Result<rtdb_format::transaction_result::TransactionResult>) -> String {
+    match written {
+        Err(error) => error.code,
+        Ok(result) => result.error().expect("the write does not commit").code.clone(),
+    }
+}
+
+/// At `shards` shards a session write whose rows lie on several shards commits as one cross-shard transaction (SHARD-v1
+/// §6), resolved against every shard's part of its read as one read: a multi-row insert, an `INSERT … SELECT` reading
+/// and writing every shard, one reading home's rows and writing the last shard's, and an update of every shard's rows.
+/// An update moving a row to another shard's place is refused `rtdb.shard/cross-shard` and changes nothing; a write
+/// spanning shards whose `ASSERT` fails on a row of another shard aborts on every shard, and one whose `ASSERT` holds
+/// commits.
+async fn session_dml_spanning_shards(shards: u32) {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let placed = Placed::start(local()).await;
+        let node = &placed.node;
+        let orders = TableRef::new("public", "orders");
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let declare = sql("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)");
+        let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
+        assert!(declared.committed(), "{:?}", declared.error());
+
+        // A customer placed on each shard, home's first.
+        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let customers: Vec<i64> = (0..shards)
+            .map(|shard| (1..10_000).find(|customer| owner(keyed.place(&EntityId::Integer(*customer)), shards) == shard)
+                .expect("a customer placed on every shard"))
+            .collect();
+        let (first, last) = (customers[0], customers[customers.len() - 1]);
+        drop(session);
+
+        placed.split_into("xtdb", splits(shards)).await;
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let options = AutonomousTxOptions::default;
+
+        // One insert writing a row on every shard.
+        let values: Vec<String> = customers.iter().enumerate().map(|(index, customer)| format!("({}, {customer}, 'first')", index + 1)).collect();
+        let inserted = session.state_mut().execute_tx(vec![sql(&format!("INSERT INTO orders (_id, customer, note) VALUES {}", values.join(", ")))], options()).await.unwrap();
+        assert!(inserted.committed(), "{:?}", inserted.error());
+        for (index, customer) in customers.iter().enumerate() {
+            let bounded = rows(session.query_sql(&format!("SELECT _id FROM orders WHERE customer = {customer}"), vec![]).await.unwrap()).await;
+            assert_eq!(bounded, [vec![Value::I64(i64::try_from(index + 1).unwrap())]], "the row of shard {index} lies on it");
+        }
+
+        // INSERT … SELECT: it reads every shard's rows and writes a copy of each on its own shard.
+        let copied = session.state_mut().execute_tx(vec![sql("INSERT INTO orders (_id, customer, note) SELECT _id + 100, customer, 'copy' FROM orders")], options()).await.unwrap();
+        assert!(copied.committed(), "{:?}", copied.error());
+        let counted = rows(session.query_sql("SELECT COUNT(*) FROM orders", vec![]).await.unwrap()).await;
+        assert_eq!(counted, [vec![Value::I64(i64::from(2 * shards))]]);
+
+        // INSERT … SELECT reading home's rows and writing the last shard's.
+        let across = session.state_mut().execute_tx(vec![sql(&format!(
+            "INSERT INTO orders (_id, customer, note) SELECT _id + 200, {last}, 'across' FROM orders WHERE customer = {first}"))], options()).await.unwrap();
+        assert!(across.committed(), "{:?}", across.error());
+        let landed = rows(session.query_sql(&format!("SELECT _id FROM orders WHERE customer = {last} AND note = 'across' ORDER BY _id"), vec![]).await.unwrap()).await;
+        assert_eq!(landed, [vec![Value::I64(201)], vec![Value::I64(301)]]);
+
+        // An update of every shard's rows.
+        let updated = session.state_mut().execute_tx(vec![sql("UPDATE orders SET note = 'updated' WHERE _id < 100")], options()).await.unwrap();
+        assert!(updated.committed(), "{:?}", updated.error());
+        let notes = rows(session.query_sql("SELECT note FROM orders WHERE _id < 100 ORDER BY _id", vec![]).await.unwrap()).await;
+        assert_eq!(notes, vec![note("updated"); customers.len()]);
+
+        // An update moving home's row to the second shard's place is refused, bounded or not, and moves nothing.
+        for moving in [format!("UPDATE orders SET customer = {} WHERE _id = 1", customers[1]),
+            format!("UPDATE orders SET customer = {} WHERE customer = {first} AND _id = 1", customers[1])]
+        {
+            let refused = session.state_mut().execute_tx(vec![sql(&moving)], options()).await;
+            assert_eq!(refusal(refused), "rtdb.shard/cross-shard", "{moving}");
+        }
+        let kept = rows(session.query_sql("SELECT customer FROM orders WHERE _id = 1", vec![]).await.unwrap()).await;
+        assert_eq!(kept, [vec![Value::I64(first)]]);
+
+        // A write on home and the last shard whose ASSERT reads the second shard's row: it fails, and nothing lands.
+        let spanning = sql(&format!("INSERT INTO orders (_id, customer, note) VALUES (900, {first}, 'asserted'), (901, {last}, 'asserted')"));
+        let aborted = session.state_mut().execute_tx(vec![spanning.clone(), sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2) = 0")], options()).await;
+        assert_eq!(refusal(aborted), "xtdb/assert-failed");
+        let none = rows(session.query_sql("SELECT COUNT(*) FROM orders WHERE _id >= 900", vec![]).await.unwrap()).await;
+        assert_eq!(none, [vec![Value::I64(0)]], "an aborted write spanning shards lands on none");
+        let asserted = session.state_mut().execute_tx(vec![spanning, sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2) = 1")], options()).await.unwrap();
+        assert!(asserted.committed(), "{:?}", asserted.error());
+        let both = rows(session.query_sql("SELECT COUNT(*) FROM orders WHERE _id >= 900", vec![]).await.unwrap()).await;
+        assert_eq!(both, [vec![Value::I64(2)]]);
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn session_dml_spanning_two_shards_commits_as_one_cross_shard_transaction() {
+    session_dml_spanning_shards(2).await;
+}
+
+#[tokio::test]
+async fn session_dml_spanning_four_shards_commits_as_one_cross_shard_transaction() {
+    session_dml_spanning_shards(4).await;
 }

@@ -467,12 +467,18 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         types
     }
     pub fn snapshot(&self) -> Result<S> {
+        self.snapshot_over(&self.base)
+    }
+    /// `base` with this transaction's writes so far layered over it, as [`Self::snapshot`] layers them over the
+    /// transaction's own base: across shards (SHARD-v1 §4) another shard's part of the read the transaction resolves
+    /// against, at the same version.
+    pub fn snapshot_over(&self, base: &S) -> Result<S> {
         let mut segments = self.segments.lock().map_err(|_| invalid("Transaction segment cache was poisoned"))?;
         for (table, pending) in &self.tables {
             self.refresh_segment(&mut segments, table, pending)?;
         }
         let current = segments.iter().map(|(table, (segment, ..))| (table.clone(), Arc::clone(segment))).collect();
-        self.base.with_transaction_segments(self.tx_key, &current)
+        base.with_transaction_segments(self.tx_key, &current)
     }
     /// The transaction's own segment of one table as written so far, the reference's `OpenTx.Table`: empty for a table it has not written.
     pub fn transaction_segment(&self, table: &TableRef) -> Result<Arc<LiveTable>> {
@@ -1307,4 +1313,23 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
     let put = || StoredOperation::Put(StructFields::from([("v".into(), Value::I64(7))]));
     assert!(!live_of(vec![put(), StoredOperation::Delete]).holds_erase().unwrap());
     assert!(live_of(vec![put(), StoredOperation::Erase]).holds_erase().unwrap());
+}
+
+#[cfg(test)]
+#[test]
+fn a_transaction_s_writes_layer_over_another_base_as_over_its_own() {
+    let memory = MemoryBudget::new(1 << 20);
+    let docs = TableRef::new("public", "docs");
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(3), system_time: Timestamp(10) };
+    let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
+    let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
+    transaction.put(docs.clone(), StructFields::from([("_id".into(), Value::I64(1))]), valid).unwrap();
+
+    let other = TestBase { basis: Some(TransactionKey { tx_id: rtdb_value::position::TxId(2), system_time: Timestamp(9) }), ..TestBase::empty() };
+    let own = transaction.snapshot().unwrap();
+    let over = transaction.snapshot_over(&other).unwrap();
+    assert!(over.contains_table(&docs), "another shard's part reads the transaction's own writes");
+    assert_eq!(over.basis, Some(key));
+    assert!(Arc::ptr_eq(&own.segments[&docs], &over.segments[&docs]), "both layer the one segment the transaction wrote");
+    assert!(!other.contains_table(&docs), "the base it layers over is left as it was");
 }

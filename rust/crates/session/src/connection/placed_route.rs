@@ -1,26 +1,31 @@
-//! Where a session write on a database of several shards resolves (SHARD-v1 §3, §4, V3).
+//! Where a session write on a database of several shards is anchored (SHARD-v1 §3, §4, §6, V3).
 //!
-//! A write resolves against the state of the shard that owns its places, never against home's copy of them: a split
-//! leaves the giver a stale copy of every place it gave away. Before an operation resolves, its places are read from
-//! its statements against home's part of the write's read:
+//! A write resolves against every shard's part of its read at one version, each part serving the rows its shard owns,
+//! never against a giver's stale copy of a place it gave away ([`super::placed_write`]). Its request is anchored by the
+//! places its operations name, read from its statements against home's part of the write's read:
 //!
 //! - a scan of a placed table touches the places its `PLACE BY` predicates select (`scan_places`), and every place
 //!   where none does;
 //! - an insert, or a patch by records, writes the places of its rows' locality values, where they are constants or
 //!   parameters; a document write the places of its documents';
 //! - an update reads the places its scan selects and, where it assigns the locality column, writes the place of the
-//!   value it assigns: a row moving to another shard's place is a cross-shard move;
+//!   value it assigns;
 //! - a delete or an erase of documents by `_id` alone, of a table placed by a column other than `_id`, names no place:
-//!   resolution keys a row only by its locality value, so it joins its write's shard and is refused there as at N = 1;
+//!   resolution keys a row only by its locality value, so it is refused wherever it runs, as at N = 1;
 //! - a definition, and every other operation only home runs, is home's.
 //!
-//! The write resolves on the one shard owning every place it names, against that shard's part at the read's version,
-//! and its request is anchored at one of those places, so the writer routes it to that shard. A write naming the places
-//! of several shards, a cross-shard move, or a place it cannot bound while another shard owns some, is refused
-//! [`SHARD_CROSS_SHARD`]: the shard writer runs such a request as a cross-shard transaction (§6) once it names its
-//! rows, but a session write is resolved here first, by the host's batch over one engine read, and a read across
-//! shards is one part per shard with no engine read joining them. Resolving it against one part would read the other
-//! shards' places in that part's stale copy. A native `Transact` naming its rows on several shards is not refused.
+//! A write naming the places of one shard is anchored at one of them, so that shard's writer decides it alone. A write
+//! naming the places of several shards, or places it cannot bound while another shard owns some, is anchored at the
+//! shard that coordinates it as one cross-shard transaction (§6.1): its first place's, or home where it names none it
+//! can bound. The shard writer takes its participants from the rows the resolved write names.
+//!
+//! An update moving a row to a place on another shard than the one it reads the row on is refused [`SHARD_CROSS_SHARD`]
+//! (`cross_move`). A row of a table placed by a column is keyed by its locality value and `_id` together (SHARD-v1 §7,
+//! `place(4) ‖ HMAC(id)`), so the move is a different row: it needs the old row deleted at its old place and the new
+//! one put at its new place, in one transaction. A transaction writes one `_id` of a placed table at one locality value
+//! (`rtdb.place/locality`, `rtdb_tx` `Reads::note_placed`), and its vocabulary names no delete of a row of a table placed
+//! by a column (`Op::Delete` keys by `_id` alone), so the writer cannot express it; resolution today writes only the
+//! put, which across shards would leave the old row live on its old shard.
 //!
 //! At N = 1 nothing here runs: a read of one shard has no parts.
 
@@ -39,7 +44,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, valu
 
 use crate::cut::{NoParameters, bound_statements};
 
-/// The shard a write resolves on, and the place its request is anchored at, which that shard owns.
+/// The shard whose writer admits a write, and the place its request is anchored at, which that shard owns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WriteRoute {
     pub shard: ShardId,
@@ -49,76 +54,95 @@ pub(crate) struct WriteRoute {
 impl WriteRoute {
     /// A write of home's places, or of none.
     pub const HOME: Self = Self { shard: ShardId::HOME, anchor: Place::Home };
+
+    /// A write anchored at `place`, on the shard owning it by `placement`.
+    fn at(place: Place, placement: &ShardPlacement) -> Self {
+        let shard = placement.owner(place).shard;
+        Self { shard, anchor: if shard == ShardId::HOME { Place::Home } else { place } }
+    }
 }
 
-/// The route of `operation` in a write whose read is `view`: `None` at one shard, and for an operation that names no
-/// place.
-pub(crate) fn operation_route(database: &str, view: &DatabaseRead, operation: &TxOp) -> Result<Option<WriteRoute>> {
-    let Some(parts) = view.shard_parts() else { return Ok(None) };
+/// The places `operation` names in a write whose read is `view`, read against home's part: none at one shard, and
+/// `None` where it names places it cannot bound. Refuses [`SHARD_CROSS_SHARD`] an update moving a row across shards.
+pub(crate) fn operation_places_in(database: &str, view: &DatabaseRead, operation: &TxOp) -> Result<Option<BTreeSet<Place>>> {
+    let Some(parts) = view.shard_parts() else { return Ok(Some(BTreeSet::new())) };
     let home = view.shard_part(ShardId::HOME).ok_or_else(|| Anomaly::fault("rtdb.shard/no-part",
         "A write's read across shards holds no part of home's, whose catalog binds its statements"))?;
     let head = CapturedHead::from(home.engine_read().head().clone());
-    route(operation_places(&head, database, operation)?, &parts.placement)
+    operation_places(&head, database, operation, &parts.placement)
 }
 
-/// The shard owning every one of `places` by `placement`, and a place of it to anchor at: `None` for no place. A set
-/// spanning several shards, or an unbounded one (`None`) while a shard other than home owns a range, is refused
-/// [`SHARD_CROSS_SHARD`].
-pub(crate) fn route(places: Option<BTreeSet<Place>>, placement: &ShardPlacement) -> Result<Option<WriteRoute>> {
+/// Where a write naming `places` by `placement` is anchored: `None` for no place; at one of them where one shard owns
+/// them all (home's anchor is `Home`); and where they span shards, or are unbounded (`None`) while a shard other than
+/// home owns a range, at the shard coordinating it as a cross-shard transaction (§6.1): its first place's, or home's.
+pub(crate) fn route(places: Option<&BTreeSet<Place>>, placement: &ShardPlacement) -> Option<WriteRoute> {
+    match one_shard(places, placement) {
+        Ok(route) => route,
+        Err(Spanning) => Some(places.and_then(|places| places.first()).map_or(WriteRoute::HOME, |place| WriteRoute::at(*place, placement))),
+    }
+}
+
+/// Places spanning several shards.
+struct Spanning;
+
+/// The one shard owning every one of `places` by `placement`, anchored at a place of it: `None` for no place, and
+/// [`Spanning`] for a set spanning several shards, or an unbounded one (`None`) while a shard other than home owns a
+/// range.
+fn one_shard(places: Option<&BTreeSet<Place>>, placement: &ShardPlacement) -> std::result::Result<Option<WriteRoute>, Spanning> {
     let Some(places) = places else {
         let only_home = placement.shards().all(|shard| shard == ShardId::HOME || placement.ranges_of(shard).is_empty());
-        return if only_home { Ok(Some(WriteRoute::HOME)) } else { Err(cross_shard()) };
+        return if only_home { Ok(Some(WriteRoute::HOME)) } else { Err(Spanning) };
     };
     let mut route: Option<WriteRoute> = None;
     for place in places {
-        let shard = placement.owner(place).shard;
+        let at = WriteRoute::at(*place, placement);
         match route {
-            None => route = Some(WriteRoute { shard, anchor: if shard == ShardId::HOME { Place::Home } else { place } }),
-            Some(chosen) if chosen.shard == shard => {}
-            Some(_) => return Err(cross_shard()),
+            None => route = Some(at),
+            Some(chosen) if chosen.shard == at.shard => {}
+            Some(_) => return Err(Spanning),
         }
     }
     Ok(route)
 }
 
-/// The refusal of a write whose resolution spans several shards (SHARD-v1 §6, built later).
-pub(crate) fn cross_shard() -> Anomaly {
+/// The refusal of an update moving a row to a place on another shard (SHARD-v1 §6, §7): see the module comment.
+pub(crate) fn cross_move() -> Anomaly {
     Anomaly::unsupported(SHARD_CROSS_SHARD,
-        "The session write reads or writes places of several shards, and resolves against one shard's part of its read")
+        "The update moves a row of a placed table to a place another shard owns: one transaction writes one _id at one locality value, so the move's delete at its old place cannot be written")
 }
 
 /// The places `operation`'s resolution reads or writes, with `head` (home's part) keying each table's rows: `None`
-/// where it reads every place of a placed table, or writes rows whose places it cannot name before resolving.
-pub(crate) fn operation_places(head: &CapturedHead, database: &str, operation: &TxOp) -> Result<Option<BTreeSet<Place>>> {
+/// where it reads every place of a placed table, or writes rows whose places it cannot name before resolving. Refuses
+/// [`cross_move`] an update of a statement moving a row across shards by `placement`.
+pub(crate) fn operation_places(
+    head: &CapturedHead, database: &str, operation: &TxOp, placement: &ShardPlacement,
+) -> Result<Option<BTreeSet<Place>>> {
     let rows = |table: &TableRef| head.row_iids(table);
     match operation {
         TxOp::Sql { sql, args } => {
             let statements = bound_statements(head, database, sql)?;
-            let mut places = BTreeSet::new();
+            let mut places = Some(BTreeSet::new());
             match args {
                 None => for statement in &statements {
-                    let Some(found) = statement_places(statement, &NoParameters, &rows) else { return Ok(None) };
-                    places.extend(found);
+                    name_statement(&mut places, statement, &NoParameters, &rows, placement)?;
                 },
                 // Each argument row executes every statement once.
                 Some(args) => for row in args.rows() {
                     let row = row?;
                     let parameters = Arguments(&row);
                     for statement in &statements {
-                        let Some(found) = statement_places(statement, &parameters, &rows) else { return Ok(None) };
-                        places.extend(found);
+                        name_statement(&mut places, statement, &parameters, &rows, placement)?;
                     }
                 },
             }
-            Ok(Some(places))
+            Ok(places)
         }
         TxOp::SqlBytes { sql, .. } => {
-            let mut places = BTreeSet::new();
+            let mut places = Some(BTreeSet::new());
             for statement in &bound_statements(head, database, sql)? {
-                let Some(found) = statement_places(statement, &NoParameters, &rows) else { return Ok(None) };
-                places.extend(found);
+                name_statement(&mut places, statement, &NoParameters, &rows, placement)?;
             }
-            Ok(Some(places))
+            Ok(places)
         }
         TxOp::InsertDocs { table, documents, .. } | TxOp::PutDocs { table, documents, .. }
         | TxOp::PatchDocs { table, documents, .. } => {
@@ -137,10 +161,49 @@ pub(crate) fn operation_places(head: &CapturedHead, database: &str, operation: &
     }
 }
 
+/// Adds the places `statement` names to `places`, `None` once some statement's cannot be bounded, after refusing a
+/// move across shards: every statement is checked, an unbounded one before it or not.
+fn name_statement(
+    places: &mut Option<BTreeSet<Place>>, statement: &Statement, parameters: &dyn IdentityParameters,
+    rows: &dyn Fn(&TableRef) -> RowIids, placement: &ShardPlacement,
+) -> Result<()> {
+    refuse_cross_move(statement, parameters, rows, placement)?;
+    *places = match (places.take(), statement_places(statement, parameters, rows)) {
+        (Some(mut named), Some(found)) => {
+            named.extend(found);
+            Some(named)
+        }
+        _ => None,
+    };
+    Ok(())
+}
+
+/// Refuses [`cross_move`] an update that assigns its table's locality column where the places it reads and the places
+/// of the values it assigns span shards, or cannot be bounded while a shard other than home owns a range: a row it
+/// reads may move to another shard. A move within one shard's places is left to resolution, as at N = 1.
+fn refuse_cross_move(
+    statement: &Statement, parameters: &dyn IdentityParameters, rows: &dyn Fn(&TableRef) -> RowIids, placement: &ShardPlacement,
+) -> Result<()> {
+    let Statement::Dml(Dml::Update { table, input, assignments, .. }) = statement else { return Ok(()) };
+    let keyed = rows(&table.table);
+    let Some(column) = keyed.class().column() else { return Ok(()) };
+    if !assignments.iter().any(|(assigned, _)| assigned == column) {
+        return Ok(());
+    }
+    let places = relation_places(input, parameters, rows).and_then(|mut places| {
+        places.extend(assigned_places(&keyed, assignments, parameters)?);
+        Some(places)
+    });
+    match one_shard(places.as_ref(), placement) {
+        Ok(_) => Ok(()),
+        Err(Spanning) => Err(cross_move()),
+    }
+}
+
 /// The places a delete or an erase of the documents `ids` of a table keyed as `rows` keys it names: `Home` for a home
 /// table, and each id's place for a table placed by `_id`. A row placed by another column is keyed by its locality
 /// value, which a document named by `_id` alone does not give: resolution refuses it `rtdb.place/locality` wherever it
-/// runs, as at N = 1, so it names no place and joins the shard its write routes to.
+/// runs, as at N = 1, so it names no place.
 fn deleted_places(rows: &RowIids, ids: &[EntityId]) -> BTreeSet<Place> {
     match rows.class().column() {
         None => BTreeSet::from([Place::Home]),
@@ -215,7 +278,7 @@ fn written_places(rows: &RowIids, input: &Relation, parameters: &dyn IdentityPar
 /// The places an update's `assignments` move its rows to in a table keyed as `rows` keys it: none where it assigns no
 /// locality column, the place of the value it assigns where that is a constant or a parameter, and `None` where it
 /// assigns one it cannot name before resolving. A row whose new place lies on another shard than its old one is a
-/// cross-shard move, refused with the write: its resolution reads the old shard's part and writes the new one's.
+/// cross-shard move, refused [`cross_move`].
 fn assigned_places(rows: &RowIids, assignments: &[(String, Expr)], parameters: &dyn IdentityParameters) -> Option<BTreeSet<Place>> {
     let Some(column) = rows.class().column() else { return Some(BTreeSet::new()) };
     let mut places = BTreeSet::new();
@@ -267,23 +330,27 @@ mod tests {
     const HOMED: Place = Place::At([0x10, 0, 0, 0]);
 
     #[test]
-    fn a_write_of_one_shard_s_places_resolves_on_that_shard_anchored_at_one_of_them() {
+    fn a_write_of_one_shard_s_places_is_anchored_at_one_of_them() {
         let placement = placement();
-        assert_eq!(route(Some(BTreeSet::from([ONE, ALSO_ONE])), &placement).unwrap(),
-            Some(WriteRoute { shard: ShardId(1), anchor: ONE }));
-        assert_eq!(route(Some(BTreeSet::from([HOMED, Place::Home])), &placement).unwrap(), Some(WriteRoute::HOME),
+        assert_eq!(route(Some(&BTreeSet::from([ONE, ALSO_ONE])), &placement), Some(WriteRoute { shard: ShardId(1), anchor: ONE }));
+        assert_eq!(route(Some(&BTreeSet::from([HOMED, Place::Home])), &placement), Some(WriteRoute::HOME),
             "a prefix no range covers is home's, and home's anchor is Home");
-        assert_eq!(route(Some(BTreeSet::new()), &placement).unwrap(), None, "a write naming no place takes no route");
+        assert_eq!(route(Some(&BTreeSet::new()), &placement), None, "a write naming no place takes no route");
     }
 
     #[test]
-    fn a_write_spanning_shards_or_an_unbounded_scan_is_refused_cross_shard() {
+    fn a_write_spanning_shards_is_anchored_at_its_coordinator_and_an_unbounded_one_at_home() {
         let placement = placement();
-        assert_eq!(route(Some(BTreeSet::from([ONE, Place::Home])), &placement).unwrap_err().code, SHARD_CROSS_SHARD);
-        assert_eq!(route(None, &placement).unwrap_err().code, SHARD_CROSS_SHARD,
-            "an unbounded scan of a placed table reads every shard");
-        assert_eq!(route(None, &ShardPlacement::default()).unwrap(), Some(WriteRoute::HOME),
-            "while only home owns places, an unbounded write is home's");
+        assert_eq!(route(Some(&BTreeSet::from([ONE, HOMED])), &placement), Some(WriteRoute::HOME),
+            "its first place, home's, coordinates it");
+        assert_eq!(route(Some(&BTreeSet::from([ONE, Place::At([0x90, 0, 0, 0])])), &placement), Some(WriteRoute { shard: ShardId(1), anchor: ONE }),
+            "its first place, shard 1's, coordinates it");
+        assert!(one_shard(Some(&BTreeSet::from([ONE, HOMED])), &placement).is_err(), "it spans shards");
+        assert_eq!(route(None, &placement), Some(WriteRoute::HOME), "an unbounded write is coordinated by home");
+        assert!(one_shard(None, &placement).is_err(), "an unbounded scan of a placed table reads every shard");
+        assert_eq!(route(None, &ShardPlacement::default()), Some(WriteRoute::HOME),
+            "while only home owns places, an unbounded write is home's alone");
+        assert!(one_shard(None, &ShardPlacement::default()).is_ok());
     }
 
     fn orders(class: rtdb_value::id::PlacementClass) -> RowIids {
@@ -308,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn an_update_moving_a_row_to_another_shard_s_place_is_cross_shard_and_within_one_shard_is_routed() {
+    fn an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not() {
         let (rows, placement) = (by_customer(), placement());
         let owner = |name: &str| placement.owner(rows.place(&customer(name))).shard;
         let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();
@@ -316,19 +383,19 @@ mod tests {
         let at_home = names.iter().find(|name| owner(name) == ShardId::HOME).unwrap();
         let from = rows.place(&customer(on_one[0]));
 
-        let moved = assigned_places(&rows, &assign("customer", at_home), &NoParameters).unwrap();
-        assert_eq!(route(Some(moved.into_iter().chain([from]).collect()), &placement).unwrap_err().code, SHARD_CROSS_SHARD,
-            "a row of shard 1 assigned a place of home's moves across shards");
-        let kept = assigned_places(&rows, &assign("customer", on_one[1]), &NoParameters).unwrap();
-        assert_eq!(route(Some(kept.into_iter().chain([from]).collect()), &placement).unwrap().map(|route| route.shard), Some(ShardId(1)),
-            "a move within shard 1 resolves there");
+        let moved: BTreeSet<Place> = assigned_places(&rows, &assign("customer", at_home), &NoParameters).unwrap().into_iter().chain([from]).collect();
+        assert!(one_shard(Some(&moved), &placement).is_err(), "a row of shard 1 assigned a place of home's moves across shards");
+        let kept: BTreeSet<Place> = assigned_places(&rows, &assign("customer", on_one[1]), &NoParameters).unwrap().into_iter().chain([from]).collect();
+        assert_eq!(one_shard(Some(&kept), &placement).ok().flatten().map(|route| route.shard), Some(ShardId(1)),
+            "a move within shard 1 stays there");
+        assert_eq!(cross_move().code, SHARD_CROSS_SHARD);
     }
 
     #[test]
     fn a_delete_by_id_alone_of_a_table_placed_by_another_column_names_no_place() {
         let ids = [EntityId::Integer(1), EntityId::Integer(2)];
         assert_eq!(deleted_places(&by_customer(), &ids), BTreeSet::new(),
-            "it joins its write's shard, whose resolution refuses it as at N = 1");
+            "its resolution refuses it as at N = 1");
         let by_id = orders(rtdb_value::id::PlacementClass::PlaceBy { column: "_id".into() });
         assert_eq!(deleted_places(&by_id, &ids), ids.iter().map(|id| by_id.place(id)).collect());
         assert_eq!(deleted_places(&orders(Default::default()), &ids), BTreeSet::from([Place::Home]));

@@ -79,7 +79,11 @@ pub struct ResolveContext {
 
 impl ResolveContext {
     fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
-        let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_query::open_source))]), true)?;
+        self.query_context_over(DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_query::open_source), time, timezone, parent)
+    }
+    /// [`Self::query_context`] of a database read as `snapshot`: across shards (SHARD-v1 §4), every shard's part.
+    fn query_context_over(&self, snapshot: DatabaseSnapshot, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
+        let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), snapshot)]), true)?;
         Ok(QueryContext::new(catalog, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation)?
             .with_indexes(Arc::clone(&self.indexes)).with_tracer(self.tracer.clone(), parent))
     }

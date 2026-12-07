@@ -183,6 +183,20 @@ impl DatabaseRead {
         Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
     }
 
+    /// The read a session write resolves against as one read across shards (SHARD-v1 §4, §6.2): every part at the
+    /// read's version; `None` at one shard, whose write resolves against [`Self::into_engine_read`].
+    pub fn shard_base(&self) -> Option<rtdb_tx::session_write::ShardBase> {
+        let parts = self.1.as_deref()?;
+        Some(rtdb_tx::session_write::ShardBase { cut: parts.cut, placement: parts.placement.clone(), parts: parts.reads.clone() })
+    }
+
+    /// The read across shards `base` holds: a session write's parts with its own writes over each, which a read inside
+    /// the write reads.
+    pub fn across(base: rtdb_tx::session_write::ShardBase) -> Result<Self> {
+        let rtdb_tx::session_write::ShardBase { cut, placement, parts } = base;
+        Self::sharded(cut, placement, parts.into_iter().map(|(shard, read)| (shard, Self::from(read))).collect())
+    }
+
     /// The partitions an engine reads: today's one at one shard, and each shard's part beside its shard across shards.
     pub fn into_engine_parts(self) -> EngineParts {
         match self.1 {

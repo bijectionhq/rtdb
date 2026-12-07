@@ -51,8 +51,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         -> Result<(rtdb_sql::Mutation, Option<PreparedQuery>, Arc<QueryContext>, Arc<MemoryReservation>)> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
-        let read = if planned.as_ref().is_some_and(|planned| !planned.reads) { self.reads.base.clone() } else { self.reads.read(&self.writes)? };
-        let context = self.reads.query_context(read, self.decision_time)?;
+        let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
+        let context = self.reads.context_with(own, self.decision_time)?;
         let parameter_types = match arguments {
             Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
                 types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
@@ -307,7 +307,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, iids: BTreeSet<Iid>, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.reads.query_context(self.reads.read(&self.writes)?, self.writes.tx_key().system_time)?;
+        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time)?;
         if let Some(reads) = &self.reads.claim_reads { reads.record_iids(table, &iids); }
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),

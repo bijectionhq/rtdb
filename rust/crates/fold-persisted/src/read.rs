@@ -73,6 +73,24 @@ pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Res
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&base.head.catalog), meta: Arc::clone(&base.head.meta) }, cut: base.cut })
 }
 
+/// `part`, one shard's part of a read across shards at its own last batch at or below the read's version, read at the
+/// read's `cut` (SHARD-v1 §4): its shard wrote nothing between the two, so it reads the same rows and definitions, and
+/// a claim on it is scoped at the version every part reads at. Refuses a `cut` of another database or below `part`'s.
+pub fn part_at(part: &Read, cut: Cut) -> Result<Read> {
+    if cut.basis.database_id() != part.cut.basis.database_id() || cut.basis.position() < part.cut.basis.position() {
+        return Err(Anomaly::fault("rtdb.shard/part-cut", "A shard's part is read at its read's version, at or above its own"));
+    }
+    Ok(Read { head: part.head.clone(), cut })
+}
+
+/// `part`, another shard's part of the read across shards `buffer`'s transaction resolves against (SHARD-v1 §4, §6.2),
+/// with the writes `buffer` holds layered over it as [`with_own_writes`] layers them over its base. Every filter `part`
+/// applied still applies: its snapshot carries them.
+pub fn with_own_writes_over(part: &Read, buffer: &TransactionBuffer<Snapshot>) -> Result<Read> {
+    let snapshot = buffer.snapshot_over(&part.head.snapshot)?;
+    Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&part.head.catalog), meta: Arc::clone(&part.head.meta) }, cut: part.cut })
+}
+
 /// The masks of filters 4 and 5 a read of `root` applies at any cut: its lineage erasures with every custody revocation
 /// of its fold metadata, for a path that reads events from `root` without a [`Read`].
 pub fn masks(root: &HeadState) -> Arc<LineageErasures> {

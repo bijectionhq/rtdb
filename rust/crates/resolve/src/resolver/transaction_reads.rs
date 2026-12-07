@@ -1,16 +1,21 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::read::{Read, with_own_writes};
+use rtdb_fold_persisted::read::{Read, with_own_writes, with_own_writes_over};
 use rtdb_observe::SpanContext;
 use rtdb_keys::claim_reads::ClaimReads;
-use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
+use rtdb_query::{DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
+use rtdb_tx::session_write::ShardBase;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::{ResolveContext, TransactionWrites, open_read_query, time_value};
 
 pub(super) struct TransactionReads<'a> {
+    /// The read the transaction resolves against: across shards, home's part.
     pub(super) base: Read,
+    /// Across shards (SHARD-v1 §4), every shard's part of the read at its version, `base` among them; `None` at one
+    /// shard.
+    pub(super) shards: Option<ShardBase>,
     pub(super) options: &'a SubmitOptions,
     pub(super) context: &'a ResolveContext,
     pub(super) trace_parent: Option<SpanContext>,
@@ -19,18 +24,43 @@ pub(super) struct TransactionReads<'a> {
 
 impl<'a> TransactionReads<'a> {
     pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
-        Self { base, options, context, trace_parent: None, claim_reads: None }
+        Self { base, shards: None, options, context, trace_parent: None, claim_reads: None }
     }
 
     pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
 
-    pub(super) fn query_context(&self, read: Read, time: Timestamp) -> Result<Arc<QueryContext>> {
-        let context = self.context.query_context(read, time, &self.options.default_tz, self.trace_parent)?;
+    /// The context a statement of the transaction reads in at `time`: the base with the transaction's own writes over
+    /// it where `writes` is given. Across shards it reads every shard's part as one database, each part serving the
+    /// rows its shard owns with the transaction's own writes over every part, so each of them is read once, on the
+    /// shard owning its place.
+    pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp) -> Result<Arc<QueryContext>> {
+        let storage = Arc::clone(&self.context.storage);
+        let snapshot = match (&self.shards, writes) {
+            (None, Some(writes)) => DatabaseSnapshot::from_read(self.read(writes)?, storage, rtdb_query::open_source),
+            (None, None) => DatabaseSnapshot::from_read(self.base.clone(), storage, rtdb_query::open_source),
+            (Some(shards), writes) => {
+                let reads = shards.parts.iter().map(|(shard, part)| Ok((*shard, match writes {
+                    Some(writes) => with_own_writes_over(part, &writes.buffer)?,
+                    None => part.clone(),
+                }))).collect::<Result<Vec<_>>>()?;
+                DatabaseSnapshot::across_shards(&shards.placement, reads, storage, rtdb_query::open_source)
+            }
+        };
+        let context = self.context.query_context_over(snapshot, time, &self.options.default_tz, self.trace_parent)?;
         Ok(context.with_claim_reads(self.claim_reads.clone()))
     }
 
+    /// Whether the read with the transaction's own writes holds `table`: across shards, whether any part does, since a
+    /// table first written on a shard other than home is in that shard's catalog alone.
+    pub(super) fn contains_table(&self, writes: &TransactionWrites<'_>, table: &TableRef) -> Result<bool> {
+        match &self.shards {
+            None => Ok(self.read(writes)?.contains_table(table)),
+            Some(shards) => Ok(writes.buffer.contains_table(table) || shards.parts.iter().any(|(_, part)| part.contains_table(table))),
+        }
+    }
+
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.query_context(self.read(writes)?, time)?;
+        let context = self.context_with(Some(writes), time)?;
         open_read_query(context, sql, arguments).await
     }
 
@@ -44,12 +74,11 @@ impl<'a> TransactionReads<'a> {
     pub(super) async fn scan_insert_intervals(&self, writes: &TransactionWrites<'_>, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
         use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 
-        let read = self.read(writes)?;
-        if !read.contains_table(table) {
+        if !self.contains_table(writes, table)? {
             if let Some(reads) = &self.claim_reads { reads.record_iids(table, &iids); }
             return Ok(None);
         }
-        let context = self.query_context(read, writes.tx_key().system_time)?
+        let context = self.context_with(Some(writes), writes.tx_key().system_time)?
             .with_indexes(Arc::from([]));
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
