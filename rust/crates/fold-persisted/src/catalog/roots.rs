@@ -325,8 +325,13 @@ mod tests {
 
     #[test]
     fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        assert_eq!((rtdb_unit_store::unit::FORMAT, rtdb_format::FORMAT_VERSION), (3, 232),
-            "a unit envelope change raises FORMAT_VERSION and registers both here");
+        let current = u64::from(rtdb_format::FORMAT_VERSION);
+        assert_eq!(
+            (rtdb_unit_store::unit::FORMAT, FormatFloor::READ.v),
+            (3, current),
+            "a unit envelope change bumps unit::FORMAT and raises FORMAT_VERSION",
+        );
+        assert!(FormatFloor::require(current).is_ok());
     }
 
     const PARENT: Uuid = Uuid::from_u128(1);
