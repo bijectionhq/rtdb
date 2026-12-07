@@ -39,7 +39,10 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
         views.push(view);
         appended.push(Arc::clone(batch.column_reservation(position)));
     }
-    let visible = crate::visible_buffer_bytes(&views).unwrap_or(0);
+    let visible = views
+        .iter()
+        .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?))
+        .unwrap_or(0);
     // A row can be small even when its view pins a large variable-width or shared page allocation.
     let backing = distinct_charges(&appended, memory)?
         .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));

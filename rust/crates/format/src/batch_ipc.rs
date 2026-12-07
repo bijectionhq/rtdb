@@ -1,4 +1,4 @@
-use std::{io::{self, Cursor, Write}, mem::size_of, ops::Range, sync::Arc};
+use std::{io::{self, Write}, mem::size_of, ops::Range, sync::Arc};
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_buffer::Buffer;
@@ -6,7 +6,7 @@ use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker,
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::ipc::{ArrowStream, OwnedStream, RecordSpans};
+use crate::ipc::{OwnedStream, RecordSpans};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_columnar::{Column, ColumnBatch, OwnedBatch, compact_arrow_rows, fragment_column, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
@@ -299,93 +299,11 @@ fn fragment_decode_error(error: Anomaly) -> Anomaly {
 }
 
 fn decode_copied_fragment(frame: &[u8], memory: &Arc<MemoryBudget>, batches: &mut Vec<ColumnBatch>) -> Result<()> {
-    if let Some(page) = copy_standard_fragment(frame, memory)? {
+    let stream = OwnedStream::read(frame, memory).map_err(fragment_decode_error)?;
+    for page in stream.into_pages() {
         batches.push(decode_fragment_batch(page, memory)?);
-    } else {
-        let stream = OwnedStream::read(frame, memory).map_err(fragment_decode_error)?;
-        for page in stream.into_pages() {
-            batches.push(decode_fragment_batch(page, memory)?);
-        }
     }
     Ok(())
-}
-
-fn standard_message(bytes: &[u8]) -> Option<(arrow_ipc::Message<'_>, &[u8], &[u8])> {
-    let (continuation, bytes) = bytes.split_first_chunk::<4>()?;
-    if *continuation != [255; 4] { return None; }
-    let (length, bytes) = bytes.split_first_chunk::<4>()?;
-    let (header, bytes) = bytes.split_at_checked(usize::try_from(i32::from_le_bytes(*length)).ok()?)?;
-    let message = arrow_ipc::root_as_message(header).ok()?;
-    if message.version() != arrow_ipc::MetadataVersion::V5 { return None; }
-    let (body, tail) = bytes.split_at_checked(usize::try_from(message.bodyLength()).ok()?)?;
-    Some((message, body, tail))
-}
-
-fn copied_metadata_bound<'a>(entries: impl Iterator<Item = arrow_ipc::KeyValue<'a>>) -> Option<usize> {
-    entries.into_iter().try_fold(0usize, |bytes, entry| {
-        let lengths = entry.key().map_or(0, str::len).checked_add(entry.value().map_or(0, str::len))?;
-        bytes.checked_add(512)?.checked_add(lengths.checked_mul(16)?)
-    })
-}
-
-fn copied_schema_bound(schema: arrow_ipc::Schema<'_>, header: usize) -> Option<usize> {
-    fn field_bound(field: arrow_ipc::Field<'_>) -> Option<usize> {
-        if field.dictionary().is_some() { return None; }
-        let name = field.name().map_or(0, str::len);
-        let timezone = field.type_as_timestamp().and_then(|ty| ty.timezone()).map_or(0, str::len);
-        let union_ids = field.type_as_union().and_then(|ty| ty.typeIds()).map_or(0, |ids| ids.len());
-        let metadata = copied_metadata_bound(field.custom_metadata().into_iter().flatten())?;
-        let base = 2048usize.checked_add(name.checked_add(timezone)?.checked_add(union_ids)?.checked_mul(16)?)?
-            .checked_add(metadata)?;
-        field.children().into_iter().flatten().try_fold(base, |bytes, child| bytes.checked_add(field_bound(child)?))
-    }
-    let metadata = copied_metadata_bound(schema.custom_metadata().into_iter().flatten())?;
-    let base = header.checked_mul(16)?.checked_add(8192)?.checked_add(metadata)?;
-    schema.fields().into_iter().flatten().try_fold(base, |bytes, field| bytes.checked_add(field_bound(field)?))
-}
-
-fn copy_standard_fragment(frame: &[u8], memory: &Arc<MemoryBudget>) -> Result<Option<OwnedBatch>> {
-    let Some((schema, [], rest)) = standard_message(frame) else { return Ok(None); };
-    let Some(schema) = schema.header_as_schema() else { return Ok(None); };
-    let Some((message, body, [255, 255, 255, 255, 0, 0, 0, 0])) = standard_message(rest) else { return Ok(None); };
-    let Some(batch) = message.header_as_record_batch() else { return Ok(None); };
-    let Some((nodes, buffers)) = batch.nodes().zip(batch.buffers()) else { return Ok(None); };
-    if batch.compression().is_some() || nodes.iter().any(|node| node.null_count() < 0)
-        || buffers.iter().any(|buffer| buffer.offset() % IPC_ALIGNMENT as i64 != 0)
-    {
-        return Ok(None);
-    }
-    crate::ipc::validate_complete_stream(frame).map_err(fragment_decode_error)?;
-
-    // These offsets let the copy fund one aligned body instead of potential per-buffer alignment copies.
-    let schema_end = frame.len() - rest.len();
-    let Some(schema_bound) = copied_schema_bound(schema, schema_end) else { return Ok(None); };
-    let overflow = || invalid("fragment-decode", "IPC copy allocation bound overflow");
-    let descriptors = nodes.iter().try_fold(8192usize, |bytes, node| {
-        let len = usize::try_from(node.length()).ok()?;
-        bytes.checked_add(4096)?.checked_add(len.div_ceil(8).checked_mul(4)?)
-    }).ok_or_else(overflow)?;
-    let bound = buffers.len().checked_mul(512).and_then(|bytes| bytes.checked_add(descriptors))
-        .and_then(|bytes| bytes.checked_add(body.len())).and_then(|bytes| bytes.checked_add(IPC_ALIGNMENT))
-        .and_then(|bytes| bytes.checked_add(schema_bound)).ok_or_else(overflow)?;
-    let mut charge = memory.reserve(bound)?;
-    let grant = Arc::get_mut(&mut charge).expect("The fragment copy owns its grant");
-    let reader = ArrowStream::from_reader(Cursor::new(&frame[..schema_end]), None).map_err(fragment_decode_error)?;
-    let schema = reader.schema();
-    drop(reader);
-    let retained_schema = schema.fields().iter().try_fold(256usize, |bytes, field| {
-        bytes.checked_add(field.size())?.checked_add(64)
-    }).and_then(|bytes| {
-        let metadata = schema.metadata();
-        metadata.iter().try_fold(bytes.checked_add(metadata.capacity().checked_mul(64)?)?, |bytes, (key, value)| {
-            bytes.checked_add(key.capacity())?.checked_add(value.capacity())
-        })
-    }).ok_or_else(overflow)?;
-    let schema_charge = grant.split_off(retained_schema)?;
-    let body = Buffer::from_slice_ref(body);
-    let record = arrow_ipc::reader::read_record_batch(&body, batch, schema, &Default::default(), None, &message.version())
-        .map_err(|error| invalid("fragment-decode", error))?;
-    OwnedBatch::with_independent_buffers(record, grant, schema_charge, |_| false).map(Some).map_err(fragment_decode_error)
 }
 
 fn decode_fragment_batch(page: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {

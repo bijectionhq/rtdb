@@ -205,7 +205,7 @@ fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
     let source = bytes.as_ptr() as usize;
     let output = decoded.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr() as usize;
     assert!((source..source + bytes.len()).contains(&output));
-    assert!(rtdb_columnar::shared_allocation_size(&decoded).unwrap() < bytes.len());
+    assert!(decoded.get_array_memory_size() < bytes.len());
     drop((reader, bytes));
     assert_eq!(decoded, batch);
 }

@@ -453,23 +453,14 @@ pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<
     Ok(Some(retain(output, charge)))
 }
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch, Status> {
-    let mut position = 0;
-    let header = parameter_header(bytes, &mut position)?.ok_or_else(|| invalid("Arrow stream has no schema"))?;
-    let schema_admission = rtdb_format::ipc::schema_header_allocation_bound(header).map_err(status)?;
-    let mut charge = memory.reserve(schema_admission).map_err(status)?;
-    let mut reader = rtdb_format::ipc::ArrowStream::from_bytes(bytes.clone(), None).map_err(status)?;
-    let bound = add(schema_admission, parameter_data_bound(bytes, position, &reader.schema())?)?;
-    Arc::get_mut(&mut charge).expect("ticket decoding owns its reservation").grow_to(bound).map_err(status)?;
-    let batch = reader.next().transpose().map_err(status)?.unwrap_or_else(|| RecordBatch::new_empty(reader.schema()));
-    drop(reader);
-    let retained = add(rtdb_columnar::shared_allocation_size_with_backing(&batch, bytes).map_err(status)?, schema_bound(batch.schema_ref())?)?;
-    let reservation = Arc::get_mut(&mut charge).expect("ticket decoding owns its reservation");
-    if retained > reservation.bytes() {
-        reservation.grow_to(retained).map_err(status)?;
-    } else {
-        reservation.shrink_to(retained).map_err(status)?;
+    let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)
+        .map_err(status)?;
+    let schema = stream.schema();
+    if let Some(page) = stream.into_pages().into_iter().next() {
+        return Ok(page);
     }
-    OwnedBatch::with_reservation(batch, charge).map_err(status)
+    let charge = memory.reserve(schema_bound(&schema)?).map_err(status)?;
+    OwnedBatch::with_reservation(RecordBatch::new_empty(schema), charge).map_err(status)
 }
 
 pub struct BoundParameters {
@@ -534,28 +525,7 @@ impl BoundParameters {
         admit_arguments(&self.batch, memory, bind, types)
     }
 }
-fn parameter_data_bound(bytes: &[u8], mut position: usize, schema: &Schema) -> Result<usize, Status> {
-    let mut bound = 0;
-    let mut first_record = true;
-    while let Some(header) = parameter_header(bytes, &mut position)? {
-        let message = arrow_ipc::root_as_message(header).map_err(arrow)?;
-        let body_end = add(position, usize::try_from(message.bodyLength()).map_err(arrow)?)?;
-        let body = bytes.get(position..body_end).ok_or_else(|| invalid("Truncated parameter body"))?;
-        let flat_schema = (first_record && message.version() == arrow_ipc::MetadataVersion::V5).then_some(schema);
-        if message.header_type() == arrow_ipc::MessageHeader::RecordBatch {
-            first_record = false;
-        }
-        let (decode_bound, codec) = match message_bound(&message, header.len(), body, flat_schema) {
-            // The stream reader repairs unknown null counts and accepts unused buffer descriptors.
-            Err(_) if flat_schema.is_some() => message_bound(&message, header.len(), body, None)?,
-            estimate => estimate?,
-        };
-        bound = add(bound, add(decode_bound, codec.map_or(0, codec_workspace))?)?;
-        position = body_end;
-    }
-    Ok(bound)
-}
-
+#[cfg(test)]
 fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<&'a [u8]>, Status> {
     fn read_length(bytes: &[u8], position: &mut usize) -> Result<i32, Status> {
         let end = add(*position, 4)?;

@@ -69,7 +69,10 @@ fn select_key_span(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryB
         appended.push(Arc::clone(owner));
         columns.push(Column::Arrow { array: view, field: Arc::clone(field), logical: logical.clone() });
     }
-    let visible = rtdb_columnar::visible_buffer_bytes(&views).unwrap_or(0);
+    let visible = views
+        .iter()
+        .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?))
+        .unwrap_or(0);
     let backing = distinct_charges(&appended, memory)?
         .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
     drop(views);

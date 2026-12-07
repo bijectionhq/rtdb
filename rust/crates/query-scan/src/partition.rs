@@ -4,7 +4,6 @@ use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
-use rtdb_columnar::BufferIdentity;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{catalog::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
@@ -1084,12 +1083,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             Ok(None)
         })?;
         if self.observation.observes_projection() {
-            let mut output_buffers = BTreeMap::<BufferIdentity, u64>::new();
+            let mut output_buffers = BTreeMap::<(usize, usize), u64>::new();
             let mut retains_positions = false;
             for column in &output.columns {
                 match column {
                     Column::Arrow { array, .. } => visit_arrow_buffers(&array.to_data(), &mut |buffer| {
-                        let bytes = output_buffers.entry(BufferIdentity::of(buffer)).or_default();
+                        let key = (buffer.data_ptr().as_ptr() as usize, buffer.capacity());
+                        let bytes = output_buffers.entry(key).or_default();
                         *bytes = bytes.saturating_add(buffer.len() as u64);
                     }),
                     Column::Selected(_) => retains_positions = true,
@@ -1099,7 +1099,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 if output_buffers.is_empty() { break; }
                 for column in batch.arrow().columns() {
                     visit_arrow_buffers(&column.to_data(), &mut |buffer| {
-                        output_buffers.remove(&BufferIdentity::of(buffer));
+                        output_buffers.remove(&(buffer.data_ptr().as_ptr() as usize, buffer.capacity()));
                     });
                 }
             }

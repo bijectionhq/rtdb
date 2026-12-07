@@ -6,7 +6,7 @@ use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
 use arrow_ipc::{
     MetadataVersion,
-    reader::{StreamDecoder, read_record_batch},
+    reader::StreamDecoder,
     writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions, write_message},
 };
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, SchemaRef};
@@ -121,7 +121,7 @@ impl SpillWriter {
         let bytes = batch.schema_ref().fields().iter().try_fold(8192usize, |bytes, field| {
             field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)
         })?;
-        let bound = rtdb_columnar::shared_allocation_size(batch)?.checked_mul(6)
+        let bound = batch.get_array_memory_size().checked_mul(6)
             .and_then(|body| body.checked_add(bytes)).ok_or_else(overflow)?;
         let _scratch = memory.reserve(bound)?;
         let (dictionaries, data) = IpcDataGenerator::default().encode(
@@ -377,7 +377,7 @@ impl SpillReader {
             field.size().checked_mul(4).and_then(|size| bytes.checked_add(size))
                 .and_then(|bytes| bytes.checked_add(std::mem::size_of::<rtdb_columnar::Column>())).ok_or_else(overflow)
         })?;
-        let bytes = rtdb_columnar::shared_allocation_size(&batch)?.checked_add(schema).ok_or_else(overflow)?;
+        let bytes = batch.get_array_memory_size().checked_add(schema).ok_or_else(overflow)?;
         let lease = Arc::get_mut(&mut reservation).expect("The spill decoder owns its reservation");
         if bytes > lease.bytes() { lease.grow_to(bytes)?; } else { lease.shrink_to(bytes)?; }
         OwnedBatch::with_reservation(batch, reservation).map(Some)
@@ -415,7 +415,7 @@ impl SpillReader {
     }
 
     pub fn read_record(&mut self, schema: &SchemaRef, retained_metadata: usize) -> Result<Option<OwnedBatch>> {
-        let Some((frame, mut reservation)) = self.read_frame(8)? else { return Ok(None); };
+        let Some((frame, reservation)) = self.read_frame(8)? else { return Ok(None); };
         let bytes = Buffer::from_vec(frame);
         let type_error = || invalid("join-spill", "Malformed Arrow record frame");
         let size = bytes.get(..8).and_then(|prefix| prefix.try_into().ok())
@@ -434,13 +434,23 @@ impl SpillReader {
             let length = usize::try_from(buffer.length()).map_err(|_| type_error())?;
             if start.checked_add(length).is_none_or(|end| end > body.len()) { return Err(type_error()); }
         }
-        let batch = read_record_batch(&body, metadata, Arc::clone(schema), &Default::default(), None, &message.version()).map_err(ipc_error)?;
-        let retained = rtdb_columnar::shared_allocation_size(&batch)?.checked_add(512)
+        let (body, body_owner) = rtdb_columnar::ipc::fund_ipc_body(&body, reservation, None);
+        let funded = rtdb_columnar::ipc::decode_funded_record_batch(
+            &body,
+            body_owner.as_ref(),
+            metadata,
+            Arc::clone(schema),
+            &Default::default(),
+            None,
+            &message.version(),
+            &self.memory,
+            None,
+        )?;
+        let retained = funded.retained_bytes().checked_add(512)
             .and_then(|bytes| bytes.checked_add(retained_metadata))
             .ok_or_else(|| invalid("join-spill", "Decoded spill size exceeds addressable memory"))?;
-        let lease = Arc::get_mut(&mut reservation).expect("The spill decoder owns its reservation");
-        if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
-        OwnedBatch::with_reservation(batch, reservation).map(Some)
+        let reservation = self.memory.reserve(retained.saturating_sub(funded.retained_bytes()))?;
+        Ok(Some(OwnedBatch::with_funded_columns(funded.as_record_batch().clone(), reservation)))
     }
 }
 

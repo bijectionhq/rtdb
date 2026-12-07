@@ -29,7 +29,7 @@ pub fn retain_ordered_list_span(batch: &ColumnBatch, rows: Range<usize>, memory:
     let view = if rows.len() == array.len() { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
     // A slice preserves the payload of null slots that list compaction clears.
     if scalar_layout(view.data_type()) && view.null_count() != 0 { return Ok(None); }
-    let visible = rtdb_columnar::visible_buffer_bytes(std::slice::from_ref(&view)).unwrap_or(0);
+    let visible = view.to_data().get_slice_memory_size().unwrap_or(0);
     let backing = distinct_charges(std::iter::once(owner), memory)?.max(view.get_buffer_memory_size());
     if backing > visible.saturating_mul(2).saturating_add(4096) { return Ok(None); }
     let column = Column::Arrow { array: view, field: Arc::clone(field), logical: logical.clone() };

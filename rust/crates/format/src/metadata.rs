@@ -622,7 +622,7 @@ impl MetadataFile {
             }
         }).collect::<Vec<_>>();
         let sketches = schema.metadata().get(COLUMN_SKETCHES);
-        let stored_bytes = rtdb_columnar::shared_allocation_size(&batch)?
+        let stored_bytes = batch.get_array_memory_size()
             .checked_add(point.metadata_inventory_bound()?)
             .and_then(|bytes| bytes.checked_add(sketches.map_or(0, String::capacity))).ok_or_else(metadata_size)?;
         let mut schema = metadata_schema(field.as_ref().clone(), recency);
@@ -683,7 +683,7 @@ impl MetadataFile {
                 other => return Err(invalid(format!("Unknown metadata node: {other}"))),
             });
         }
-        let stored_bytes = rtdb_columnar::shared_allocation_size(&batch)?.checked_add(decoded.capacity().checked_mul(std::mem::size_of::<MetadataNode>()).ok_or_else(metadata_size)?).ok_or_else(metadata_size)?;
+        let stored_bytes = batch.get_array_memory_size().checked_add(decoded.capacity().checked_mul(std::mem::size_of::<MetadataNode>()).ok_or_else(metadata_size)?).ok_or_else(metadata_size)?;
         let schema = batch.schema();
         let directory_bytes = [PAGE_DIRECTORY, COLUMN_SKETCHES].iter()
             .map(|key| schema.metadata().get(*key).map_or(0, String::capacity)).sum::<usize>();

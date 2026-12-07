@@ -876,6 +876,31 @@ impl ColumnBatch {
         Ok(Self { columns, len: batch.batch().num_rows(), reservation: Arc::clone(batch.reservation()), appended: Vec::new() })
     }
 
+    /// Converts a [`crate::FundedBatch`] into a [`ColumnBatch`]; backing Arrow buffers keep their
+    /// `FundedAllocation` owners directly while column metadata descriptors are charged to `memory`.
+    pub fn from_funded(batch: crate::FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let schema = batch.schema();
+        let mut columns = Vec::with_capacity(batch.num_columns());
+        let mut metadata = batch
+            .num_columns()
+            .checked_mul(std::mem::size_of::<Column>())
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
+        for (field, column) in schema.fields().iter().zip(batch.columns()) {
+            let logical = crate::from_field(field)?;
+            metadata = metadata
+                .checked_add(logical.retained_bytes()?)
+                .ok_or_else(size_error)?;
+            columns.push(Column::Arrow {
+                array: Arc::clone(column.array()),
+                field: Arc::clone(field),
+                logical: Some(logical),
+            });
+        }
+        let reservation = memory.reserve(metadata)?;
+        Ok(Self { columns, len: batch.num_rows(), reservation, appended: Vec::new() })
+    }
+
     /// Builds a batch from rows of values, packing each column into Arrow and charging it to `memory`.
     pub fn from_rows(rows: &[Vec<Value>], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let width = rows.first().map_or(0, Vec::len);
@@ -1905,7 +1930,12 @@ impl ColumnBatch {
             Column::Arrow { array, .. } => Some(array.slice(rows.start, rows.len())),
             _ => None,
         }).collect::<Vec<_>>();
-        let Some(visible) = crate::visible_buffer_bytes(&views) else { return false; };
+        let Some(visible) = views
+            .iter()
+            .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?))
+        else {
+            return false;
+        };
         let Ok(backing) = distinct_charges(self.page_charges(), memory) else { return false; };
         let backing = backing
             .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));

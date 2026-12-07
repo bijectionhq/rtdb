@@ -481,3 +481,26 @@ fn selecting_a_list_with_an_unreadable_child_preserves_its_read_error() {
     assert!(relayout_output(&column, &logical, &field, &memory).unwrap().is_none());
     assert_eq!(column.value(0).unwrap_err().code, "xtdb/zero-leg-read");
 }
+
+#[test]
+fn column_batch_from_funded_retains_allocation_owners_until_drop() {
+    use arrow_schema::{DataType, Field, Schema};
+    let memory = MemoryBudget::new(1 << 20);
+    let mut builder = crate::FundedInt64Builder::new(&memory, 4).unwrap();
+    builder.append_value(10).unwrap();
+    builder.append_null().unwrap();
+    builder.append_value(30).unwrap();
+    let column = builder.finish().unwrap();
+    let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, true)]));
+    let funded = crate::FundedBatch::from_columns(schema, vec![column], 3).unwrap();
+    let retained = funded.retained_bytes();
+    assert!(retained > 0);
+    let batch = ColumnBatch::from_funded(funded, &memory).unwrap();
+    assert_eq!(batch.len, 3);
+    assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(10));
+    assert_eq!(batch.columns[0].value(1).unwrap(), Value::Null);
+    assert_eq!(batch.columns[0].value(2).unwrap(), Value::I64(30));
+    assert!(memory.used_bytes() >= retained);
+    drop(batch);
+    assert_eq!(memory.used_bytes(), 0);
+}

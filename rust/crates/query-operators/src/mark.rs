@@ -51,7 +51,7 @@ fn membership_build_key(
     } else {
         array.slice(rows.start, rows.len())
     };
-    let visible = rtdb_columnar::visible_buffer_bytes(std::slice::from_ref(&view)).unwrap_or(0);
+    let visible = view.to_data().get_slice_memory_size().unwrap_or(0);
     let backing = distinct_charges(std::iter::once(owner), memory)?.max(array.get_buffer_memory_size());
     let (array, custody) = if backing <= visible.saturating_mul(2).saturating_add(4096) {
         (view, Arc::clone(owner))

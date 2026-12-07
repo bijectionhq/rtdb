@@ -1,9 +1,8 @@
-use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, RunArray, UInt32Array, UnionArray, make_array, types::RunEndIndexType};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
-use arrow_schema::DataType;
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -104,60 +103,11 @@ impl OwnedBatch {
 
     /// The reservation must cover all buffers retained by this batch.
     pub fn with_reservation(batch: RecordBatch, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if batch.get_array_memory_size() > reservation.bytes() && shared_allocation_size(&batch)? > reservation.bytes() {
+        if batch.get_array_memory_size() > reservation.bytes() && batch_allocation_size(&batch)? > reservation.bytes() {
             return Err(Anomaly::incorrect("rtdb/undersized-reservation", "Batch allocation exceeds its reservation"));
         }
         let batch = attach_batch(batch, |buffer| retain_buffer(buffer, &reservation))?;
         Ok(Self { batch, reservation, schema_reservation: None, covers_buffer_backing: true })
-    }
-
-    /// Adopts a batch under its decode grant, leaving already funded backing with its existing owners.
-    pub fn with_shared_buffers(batch: RecordBatch, grant: &mut MemoryReservation,
-        schema_reservation: Arc<MemoryReservation>, is_funded: impl Fn(BufferIdentity) -> bool,
-    ) -> Result<Self> {
-        let mut allocations = BTreeMap::new();
-        let mut bytes = std::mem::size_of::<RecordBatch>();
-        for array in batch.columns() {
-            bytes = sum(bytes, array_descriptors(array)?)?;
-            visit_buffers(&array.to_data(), &mut |buffer| {
-                count_new_buffer(&mut allocations, buffer, &is_funded)
-            })?;
-        }
-        let bytes = allocations.into_values().try_fold(bytes, sum)?;
-        let reservation = grant.split_off(bytes)?;
-        let batch = attach_batch(batch, |buffer| {
-            if is_funded(BufferIdentity::of(buffer)) { buffer.clone() }
-            else { retain_buffer(buffer, &reservation) }
-        })?;
-        Ok(Self { batch, reservation, schema_reservation: Some(schema_reservation), covers_buffer_backing: false })
-    }
-
-    /// Adopts a decoded page, charging its slot and descriptors separately from each new backing allocation.
-    /// Shared buffers carry their existing backing charge through the page and any independently retained slices.
-    /// The funding predicate must select only buffers whose owners carry that charge.
-    pub fn with_independent_buffers(batch: RecordBatch, grant: &mut MemoryReservation,
-        schema_reservation: Arc<MemoryReservation>, is_funded: impl Fn(BufferIdentity) -> bool,
-    ) -> Result<Self> {
-        let mut allocations = BTreeMap::new();
-        let mut descriptors = sum(256, std::mem::size_of::<Self>())?;
-        for array in batch.columns() {
-            descriptors = sum(descriptors, sum(32, array_descriptors(array)?)?)?;
-            visit_buffers(&array.to_data(), &mut |buffer| {
-                descriptors = sum(descriptors, 256)?;
-                count_new_buffer(&mut allocations, buffer, &is_funded)
-            })?;
-        }
-        let reservation = grant.split_off(descriptors)?;
-        let allocations = split_buffer_reservations(allocations, grant)?;
-        let descriptors: Arc<dyn Send + Sync> = Arc::new((Arc::clone(&reservation), Arc::clone(&schema_reservation)));
-        let batch = attach_batch(batch, |buffer| {
-            let owner: Arc<dyn Send + Sync> = match allocations.get(&BufferIdentity::of(buffer)) {
-                Some(backing) => Arc::new((Arc::clone(backing), Arc::clone(&descriptors))),
-                None => Arc::clone(&descriptors),
-            };
-            retain_buffer_with_owner(buffer, owner)
-        })?;
-        Ok(Self { batch, reservation, schema_reservation: Some(schema_reservation), covers_buffer_backing: false })
     }
 
     /// Carries the owners through a layout change with already funded backing buffers.
@@ -252,11 +202,6 @@ impl OwnedBatch {
         Self::with_reservation(batch, reservation)
     }
 
-    pub fn column(&self, index: usize) -> Result<OwnedColumn> {
-        let array = self.batch.columns().get(index).ok_or_else(|| Anomaly::incorrect("rtdb/column-index", "Column index exceeds batch width"))?;
-        Ok(OwnedColumn { array: Arc::clone(array), reservation: Arc::clone(&self.reservation) })
-    }
-
     pub fn slice(&self, offset: usize, length: usize) -> Result<Self> {
         check_slice(offset, length, self.batch.num_rows())?;
         Ok(Self { batch: self.batch.slice(offset, length), ..self.clone() })
@@ -289,49 +234,15 @@ impl OwnedBatch {
     }
 }
 
-/// Counts each buffer base address once, using the largest capacity reported for it.
-pub fn shared_allocation_size(batch: &RecordBatch) -> Result<usize> {
-    allocation_size(std::slice::from_ref(batch), |_| {})
-}
-
-/// Counts retained batch allocations apart from the backing charged by `buffer`'s owner.
-pub fn shared_allocation_size_excluding(batch: &RecordBatch, buffer: &Buffer) -> Result<usize> {
-    allocation_size(std::slice::from_ref(batch), |buffers| {
-        buffers.remove(&(buffer.data_ptr().as_ptr() as usize));
-    })
-}
-
-/// Charges the full input byte range once when retained buffers expose slices of it as distinct allocations.
-pub fn shared_allocation_size_with_backing(batch: &RecordBatch, input: &[u8]) -> Result<usize> {
-    let start = input.as_ptr() as usize;
-    let end = start + input.len();
-    allocation_size(std::slice::from_ref(batch), |buffers| {
-        let count = buffers.len();
-        buffers.retain(|&base, capacity| {
-            !(base >= start && base < end && *capacity <= end - base)
-        });
-        if buffers.len() != count {
-            buffers.insert(start, input.len());
-        }
-    })
-}
-
-/// Counts shared buffer capacity once across all retained batches.
-pub fn shared_batches_allocation_size(batches: &[RecordBatch]) -> Result<usize> {
-    allocation_size(batches, |_| {})
-}
-
-fn allocation_size(batches: &[RecordBatch], adjust: impl FnOnce(&mut BTreeMap<usize, usize>)) -> Result<usize> {
+fn batch_allocation_size(batch: &RecordBatch) -> Result<usize> {
     let mut buffers = BTreeMap::new();
-    let mut descriptors = std::mem::size_of_val(batches);
-    for batch in batches {
-        for array in batch.columns() {
-            descriptors = descriptors.checked_add(array.get_array_memory_size().checked_sub(array.get_buffer_memory_size()).ok_or_else(allocation_overflow)?)
-                .ok_or_else(allocation_overflow)?;
-            collect_buffers(&array.to_data(), &mut buffers);
-        }
+    let mut descriptors = std::mem::size_of::<RecordBatch>();
+    for array in batch.columns() {
+        descriptors = descriptors
+            .checked_add(array.get_array_memory_size().checked_sub(array.get_buffer_memory_size()).ok_or_else(allocation_overflow)?)
+            .ok_or_else(allocation_overflow)?;
+        collect_buffers(&array.to_data(), &mut buffers);
     }
-    adjust(&mut buffers);
     buffers.values().try_fold(descriptors, |size, capacity| size.checked_add(*capacity).ok_or_else(allocation_overflow))
 }
 
@@ -343,146 +254,6 @@ fn collect_buffers(data: &ArrayData, buffers: &mut BTreeMap<usize, usize>) {
     }
     for child in data.child_data() {
         collect_buffers(child, buffers);
-    }
-}
-
-/// Measure distinct backing retained by a decoded batch outside its input block.
-pub fn new_buffer_backing_bytes(batch: &RecordBatch, input: &Buffer) -> Option<usize> {
-    let mut buffers = BTreeMap::new();
-    for column in batch.columns() {
-        collect_buffers(&column.to_data(), &mut buffers);
-    }
-    buffers.remove(&(input.data_ptr().as_ptr() as usize));
-    buffers.into_values().try_fold(0usize, usize::checked_add)
-}
-
-/// Returns a conservative count of distinct buffer bytes visible through the Arrow views.
-/// Unsupported payloads receive zero credit, and out-of-bounds ranges return `None`.
-pub fn visible_buffer_bytes(columns: &[ArrayRef]) -> Option<usize> {
-    let mut ranges = Vec::new();
-    for column in columns {
-        let data = column.to_data();
-        collect_visible_ranges(&data, 0..data.len(), &mut ranges)?;
-    }
-    ranges.sort_unstable_by_key(|range| range.start);
-    let mut end = 0;
-    let mut bytes = 0usize;
-    for range in ranges {
-        bytes = bytes.checked_add(range.end.saturating_sub(range.start.max(end)))?;
-        end = end.max(range.end);
-    }
-    Some(bytes)
-}
-
-fn collect_visible_ranges(
-    data: &ArrayData, rows: Range<usize>, ranges: &mut Vec<Range<usize>>,
-) -> Option<()> {
-    if rows.start > rows.end || rows.end > data.len() {
-        return None;
-    }
-    if rows.is_empty() {
-        return Some(());
-    }
-
-    let slots = offset_range(&rows, data.offset())?;
-    let nulls = if let Some(nulls) = data.nulls() {
-        if rows.end > nulls.len() {
-            return None;
-        }
-        let bits = offset_range(&rows, nulls.offset())?;
-        add_buffer_range(nulls.buffer(), bitmap_bytes(bits), ranges)?;
-        (nulls.null_count() != 0)
-            .then(|| nulls.slice(rows.start, rows.len()))
-            .filter(|nulls| nulls.null_count() != 0)
-    } else {
-        None
-    };
-
-    match data.data_type() {
-        DataType::Struct(_) => {
-            // Arrow's StructArray::to_data has already applied the parent offset to its children.
-            if data.offset() != 0 { return None; }
-            if nulls.is_none() {
-                for child in data.child_data() {
-                    collect_visible_ranges(child, rows.clone(), ranges)?;
-                }
-            }
-        }
-        DataType::FixedSizeList(_, width) => {
-            if nulls.is_none() {
-                let children = scale_range(slots, usize::try_from(*width).ok()?)?;
-                collect_visible_ranges(data.child_data().first()?, children, ranges)?;
-            }
-        }
-        DataType::List(_) | DataType::Binary | DataType::Utf8 => {
-            let offsets = data.buffers().first()?;
-            let positions = slots.start..slots.end.checked_add(1)?;
-            let offset_bytes = scale_range(positions.clone(), std::mem::size_of::<i32>())?;
-            add_buffer_range(offsets, offset_bytes, ranges)?;
-            let offsets = offsets.typed_data::<i32>().get(positions)?;
-            // Arrow permits null slots to enclose payload bytes or child rows.
-            if nulls.is_some_and(|nulls| offsets.windows(2).zip(nulls.iter()).any(|(pair, valid)| {
-                !valid && pair[0] != pair[1]
-            })) {
-                return Some(());
-            }
-            let start = usize::try_from(*offsets.first()?).ok()?;
-            let end = usize::try_from(*offsets.last()?).ok()?;
-            let values = start..end;
-            if matches!(data.data_type(), DataType::List(_)) {
-                collect_visible_ranges(data.child_data().first()?, values, ranges)?;
-            } else {
-                add_buffer_range(data.buffers().get(1)?, values, ranges)?;
-            }
-        }
-        DataType::Boolean => add_buffer_range(data.buffers().first()?, bitmap_bytes(slots), ranges)?,
-        DataType::FixedSizeBinary(width) => {
-            let values = scale_range(slots, usize::try_from(*width).ok()?)?;
-            add_buffer_range(data.buffers().first()?, values, ranges)?;
-        }
-        ty => {
-            if let Some(width) = ty.primitive_width() {
-                add_buffer_range(data.buffers().first()?, scale_range(slots, width)?, ranges)?;
-            }
-        }
-    }
-    Some(())
-}
-
-fn offset_range(range: &Range<usize>, offset: usize) -> Option<Range<usize>> {
-    Some(range.start.checked_add(offset)?..range.end.checked_add(offset)?)
-}
-
-fn scale_range(range: Range<usize>, width: usize) -> Option<Range<usize>> {
-    Some(range.start.checked_mul(width)?..range.end.checked_mul(width)?)
-}
-
-fn bitmap_bytes(bits: Range<usize>) -> Range<usize> {
-    bits.start / 8..bits.end.div_ceil(8)
-}
-
-fn add_buffer_range(buffer: &Buffer, bytes: Range<usize>, ranges: &mut Vec<Range<usize>>) -> Option<()> {
-    if bytes.start > bytes.end || bytes.end > buffer.len() {
-        return None;
-    }
-    if !bytes.is_empty() {
-        ranges.push(offset_range(&bytes, buffer.as_ptr() as usize)?);
-    }
-    Some(())
-}
-
-#[derive(Clone, Debug)]
-pub struct OwnedColumn {
-    array: ArrayRef,
-    reservation: Arc<MemoryReservation>,
-}
-
-impl OwnedColumn {
-    /// Clones obtained through Arrow's array data retain the memory reservation.
-    pub fn array(&self) -> &dyn Array { self.array.as_ref() }
-    pub fn slice(&self, offset: usize, length: usize) -> Result<Self> {
-        check_slice(offset, length, self.array.len())?;
-        Ok(Self { array: self.array.slice(offset, length), reservation: Arc::clone(&self.reservation) })
     }
 }
 
@@ -670,7 +441,7 @@ pub fn retain_result_array(
         ResultArrayFunding::Shared(charge) => Some(charge),
         ResultArrayFunding::Relayout(source, charge) => {
             visit_buffers(&source.to_data(), &mut |buffer| {
-                source_buffers.insert(BufferIdentity::of(buffer));
+                source_buffers.insert(buffer_key(buffer));
                 Ok(())
             })?;
             Some(charge)
@@ -687,12 +458,14 @@ pub fn retain_result_array(
     let mut new_buffers = BTreeMap::new();
     visit_buffers(&data, &mut |buffer| {
         has_buffers = true;
-        if is_shared(BufferIdentity::of(buffer)) {
+        let key = buffer_key(buffer);
+        if is_shared(key) {
             bytes = sum(bytes, 128)?;
-            Ok(())
         } else {
-            count_new_buffer(&mut new_buffers, buffer, &|_| false)
+            let entry = new_buffers.entry(key).or_insert(key.1);
+            *entry = sum(*entry, 128)?;
         }
+        Ok(())
     })?;
     let bytes = new_buffers.into_values().try_fold(bytes, sum)?;
     let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
@@ -710,7 +483,7 @@ pub fn retain_result_array(
         Arc::new((Arc::clone(charge), Arc::clone(&output_owner))) as Arc<dyn Send + Sync>
     });
     let data = attach_buffers(data, &|buffer| {
-        let owner = if is_shared(BufferIdentity::of(buffer)) {
+        let owner = if is_shared(buffer_key(buffer)) {
             shared_owner.as_ref().expect("Shared result buffers have a source charge")
         } else {
             &output_owner
@@ -720,72 +493,13 @@ pub fn retain_result_array(
     Ok(make_array(data))
 }
 
-/// Identifies backing storage while its Arrow buffers remain live.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct BufferIdentity { base: usize, capacity: usize }
-
-impl BufferIdentity {
-    /// Identifies the allocation behind this view while the buffer is live.
-    pub fn of(buffer: &Buffer) -> Self {
-        Self { base: buffer.data_ptr().as_ptr() as usize, capacity: buffer.capacity() }
-    }
-}
-
-/// An Arrow array with separately owned backing allocations that can be shared by other arrays.
-pub struct RetainedArray {
-    array: ArrayRef,
-    buffers: BTreeSet<BufferIdentity>,
-    descriptors: Arc<MemoryReservation>,
-}
-
-impl RetainedArray {
-    pub fn new(array: ArrayRef, grant: &mut MemoryReservation, is_funded: impl Fn(BufferIdentity) -> bool) -> Result<Self> {
-        let data = array.to_data();
-        let mut allocations = BTreeMap::new();
-        let mut descriptors = sum(256, array_descriptors(&array)?)?;
-        visit_buffers(&data, &mut |buffer| {
-            descriptors = sum(descriptors, 128)?;
-            count_new_buffer(&mut allocations, buffer, &is_funded)
-        })?;
-        // One IPC body can back multiple slices, and a delta can keep only some of those slices.
-        let descriptors = grant.split_off(descriptors)?;
-        let allocations = split_buffer_reservations(allocations, grant)?;
-        let data = attach_buffers(data, &|buffer| match allocations.get(&BufferIdentity::of(buffer)) {
-            Some(reservation) => retain_buffer(buffer, reservation),
-            None => buffer.clone(),
-        })?;
-        let mut buffers = BTreeSet::new();
-        visit_buffers(&data, &mut |buffer| {
-            buffers.insert(BufferIdentity::of(buffer));
-            Ok(())
-        })?;
-        Ok(Self { array: make_array(data), buffers, descriptors })
-    }
-
-    pub fn array(&self) -> &ArrayRef { &self.array }
-    pub fn funds(&self, buffer: BufferIdentity) -> bool { self.buffers.contains(&buffer) }
-    pub fn descriptor_bytes(&self) -> usize { self.descriptors.bytes() }
-}
-
-fn split_buffer_reservations(allocations: BTreeMap<BufferIdentity, usize>, grant: &mut MemoryReservation)
-    -> Result<BTreeMap<BufferIdentity, Arc<MemoryReservation>>> {
-    allocations.into_iter().map(|(key, bytes)| Ok((key, grant.split_off(bytes)?))).collect()
+fn buffer_key(buffer: &Buffer) -> (usize, usize) {
+    (buffer.data_ptr().as_ptr() as usize, buffer.capacity())
 }
 
 fn visit_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffer) -> Result<()>) -> Result<()> {
     for buffer in data.buffers().iter().chain(data.nulls().map(NullBuffer::buffer)) { visit(buffer)?; }
     for child in data.child_data() { visit_buffers(child, visit)?; }
-    Ok(())
-}
-
-fn count_new_buffer(allocations: &mut BTreeMap<BufferIdentity, usize>, buffer: &Buffer,
-    is_funded: &impl Fn(BufferIdentity) -> bool,
-) -> Result<()> {
-    let identity = BufferIdentity::of(buffer);
-    if !is_funded(identity) {
-        let bytes = allocations.entry(identity).or_insert(identity.capacity);
-        *bytes = sum(*bytes, 128)?;
-    }
     Ok(())
 }
 

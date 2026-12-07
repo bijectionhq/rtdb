@@ -507,7 +507,7 @@ fn project_parameter_array(
         }
         let view = if array.len() == 1 { Arc::clone(array) } else { array.slice(0, 1) };
         if backing <= PARAMETER_PROJECTION_RETENTION_SLACK
-            || rtdb_columnar::visible_buffer_bytes(std::slice::from_ref(&view)).is_some_and(|visible| {
+            || view.to_data().get_slice_memory_size().is_ok_and(|visible| {
                 backing <= visible.saturating_mul(2).saturating_add(PARAMETER_PROJECTION_RETENTION_SLACK)
             })
         {

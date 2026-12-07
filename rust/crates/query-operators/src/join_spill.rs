@@ -185,7 +185,7 @@ impl BlockWriter {
         };
         let record = SpillRecord { record, _source: batch, _copied: copied, _reservation: reservation };
         let rows = record.record.num_rows();
-        let bytes = rtdb_columnar::shared_allocation_size(&record.record)?;
+        let bytes = record.record.get_array_memory_size();
         if !self.queued.is_empty() && (self.queued_rows.saturating_add(rows) > FRAME_ROWS
             || self.queued_bytes.saturating_add(bytes) > context.memory().limit_bytes() / 16) {
             self.flush(context)?;
