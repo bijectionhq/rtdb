@@ -53,7 +53,6 @@ use rtdb_tx::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
-    sequencer::{GrantRequest, Sequencer},
     envelope, erasure_pending,
 };
 
@@ -1435,7 +1434,7 @@ async fn resolve_prefetched(
 pub(super) async fn resolve_at_next(
     writer: &mut Speculation,
     stream: FrameCoordinates,
-    grant: super::sequencer::Grant,
+    grant: super::WriteGrant,
     buffers: &Arc<BufferPool>,
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
@@ -1812,7 +1811,7 @@ impl Writes<'_> {
         if matches!(record, Record::Refuse { .. }) {
             // The pipeline dropped every decision after the slot; none was appended, so their versions are free again.
             writer.next = next(at)?;
-            writer.sequencer.resume(Version(position));
+            writer.resume(Version(position));
         }
         Ok((
             Append {
@@ -1975,7 +1974,7 @@ impl Writes<'_> {
                 let acknowledged = writer.acknowledged;
                 let decided = Version(writer.pipeline.decided_through()).max(stream.version(acknowledged).ok()?);
                 let next_lsn = next(acknowledged).ok()?.max(next(stream.own_lsn(decided).ok()?).ok()?);
-                writer.sequencer.resume(decided);
+                writer.resume(decided);
                 writer.next = next_lsn;
                 Some(())
             });
@@ -2030,7 +2029,7 @@ impl Writes<'_> {
             let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
             writer.pipeline = pipeline;
             writer.next = next(head)?;
-            writer.sequencer.resume(stream.version(head)?);
+            writer.resume(stream.version(head)?);
             writer.acknowledged = head;
             writer.recovering = false;
             return Ok(());
@@ -2075,7 +2074,7 @@ impl Writes<'_> {
         // A durable timed write keeps its terminal slot, which may lie past the log's end: the sequencer resumes after
         // it, and the next log position follows the log's end and the slot's position.
         let decided = Version(writer.pipeline.decided_through()).max(stream.version(head)?);
-        writer.sequencer.resume(decided);
+        writer.resume(decided);
         writer.next = next(head)?.max(next(stream.own_lsn(decided)?)?);
         if writer.pipeline.durable().cut() == state.transactions.cut() {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
@@ -2219,7 +2218,7 @@ impl WriteView<'_> {
 impl Writes<'_> {
     pub(super) fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let state = self.database.state();
-        let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
+        let last_version = state.stream.version(state.head)?;
         let next = next(state.head)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         self.database.write_state.writer = Some(Speculation {
@@ -2227,7 +2226,7 @@ impl Writes<'_> {
             pipeline: self.database.write_view().new_pipeline()?,
             keeper_time: rtdb_log::KeeperTime::new(&seat.log),
             next,
-            sequencer,
+            last_version,
             acknowledged: self.database.state().head,
             recovering: false,
             flush_pressure: false,

@@ -5,12 +5,11 @@ import RTDB.Core.History.Time
 sequencer's aligned grant at N = 1 is today's reservation.
 
 Source, bound step by step in `shells/funded-clock-range.json`:
-- `writer/src/multi/sequencer.rs`: `Sequencer::{grant, grant_on, took, resume}`, `Grant::{frame, last}`,
-  `GrantRequest::observed`, `Slots::{of, count}`, `observed_at` and `GlobalGate::ceiling`.
-- `writer/src/multi.rs`: `Speculation::{reserve, grant, took}`; `resolve_at_next` (`writer/src/multi/writer.rs`)
-  decides at `Grant::frame` and then takes the grant.
-- `writer/src/multi/writer.rs`: the `Sequencer::resume` of `decide_terminal`'s `Refuse`, of `recover_writer`'s reload
-  and replay resume, of `begin_write_recovery`, and `install_writer`'s `Sequencer::home`.
+- `writer/src/multi.rs`: `Speculation::{reserve, grant_witnessed, took, resume}` and `WriteGrant::frame` (the SHARD-v1
+  multi-shard sequencer was retired in Pass E item 6/8); `resolve_at_next` (`writer/src/multi/writer.rs`)
+  decides at `WriteGrant::frame` and then takes the grant.
+- `writer/src/multi/writer.rs`: the `Speculation::resume` of `decide_terminal`'s `Refuse`, of `recover_writer`'s reload
+  and replay resume, of `begin_write_recovery`, and `install_writer`'s `last_version` initialisation.
 - `writer/src/speculation.rs`: `SpeculativeHead::{predecessor, speculative, durable_read}`, which the task names
   `TransactPipeline::predecessor` and `head_cut(speculative())`.
 - `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `tx/src/decide.rs` takes from

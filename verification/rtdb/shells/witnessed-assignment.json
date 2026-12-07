@@ -22,8 +22,8 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "a witnessed grant proposes the writer's next log position in the active stream with the witnessed time": "fn\\s*grant_witnessed\\(\\&self,\\s*stream:\\s*FrameCoordinates,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*Result<Grant>\\s*\\{\\s*let\\s*version\\s*=\\s*stream\\.version\\(self\\.next\\)\\?;\\s*if\\s*version\\s*<=\\s*self\\.sequencer\\.last\\(\\)\\s*\\{[\\s\\S]*?Ok\\(Grant\\s*\\{\\s*version,\\s*terminal:\\s*None,\\s*time:\\s*self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s*shard:",
-        "a decision takes its grant only at the granted position, aligned with the next log position": "if\\s*let\\s*Decision::Append\\s*\\{\\s*position,\\s*\\.\\.\\s*\\}\\s*=\\s*decision\\s*\\{\\s*if\\s*\\*position\\s*!=\\s*grant\\.version\\.0\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s*grant\\.version\\)\\?;\\s*self\\.sequencer\\.took\\(grant\\.last\\(\\)\\);\\s*self\\.next\\s*=\\s*next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;"
+        "a witnessed grant proposes the writer's next log position in the active stream with the witnessed time": "fn\\s*grant_witnessed\\(\\&self,\\s*stream:\\s*FrameCoordinates,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*Result<WriteGrant>\\s*\\{\\s*let\\s*version\\s*=\\s*stream\\.version\\(self\\.next\\)\\?;\\s*if\\s*version\\s*<=\\s*self\\.last_version\\s*\\{[\\s\\S]*?Ok\\(WriteGrant\\s*\\{\\s*version,\\s*time:\\s*self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s*\\}\\)",
+        "a decision takes its grant only at the granted position, aligned with the next log position": "if\\s*let\\s*Decision::Append\\s*\\{\\s*position,\\s*\\.\\.\\s*\\}\\s*=\\s*decision\\s*\\{\\s*if\\s*\\*position\\s*!=\\s*grant\\.version\\.0\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s*grant\\.version\\)\\?;\\s*self\\.last_version\\s*=\\s*self\\.last_version\\.max\\(grant\\.version\\);\\s*self\\.next\\s*=\\s*next\\(stream\\.own_lsn\\(grant\\.version\\)\\?\\)\\?;"
       }
     },
     {

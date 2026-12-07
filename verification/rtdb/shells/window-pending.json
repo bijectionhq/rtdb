@@ -34,7 +34,7 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "only an appended decision takes the next log position": "fn\\s*took\\(&mut\\s*self,\\s*stream:\\s*FrameCoordinates,\\s*grant:\\s*Grant,\\s*decision:\\s*&Decision\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*let\\s*Decision::Append\\s*\\{\\s*position,\\s*\\.\\.\\s*\\}\\s*=\\s*decision\\s*\\{(?:(?!\\n        \\}\\n)[\\s\\S])*?self\\.next\\s*=\\s*next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "only an appended decision takes the next log position": "fn\\s*took\\(&mut\\s*self,\\s*stream:\\s*FrameCoordinates,\\s*grant:\\s*WriteGrant,\\s*decision:\\s*&Decision\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*let\\s*Decision::Append\\s*\\{\\s*position,\\s*\\.\\.\\s*\\}\\s*=\\s*decision\\s*\\{(?:(?!\\n        \\}\\n)[\\s\\S])*?self\\.next\\s*=\\s*next\\(stream\\.own_lsn\\(grant\\.version\\)\\?\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
