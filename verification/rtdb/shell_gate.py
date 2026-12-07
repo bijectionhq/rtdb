@@ -660,6 +660,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_aligned_replay_turns_multiplexed_at_the_first_multiplexed_frame(self):
+        shell = "aligned-switch"
+        for law, original, replacement in (
+            ("an aligned home replay switches at the first multiplexing frame, before anything of it is read",
+             "            self.begin_multiplexed()?;\n", "            return Err(invalid(\"unsupported\"));\n"),
+            ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
+             "        for lsn in first..=self.head.0 {\n            self.streams.push(Lsn(lsn), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
+            ("home ships every stage-2 record to the shards",
+             "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }))\n        || rtdb_tx::log_entry",
+             "ShardRecord::Stream { .. }))\n        || rtdb_tx::log_entry"),
+            ("every shard writer folds Prepare, Stream and VersionLease at their versions",
+             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.pipeline",
+             "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
+            ("another stream's frame, a cross-shard record and each stage-2 record multiplex",
+             "if cross_shard(record) || stage_2(record))\n}", "if cross_shard(record))\n}"),
+            ("a root of roots or an own stream opens a home replay multiplexed",
+             "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
