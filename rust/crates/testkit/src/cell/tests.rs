@@ -1944,14 +1944,41 @@ mod suspension {
         let Suspended { storage, x, y, db, epoch, answer, .. } = suspended().await;
         let SuspensionAnswer::Suspended { suspension } = answer else { panic!("{answer:?}") };
         assert_eq!(suspension.scope, ScopeRef { database_id: db, writer_epoch: epoch });
-        assert!(matches!(head(&x.log, db).await.value, Head::Cold(..)), "the suspension parked the database");
+        let parked = head(&x.log, db).await;
+        assert!(matches!(parked.value, Head::Cold(..)), "the suspension parked the database");
         assert!(x.lifecycle.writing().is_empty());
 
-        assert_eq!(y.lifecycle.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
+        assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(head(&x.log, db).await, parked, "an ordinary wake never advances a suspended parked head");
+
+        assert_eq!(y.lifecycle.wake_for_erasure(db, false).await.expect("y wakes for erasure"), Outcome::Writing { db });
         assert!(y.lifecycle.version(db).expect("y writes it").0 > epoch, "no seal is ever under the suspended epoch");
         assert_eq!(storage.admissions.lock().get(&db).copied(), Some(WriterAdmission::Suspended {
             scope: suspension.scope, fence: Some(suspension.fence), retired_through: 0,
         }), "the writer the wake installed commits nothing but an erase");
+    }
+
+    #[tokio::test]
+    async fn a_suspended_parked_head_advances_only_for_erases_and_floor_raises_never_for_wakes_or_resume() {
+        let Suspended { registers, x, y, db, epoch, .. } = suspended().await;
+        let parked = head(&x.log, db).await;
+        assert!(matches!(parked.value, Head::Cold(..)));
+
+        assert_eq!(x.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(x.lifecycle.wake(db, true).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(x.lifecycle.set_history_window("n", Duration::from_secs(60)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(x.lifecycle.move_db_out(db, &pool("b")).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(x.lifecycle.source_due(db, Some(parked.version.0)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        let sweep = DueMarker::of_db(pool("p"), SystemClock.unix_millis(), DueKind::Sweep, db);
+        assert_eq!(x.lifecycle.due_timers(4).fire(&sweep, SystemClock.unix_millis()).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(head(&x.log, db).await, parked);
+
+        let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
+        let Some(SuspensionAnswer::Resumed { successor_epoch, .. }) = resumed else { panic!("{resumed:?}") };
+        let SuspensionRecord::Resumed { retired_through, .. } = verified(&registers, &x, db).await else { panic!("resumed") };
+        assert_eq!(retired_through, parked.version.0, "resume transitions to Resuming at the parked head without waking or re-parking while suspended");
+        assert_eq!(successor_epoch, parked.version.0 + 1, "the first head advance after suspend is the post-Resuming wake");
     }
 
     #[tokio::test]
@@ -2003,10 +2030,10 @@ mod suspension {
     #[tokio::test]
     async fn a_resume_retires_an_epoch_woken_after_its_park() {
         let Suspended { registers, x_log, x, y, db, epoch, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.unwrap(), Outcome::Writing { db });
         let competing = Arc::clone(&y.lifecycle);
         x_log.after_seal(move || Box::pin(async move {
-            assert_eq!(competing.wake(db, false).await.unwrap(), Outcome::Writing { db });
+            assert_eq!(competing.wake_for_erasure(db, false).await.unwrap(), Outcome::Writing { db });
         }));
 
         assert_eq!(x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.unwrap(), (Outcome::Redirect { writer: key(2) }, None));
@@ -2040,7 +2067,7 @@ mod suspension {
     #[tokio::test]
     async fn a_resume_after_writes_under_the_suspension_answers_the_head_they_moved_to_once_each_is_verified() {
         let Suspended { x, db, epoch, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("wake"), Outcome::Writing { db });
         forked(&x, "n", "s").await;
         let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
         let Some(SuspensionAnswer::Resumed { resume, .. }) = resumed else { panic!("{resumed:?}") };
@@ -2076,7 +2103,7 @@ mod suspension {
     #[tokio::test]
     async fn a_suspension_across_three_rolls_reads_and_releases_each_segment_and_the_resume_reads_nothing_again() {
         let Suspended { storage, registers, shared, x, db, epoch, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("wake"), Outcome::Writing { db });
         let mut ends = Vec::new();
         for n in 1..=3 {
             append_one(&x, db).await;
@@ -2097,7 +2124,7 @@ mod suspension {
     #[tokio::test]
     async fn a_record_found_not_to_be_erasure_at_a_roll_pages_its_segment_still_drops_and_the_resume_refuses_with_its_position() {
         let Suspended { storage, registers, shared, x, db, epoch, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("wake"), Outcome::Writing { db });
         append_one(&x, db).await;
         let first = roll(&shared, &x, db, 1).await;
         let planted = append_one(&x, db).await;
@@ -2118,7 +2145,7 @@ mod suspension {
     #[tokio::test]
     async fn a_reading_that_fails_at_a_roll_holds_only_that_drop_and_pages_within_the_margin() {
         let Suspended { storage, registers, shared, x, db, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("wake"), Outcome::Writing { db });
         append_one(&x, db).await;
         storage.suspended.unavailable.store(true, Ordering::SeqCst);
         storage.suspended.within_margin.store(true, Ordering::SeqCst);
@@ -2140,7 +2167,7 @@ mod suspension {
         use rtdb_writer::SegmentReading;
 
         let Suspended { storage, registers, shared, x, db, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.unwrap(), Outcome::Writing { db });
         let SuspensionRecord::Suspended { verified_through: cut, .. } = verified(&registers, &x, db).await else { panic!("suspended") };
         let from = append_one(&x, db).await;
         assert!(from > cut);
@@ -2163,7 +2190,7 @@ mod suspension {
     #[tokio::test]
     async fn a_park_whose_reading_fails_drops_nothing_and_the_resume_parks_once_it_reads() {
         let Suspended { storage, x, db, epoch, .. } = suspended().await;
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("wake"), Outcome::Writing { db });
         append_one(&x, db).await;
         storage.suspended.unavailable.store(true, Ordering::SeqCst);
         assert_eq!(x.lifecycle.park(db).await.unwrap_err().code, SUSPENSION_UNREAD, "a park that cannot read its tail does not happen");
@@ -2182,7 +2209,7 @@ mod suspension {
         let store = LosesASuspensionWrite::new();
         let Suspended { storage, registers, shared, x, db, epoch, .. } =
             suspended_over(Registers::new(Arc::clone(&store) as Arc<dyn ObjectStore>)).await;
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("wake"), Outcome::Writing { db });
         append_one(&x, db).await;
         let parked_on = head(&x.log, db).await.value.segment().expect("awake");
         storage.suspended.flush_on_park.store(true, Ordering::SeqCst);
@@ -2193,7 +2220,7 @@ mod suspension {
         let SuspensionRecord::Suspended { verified_through, .. } = verified(&registers, &x, db).await else { panic!("suspended") };
         assert!(verified_through < through, "the register does not hold the tail");
 
-        assert_eq!(x.lifecycle.wake(db, false).await.expect("the next wake"), Outcome::Writing { db });
+        assert_eq!(x.lifecycle.wake_for_erasure(db, false).await.expect("the next wake"), Outcome::Writing { db });
         assert!(!x.lifecycle.reseal(db).await.expect("the first tick"), "the tick rolls nothing; it reads the held tail");
         assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { verified_through, .. } if verified_through == through),
             "the next writer read the parked segment from its start and recorded it");

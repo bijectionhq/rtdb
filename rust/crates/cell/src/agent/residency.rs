@@ -208,14 +208,15 @@ impl Drop for InUse {
 pub enum WakeKind {
     Demand,
     Takeover,
+    Erasure,
 }
 
 impl WakeKind {
     async fn activation(self, writer_silent: impl Future<Output = bool>) -> Activation {
         match self {
             Self::Takeover => Activation::Failover,
-            Self::Demand if writer_silent.await => Activation::Failover,
-            Self::Demand => Activation::Wake,
+            Self::Demand | Self::Erasure if writer_silent.await => Activation::Failover,
+            Self::Demand | Self::Erasure => Activation::Wake,
         }
     }
 }
@@ -341,7 +342,7 @@ impl Residency {
 
     pub async fn wake(&self, db_id: LineageDbId, kind: WakeKind) -> Result<Verdict> {
         let db = Db(db_id.0);
-        if matches!(kind, WakeKind::Demand)
+        if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
             && matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden))
         {
             return Ok(Verdict::Gone { rescope: None });
@@ -355,7 +356,11 @@ impl Residency {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
-        let outcome = self.cell.wake(db, matches!(activation, Activation::Failover)).await;
+        let failover = matches!(activation, Activation::Failover);
+        let outcome = match kind {
+            WakeKind::Erasure => self.cell.wake_for_erasure(db, failover).await,
+            WakeKind::Demand | WakeKind::Takeover => self.cell.wake(db, failover).await,
+        };
         drop(admitted);
         self.verdict(db, outcome).await
     }

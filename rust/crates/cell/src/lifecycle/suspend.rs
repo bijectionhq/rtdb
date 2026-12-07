@@ -1,5 +1,5 @@
 use logkeeper::{Condition, RegisterError, Tag};
-use logkeeper_contract::Refusal;
+use logkeeper_contract::{Lsn, Refusal};
 use rtdb_log::{head_feed::ChangeKind, log_error};
 use rtdb_store::directory::{Db, Tagged};
 use rtdb_store::PutOutcome;
@@ -149,32 +149,72 @@ impl CellLifecycle {
             ResumeStep::Busy => return Err(busy()),
             ResumeStep::NonErase { position } => return Err(non_erase(name, position)),
             ResumeStep::Install(_) => current.ok_or_else(busy)?,
-            ResumeStep::Clear { suspension, .. } => {
-                let parked = match self.park_here(db).await? {
-                    Ok(parked) => parked,
-                    Err(outcome) => return Ok((outcome, None)),
-                };
-                let resumed = self.settled_cut(db, &parked).await?;
-                let sealed = parked.sealed.and_then(|seal| seal.bytes());
-                let observed = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
-                let has_sealed = sealed.is_some();
-                let read = match (&observed.value, parked.verified_from) {
-                    (SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),
-                    (SuspensionRecord::Suspended { verified_through, .. }, _) if *verified_through == resumed.position => observed.value.clone(),
-                    (_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,
-                    _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, super::SUSPENSION_UNREAD, format!(
-                        "{name}: the records between the suspension's verified head and its head at {} were not read; retry", resumed.position,
-                    ))),
-                };
-                let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
-                if resumed.position > 0 && !has_sealed {
-                    return Err(unsealed());
-                }
-                let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;
-                let next = read.resuming(resume, retired_through).ok_or_else(busy)?;
-                match self.registers.shared().suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
-                    PutOutcome::Applied(tag) => Tagged { value: next, tag },
-                    PutOutcome::Conflict => return Err(busy()),
+            ResumeStep::Clear { suspension, verified_through } => {
+                let Some(head) = self.head(db).await? else { return Ok((Outcome::Gone, None)); };
+                match decide::place(&head, self.options.me) {
+                    Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, None)),
+                    Place::Ended { moved: Some(pool) } => return Ok((Outcome::Elsewhere { pool }, None)),
+                    Place::Ended { moved: None } => return Ok((Outcome::Gone, None)),
+                    Place::Parked { version, .. } if verified_through == head.value.recorded().0 => {
+                        let through = head.value.recorded().0;
+                        let resumed = if through == suspension.fence.position {
+                            suspension.fence
+                        } else {
+                            TerminalCut {
+                                position: through,
+                                time_micros: if through == 0 { None } else { self.storage.parked.cold_cut_time(db, through).await? },
+                            }
+                        };
+                        let sealed = if through == 0 {
+                            None
+                        } else if through == suspension.fence.position && suspension.sealed.is_some() {
+                            suspension.sealed.clone()
+                        } else {
+                            self.parked_seal_at(db, &head.value, Lsn(through)).await?.and_then(|seal| seal.bytes())
+                        };
+                        if through > 0 && sealed.is_none() {
+                            return Err(unsealed());
+                        }
+                        let observed = current.ok_or_else(busy)?;
+                        let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
+                        let after = self.head(db).await?.ok_or_else(busy)?;
+                        if after.version != version {
+                            return Err(busy());
+                        }
+                        let next = observed.value.resuming(resume, version.0).ok_or_else(busy)?;
+                        match self.registers.shared().suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
+                            PutOutcome::Applied(tag) => Tagged { value: next, tag },
+                            PutOutcome::Conflict => return Err(busy()),
+                        }
+                    }
+                    Place::Here | Place::Parked { .. } => {
+                        let parked = match self.park_here(db).await? {
+                            Ok(parked) => parked,
+                            Err(outcome) => return Ok((outcome, None)),
+                        };
+                        let resumed = self.settled_cut(db, &parked).await?;
+                        let sealed = parked.sealed.and_then(|seal| seal.bytes());
+                        let observed = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
+                        let has_sealed = sealed.is_some();
+                        let read = match (&observed.value, parked.verified_from) {
+                            (SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),
+                            (SuspensionRecord::Suspended { verified_through, .. }, _) if *verified_through == resumed.position => observed.value.clone(),
+                            (_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,
+                            _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, super::SUSPENSION_UNREAD, format!(
+                                "{name}: the records between the suspension's verified head and its head at {} were not read; retry", resumed.position,
+                            ))),
+                        };
+                        let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
+                        if resumed.position > 0 && !has_sealed {
+                            return Err(unsealed());
+                        }
+                        let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;
+                        let next = read.resuming(resume, retired_through).ok_or_else(busy)?;
+                        match self.registers.shared().suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
+                            PutOutcome::Applied(tag) => Tagged { value: next, tag },
+                            PutOutcome::Conflict => return Err(busy()),
+                        }
+                    }
                 }
             }
         };
@@ -208,7 +248,7 @@ impl CellLifecycle {
     /// writer, an end or a move is the outcome to answer.
     async fn park_here(&self, db: Db) -> Result<std::result::Result<ParkedAt, Outcome>> {
         if !self.held.lock().contains_key(&db) {
-            match self.wake_locked(db, false).await? {
+            match self.wake_for_erasure_locked(db, false).await? {
                 Outcome::Writing { .. } => {}
                 other => return Ok(Err(other)),
             }

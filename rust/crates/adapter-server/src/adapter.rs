@@ -37,13 +37,19 @@ type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>
 
 pub use rtdb_native_api::flight::exchange::RequestOrigin;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WriterPurpose {
+    Serving,
+    Erasure,
+}
+
 #[async_trait::async_trait]
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
     async fn reader(&self, name: &str, principal: &Principal) -> rtdb_value::error::Result<Arc<dyn AdapterAttachment>>;
 
-    async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin) -> rtdb_value::error::Result<WriterTarget>;
+    async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
 }
 
 pub enum WriterTarget {
@@ -1143,7 +1149,11 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             }
             RegisteredRoute::Write(route) => {
                 let (database, hold) = if let Some(ingress) = &self.ingress {
-                    match ingress.writer(call.database_name(), &unbound.principal, call.origin()).await
+                    let purpose = match route {
+                        WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,
+                        _ => WriterPurpose::Serving,
+                    };
+                    match ingress.writer(call.database_name(), &unbound.principal, call.origin(), purpose).await
                         .map_err(|error| call.error(status(error)))?
                     {
                         WriterTarget::Local { catalog, hold } => (call.attachment_named(&catalog)?, Some(hold)),

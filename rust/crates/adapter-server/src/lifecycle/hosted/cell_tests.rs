@@ -396,8 +396,11 @@ async fn a_suspended_drop_binds_the_original_epoch_through_an_erase_only_wake() 
     let epoch = local.node.lifecycle.version(db).unwrap().0;
     let drop = scoped_drop(db, epoch, 2);
     backend.suspend(proto::SuspendRequest { scope: drop.scope.clone(), retry_key: retry_key(3) }).await.unwrap();
+    let parked = head(&local.node.log, db).await;
+    assert_eq!(local.node.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+    assert_eq!(head(&local.node.log, db).await, parked);
 
-    local.node.lifecycle.wake(db, false).await.unwrap();
+    local.node.lifecycle.wake_for_erasure(db, false).await.unwrap();
     let erase_only = local.node.lifecycle.version(db).unwrap().0;
     assert!(erase_only > epoch);
     assert!(matches!(backend.drop_database(scoped_drop(db, erase_only, 4)).await, Err(Reason::WriterEpochStale(_))));

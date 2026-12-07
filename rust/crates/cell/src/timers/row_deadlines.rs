@@ -2,7 +2,7 @@ use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
 use rtdb_log::{DatabaseLog, PoolLog, WitnessSource, deadline::{RowDeadlineHead, RowDeadlineRoots}, head_feed::RowDueNotice, signed_time::KeeperWitness};
-use rtdb_store::directory::{Db, Pool, obligations::RowDeadlineTimer};
+use rtdb_store::directory::{Cell, Db, Pool, obligations::RowDeadlineTimer};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::registers::{Registers, due::DueMarker};
@@ -51,6 +51,8 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
             Head::End { .. } => return Ok(true),
             Head::Cold(_) | Head::Hot { .. } => {}
         }
+        registers.shared().suspensions().admission(&Cell::new(log.db.cell.as_str()), db).await?
+            .require_unsuspended(&log.db)?;
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
             Ok(_) => return Ok(true),
@@ -377,5 +379,60 @@ mod tests {
                 .map(|entry| RowDueNotice::decode(&entry.detail).unwrap().event_id).collect();
             assert_eq!(due, vec![event_id]);
         }
+    }
+
+    #[tokio::test]
+    async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
+        use rtdb_store::directory::registers::suspension::{ScopeRef, Suspension, SuspensionRecord};
+        use rtdb_store::directory::registers::terminal::TerminalCut;
+
+        let objects = Arc::new(MemoryStore::default());
+        let pool = Pool::new("pool");
+        let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let db = Db(Uuid::from_u128(17));
+        let registers = Registers::new(objects);
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap().with_head_feed(Arc::new(HeadFeed::new(raw)), || 1_000);
+        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), None, Scope { cell: cell_id.clone(), pool: pool_id })
+            .with_scoped_heads(tier.scoped_heads());
+        let log = logs.database(db.0);
+        let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
+        let ready = RowDeadlineTimer {
+            table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_millis: 0, event_id: Uuid::from_u128(18),
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+        let mut slots = Slots::default();
+        slots.edit(&ready.role, Edit::Set { at_millis: 0 }, || ready.event_id).unwrap();
+        let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
+        let parked = log.compare_row_deadline_roots(created, roots).await.unwrap();
+        arm(&registers, &pool, db, &ready, "test").await.unwrap();
+        let marker = DueMarker::of_row_deadline(pool.clone(), db, &ready);
+
+        let cell = Cell::new(cell_id.as_str());
+        let suspended = SuspensionRecord::Suspended {
+            suspension: Suspension {
+                scope: ScopeRef { database_id: db, writer_epoch: parked.version.0 },
+                retry_key: vec![9; 16],
+                fence: TerminalCut { position: 0, time_micros: None },
+                fence_head_version: parked.version.0,
+                frame_digest: None,
+                sealed: None,
+            },
+            verified_through: 0,
+            non_erase_at: None,
+            retired_through: 0,
+        };
+        registers.shared().suspensions().put_suspension(&cell, db, None, &suspended).await.unwrap();
+
+        let refused = fire(&registers, &logs, &marker).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+        assert_eq!(log.head().await.unwrap(), parked);
     }
 }

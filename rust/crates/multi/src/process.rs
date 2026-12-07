@@ -31,7 +31,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs};
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
 use rtdb_adapter_server::lifecycle::PoolLifecycle;
 use rtdb_cell::edge::Edge;
@@ -209,17 +209,24 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.residency().adapter_reader(db_id).await?, Arc::clone(&self.memory))))
     }
 
-    async fn writer(&self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
+    async fn writer(
+        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin,
+        purpose: rtdb_adapter_server::WriterPurpose,
+    ) -> Result<rtdb_adapter_server::WriterTarget> {
         use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
-        use rtdb_adapter_server::WriterTarget;
+        use rtdb_adapter_server::{WriterPurpose, WriterTarget};
         let origin = if origin.relayed {
             AdapterOrigin::Relay
         } else {
             AdapterOrigin::Client { certificate: origin.certificate, remote: origin.remote }
         };
-        Ok(match agent.mover().adapter_writer(db_id, origin).await? {
+        let wake = match purpose {
+            WriterPurpose::Serving => WakeKind::Demand,
+            WriterPurpose::Erasure => WakeKind::Erasure,
+        };
+        Ok(match agent.mover().adapter_writer(db_id, origin, wake).await? {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })

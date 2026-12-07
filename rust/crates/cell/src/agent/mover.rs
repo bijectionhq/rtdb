@@ -44,7 +44,7 @@ impl Mover {
     }
 
     pub async fn adapter_writer(
-        &self, db_id: LineageDbId, origin: AdapterOrigin,
+        &self, db_id: LineageDbId, origin: AdapterOrigin, wake: WakeKind,
     ) -> Result<AdapterWriter> {
         let local = || self.residency.use_holding(db_id).map(|hold| AdapterWriter::Local {
             catalog: peer::catalog_name(db_id),
@@ -57,7 +57,7 @@ impl Mover {
         {
             Verdict::Redirect { to: Some(to) }
         } else {
-            self.residency.wake(db_id, WakeKind::Demand).await?
+            self.residency.wake(db_id, wake).await?
         };
         match verdict {
             Verdict::Accept { .. } => local().ok_or_else(not_held),

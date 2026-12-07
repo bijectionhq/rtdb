@@ -27,23 +27,35 @@ impl CellLifecycle {
         self.wake_locked(db, failover).await
     }
 
+    /// Wakes a parked or failed-over database specifically for an ordered erase under the erase authority.
+    /// Installs an erase-only writer when a suspension holds.
+    pub async fn wake_for_erasure(&self, db: Db, failover: bool) -> Result<Outcome> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        self.wake_for_erasure_locked(db, failover).await
+    }
+
     pub(super) async fn wake_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
         self.wake_with_admission(db, failover, |_, _| Ok(())).await
+    }
+
+    pub(super) async fn wake_for_erasure_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
+        self.wake_matching(db, failover, |_, _| Ok(()), None, true).await
     }
 
     pub(super) async fn wake_with_admission(
         &self, db: Db, failover: bool, require: fn(WriterAdmission, &logkeeper_contract::DbRef) -> Result<()>,
     ) -> Result<Outcome> {
-        self.wake_matching(db, failover, require, None).await
+        self.wake_matching(db, failover, require, None, false).await
     }
 
     pub(super) async fn wake_parked_version(&self, db: Db, version: u64) -> Result<Outcome> {
-        self.wake_matching(db, false, |_, _| Ok(()), Some(version)).await
+        self.wake_matching(db, false, |_, _| Ok(()), Some(version), false).await
     }
 
     async fn wake_matching(
         &self, db: Db, failover: bool, require: fn(WriterAdmission, &logkeeper_contract::DbRef) -> Result<()>,
-        parked_version: Option<u64>,
+        parked_version: Option<u64>, allow_suspended_parked: bool,
     ) -> Result<Outcome> {
         self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
         if let Some(writer) = self.writer(db) {
@@ -69,6 +81,14 @@ impl CellLifecycle {
             {
                 return Err(loss_undeclared(db));
             }
+            let parked = matches!(place, Place::Parked { .. });
+            let require = |admission: WriterAdmission, db_ref: &logkeeper_contract::DbRef| -> Result<()> {
+                require(admission, db_ref)?;
+                if parked && !allow_suspended_parked {
+                    admission.require_unsuspended(db_ref)?;
+                }
+                Ok(())
+            };
             self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
             let admission = self.admission(db).await?;
             require(admission, &self.db_log(db).db)?;

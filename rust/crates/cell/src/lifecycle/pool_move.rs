@@ -35,6 +35,7 @@ impl CellLifecycle {
             Place::Ended { moved: None } => return Ok(Outcome::Gone),
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
             Place::Here => {
+                self.require_unsuspended(db).await?;
                 if !self.held.lock().contains_key(&db) {
                     self.wake_locked(db, false).await?;
                 }
@@ -48,6 +49,7 @@ impl CellLifecycle {
                 ended(self.seal(db, parked.version, decide::moved_out(successor)).await?)?;
             }
             Place::Parked { version, .. } => {
+                self.require_unsuspended(db).await?;
                 self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, version, decide::moved_out(successor)).await?)?;
             }

@@ -8,5 +8,5 @@ mod adapter;
 
 pub use adapter::{AdapterServer,
     AdapterIngress, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute, AdapterHeadsRoute, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterReadCall,
-    AdapterChangesRoute, AdapterRoute, AdapterSubmitRoute, AdapterWriteCall, HandedOff, NodeChanges, NodeErase, NodeHandoff, NodeHold, NodeRead, NodeSubmit, RequestOrigin, WriterTarget,
+    AdapterChangesRoute, AdapterRoute, AdapterSubmitRoute, AdapterWriteCall, HandedOff, NodeChanges, NodeErase, NodeHandoff, NodeHold, NodeRead, NodeSubmit, RequestOrigin, WriterPurpose, WriterTarget,
 };
