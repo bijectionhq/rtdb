@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Fields};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::MemoryBudget};
 use rtdb_value::error::Result;
 
-use crate::{arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, retain_array, to_field};
+use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
 
 mod floats;
 mod union;
@@ -99,7 +99,7 @@ pub fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -
             let _scratch = memory.reserve(bytes)?;
             let (_, expanded) = relayout_arrow_column(Arc::clone(array), &source, &target)?;
             let owned = memory.reserve(expanded.get_array_memory_size())?;
-            let expanded = retain_array(expanded, &owned)?;
+            let expanded = Arc::clone(FundedColumn::admit_transport(expanded, owned, None)?.array());
             return normalized_document_array(&expanded, memory);
         }
         DataType::Union(_, arrow_schema::UnionMode::Dense) => return union::normalize(array, memory),

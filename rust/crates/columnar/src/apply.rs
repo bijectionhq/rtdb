@@ -1,9 +1,10 @@
 use std::{mem::size_of, ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ListArray, StructArray};
-use arrow_buffer::{BooleanBuffer, NullBuffer, OffsetBuffer, ScalarBuffer};
+use arrow_buffer::OffsetBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
-use crate::{retain_array, retain_buffer};
+use crate::{FundedBitmapBuilder, FundedBufferBuilder, FundedColumn};
+use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::LogicalType, error::Result};
 
@@ -348,17 +349,16 @@ impl ApplyPages {
         };
         let (item, child) = self.list_child(item, &mut reservation, memory)?;
         admit(&mut reservation, item.size().checked_mul(4).ok_or_else(size_error)?)?;
-        let offsets = ScalarBuffer::from(offsets);
-        let offsets =
-            OffsetBuffer::new(ScalarBuffer::new(retain_buffer(offsets.inner(), &reservation), 0, offsets.len()));
-        let nulls = NullBuffer::from(valid);
-        let nulls = NullBuffer::new(BooleanBuffer::new(
-            retain_buffer(nulls.buffer(), &reservation),
-            nulls.offset(),
-            nulls.len(),
-        ));
+        let credit = Credit::new(memory);
+        let mut offset_builder = FundedBufferBuilder::<i32>::with_capacity(&credit, offsets.len())?;
+        offset_builder.append_slice(&offsets)?;
+        let (offsets_scalar, _offsets_owner) = offset_builder.finish_scalar();
+        let offsets = OffsetBuffer::new(offsets_scalar);
+        let mut null_builder = FundedBitmapBuilder::with_capacity(&credit, valid.len())?;
+        null_builder.append_slice(&valid)?;
+        let (nulls, _nulls_owner) = null_builder.finish_null_buffer();
         let array =
-            ListArray::try_new(item, offsets, child, Some(nulls)).map_err(|error| invalid("column-list", error))?;
+            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid("column-list", error))?;
         let field = Arc::new(ArrowField::new(
             physical.name(),
             array.data_type().clone(),
@@ -387,7 +387,9 @@ impl ApplyPages {
         {
             let descriptors = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
             admit(reservation, descriptors.checked_mul(4).ok_or_else(size_error)?)?;
-            let array = retain_array(Arc::clone(array), page.column_reservation(0))?;
+            let array = Arc::clone(
+                FundedColumn::admit_transport(Arc::clone(array), Arc::clone(page.column_reservation(0)), None)?.array(),
+            );
             return Ok((Arc::new(field.as_ref().clone().with_name(item.name())), array));
         }
 
@@ -399,7 +401,7 @@ impl ApplyPages {
             match selected.uniform_fragment_vector(0..self.len(), memory) {
                 Ok(Some(((array, field, _), charge))) => {
                     let field = Arc::new(field.as_ref().clone().with_name(item.name()));
-                    return Ok((field, retain_array(array, &charge)?));
+                    return Ok((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array())));
                 }
                 Ok(None) => {}
                 Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {}
@@ -407,7 +409,7 @@ impl ApplyPages {
             }
         }
         let (array, field, charge) = selected.list_values(item.name(), memory)?;
-        Ok((field, retain_array(array, &charge)?))
+        Ok((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array())))
     }
 }
 

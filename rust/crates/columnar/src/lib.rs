@@ -22,6 +22,7 @@ pub mod arguments;
 mod schema;
 mod text;
 mod values;
+mod values_funded;
 
 pub use allocation::{estimate_builder_bytes, estimate_builder_bytes_refs, estimate_scalar_builder_bytes};
 pub use cell::{ArrowCell, lendable_list_child};
@@ -62,6 +63,10 @@ pub use memory::{BatchBuilder, ChargedColumn, ColumnBuildOutcome, OwnedBatch,
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell, utf8_list};
 pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_execution_owned_entity_id, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
+pub use values_funded::{
+    build_funded_column, build_funded_column_refs, copy_evaluated_funded_column,
+    copy_funded_column, copy_funded_column_refs, pack_funded_runs,
+};
 
 use rtdb_value::error::Anomaly;
 

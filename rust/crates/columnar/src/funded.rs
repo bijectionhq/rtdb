@@ -4,8 +4,8 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, ListArray, RecordBatch, RecordBatchOptions, StructArray, UnionArray,
-    make_array,
+    Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, RecordBatch, RecordBatchOptions,
+    StructArray, UnionArray, make_array,
 };
 use arrow_buffer::{
     ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer,
@@ -15,7 +15,7 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use rtdb_budget::{
     credit::FundedVec,
-    memory::MemoryReservation,
+    memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_value::error::{Anomaly, AnomalyKind, Result};
 
@@ -381,6 +381,120 @@ impl FundedColumn {
         Ok(Self::from_parts(Arc::new(array), owners))
     }
 
+    /// Assembles a fixed-size list column from a funded values column and an optional funded null buffer.
+    pub fn from_fixed_size_list(
+        field: FieldRef,
+        size: i32,
+        values: FundedColumn,
+        nulls: Option<(NullBuffer, Option<Arc<FundedAllocation>>)>,
+    ) -> Result<Self> {
+        let mut owners = values.owners.to_vec();
+        let null_buffer = match nulls {
+            Some((nulls, owner)) => {
+                if let Some(owner) = owner {
+                    owners.push(owner);
+                }
+                Some(nulls)
+            }
+            None => None,
+        };
+        let array = FixedSizeListArray::try_new(field, size, Arc::clone(values.array()), null_buffer)
+            .map_err(super::arrow_error)?;
+        Ok(Self::from_parts(Arc::new(array), owners))
+    }
+
+    /// Assembles a map column from funded offsets, funded struct entries, and an optional funded null buffer.
+    pub fn from_map(
+        field: FieldRef,
+        offsets: (OffsetBuffer<i32>, Option<Arc<FundedAllocation>>),
+        entries: FundedColumn,
+        nulls: Option<(NullBuffer, Option<Arc<FundedAllocation>>)>,
+        ordered: bool,
+    ) -> Result<Self> {
+        let mut owners = Vec::new();
+        if let Some(owner) = offsets.1 {
+            owners.push(owner);
+        }
+        owners.extend(entries.owners.iter().cloned());
+        let null_buffer = match nulls {
+            Some((nulls, owner)) => {
+                if let Some(owner) = owner {
+                    owners.push(owner);
+                }
+                Some(nulls)
+            }
+            None => None,
+        };
+        let entries_struct = entries
+            .array()
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected StructArray map entries"))?
+            .clone();
+        let array = MapArray::try_new(field, offsets.0, entries_struct, null_buffer, ordered)
+            .map_err(super::arrow_error)?;
+        Ok(Self::from_parts(Arc::new(array), owners))
+    }
+
+    /// Assembles a run-end encoded column from funded run-end and value arrays under `data_type`.
+    pub fn from_run_end(data_type: DataType, run_ends: FundedColumn, values: FundedColumn) -> Result<Self> {
+        let run_len = run_ends.len();
+        let logical_len = if run_len == 0 {
+            0
+        } else {
+            match run_ends.array().data_type() {
+                DataType::Int16 => run_ends
+                    .array()
+                    .as_any()
+                    .downcast_ref::<arrow_array::Int16Array>()
+                    .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
+                    .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Invalid i16 run ends"))?,
+                DataType::Int32 => run_ends
+                    .array()
+                    .as_any()
+                    .downcast_ref::<arrow_array::Int32Array>()
+                    .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
+                    .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Invalid i32 run ends"))?,
+                DataType::Int64 => run_ends
+                    .array()
+                    .as_any()
+                    .downcast_ref::<arrow_array::Int64Array>()
+                    .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
+                    .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Invalid i64 run ends"))?,
+                _ => {
+                    return Err(Anomaly::incorrect(
+                        "rtdb/invalid-arrow",
+                        "Run-end array must have Int16, Int32, or Int64 type",
+                    ));
+                }
+            }
+        };
+        let data = ArrayData::builder(data_type)
+            .len(logical_len)
+            .child_data(vec![run_ends.array().to_data(), values.array().to_data()])
+            .build()
+            .map_err(super::arrow_error)?;
+        Ok(Self::from_parts(
+            make_array(data),
+            run_ends.owners.iter().chain(values.owners.iter()).cloned(),
+        ))
+    }
+
+    /// Admits a newly constructed raw Arrow array by reserving its Arrow memory size from `budget`.
+    pub fn admit_raw(array: ArrayRef, budget: &Arc<MemoryBudget>) -> Result<Self> {
+        let reservation = budget.reserve(array.get_array_memory_size())?;
+        Self::admit_transport(array, reservation, None)
+    }
+
+    /// Wraps a zero-copy reinterpretation (such as changing signed/unsigned type tags or metadata
+    /// without allocating new backing buffers) while keeping this column's allocation owners.
+    pub fn with_same_owners(&self, array: ArrayRef) -> Self {
+        Self {
+            array,
+            owners: Arc::clone(&self.owners),
+        }
+    }
+
     /// Adopts a foreign or transport-admitted Arrow array under `reservation` and optional `custody`.
     pub fn admit_transport(
         array: ArrayRef,
@@ -490,6 +604,7 @@ pub struct FundedBatch {
     schema: SchemaRef,
     columns: Vec<FundedColumn>,
     record_batch: RecordBatch,
+    schema_reservation: Option<Arc<MemoryReservation>>,
 }
 
 impl FundedBatch {
@@ -509,6 +624,7 @@ impl FundedBatch {
             schema,
             columns,
             record_batch,
+            schema_reservation: None,
         })
     }
 
@@ -527,12 +643,76 @@ impl FundedBatch {
             schema,
             columns,
             record_batch,
+            schema_reservation: None,
         }
     }
 
     /// Creates a zero-column [`FundedBatch`] carrying only a row count.
     pub fn zero_columns(schema: SchemaRef, row_count: usize) -> Result<Self> {
         Self::from_columns(schema, Vec::new(), row_count)
+    }
+
+    /// Admits a raw [`RecordBatch`] by charging its Arrow memory size to `budget`.
+    pub fn admit_raw(batch: RecordBatch, budget: &Arc<MemoryBudget>) -> Result<Self> {
+        let reservation = budget.reserve(batch.get_array_memory_size())?;
+        Self::admit_transport(batch, reservation, None)
+    }
+
+    /// Attaches a reservation covering this batch's immutable Arrow schema allocation.
+    pub fn with_schema_reservation(mut self, reservation: Arc<MemoryReservation>) -> Self {
+        self.schema_reservation = Some(reservation);
+        self
+    }
+
+    pub fn schema_reservation(&self) -> Option<&Arc<MemoryReservation>> {
+        self.schema_reservation.as_ref()
+    }
+
+    pub fn owns_schema(&self) -> bool {
+        self.schema_reservation.is_some()
+    }
+
+    /// Replaces the schema metadata/field descriptors while keeping every column's funded buffers.
+    pub fn with_schema(&self, schema: SchemaRef) -> Result<Self> {
+        let mut batch = Self::from_columns(schema, self.columns.clone(), self.num_rows())?;
+        batch.schema_reservation = self.schema_reservation.clone();
+        Ok(batch)
+    }
+
+    /// Copies distinct `(batch_index, row_index)` positions from batches with identical schemas.
+    pub fn interleave_distinct_rows(
+        sources: &[&Self],
+        rows: &[(usize, usize)],
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let first = sources.first().ok_or_else(|| {
+            Anomaly::incorrect("rtdb/interleave", "Row selection has no input batch")
+        })?;
+        let schema = first.schema();
+        for source in sources.iter().skip(1) {
+            if source.schema() != schema {
+                return Err(Anomaly::incorrect(
+                    "rtdb/interleave",
+                    "Input batch schemas differ",
+                ));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for &(batch, row) in rows {
+            if sources.get(batch).is_none_or(|source| row >= source.num_rows())
+                || !seen.insert((batch, row))
+            {
+                return Err(Anomaly::incorrect(
+                    "rtdb/interleave",
+                    "Row selection contains an invalid or repeated position",
+                ));
+            }
+        }
+        drop(seen);
+        if schema.fields().is_empty() {
+            return Self::zero_columns(Arc::clone(schema), rows.len());
+        }
+        crate::kernel::interleave_batches(sources, rows, memory)
     }
 
     /// Admits a transport- or FFI-decoded [`RecordBatch`] whose backing bytes were reserved in `reservation`.
@@ -647,7 +827,9 @@ impl FundedBatch {
             columns.push(column.clone());
         }
         let schema = Arc::new(Schema::new_with_metadata(fields, self.schema.metadata().clone()));
-        Self::from_columns(schema, columns, self.num_rows())
+        let mut batch = Self::from_columns(schema, columns, self.num_rows())?;
+        batch.schema_reservation = self.schema_reservation.clone();
+        Ok(batch)
     }
 
     /// Zero-copy slice across every column, keeping each column's allocation owners.
@@ -662,6 +844,7 @@ impl FundedBatch {
             schema: Arc::clone(&self.schema),
             columns,
             record_batch: self.record_batch.slice(offset, length),
+            schema_reservation: self.schema_reservation.clone(),
         })
     }
 
@@ -681,7 +864,9 @@ impl FundedBatch {
         let mut columns = self.columns.clone();
         columns.insert(index, column);
         let schema = Arc::new(Schema::new_with_metadata(fields, self.schema.metadata().clone()));
-        Self::from_columns(schema, columns, self.num_rows())
+        let mut batch = Self::from_columns(schema, columns, self.num_rows())?;
+        batch.schema_reservation = self.schema_reservation.clone();
+        Ok(batch)
     }
 
     pub fn with_replaced_column(&self, index: usize, column: FundedColumn) -> Result<Self> {
@@ -693,12 +878,16 @@ impl FundedBatch {
         }
         let mut columns = self.columns.clone();
         columns[index] = column;
-        Self::from_columns(Arc::clone(&self.schema), columns, self.num_rows())
+        let mut batch = Self::from_columns(Arc::clone(&self.schema), columns, self.num_rows())?;
+        batch.schema_reservation = self.schema_reservation.clone();
+        Ok(batch)
     }
 
     /// Selects rows through the bounded kernel boundary (`Selection::All` and `Selection::Range` stay zero-copy).
     pub fn select(&self, selection: &crate::Selection, budget: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
-        crate::kernel::select_batch(self, selection, budget)
+        let mut batch = crate::kernel::select_batch(self, selection, budget)?;
+        batch.schema_reservation = self.schema_reservation.clone();
+        Ok(batch)
     }
 }
 

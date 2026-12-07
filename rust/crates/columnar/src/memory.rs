@@ -278,8 +278,8 @@ impl ChargedColumn {
     pub fn built(array: ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bytes = array.get_array_memory_size();
         let reservation = memory.reserve(bytes)?;
-        let array = retain_array(array, &reservation)?;
-        Ok(Self { array, charge: Some(reservation) })
+        let column = crate::FundedColumn::admit_transport(array, Arc::clone(&reservation), None)?;
+        Ok(Self { array: Arc::clone(column.array()), charge: Some(reservation) })
     }
 
     /// Adopts a built Arrow column under an existing reservation covering its buffers.
@@ -290,8 +290,8 @@ impl ChargedColumn {
                 "Charged column allocation exceeds its reservation",
             ));
         }
-        let array = retain_array(array, &reservation)?;
-        Ok(Self { array, charge: Some(reservation) })
+        let column = crate::FundedColumn::admit_transport(array, Arc::clone(&reservation), None)?;
+        Ok(Self { array: Arc::clone(column.array()), charge: Some(reservation) })
     }
 
     pub fn array(&self) -> &ArrayRef { &self.array }

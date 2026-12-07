@@ -2,7 +2,6 @@ use std::{borrow::Borrow, collections::{HashMap, HashSet}, ops::Range, sync::Arc
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray, UnionArray,
-    builder::StringBuilder,
 };
 use arrow_schema::{DataType, Field as ArrowField};
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
@@ -919,7 +918,7 @@ impl ColumnBatch {
                 let value = row.get(position).ok_or_else(|| invalid("column-row", "A row is narrower than its page"))?;
                 values.push(value);
             }
-            let (column, charge) = pack_evaluated_cells(&values, memory, crate::copy_array_refs)?;
+            let (column, charge) = pack_evaluated_cells(&values, memory)?;
             columns.push(column);
             appended.push(charge);
         }
@@ -2054,16 +2053,6 @@ pub fn scalar_result(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<Opt
     }
 }
 
-pub fn repeated_cell_bound(value: &Value, count: usize) -> Result<usize> {
-    let ty = value.logical_type();
-    let metadata = ty.retained_bytes()?.checked_mul(8).ok_or_else(size_error)?;
-    let builder = crate::estimate_builder_bytes(&ty, std::slice::from_ref(value))?;
-    count.checked_mul(std::mem::size_of::<(usize, usize)>())
-        .and_then(|bytes| bytes.checked_add(builder))
-        .and_then(|bytes| bytes.checked_add(metadata))
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)
-}
-
 pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
     let ty = value.logical_type();
     let (array, field) = (
@@ -2077,17 +2066,17 @@ pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
 }
 
 pub fn pack_scalar_values(values: &[Value], ty: LogicalType, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    pack_scalar_cells(values, ty, memory, crate::copy_array)
+    pack_scalar_cells(values, ty, memory)
 }
 
 fn pack_scalar_cells<T: Borrow<Value>>(
-    values: &[T], ty: LogicalType, memory: &Arc<MemoryBudget>, copy: impl FnOnce(&LogicalType, &[T]) -> Result<ArrayRef>,
+    values: &[T], ty: LogicalType, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
     let (array, scratch) = if plain_scalar(&ty) == Some(&ScalarType::Utf8) {
         pack_utf8_values(values, memory)?
     } else {
-        let scratch = memory.reserve(crate::estimate_builder_bytes_refs(&ty, values.iter().map(Borrow::borrow))?)?;
-        (copy(&ty, values)?, scratch)
+        let funded = crate::values_funded::copy_funded_column_slice(&ty, values, memory)?;
+        (Arc::clone(funded.array()), memory.reserve(0)?)
     };
     let field = Arc::new(crate::to_field("value", &ty)?);
     Ok((Column::Arrow { array, field, logical: Some(ty) }, scratch))
@@ -2105,32 +2094,30 @@ pub fn pack_utf8_values(values: &[impl Borrow<Value>], memory: &Arc<MemoryBudget
 pub fn pack_utf8_cells<'a>(
     texts: impl ExactSizeIterator<Item = Option<&'a str>> + Clone, memory: &Arc<MemoryBudget>,
 ) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
+    use crate::FundedColumnBuilder;
     let payload = texts.clone().flatten().try_fold(0usize, |bytes, text| {
         bytes.checked_add(text.len()).ok_or_else(size_error)
     })?;
     i32::try_from(payload).map_err(|_| size_error())?;
-    let bound = texts.len().checked_add(1)
-        .and_then(|offsets| offsets.checked_mul(size_of::<i32>()))
-        .and_then(|bytes| bytes.checked_add(payload))
-        .and_then(|bytes| bytes.checked_add(texts.len().div_ceil(8)))
-        .and_then(|bytes| bytes.checked_add(4096))
-        .ok_or_else(size_error)?;
-    let scratch = memory.reserve(bound)?;
-    let mut builder = StringBuilder::with_capacity(texts.len(), payload);
-    for text in texts { builder.append_option(text); }
-    Ok((Arc::new(builder.finish()), scratch))
+    let credit = rtdb_budget::credit::Credit::new(memory);
+    let mut builder = crate::FundedStringBuilder::with_capacity(&credit, texts.len(), payload)?;
+    for text in texts {
+        builder.append_option(text)?;
+    }
+    let funded = builder.finish()?;
+    Ok((Arc::clone(funded.array()), memory.reserve(0)?))
 }
 
 pub fn pack_evaluated_column(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    pack_evaluated_cells(values, memory, crate::copy_array)
+    pack_evaluated_cells(values, memory)
 }
 
-pub fn pack_evaluated_cells<T: Borrow<Value>>(
-    values: &[T], memory: &Arc<MemoryBudget>, copy: impl Fn(&LogicalType, &[T]) -> Result<ArrayRef>,
+fn pack_evaluated_cells<T: Borrow<Value>>(
+    values: &[T], memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
     let cells_in = values.iter().map(Borrow::borrow);
     if let Some(ty) = scalar_result_type(cells_in.clone()) {
-        return pack_scalar_cells(values, ty, memory, copy);
+        return pack_scalar_cells(values, ty, memory);
     }
     let bytes = values.len().checked_mul(
         2 * std::mem::size_of::<(usize, usize)>() + 2 * std::mem::size_of::<Option<StoredVector>>(),
@@ -2170,12 +2157,9 @@ pub fn pack_evaluated_cells<T: Borrow<Value>>(
             end += 1;
         }
         let run = &values[start..end];
-        let bound = crate::estimate_builder_bytes_refs(&ty, run.iter().map(Borrow::borrow))?;
-        let mut custody = memory.reserve(bound)?;
-        let array = copy(&ty, run)?;
-        let lease = Arc::get_mut(&mut custody).expect("The evaluated column owns its run");
-        let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
-        if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
+        let funded = crate::values_funded::copy_funded_column_slice(&ty, run, memory)?;
+        let array = Arc::clone(funded.array());
+        let custody = memory.reserve(field.size())?;
         if start == 0 && end == values.len() {
             return Ok((Column::Arrow { array, field, logical: Some(ty) }, custody));
         }

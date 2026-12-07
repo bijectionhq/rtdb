@@ -1,10 +1,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, UnionArray, cast::AsArray};
-use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use crate::{arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, retain_array, retain_buffer, to_field};
-use rtdb_budget::memory::MemoryBudget;
+use crate::{FundedBufferBuilder, FundedColumn, arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, to_field};
+use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
@@ -104,12 +103,13 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         return Ok(children.into_iter().next());
     };
 
-    let bytes = union.len().checked_mul(5).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
-    let owner = memory.reserve(bytes)?;
-    let tags = ScalarBuffer::from(tags).into_inner();
-    let offsets = ScalarBuffer::from(offsets).into_inner();
-    let tags = ScalarBuffer::from(retain_buffer(&tags, &owner));
-    let offsets = ScalarBuffer::from(retain_buffer(&offsets, &owner));
+    let credit = Credit::new(memory);
+    let mut tags_builder = FundedBufferBuilder::<i8>::with_capacity(&credit, tags.len())?;
+    tags_builder.append_slice(&tags)?;
+    let (tags, _tags_owner) = tags_builder.finish_scalar();
+    let mut offsets_builder = FundedBufferBuilder::<i32>::with_capacity(&credit, offsets.len())?;
+    offsets_builder.append_slice(&offsets)?;
+    let (offsets, _offsets_owner) = offsets_builder.finish_scalar();
     let array = UnionArray::try_new(fields.clone(), tags, Some(offsets), children).map_err(invalid)?;
     Ok(Some(Arc::new(array)))
 }
@@ -159,7 +159,7 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
     let retained = output.get_array_memory_size();
     let owner = Arc::get_mut(&mut reservation).expect("A canonical union child owns its reservation");
     if retained > owner.bytes() { owner.grow_to(retained)?; } else { owner.shrink_to(retained)?; }
-    retain_array(output, &reservation)
+    Ok(Arc::clone(FundedColumn::admit_transport(output, reservation, None)?.array()))
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {

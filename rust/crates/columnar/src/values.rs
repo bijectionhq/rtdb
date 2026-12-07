@@ -24,48 +24,10 @@ pub fn build_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<Arra
 /// Builds a column from scalar evaluation results using bounded temporary cell storage.
 pub fn copy_evaluated_cells(
     ty: &LogicalType, rows: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    mut bound: impl FnMut(usize) -> Result<usize>, mut read: impl FnMut(usize) -> Result<Value>,
+    bound: impl FnMut(usize) -> Result<usize>, read: impl FnMut(usize) -> Result<Value>,
 ) -> Result<(ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
-    const CELLS: usize = 128;
-    let overflow = || Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
-    let credit = rtdb_budget::credit::Credit::new(memory);
-    let mut arrays = rtdb_budget::credit::try_funded_vec_with_capacity(rows.div_ceil(CELLS), credit.allocator())?;
-    for start in (0..rows).step_by(CELLS) {
-        let end = start.saturating_add(CELLS).min(rows);
-        let bytes = (start..end).try_fold((end - start) * std::mem::size_of::<Value>(), |bytes, row| {
-            bytes.checked_add(bound(row)?).ok_or_else(overflow)
-        })?;
-        let _cells = memory.reserve(bytes)?;
-        let values = (start..end).map(&mut read).collect::<Result<Vec<_>>>()?;
-        let mut scratch = memory.reserve(crate::estimate_builder_bytes(ty, &values)?)?;
-        let array = copy_array(ty, &values)?;
-        Arc::get_mut(&mut scratch).expect("Cell writer owns its chunk").shrink_to(array.get_array_memory_size())?;
-        arrays.push((array, scratch));
-    }
-    match arrays.len() {
-        0 => {
-            let mut scratch = memory.reserve(crate::estimate_builder_bytes(ty, &[])?)?;
-            let array = copy_array(ty, &[])?;
-            Arc::get_mut(&mut scratch).expect("Cell writer owns its empty vector").shrink_to(array.get_array_memory_size())?;
-            Ok((array, scratch))
-        }
-        1 => Ok(arrays.pop().expect("The evaluated column has one chunk")),
-        _ => {
-            let field = crate::to_field("value", ty)?;
-            let bytes = arrays.iter().try_fold(rows.checked_mul(64).ok_or_else(overflow)?, |bytes, (array, _)| {
-                (0..array.len()).try_fold(bytes, |bytes, row| {
-                    let cell = crate::estimate_copy_cell_bytes(&field, array.as_ref(), row)?;
-                    bytes.checked_add(cell.checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
-                })
-            })?;
-            let mut scratch = memory.reserve(bytes)?;
-            let inputs = arrays.iter().map(|(array, _)| array.as_ref()).collect::<Vec<_>>();
-            let picks = arrays.iter().enumerate().flat_map(|(source, (array, _))| (0..array.len()).map(move |row| (source, row))).collect::<Vec<_>>();
-            let array = crate::copy_selected_cells(&inputs, &picks)?;
-            Arc::get_mut(&mut scratch).expect("Cell writer owns its result").shrink_to(array.get_array_memory_size())?;
-            Ok((array, scratch))
-        }
-    }
+    let column = crate::values_funded::copy_evaluated_funded_column(ty, rows, memory, bound, read)?;
+    Ok((Arc::clone(column.array()), memory.reserve(0)?))
 }
 
 /// Reconstructs typed cells without revalidating decimal precision against their stored coefficients.
@@ -652,7 +614,7 @@ pub fn pack_runs(data_type: &DataType, width: RunEndWidth, ends: Vec<usize>, val
     Ok(make_array(data))
 }
 
-fn same_representation(left: &Value, right: &Value) -> bool {
+pub(crate) fn same_representation(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
         (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
@@ -1213,9 +1175,9 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
-fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
-fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
-fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+pub(crate) fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
+pub(crate) fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+pub(crate) fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {

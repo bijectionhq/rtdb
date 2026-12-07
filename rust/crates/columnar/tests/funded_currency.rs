@@ -272,3 +272,47 @@ fn empty_funded_buffers_and_ipc_body_freeze_with_zero_retained_bytes() {
     assert!(ipc_owner.is_none());
     assert_eq!(budget.used_bytes(), 0);
 }
+
+#[test]
+fn funded_value_column_builders_and_interleave_distinct_rows_release_budget_on_drop() {
+    use arrow_schema::{Field, Schema};
+    use rtdb_value::{
+        logical::{LogicalType, ScalarType},
+        value::Value,
+    };
+
+    let budget = MemoryBudget::new(1 << 20);
+    let values = vec![Value::I64(10), Value::Null, Value::I64(30)];
+    let ty = LogicalType::Scalar(ScalarType::I64).maybe();
+    let col = rtdb_columnar::copy_funded_column(&ty, &values, &budget).unwrap();
+    assert_eq!(col.len(), 3);
+    assert!(col.retained_bytes() > 0);
+
+    let text_ty = LogicalType::Scalar(ScalarType::Utf8);
+    let text_col = rtdb_columnar::build_funded_column(
+        &text_ty,
+        &[Value::Utf8("alpha".into()), Value::Utf8("beta".into()), Value::Utf8("gamma".into())],
+        &budget,
+    )
+    .unwrap();
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("n", col.data_type().clone(), true),
+        Field::new("s", text_col.data_type().clone(), false),
+    ]));
+    let schema_res = budget.reserve(256).unwrap();
+    let batch = FundedBatch::from_columns(schema, vec![col, text_col], 3)
+        .unwrap()
+        .with_schema_reservation(schema_res);
+    assert!(batch.owns_schema());
+    let sliced = batch.slice(1, 2).unwrap();
+    assert!(sliced.owns_schema());
+
+    let interleaved = FundedBatch::interleave_distinct_rows(&[&batch], &[(0, 2), (0, 0)], &budget).unwrap();
+    assert_eq!(interleaved.num_rows(), 2);
+    assert!(FundedBatch::interleave_distinct_rows(&[&batch], &[(0, 0), (0, 0)], &budget).is_err());
+
+    drop(interleaved);
+    drop(sliced);
+    drop(batch);
+    assert_eq!(budget.used_bytes(), 0);
+}
