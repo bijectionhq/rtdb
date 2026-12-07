@@ -196,7 +196,9 @@ rule RefuseUnknownTypedTable {
 rule JudgeTypedGuards {
     -- Absent fails when a row version visible at the predecessor satisfies the predicate.
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
-    -- after-image satisfies the predicate; an erase, a restore or a new generation of the table after since fails it.
+    -- after-image satisfies the predicate.
+    -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
+    -- predicate its rows satisfy; a restore or a new generation of the table after since fails every guard on it.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict
     ensures:

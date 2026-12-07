@@ -259,8 +259,8 @@ fn table_rows(view: &View<'_>, def: &TableDef) -> Result<Vec<(Vec<u8>, Vec<typed
 
 /// The changes to `table` after `since`: for every row written, deleted or erased after it, the image of each version
 /// written since, at its written position, and each version visible at `since`, at the position of the row's first
-/// later change. An erase in the lineage's erase ledgers after `since`, a restore that undid batches after it, and a
-/// generation begun after it change the table as a whole.
+/// later change. A row an erase after `since` hides keeps its images, so the erase conflicts only at that row's place.
+/// A restore that undid batches after `since` and a generation begun after it change the table as a whole.
 fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
@@ -274,19 +274,28 @@ fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std:
     }
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
+    let erasures = view.head.snapshot.lineage_erasures();
+    let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
     let mut changes = TableChanges::default();
     for (id, events) in view.reads.range(&table, &[], &[])? {
-        let events: Vec<&StoredEvent> = unmasked(view, &table, events).collect();
+        // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
+        // conflicts at their own places and nowhere else in the table.
+        let events: Vec<&StoredEvent> = events.iter().filter(|event| match &event.operation {
+            StoredOperation::Erase => true,
+            StoredOperation::Put(stored) if generation > 0
+                && written_position(stored).is_none_or(|position| position.0 < generation) => false,
+            _ => !erasures.table(&table).and_then(|erased| erased.mark(event.iid))
+                .is_some_and(|mark| mark.time <= after && mark.covers(event.system_from, event.header().ordinal())),
+        }).collect();
+        let erased_since = erasures.table(&table).and_then(|erased| events.first().and_then(|event| erased.mark(event.iid)))
+            .is_some_and(|mark| mark.time > after);
         let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event.system_from > after).collect();
-        if later.is_empty() { continue; }
+        if later.is_empty() && !erased_since { continue; }
         let at = |event: &StoredEvent| match &event.operation {
             StoredOperation::Put(stored) => written_position(stored).unwrap_or(latest),
             _ => latest,
         };
-        if later.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) {
-            changes.wholesale = Some(latest);
-        }
-        let first = later.iter().map(|event| at(event)).min().unwrap_or(latest);
+        let first = if erased_since { latest } else { later.iter().map(|event| at(event)).min().unwrap_or(latest) };
         for event in &later {
             if let StoredOperation::Put(stored) = &event.operation {
                 changes.images.push((at(event), cells::row(def, id, event.valid_time, stored)?));
@@ -295,11 +304,9 @@ fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std:
         let before = cells::visible_rows(def, id, events.iter().copied().filter(|event| event.system_from <= after))?;
         changes.images.extend(before.into_iter().map(|row| (first, row)));
     }
-    let erased = view.head.snapshot.lineage_erasures().table(&table)
-        .is_some_and(|erased| erased.iter().any(|(_, t_e)| t_e > after));
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
     let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
-    if erased || restored || regenerated {
+    if restored || regenerated {
         changes.wholesale = Some(latest);
     }
     Ok(Ok(changes))
