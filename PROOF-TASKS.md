@@ -1174,7 +1174,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Reserved shard records are refused before replay folds them
 
-- status: claimed RT-A 2026-12-07T18:45
+- status: written 8d4584467a
 - ruling: (coordinator 2026-12-07, on RT-A's question) the N = 1 replay refusal is out of date; the obligation is rewritten to SHARD-v1 semantics below.
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`), `rust/crates/writer/src/multi/writer.rs` (`append_group`, `reserve_control`), and the `multi-replay` and `suspension` shells.
 - obligation: `reserve_control` and `append_group` return `ShardRecord::unsupported()` for every `Record::Shard` other than `Place` and `Adopted`, before reserving a position or changing any writer state.
@@ -1184,7 +1184,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F1: `image_complete` against a root's frontier
 
-- status: todo
+- status: claimed RT-A 2026-12-07T19:05
 - files: `rust/crates/fold-persisted/src/pages/pages/tables.rs` (`TableTries::image_complete`, now `frontier`), `rust/crates/fold-core/src/install.rs` (`image_complete`), `rust/crates/budget/src/kernel.rs` (`RootPublish { frontier: Version, through: Lsn }`), callers `rust/crates/writer/src/multi/flush.rs` (`park_as`, `publish_catalog`), `verification/rtdb/RTDB/Repr/Flush.lean` (`imageComplete`).
 - obligation: `image_complete` compares versions only: `last_write ≤ flushed ≤ frontier`, where `frontier` is the root's version and never its log position `through`. Type the Lean `imageComplete` bound as a version, and prove `announce_image_covers_prefix` with the history filtered by version. In aligned mode `frontier = through + d`, and with `d = 0` the existing theorem is the instance.
 - maps-to: SHARD-v1 §8 and §11 F1 (engine audit A7); `dev/doc/db.allium` root publication.
