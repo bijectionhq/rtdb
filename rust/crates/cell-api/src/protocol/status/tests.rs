@@ -2,16 +2,12 @@ use std::fs;
 use std::path::Path;
 
 use arrow_flight::{FlightData, FlightDescriptor};
-use rtdb_native_api::flight::exchange::FlightExchange;
 
 use super::*;
-use crate::{
-    AdapterServer,
-    protocol::{
-        flight::verb_from_frame,
-        proto::{self, refusal},
-        validate,
-    },
+use crate::protocol::{
+    flight::verb_from_frame,
+    proto::{self, refusal},
+    validate,
 };
 
 fn all_verbs() -> Vec<Verb> {
@@ -293,10 +289,9 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
         Code::DataLoss,
         Code::Unauthenticated,
     ];
-    let adapter = AdapterServer::default();
     for code in all_codes {
         let raw = Status::with_details_and_metadata(code, "upstream", Bytes::new(), MetadataMap::new());
-        let wrapped = adapter.admission_status(raw);
+        let wrapped = status_from_external(raw, RefusalEffect::NotApplied);
         let decoded = decode_status_refusal(&wrapped)
             .unwrap_or_else(|| panic!("admission_status must encode a Refusal for {code:?}"));
         assert!(decoded.reason.is_some());

@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/adapter.rs"
+        "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
         "Directory reads go directly to their evidence route": "if\\s+matches!\\(verb,\\s*Some\\(Verb::Heads\\s*\\|\\s*Verb::RestoreChain\\s*\\|\\s*Verb::PoolWatch\\s*\\|\\s*Verb::PoolHeadReplay\\s*\\|\\s*Verb::FeedPosition\\s*\\|\\s*Verb::SealsAfter\\s*\\|\\s*Verb::SealedChanges\\s*\\|\\s*Verb::PendingRowDues\\s*\\|\\s*Verb::ForkFilterOpening\\s*\\|\\s*Verb::GrantRoots\\s*\\|\\s*Verb::Capabilities\\s*\\|\\s*Verb::ServingScope\\s*\\|\\s*Verb::ConfirmScopes\\)\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*writer_epoch,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
@@ -208,7 +208,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
+        "rust/crates/cell-api/src/lifecycle/hosted.rs"
       ],
       "require": {
         "the adapter renders every fresh or retained typed cell outcome for the requested verb": "match\\s+self\\.cell\\.serve\\(caller,\\s*principal,\\s*request\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*render\\(verb,\\s*fork_request,\\s*&outcome\\)\\.unwrap_or_else\\(\\|error\\|\\s*Err\\(refusal\\(&error\\)\\)\\),\\s*Err\\(reason\\)\\s*=>\\s*Err\\(lifecycle_refusal\\(&reason\\)\\),"

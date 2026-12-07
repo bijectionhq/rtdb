@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
-use rtdb_adapter_server::lifecycle::PoolLifecycle;
+use rtdb_cell_api::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
@@ -175,7 +175,7 @@ pub struct NodeSettings {
     pub registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: rtdb_cell::lifecycle::LifecycleLogs,
-    pub heads: Arc<rtdb_adapter_server::heads::route::NodeHeads>,
+    pub heads: Arc<rtdb_cell_api::heads::route::NodeHeads>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -231,7 +231,7 @@ impl PoolAdapter {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
+impl rtdb_data_api::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
@@ -241,12 +241,12 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     }
 
     async fn writer(
-        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin,
-        purpose: rtdb_adapter_server::WriterPurpose,
-    ) -> Result<rtdb_adapter_server::WriterTarget> {
+        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_data_api::RequestOrigin,
+        purpose: rtdb_data_api::WriterPurpose,
+    ) -> Result<rtdb_data_api::WriterTarget> {
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
-        use rtdb_adapter_server::{WriterPurpose, WriterTarget};
+        use rtdb_data_api::{WriterPurpose, WriterTarget};
         let origin = if origin.relayed {
             AdapterOrigin::Relay
         } else {
@@ -264,7 +264,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
 
     async fn erase_preflight(
         &self, name: &str, principal: &rtdb_auth::Principal, request: &rtdb_tx::adapter_erase::EraseRows,
-    ) -> Result<(rtdb_value::coord::DatabaseId, Result<rtdb_adapter_server::ErasePreflight>)> {
+    ) -> Result<(rtdb_value::coord::DatabaseId, Result<rtdb_data_api::ErasePreflight>)> {
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         Ok((db_id, agent.residency().preflight_erase(db_id, request).await))
@@ -272,7 +272,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
 
     async fn resident_reader(
         &self, database_id: uuid::Uuid, principal: &rtdb_auth::Principal,
-    ) -> Result<rtdb_adapter_server::ResidentAttachment> {
+    ) -> Result<rtdb_data_api::ResidentAttachment> {
         use rtdb_auth::Right;
         use rtdb_cell::agent::residency::ResidentReader;
         let agent = self.agent()?;
@@ -282,15 +282,15 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
             |name| principal.authorize_right(name, Right::Read).is_ok(),
         ).await?;
         Ok(match resident {
-            ResidentReader::Local(handle) => rtdb_adapter_server::ResidentAttachment::Local(
+            ResidentReader::Local(handle) => rtdb_data_api::ResidentAttachment::Local(
                 Arc::new(rtdb_session::serving::Attachment::new(handle, Arc::clone(&self.memory))),
             ),
-            ResidentReader::NotResident { hint } => rtdb_adapter_server::ResidentAttachment::NotResident {
+            ResidentReader::NotResident { hint } => rtdb_data_api::ResidentAttachment::NotResident {
                 node: hint.as_ref().map(|route| route.node.clone()),
                 addr: hint.and_then(|route| route.addr),
             },
-            ResidentReader::Gone(gone) => rtdb_adapter_server::ResidentAttachment::Gone(gone),
-            ResidentReader::Unauthorized => rtdb_adapter_server::ResidentAttachment::Unauthorized,
+            ResidentReader::Gone(gone) => rtdb_data_api::ResidentAttachment::Gone(gone),
+            ResidentReader::Unauthorized => rtdb_data_api::ResidentAttachment::Unauthorized,
         })
     }
 }

@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
+        "rust/crates/cell-api/src/lifecycle/hosted.rs"
       ],
       "require": {
         "the drop reply returns the recorded deadline": "Outcome::Dropped\\s*\\{\\s*db,\\s*record\\s*\\}\\s*=>\\s*Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*db\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)"
@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/lifecycle.rs"
+        "rust/crates/cell-api/src/lifecycle.rs"
       ],
       "require": {
         "the erasure proof encodes the drop reply and preserves its deadline": "admin::ErasureProof\\s+\\{\\s*deployment,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"

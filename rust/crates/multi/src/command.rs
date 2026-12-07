@@ -117,12 +117,12 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     }
     let history_policy = rtdb_cell::records::HistoryPolicy::default();
     let pool_feed = logs.pool_feed();
-    let heads = rtdb_adapter_server::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(),
         Some((rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), pool_feed)),
         rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     ));
-    let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_adapter_server::heads::route::HeadsRoute(Arc::clone(&heads))));
+    let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.trust_roots = Some(heads.clone());
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;

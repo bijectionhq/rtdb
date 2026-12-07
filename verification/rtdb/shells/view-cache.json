@@ -172,7 +172,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/adapter.rs"
+        "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
         "adapter erase requires the lifecycle role before calling it": "impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase \\{\\s*async fn erase\\(&self, call: &AdapterWriteCall<D>, request: EraseRequest\\)[\\s\\S]*?let erased = call\\.lifecycle\\(\\)\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",

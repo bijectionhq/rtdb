@@ -14,7 +14,7 @@ mod flight;
 mod native;
 mod retention;
 pub mod seal_evidence;
-pub(crate) mod status;
+pub mod status;
 mod validate;
 pub(crate) use validate::pool_watch_position;
 
@@ -28,7 +28,7 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
 };
 
 /// A named position always carries Exact evidence. A head lookup can opt into either kind.
-pub(crate) fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
+pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
     if request.at.is_some() {
         Some(proto::SealKind::Exact)
     } else {
@@ -38,7 +38,7 @@ pub(crate) fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::Seal
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub(crate) use flight::{WatchRequest, WatchSubscription, read_refusal_frame, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
+pub use flight::{WatchRequest, WatchSubscription, read_refusal_frame, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
     Backend, ChangePoll, ChangeResponse, ChangesBackend, ChangesManyBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,

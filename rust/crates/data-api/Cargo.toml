@@ -1,5 +1,6 @@
 [package]
 name = "rtdb-data-api"
+description = "Tonic gRPC service and data-plane handlers for rtdb.data.v1"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,20 +8,42 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arrow-flight = "=58.4.1"
+async-stream.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 http.workspace = true
 prost.workspace = true
+rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
+rtdb-blob.workspace = true
 rtdb-budget.workspace = true
+rtdb-cell.workspace = true
+rtdb-cell-api.workspace = true
+rtdb-effects.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-log.workspace = true
+rtdb-native-api.workspace = true
 rtdb-session.workspace = true
+rtdb-store.workspace = true
+rtdb-trust.workspace = true
+rtdb-tx.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
-tower = "=0.5.3"
+tower = { version = "=0.5.3", features = ["util"] }
+tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+rtdb-testkit.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -14,7 +14,7 @@ registers-s3 = ["hosted"]
 aws = ["hosted", "dep:rtdb-identity-aws"]
 azure = ["hosted", "dep:rtdb-azure", "dep:rtdb-cloud-identity"]
 gcs = ["hosted", "dep:rtdb-gcs", "dep:rtdb-cloud-identity"]
-multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
 s3 = ["dep:rtdb-s3", "dep:rtdb-cloud-identity", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "keyhome/aws"]
@@ -54,7 +54,8 @@ rtdb-gcs = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-adapter-server = { workspace = true, optional = true }
+rtdb-cell-api = { workspace = true, optional = true }
+rtdb-data-api = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 dhat = { version = "=0.3.3", optional = true }

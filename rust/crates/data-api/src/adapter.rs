@@ -7,7 +7,8 @@ use std::time::Instant;
 use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
-use crate::protocol::{
+use rtdb_cell_api::{AdapterHeadsRoute, AdapterLifecycleRoute};
+use rtdb_cell_api::protocol::{
     ChangePoll, ChangeResponse, ChangesBackend, ChangesManyBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, RefusalEffect, Rows,
     SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, changes_many_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
@@ -205,7 +206,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
         }).collect::<Outcome<Vec<_>>>()?;
         use rtdb_session::feeds::AdapterReadEvidence;
 
-        let read_evidence = match crate::protocol::read_seal_kind(&request) {
+        let read_evidence = match rtdb_cell_api::protocol::read_seal_kind(&request) {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
             None => AdapterReadEvidence::None,
@@ -345,7 +346,7 @@ fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEviden
 /// writer's to give, and its absence refuses nothing.
 async fn tip_evidence(adapter: &dyn Adapter, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
     let tip = adapter.adapter_tip_seal(cancellation).await.ok()??;
-    Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
+    Some(rtdb_cell_api::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
 fn unsealable_cut(cut: proto::Cut) -> Reason {
@@ -374,7 +375,7 @@ async fn exact_evidence<D: AdapterAttachment>(call: &AdapterReadCall<D>, cut: &p
 pub(crate) fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
-    Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+    Ok(rtdb_cell_api::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
 }
 
 /// The adapter's erase action on an admitted database route.
@@ -506,20 +507,6 @@ fn unmatched_key(key: rtdb_tx::adapter_erase::EraseKey) -> proto::UnmatchedKey {
         }),
     };
     proto::UnmatchedKey { key: Some(key) }
-}
-
-/// The adapter's lifecycle actions, which name no admitted database: the route hands each authenticated principal a
-/// backend that forwards to the control plane, which authorizes and acts. It also serves `rtdb.admin.v1`'s
-/// CreateDeployment and DeleteDeployment, which reach the same control plane.
-pub trait AdapterLifecycleRoute: DeploymentLifecycle + Debug {
-    /// The backend for `principal`, or `None` when the principal names no one the control plane can vouch for.
-    fn bind(&self, principal: &Principal) -> Option<Box<dyn LifecycleBackend>>;
-}
-
-/// The adapter's batched head read, which names its databases itself: the route hands each authenticated principal a
-/// backend that authorizes every database it answers as a read of that database.
-pub trait AdapterHeadsRoute: Debug + Send + Sync {
-    fn bind(&self, principal: Arc<Principal>, writer_epoch: Option<u64>) -> Box<dyn HeadsBackend>;
 }
 
 /// The adapter's feed hold on an admitted database route.
@@ -898,7 +885,7 @@ impl<D: AdapterAttachment> NodeChangesMany<D> {
                         Ok((db, attachment))
                     }
                     ResidentAttachment::NotResident { node, addr } => Err(not_resident(node, addr)),
-                    ResidentAttachment::Gone(gone) => Err(crate::heads::name_gone(gone)),
+                    ResidentAttachment::Gone(gone) => Err(rtdb_cell_api::heads::name_gone(gone)),
                     ResidentAttachment::Unauthorized => Err(Reason::Unauthorized(proto::Empty {})),
                 }
             }
@@ -1327,7 +1314,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         }
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
         if let Some(ingress) = &self.ingress {
-            crate::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
+            rtdb_cell_api::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
             if !metadata.contains_key("x-xtdb-database") {
                 return Err(call.error(invalid_request_status("A pool adapter request requires x-xtdb-database")));
             }
@@ -1370,7 +1357,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 if matches!(route, WriteRoute::Erase(_)) && unbound.writer_epoch.is_none()
                     && let Some(ingress) = &self.ingress
                 {
-                    if crate::protocol::verb_from_frame(&first).map_err(|error| call.error(error))? != Verb::Erase {
+                    if rtdb_cell_api::protocol::verb_from_frame(&first).map_err(|error| call.error(error))? != Verb::Erase {
                         return Err(call.error(unsupported_status("adapter.command", "expected adapter Erase command")));
                     }
                     let Some(frame) = requests.message().await.map_err(|error| call.error(pre(error)))? else {
@@ -1547,7 +1534,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        crate::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
+        rtdb_cell_api::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
         let database = admitted.database.clone();
         let binding = call.cancellation()
             .run_until_cancelled(async {
@@ -1938,7 +1925,7 @@ fn retain_frame_with_effect(
 
 #[cfg(test)]
 mod tests {
-    use crate::protocol::read_refusal_frame;
+    use rtdb_cell_api::protocol::read_refusal_frame;
     use rtdb_tx::adapter_request::Value;
 
     use super::*;

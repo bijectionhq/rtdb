@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/adapter.rs"
+        "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
         "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery": "(?s)self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let page = self\\.route\\.changes\\(&self\\.call, request, wait\\)\\.await;\\s*let snapshot = self\\.call\\.monotonic\\.now\\(\\);\\s*self\\.call\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page.*?async fn bound_scope\\(&self\\) -> Outcome<\\(\\)> \\{.*?let now = self\\.wall\\.now\\(\\);\\s*self\\.principal\\s*\\.revalidate\\(rtdb_value::timestamp::Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\s*\\.await\\s*\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*if let Some\\(capability\\) = self\\.principal\\.capability\\(\\) \\{\\s*capability\\.check\\(now\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*\\}.*?async fn bound_scope_after_snapshot\\(&self, snapshot: rtdb_effects::Tick\\) -> Outcome<\\(\\)> \\{.*?assert!\\(snapshot <= self\\.monotonic\\.now\\(\\), .*?\\);\\s*self\\.bound_scope\\(\\)\\.await\\s*\\}"

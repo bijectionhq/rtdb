@@ -9,10 +9,11 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter_server::protocol::{
+use rtdb_cell_api::protocol::{
     DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, decode_status_refusal, proto,
 };
-use rtdb_adapter_server::{AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall};
+use rtdb_cell_api::AdapterLifecycleRoute;
+use rtdb_data_api::{AdapterHoldRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
@@ -402,7 +403,7 @@ impl std::fmt::Debug for PoolRoute {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::AdapterIngress for PoolRoute {
+impl rtdb_data_api::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(&self, name: &str, _: &rtdb_auth::Principal) -> rtdb_value::error::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
@@ -413,10 +414,10 @@ impl rtdb_adapter_server::AdapterIngress for PoolRoute {
         )))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin, _: rtdb_adapter_server::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_data_api::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_adapter_server::WriterTarget::Peer(Box::new(ingress)))
+        Ok(rtdb_data_api::WriterTarget::Peer(Box::new(ingress)))
     }
 }
 
@@ -438,8 +439,8 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
     let receiver = Running::start(Some("secret"), FlightConfig {
         adapter: Some(Arc::new(AdapterServer {
             ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) })),
-            read: Some(Arc::new(rtdb_adapter_server::NodeRead)),
-            submit: Some(Arc::new(rtdb_adapter_server::NodeSubmit)),
+            read: Some(Arc::new(rtdb_data_api::NodeRead)),
+            submit: Some(Arc::new(rtdb_data_api::NodeSubmit)),
             ..Default::default()
         })),
         ..Default::default()
@@ -496,7 +497,7 @@ impl AdapterHoldRoute<Database> for RecordedHold {
         TENANT
     }
 
-    async fn hold(&self, call: &AdapterWriteCall<Database>, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
+    async fn hold(&self, call: &AdapterWriteCall<Database>, request: rtdb_cell_api::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
         assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
         Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
     }
@@ -551,7 +552,7 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     use proto::unhold_reply::Outcome::{Refusal, Released};
 
     let running = Running::start_with_placements(None, FlightConfig {
-        adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(rtdb_adapter_server::NodeHold)), ..Default::default() })),
+        adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(rtdb_data_api::NodeHold)), ..Default::default() })),
         ..Default::default()
     }, &["tenant"]).await;
     let mut owner = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
@@ -596,7 +597,7 @@ struct BoundLifecycle {
 }
 
 impl AdapterLifecycleRoute for RecordedLifecycle {
-    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter_server::protocol::LifecycleBackend>> {
+    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_cell_api::protocol::LifecycleBackend>> {
         Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
     }
 }
@@ -638,7 +639,7 @@ fn created_birth() -> proto::BirthEvidence {
     let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap()).unwrap();
-    rtdb_adapter_server::protocol::seal_evidence::birth_evidence(&birth).unwrap()
+    rtdb_cell_api::protocol::seal_evidence::birth_evidence(&birth).unwrap()
 }
 
 fn admin_scope() -> admin::ServingScope {
@@ -712,7 +713,7 @@ async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
+impl rtdb_cell_api::protocol::LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
         self.creates.lock().unwrap().push((self.principal.clone(), request.name));
         Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), birth: Some(created_birth()) })
@@ -726,7 +727,7 @@ impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn bind_source(&self, _: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { unreachable!() }
     async fn unbind_source(&self, _: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { unreachable!() }
     async fn suspend(&self, _: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { unreachable!() }
-    async fn read_suspension(&self, _: proto::ReadSuspensionRequest) -> Outcome<rtdb_adapter_server::protocol::SuspensionRead> { unreachable!() }
+    async fn read_suspension(&self, _: proto::ReadSuspensionRequest) -> Outcome<rtdb_cell_api::protocol::SuspensionRead> { unreachable!() }
     async fn resume(&self, _: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { unreachable!() }
 }
 
@@ -737,7 +738,7 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
         Some("secret"),
         FlightConfig {
             adapter: Some(Arc::new(AdapterServer {
-                read: Some(Arc::new(rtdb_adapter_server::NodeRead)),
+                read: Some(Arc::new(rtdb_data_api::NodeRead)),
                 lifecycle: Some(route.clone()),
                 ..Default::default()
             })),
@@ -763,7 +764,7 @@ mod writer_scope {
     use super::*;
     use std::time::Duration;
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
-    use rtdb_adapter_server::{NodeChanges, NodeRead};
+    use rtdb_data_api::{NodeChanges, NodeRead};
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
@@ -1061,8 +1062,8 @@ mod erase {
 
     use futures::{TryStreamExt, stream};
     use prost::Message;
-    use rtdb_adapter_server::protocol::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
-    use rtdb_adapter_server::{AdapterServer, NodeErase};
+    use rtdb_cell_api::protocol::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
+    use rtdb_data_api::{AdapterServer, NodeErase};
     use rtdb_flight_sql::FlightConfig;
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+        "rust/crates/cell-api/src/protocol/seal_evidence.rs"
       ],
       "require": {
         "a client page starts at the verified last restore, at birth, or at its marker": "RestoreChainStart::FromHead\\(Some\\(last_restore\\)\\)\\s*=>\\s*ExpectedLink::Head\\(last_restore\\),\\s*RestoreChainStart::FromHead\\(None\\)\\s*=>\\s*ExpectedLink::Birth,\\s*RestoreChainStart::FromMarker\\(marker\\)\\s*=>\\s*ExpectedLink::Marker\\(marker\\),",

@@ -17,7 +17,7 @@ pub struct PlacedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
     #[cfg(feature = "multi")]
-    pub adapter_ingress: Option<Arc<dyn rtdb_adapter_server::AdapterIngress>>,
+    pub adapter_ingress: Option<Arc<dyn rtdb_data_api::AdapterIngress>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -153,16 +153,16 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]
-                adapter: Some(Arc::new(rtdb_adapter_server::AdapterServer {
-                    read: Some(Arc::new(rtdb_adapter_server::NodeRead)),
-                    submit: Some(Arc::new(rtdb_adapter_server::NodeSubmit)),
+                adapter: Some(Arc::new(rtdb_data_api::AdapterServer {
+                    read: Some(Arc::new(rtdb_data_api::NodeRead)),
+                    submit: Some(Arc::new(rtdb_data_api::NodeSubmit)),
                     handoff: Some(Arc::new(match config.adapter_handoff.clone() {
-                        Some(hook) => rtdb_adapter_server::NodeHandoff::default().with_adapter_handoff(hook),
-                        None => rtdb_adapter_server::NodeHandoff::default(),
+                        Some(hook) => rtdb_data_api::NodeHandoff::default().with_adapter_handoff(hook),
+                        None => rtdb_data_api::NodeHandoff::default(),
                     })),
-                    changes: Some(Arc::new(rtdb_adapter_server::NodeChanges)),
-                    erase: Some(Arc::new(rtdb_adapter_server::NodeErase)),
-                    hold: Some(Arc::new(rtdb_adapter_server::NodeHold)),
+                    changes: Some(Arc::new(rtdb_data_api::NodeChanges)),
+                    erase: Some(Arc::new(rtdb_data_api::NodeErase)),
+                    hold: Some(Arc::new(rtdb_data_api::NodeHold)),
                     lifecycle: config.adapter_lifecycle.clone(),
                     heads: config.adapter_heads.clone(),
                     trust_roots: config.trust_roots.clone(),

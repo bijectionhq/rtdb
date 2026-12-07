@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+        "rust/crates/cell-api/src/protocol/seal_evidence.rs"
       ],
       "require": {
         "a keyless restore opening matches its signed fields and the committed header digest": "let parsed = RestoredRecordOpening::from_plaintext\\(salt, &opening\\.plaintext\\)\\s+\\.map_err\\(\\|_\\| SealRefused::Malformed\\)\\?;\\s+if parsed\\.fields != expected_fields \\{\\s+return Err\\(SealRefused::Malformed\\);\\s+\\}[\\s\\S]*?if !parsed\\.verifies\\(&header\\)\\.map_err\\(\\|_\\| SealRefused::Malformed\\)\\? \\{\\s+return Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+Ok\\(\\(parsed\\.fields, genesis\\)\\)"

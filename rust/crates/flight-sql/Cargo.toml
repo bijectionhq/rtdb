@@ -60,7 +60,8 @@ zeroize = "=1.9.1"
 rcgen = "=0.14.10"
 rtdb-unit-store.workspace = true
 rtdb-adapter-api.workspace = true
-rtdb-adapter-server.workspace = true
+rtdb-cell-api.workspace = true
+rtdb-data-api.workspace = true
 rtdb-simulation.workspace = true
 logkeeper-contract = { workspace = true }
 logkeeper-testkit = { workspace = true }

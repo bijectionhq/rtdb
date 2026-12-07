@@ -214,7 +214,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-cell-api`, `rtdb-data-api`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-cell-api`, `rtdb-data-api`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
 **Owns.** Flight SQL, pgwire, `rtdb-data-api`, `rtdb-cell-api`, and the adapter server translate wire requests and responses at session and cell ports.
 `rtdb-data-api` serves the `rtdb.data.v1` tonic gRPC protocol strictly through `rtdb-session` ports.

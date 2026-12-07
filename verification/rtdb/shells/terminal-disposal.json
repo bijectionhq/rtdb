@@ -112,7 +112,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
+        "rust/crates/cell-api/src/lifecycle/hosted.rs"
       ],
       "require": {
         "the terminal receipt reports the accepted duration": "retain_for: Some\\(sealed\\.retain_for\\),"

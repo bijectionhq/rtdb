@@ -25,7 +25,6 @@ rtdb-effects = { path = "rust/crates/effects" }
 allocator-api2 = "=0.2.21"
 stacker = "0.1.25"
 rtdb-adapter-api = { path = "rust/crates/adapter-api" }
-rtdb-adapter-server = { path = "rust/crates/adapter-server" }
 rtdb-cell-api = { path = "rust/crates/cell-api" }
 rtdb-data-api = { path = "rust/crates/data-api" }
 rtdb-auth = { path = "rust/crates/auth" }

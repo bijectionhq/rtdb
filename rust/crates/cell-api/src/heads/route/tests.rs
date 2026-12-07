@@ -615,58 +615,29 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let principal = auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).unwrap();
     assert!(principal.authorize_right("orders", Right::Read).is_err());
     let route = Arc::new(HeadsRoute(fixture.heads.clone()));
-    let server = crate::AdapterServer::<Attachment> {
-        heads: Some(route.clone()), read: Some(Arc::new(crate::NodeRead)), ..Default::default()
-    };
-    let call = |database| Box::new(FootprintCall {
-        principal: principal.clone(), database, cancellation: CancellationToken::new(), memory: MemoryBudget::new(1 << 20),
-    });
+    let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "public".into(), name: "orders".into() };
     let heads = proto::HeadsRequest { databases: vec![query(allowed)] };
-    let watch = proto::PoolWatchRequest {
-        pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }], ..Default::default()
-    };
+    let heads_reply = bound.heads(heads).await.unwrap();
+    assert!(matches!(
+        heads_reply.databases[0].head.as_ref(),
+        Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
+    ));
     let changes = proto::SealedChangesRequest {
-        database_id: query(allowed).database_id, table: Some(table.clone()), limit_groups: 10, ..Default::default()
+        database_id: query(allowed).database_id, table: Some(table), limit_groups: 10, ..Default::default()
     };
-    let read = proto::ReadRequest {
-        database_id: Some(query(allowed).database_id),
-        ranges: vec![proto::ReadRange { range: Some(proto::KeyRange { table: Some(table), ..Default::default() }), ..Default::default() }],
-        ..Default::default()
-    };
-    for (command, body, database) in [
-        ("rtdb.cell.v1.heads", heads.encode_to_vec(), None),
-        ("rtdb.cell.v1.pool_watch", watch.encode_to_vec(), None),
-        ("rtdb.data.v1.sealed_changes", changes.encode_to_vec(), None),
-        ("rtdb.data.v1.read", read.encode_to_vec(), Some("orders")),
-    ] {
-        let mut request = footprint_exchange_request(command, body);
-        if database.is_some() {
-            request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "1".parse().unwrap());
-        }
-        let error = server.exchange(call(database), request).await.err().expect(command);
-        assert_eq!(error.code(), tonic::Code::PermissionDenied, "{command}");
-    }
+    assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
     let request = proto::RetainedFootprintRequest { databases: vec![query(allowed), query(denied)] };
-    let mut output = server.exchange(call(None), footprint_exchange_request("rtdb.data.v1.retained_footprint", request.encode_to_vec()))
-        .await.unwrap().into_inner();
-    output.next().await.unwrap().unwrap();
-    let reply = proto::RetainedFootprintReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
-    let Some(proto::retained_footprint_reply::Outcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
-    let answer = read.databases;
+    let answer = bound.retained_footprint(request).await.unwrap().databases;
     assert_eq!(answer.len(), 2);
     assert_eq!(answer[0].database_id, query(allowed).database_id);
     assert_eq!(answer[1].database_id, query(denied).database_id);
     assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
-    assert!(output.next().await.is_none());
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| proto::LogicalCensusQuery { database_id: query(db).database_id, expected_head_version };
     let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current), lookup(denied, current)] };
-    let request = footprint_exchange_request("rtdb.data.v1.logical_census", census.encode_to_vec());
-    let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
-    output.next().await.unwrap().unwrap();
-    let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
+    let reply = bound.logical_census(census).await.unwrap();
     use proto::{logical_census_entry::Outcome as CensusOutcome, logical_census_reply::Outcome as BatchOutcome};
     let Some(BatchOutcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
     assert_eq!(read.databases.len(), 2);
@@ -688,13 +659,9 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert_eq!(ungrouped.logical_value_bytes_moment.as_ref(), &[0u8; 16]);
     assert_eq!(ungrouped.index_bytes_moment.as_ref(), &[0u8; 16]);
     assert!(matches!(read.databases[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
-    assert!(output.next().await.is_none());
 
     let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current + 1)] };
-    let request = footprint_exchange_request("rtdb.data.v1.logical_census", census.encode_to_vec());
-    let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
-    output.next().await.unwrap().unwrap();
-    let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
+    let reply = bound.logical_census(census).await.unwrap();
     let Some(BatchOutcome::Read(read)) = reply.outcome else { panic!("{reply:?}") };
     assert!(matches!(read.databases[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()

@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/heads/route/sealed_changes.rs"
+        "rust/crates/cell-api/src/heads/route/sealed_changes.rs"
       ],
       "require": {
         "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(&request\\.database_id,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(&request\\.database_id,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?read_adapter_changes_from_floor\\(\\s*sealed\\.head\\(\\),\\s+&sealed\\.files\\(\\),\\s+&read,\\s+sealed\\.pinned_floor\\(\\)\\.position,?\\s*\\)\\.await[\\s\\S]*?if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+exact\\s+=\\s+sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?page\\.sealed\\s+=\\s+Some\\(sealed_exactly\\(exact,\\s+&cut\\)\\?\\);\\s+\\}[\\s\\S]*?self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\)\\?;\\s+if\\s+self\\.sealed_changes_pool\\(id\\)\\.await\\?\\s+!=\\s+pool\\s+\\{"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/validate.rs"
+        "rust/crates/cell-api/src/protocol/validate.rs"
       ],
       "require": {
         "sealed change page validation requires an Exact seal with inline genesis for positive cuts": "if\\s+through\\s+>\\s+0\\s+\\{\\s+sealed\\(page\\.sealed\\.as_ref\\(\\),\\s+through\\)\\?;\\s+seal_kind\\(page\\.sealed\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\?;\\s+\\}\\s+else\\s+if\\s+page\\.sealed\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}"

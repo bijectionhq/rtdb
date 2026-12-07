@@ -5,7 +5,7 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
 use logkeeper_contract::{Ending, Head, Lsn, Next};
-use rtdb_adapter_server::{
+use rtdb_cell_api::{
     AdapterHeadsRoute,
     heads::route::{HeadsRoute, NodeHeads},
     protocol::{
@@ -497,7 +497,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_adapter_server::row_due::RowDueStatement;
+    use rtdb_cell_api::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;
     use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
@@ -589,7 +589,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1,
     };
     let principal = reader(&["orders"]).await;
-    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+    let rtdb_cell_api::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
         panic!("expected pending row dues page");
     };
     assert!(!open.terminal);
@@ -618,7 +618,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
     }).await.unwrap();
     cell.logs().log().lock().unwrap().set_time(500_000_000);
-    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+    let rtdb_cell_api::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
         panic!("expected frozen pending row dues page");
     };
     assert!(frozen.terminal);
