@@ -1392,7 +1392,7 @@ mod reclaim_tests {
 
         // A third staged decision below the speculative moment_time is still refused.
         let regressed = decide_at(&mut pipeline, &store, Frame::at(Version(3)).granted(Ok(Timestamp(1_002))).with_commit_ts(Timestamp(499)),
-            &delete(&[3; 16])).await.unwrap_err();
+            &delete(&[3; 16])).await.err().expect("a commit time below the speculative moment is refused");
         assert_eq!(regressed.code, "rtdb.census/moment-regressed");
 
         pipeline.acknowledge(2).unwrap();
