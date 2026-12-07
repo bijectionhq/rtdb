@@ -249,7 +249,7 @@ fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
 /// redeclaration, and no valid-time boundary crossed the reader's clock.
 fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Result<bool> {
-    let basis = claim.scope.basis;
+    let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
     let crossed = |at: Timestamp| cut.system_time < at && at <= now;

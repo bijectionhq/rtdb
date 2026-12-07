@@ -2,6 +2,8 @@ use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     error::Unspecified,
     hkdf::{HKDF_SHA256, KeyType, Salt},
+    hmac::{self, HMAC_SHA256},
+    rand::{SecureRandom, SystemRandom},
 };
 use zeroize::Zeroizing;
 
@@ -53,6 +55,38 @@ pub fn hkdf_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> R
     Ok(output)
 }
 
+pub struct HmacSha256(hmac::Key);
+
+impl HmacSha256 {
+    pub fn new(key: &[u8]) -> Self {
+        Self(hmac::Key::new(HMAC_SHA256, key))
+    }
+
+    pub fn sign(&self, data: &[u8]) -> [u8; 32] {
+        hmac::sign(&self.0, data).as_ref().try_into().expect("HMAC-SHA256 produces 32 bytes")
+    }
+
+    pub fn context(&self) -> HmacSha256Context {
+        HmacSha256Context(hmac::Context::with_key(&self.0))
+    }
+}
+
+pub struct HmacSha256Context(hmac::Context);
+
+impl HmacSha256Context {
+    pub fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    pub fn sign(self) -> [u8; 32] {
+        self.0.sign().as_ref().try_into().expect("HMAC-SHA256 produces 32 bytes")
+    }
+}
+
+pub fn fill_random(dest: &mut [u8]) -> Result<(), Unspecified> {
+    SystemRandom::new().fill(dest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +100,20 @@ mod tests {
         assert_eq!(encrypted.len(), b"sealed entry".len() + GCM_TAG_BYTES);
         assert!(key.open(nonce, b"another database", &mut encrypted.clone()).is_err());
         assert_eq!(key.open(nonce, b"database", &mut encrypted).unwrap(), b"sealed entry");
+    }
+
+    #[test]
+    fn hmac_sha256_streaming_matches_one_shot_and_fill_random_writes_entropy() {
+        let key = HmacSha256::new(&[0x42; 32]);
+        let one_shot = key.sign(b"hello world");
+        let mut ctx = key.context();
+        ctx.update(b"hello ");
+        ctx.update(b"world");
+        assert_eq!(ctx.sign(), one_shot);
+        assert_ne!(HmacSha256::new(&[0x43; 32]).sign(b"hello world"), one_shot);
+
+        let mut random = [0u8; 32];
+        fill_random(&mut random).unwrap();
+        assert_ne!(random, [0u8; 32]);
     }
 }

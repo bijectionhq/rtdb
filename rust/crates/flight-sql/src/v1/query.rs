@@ -571,8 +571,9 @@ impl Service {
         } else if request.track {
             let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.track"))?;
             let evidence = ClaimEvidence {
-                scope: rtdb_keys::claims::claim_scope(page.basis),
+                basis: page.basis,
                 footprint,
+                binding: rtdb_keys::claims::ClaimBinding::Unbound,
             };
             let claim = issuer.seal_claim(&evidence).await.map_err(error::anomaly)?;
             let value = claim.into_bytes();

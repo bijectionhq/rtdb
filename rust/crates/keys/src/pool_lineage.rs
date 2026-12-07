@@ -4,7 +4,7 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use keyhome::{Error, Key32, KeyBucket, KeyHome, Kms, Precondition, Result};
 use parking_lot::Mutex;
-use ring::hmac;
+use rtdb_crypto::symmetric::HmacSha256;
 use tokio::sync::OnceCell;
 use zeroize::Zeroizing;
 
@@ -118,12 +118,11 @@ fn invalid_lineage_key() -> Error { Error::Corrupt("The wrapped lineage key has 
 
 /// Each family uses a separate wrapping key, derived from the pool KEK and the key home's lineage context.
 fn wrapping_key(kek: &Key32, context: &[u8]) -> Key32 {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, kek.as_bytes());
-    let mut tag = hmac::Context::with_key(&key);
+    let key = HmacSha256::new(kek.as_bytes());
+    let mut tag = key.context();
     tag.update(b"rtdb/keyhome/lineage-wrap-key/v1\0");
     tag.update(context);
-    let tag = tag.sign();
-    Key32::new(tag.as_ref().try_into().expect("HMAC-SHA256 makes a 32-byte key"))
+    Key32::new(tag.sign())
 }
 
 fn decode(wrapped: &[u8]) -> Result<(&str, &[u8], &[u8])> {

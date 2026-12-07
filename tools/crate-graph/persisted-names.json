@@ -1,5 +1,5 @@
 {
- "format_version": 279,
+ "format_version": 280,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4195,6 +4195,8 @@
    "Chart::utm",
    "ChildChange::Link",
    "ChildChange::Unlink",
+   "ClaimBinding::Grant",
+   "ClaimBinding::Unbound",
    "ClaimRegion::IndexRange",
    "ClaimRegion::Row",
    "ClaimRegion::Table",
@@ -4648,8 +4650,6 @@
    "Lane::Single",
    "LaneCursor::Through",
    "LaneCursor::Unread",
-   "Layer::Local",
-   "Layer::Merged",
    "LifecycleOutcome::Created",
    "LifecycleOutcome::Dropped",
    "LifecycleOutcome::ForkDiscarded",

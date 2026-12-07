@@ -353,8 +353,9 @@ impl Attachment {
     async fn view_claim(&self, selected: Cut, track: bool) -> Result<Option<rtdb_keys::claims::Claim>> {
         if !track { return Ok(None); }
         Ok(Some(self.tokens.seal_claim(&ClaimEvidence {
-            scope: rtdb_keys::claims::claim_scope(selected.basis),
+            basis: selected.basis,
             footprint: Default::default(),
+            binding: rtdb_keys::claims::ClaimBinding::Unbound,
         }).await?))
     }
 

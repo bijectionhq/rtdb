@@ -1,5 +1,4 @@
-use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, hkdf_sha256};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, fill_random, hkdf_sha256};
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
@@ -18,8 +17,7 @@ pub fn random_key() -> Result<DataKey> {
 }
 
 fn random(bytes: &mut [u8]) -> Result<()> {
-    SystemRandom::new()
-        .fill(bytes)
+    fill_random(bytes)
         .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
 }
 

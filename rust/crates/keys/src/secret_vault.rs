@@ -9,7 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bytes::{BufMut, Bytes, BytesMut};
 use keyhome::{Key32, KeyBucket, Kms};
-use ring::rand::{SecureRandom, SystemRandom};
+use rtdb_crypto::symmetric::fill_random;
 use rtdb_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, NonceMode, Record, Sealed};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -44,12 +44,11 @@ pub trait SecretVault: Send + Sync {
 
 const MAGIC: &[u8; 8] = b"RTDBSV1\0";
 
-struct SystemEntropy(SystemRandom);
+struct SystemEntropy;
 
 impl Entropy for SystemEntropy {
     fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
-        self.0
-            .fill(dest)
+        fill_random(dest)
             .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
     }
 
@@ -120,8 +119,7 @@ impl KeyHomeSecretVault {
     pub async fn put(&self, name: &str, secret: &Secret) -> Result<()> {
         let path = self.path(name)?;
         let context = self.kms_context(name);
-        let entropy = SystemEntropy(SystemRandom::new());
-        let data_key = KeyMaterial::<SecretVaultKey>::random(&entropy)?;
+        let data_key = KeyMaterial::<SecretVaultKey>::random(&SystemEntropy)?;
         let wrapped = self
             .kms
             .wrap(&context, &Key32::new(*data_key.expose()))

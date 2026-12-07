@@ -5147,7 +5147,6 @@ dependencies = [
  "futures",
  "keyhome",
  "parking_lot",
- "ring",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-crypto",

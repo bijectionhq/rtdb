@@ -6,7 +6,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::table_catalog::Admission;
 use rtdb_keys::claim_reads::ClaimReads;
-use rtdb_keys::claims::{ClaimEvidence, claim_scope};
+use rtdb_keys::claims::{ClaimBinding, ClaimEvidence};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
@@ -117,8 +117,9 @@ impl ResolutionBatch for WriterBatch {
             .collect();
         let ops = session_ops(&staged, &ids, &localities, |name| index_tables.get(name).map(|table| (*table).clone()))?;
         let evidence = ClaimEvidence {
-            scope: claim_scope(base.cut().basis),
+            basis: base.cut().basis,
             footprint: reads.footprint(),
+            binding: ClaimBinding::Unbound,
         };
         Ok((ops, evidence))
     }

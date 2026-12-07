@@ -2,10 +2,10 @@ use rtdb_unit_store::delivery::erased_under_view;
 use std::sync::Arc;
 
 use rtdb_keys::tokens::{TokenKeyRing, TokenPayload, TokenSealer};
-use ring::rand::{SecureRandom, SystemRandom};
+use rtdb_crypto::symmetric::fill_random;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
-    rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimVerifier, valid_branch_name}},
+    rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
     rtdb_budget::kernel::DatabaseId,
 };
 use uuid::Uuid;
@@ -176,9 +176,7 @@ impl TokenAuthority {
         let (bytes, _) = self.open::<Claim>(claim.as_bytes()).await?;
         let evidence: ClaimEvidence =
             serde_json::from_slice(&bytes).map_err(|_| Claim::invalid())?;
-        if evidence.scope.basis.database_id() != *self.database_id.as_bytes()
-            || !valid_branch_name(&evidence.scope.branch)
-        {
+        if evidence.basis.database_id() != *self.database_id.as_bytes() {
             return Err(Claim::invalid());
         }
         Ok(evidence)
@@ -216,7 +214,7 @@ impl TokenAuthority {
         if nonce.len() != 16 || basis.database_id() != *self.database_id.as_bytes()
             || *namespace != scope.main_read_database_id(*self.database_id.as_bytes())
         { return Err(Claim::invalid()); }
-        Ok(ClaimEvidence { scope: ClaimScope { basis, branch: MAIN_BRANCH.into(), layer: Layer::Merged }, footprint: Default::default() })
+        Ok(ClaimEvidence { basis, footprint: Default::default(), binding: ClaimBinding::Unbound })
     }
 
     pub(crate) async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
@@ -370,9 +368,7 @@ impl TokenAuthority {
 
 impl TokenIssuer {
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
-        if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
-            || !valid_branch_name(&evidence.scope.branch)
-        {
+        if evidence.basis.database_id() != *self.authority.database_id.as_bytes() {
             return Err(Claim::invalid());
         }
         let bytes =
@@ -388,7 +384,7 @@ impl TokenIssuer {
         let database_id = *self.authority.database_id.as_bytes();
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
-        SystemRandom::new().fill(&mut nonce).map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
+        fill_random(&mut nonce).map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));
@@ -529,7 +525,7 @@ mod tests {
         let second = issuer.seal_scoped_claim(source, &read).await.unwrap();
         assert_eq!(first.as_bytes().len(), second.as_bytes().len());
         assert_ne!(first, second);
-        assert_eq!(authority.open_scoped_claim(&first, &read).await.unwrap().scope.basis, source);
+        assert_eq!(authority.open_scoped_claim(&first, &read).await.unwrap().basis, source);
         assert!(authority.open_scoped_claim(&first, &other).await.is_err());
         assert!(authority.open_claim(&first).await.is_err());
 

@@ -1,4 +1,4 @@
-use rtdb_crypto::symmetric::hkdf_sha256;
+use rtdb_crypto::symmetric::{HmacSha256, hkdf_sha256};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, PlacementClass, StatsSeed, TableRef}};
 use std::fmt;
 
@@ -19,13 +19,13 @@ struct DerivedKeys {
 
 struct LineageKeyMaterial {
     bytes: [u8; 32],
-    hmac: ring::hmac::Key,
+    hmac: HmacSha256,
 }
 
 impl LineageKeyMaterial {
     fn derive(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<Self> {
         let bytes = lineage_subkey(lineage_secret, info)?;
-        Ok(Self { bytes, hmac: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes) })
+        Ok(Self { bytes, hmac: HmacSha256::new(&bytes) })
     }
 }
 
@@ -57,7 +57,7 @@ impl LineageKeys {
     pub fn place(&self, group: &str, locality: &EntityId) -> [u8; 4] {
         let mut integer = [0; 8];
         let (tag, payload) = locality.handle_parts(&mut integer);
-        let mut context = ring::hmac::Context::with_key(&self.0.place.hmac);
+        let mut context = self.0.place.hmac.context();
         context.update(Self::PLACE_DOMAIN);
         context.update(&(group.len() as u64).to_be_bytes());
         context.update(group.as_bytes());
@@ -65,7 +65,7 @@ impl LineageKeys {
         context.update(&[tag]);
         context.update(payload);
         let mut place = [0; 4];
-        place.copy_from_slice(&context.sign().as_ref()[..4]);
+        place.copy_from_slice(&context.sign()[..4]);
         place
     }
 
@@ -86,14 +86,12 @@ impl LineageKeys {
     /// The name a grouped count constraint's group is counted under: `HMAC-SHA256` of the table, constraint and group
     /// key, each length-prefixed, so that a count row names its group without holding or confirming the key.
     pub fn counted_group(&self, table: &TableRef, constraint: &str, group: &[u8]) -> [u8; 32] {
-        let mut context = ring::hmac::Context::with_key(&self.0.counted_groups.hmac);
+        let mut context = self.0.counted_groups.hmac.context();
         for part in [table.schema.as_bytes(), table.table.as_bytes(), constraint.as_bytes(), group] {
             context.update(&(part.len() as u64).to_be_bytes());
             context.update(part);
         }
-        let mut name = [0; 32];
-        name.copy_from_slice(context.sign().as_ref());
-        name
+        context.sign()
     }
 }
 
@@ -131,9 +129,7 @@ impl ObjectNameKey {
 
     /// The name of the object whose plaintext has `digest`.
     pub fn name(&self, digest: &[u8; 32]) -> [u8; 32] {
-        let mut name = [0; 32];
-        name.copy_from_slice(ring::hmac::sign(&self.0.hmac, digest).as_ref());
-        name
+        self.0.hmac.sign(digest)
     }
 }
 
@@ -182,7 +178,7 @@ impl TableIids {
     /// The iid of a complete typed handle, split as `EntityId::handle_parts` splits it.
     pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
         let mut iid = [0; 16];
-        iid.copy_from_slice(&self.digest(tag, payload).as_ref()[..16]);
+        iid.copy_from_slice(&self.digest(tag, payload)[..16]);
         Iid(iid)
     }
 
@@ -199,11 +195,11 @@ impl TableIids {
     pub fn placed(&self, place: [u8; 4], id: &EntityId) -> Iid {
         let mut integer = [0; 8];
         let (tag, payload) = id.handle_parts(&mut integer);
-        Iid::placed(place, self.digest(tag, payload).as_ref())
+        Iid::placed(place, &self.digest(tag, payload))
     }
 
-    fn digest(&self, tag: u8, payload: &[u8]) -> ring::hmac::Tag {
-        let mut context = ring::hmac::Context::with_key(&self.key.0.iid.hmac);
+    fn digest(&self, tag: u8, payload: &[u8]) -> [u8; 32] {
+        let mut context = self.key.0.iid.hmac.context();
         context.update(Self::DOMAIN);
         for part in [self.table.schema.as_bytes(), self.table.table.as_bytes()] {
             context.update(&(part.len() as u64).to_be_bytes());

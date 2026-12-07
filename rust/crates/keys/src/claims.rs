@@ -2,17 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, coord::Cut as Basis};
 
-pub type Branch = String;
-pub const MAIN_BRANCH: &str = "main";
-pub const MAX_BRANCH_BYTES: usize = 255;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Layer {
-    #[default]
-    Merged,
-    Local,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim(Vec<u8>);
 
@@ -29,18 +18,6 @@ impl crate::tokens::TokenPayload for Claim {
     fn invalid() -> Anomaly {
         invalid_claim()
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaimScope {
-    pub branch: Branch,
-    pub basis: Basis,
-    pub layer: Layer,
-}
-
-/// A scope that names the whole database, the only read scope since in-database branches retired.
-pub fn claim_scope(basis: Basis) -> ClaimScope {
-    ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -120,18 +97,23 @@ fn fits_footprint(regions: &BTreeSet<ClaimRegion>) -> bool {
     serde_json::to_vec(regions).is_ok_and(|bytes| bytes.len() <= MAX_FOOTPRINT_BYTES)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClaimBinding {
+    #[default]
+    Unbound,
+    Grant([u8; 32]),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimEvidence {
-    pub scope: ClaimScope,
+    pub basis: Basis,
     pub footprint: ClaimFootprint,
+    #[serde(default)]
+    pub binding: ClaimBinding,
 }
 
 pub trait ClaimVerifier: Send + Sync {
     fn verify(&self, claim: &Claim) -> Result<ClaimEvidence>;
-}
-
-pub fn valid_branch_name(branch: &str) -> bool {
-    !branch.is_empty() && branch.len() <= MAX_BRANCH_BYTES && !branch.chars().any(char::is_control)
 }
 
 fn invalid_claim() -> Anomaly {
@@ -149,8 +131,11 @@ mod tests {
         let database = [1; 16];
         let key = [2; 32];
         let basis = Basis::new(database, 256);
-        let scope = claim_scope(basis);
-        let evidence = ClaimEvidence { scope, footprint: ClaimFootprint::default() };
+        let evidence = ClaimEvidence {
+            basis,
+            footprint: ClaimFootprint::default(),
+            binding: ClaimBinding::Unbound,
+        };
         let payload = serde_json::to_vec(&evidence).unwrap();
         let sealer = TokenSealer::new(database);
         let sealed = sealer.seal::<Claim>(1, &key, &payload).unwrap().into_bytes();
@@ -158,6 +143,22 @@ mod tests {
         assert_eq!(serde_json::from_slice::<ClaimEvidence>(&read).unwrap(), evidence);
         assert!(TokenSealer::new([3; 16]).open::<Claim>(1, &key, &sealed).is_err());
         assert!(sealer.open::<Claim>(1, &[4; 32], &sealed).is_err());
+
+        let bound = ClaimEvidence {
+            basis,
+            footprint: ClaimFootprint::default(),
+            binding: ClaimBinding::Grant([7; 32]),
+        };
+        let bound_sealed = sealer.seal::<Claim>(1, &key, &serde_json::to_vec(&bound).unwrap()).unwrap().into_bytes();
+        let bound_read = sealer.open::<Claim>(1, &key, &bound_sealed).unwrap();
+        assert_eq!(serde_json::from_slice::<ClaimEvidence>(&bound_read).unwrap(), bound);
+
+        // Retired branch/layer ClaimScope payload is refused by ClaimEvidence decode.
+        let retired_scope = serde_json::json!({
+            "scope": { "branch": "main", "basis": basis, "layer": "Merged" },
+            "footprint": null,
+        });
+        assert!(serde_json::from_slice::<ClaimEvidence>(&serde_json::to_vec(&retired_scope).unwrap()).is_err());
 
         let nonce = [0; GCM_NONCE_BYTES];
         let mut old_payload = basis.to_bytes().to_vec();
