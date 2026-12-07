@@ -26,8 +26,10 @@
 //! shards at its `Settle`, or not at all on a `Refuse`.
 //!
 //! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
-//! decides at: a claim that reaches another shard's places is refused
-//! [`SHARD_CROSS_SHARD`](super::SHARD_CROSS_SHARD) until cross-shard transactions (§6).
+//! decides at. With peers it reads a claim's footprint on every shard at the version below its decision's; without, a
+//! claim that reaches another shard's places is refused [`SHARD_CROSS_SHARD`](super::SHARD_CROSS_SHARD). A request
+//! whose rows lie on several shards is a cross-shard transaction (`writer/cross.rs`, SHARD-v1 §6) where the writer
+//! has peers.
 //!
 //! The writer does not take a request's anchor as proof of where its rows lie: a request one of whose rows lies at a
 //! place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED), definitely, at its admission and

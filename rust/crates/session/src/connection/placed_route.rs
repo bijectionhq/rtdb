@@ -16,8 +16,11 @@
 //!
 //! The write resolves on the one shard owning every place it names, against that shard's part at the read's version,
 //! and its request is anchored at one of those places, so the writer routes it to that shard. A write naming the places
-//! of several shards, or a place it cannot bound while another shard owns some, is refused [`SHARD_CROSS_SHARD`] until
-//! cross-shard transactions (§6). The shard writer verifies the write's claim within its own places all the same.
+//! of several shards, a cross-shard move, or a place it cannot bound while another shard owns some, is refused
+//! [`SHARD_CROSS_SHARD`]: the shard writer runs such a request as a cross-shard transaction (§6) once it names its
+//! rows, but a session write is resolved here first, by the host's batch over one engine read, and a read across
+//! shards is one part per shard with no engine read joining them. Resolving it against one part would read the other
+//! shards' places in that part's stale copy. A native `Transact` naming its rows on several shards is not refused.
 //!
 //! At N = 1 nothing here runs: a read of one shard has no parts.
 
@@ -81,7 +84,7 @@ pub(crate) fn route(places: Option<BTreeSet<Place>>, placement: &ShardPlacement)
 /// The refusal of a write whose resolution spans several shards (SHARD-v1 §6, built later).
 pub(crate) fn cross_shard() -> Anomaly {
     Anomaly::unsupported(SHARD_CROSS_SHARD,
-        "The write reads or writes places of several shards; a write resolves on one shard until cross-shard transactions")
+        "The session write reads or writes places of several shards, and resolves against one shard's part of its read")
 }
 
 /// The places `operation`'s resolution reads or writes, with `head` (home's part) keying each table's rows: `None`
@@ -212,7 +215,7 @@ fn written_places(rows: &RowIids, input: &Relation, parameters: &dyn IdentityPar
 /// The places an update's `assignments` move its rows to in a table keyed as `rows` keys it: none where it assigns no
 /// locality column, the place of the value it assigns where that is a constant or a parameter, and `None` where it
 /// assigns one it cannot name before resolving. A row whose new place lies on another shard than its old one is a
-/// cross-shard move, refused with the write until cross-shard transactions (§6).
+/// cross-shard move, refused with the write: its resolution reads the old shard's part and writes the new one's.
 fn assigned_places(rows: &RowIids, assignments: &[(String, Expr)], parameters: &dyn IdentityParameters) -> Option<BTreeSet<Place>> {
     let Some(column) = rows.class().column() else { return Some(BTreeSet::new()) };
     let mut places = BTreeSet::new();

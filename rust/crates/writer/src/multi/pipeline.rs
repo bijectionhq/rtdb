@@ -837,8 +837,9 @@ async fn run(
             match command {
                 // A scoped transaction's receipt is projected into its scope by counting the `rtdb$batches` rows up to
                 // its cut that write a label the scope reads, which at N > 1 every shard's stream holds: it is never
-                // inside one place, so it is refused definitely, before any shard decides it, until cross-shard
-                // transactions (SHARD-v1 §6).
+                // inside one place. §6 does not lift it: a cross-shard transaction reads rows at `v - 1`, while the
+                // batches a scope counts are each stream's own (`ReadKey::BatchTime` is stream-local), so the count
+                // needs a batch index across streams that stage 1 has not. Refused definitely, before any shard decides.
                 Command::Transact(work) if work.scope.is_some() => {
                     let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
                         "A database of shards runs no scoped transaction in stage 1")));

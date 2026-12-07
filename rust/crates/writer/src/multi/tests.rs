@@ -4727,7 +4727,8 @@ async fn a_database_of_two_shards_answers_a_workload_request_on_home_s_writer_as
 
 /// At N = 2 a scoped transaction, funded or not, is refused definitely before any shard decides it: its receipt is
 /// projected by counting the `rtdb$batches` rows that write a label the scope reads up to its cut, which at N > 1 are
-/// every shard's, so it is never inside one place until cross-shard transactions (SHARD-v1 §6). Nothing reaches home's
+/// every shard's, so it is never inside one place, and §6, which reads rows rather than batches, does not count them
+/// across streams. Nothing reaches home's
 /// log, and the shards go on writing.
 #[tokio::test]
 async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_appends_nothing() {

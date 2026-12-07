@@ -1,7 +1,8 @@
 //! Claim verification on a shard writer (SHARD-v1 §3, §6): a shard writer opens the claims its batch carries before it
 //! asks its grant, then checks each against the places it owns at the head it decides at. A claim whose footprint lies
-//! within those places is verified as at N = 1; a claim whose footprint reaches a place another shard owns is refused
-//! [`SHARD_CROSS_SHARD`] until cross-shard transactions (§6) can read the other shards' histories.
+//! within those places is verified as at N = 1. A writer the shard runtime runs reads the other shards at the version
+//! below its decision's (§6.3 step 3), so its claims may reach any place; a writer without peers refuses a claim whose
+//! footprint reaches a place another shard owns [`SHARD_CROSS_SHARD`].
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, meta::{PlacedRange, ShardPlacement}};
@@ -10,7 +11,9 @@ use rtdb_unit_store::crypt::tokens::TokenAuthority;
 use rtdb_value::{error::{Anomaly, Result}, id::{Place, TableRef}};
 
 /// The code of the refusal a shard writer gives a claim whose footprint reaches a place another shard owns, or the
-/// whole database: it verifies claims within its own places only, until cross-shard transactions (SHARD-v1 §6).
+/// whole database, while it has no peers to read the other shards through (SHARD-v1 §6.3 step 3); also the refusal of
+/// a write on several shards that §6 does not run in stage 1: a global record, a timed write, a session write whose
+/// resolution spans shards.
 pub const SHARD_CROSS_SHARD: &str = "rtdb.shard/cross-shard";
 
 /// How a shard writer opens the claims of one batch: every claim at once, before the grant, since opening may wait on
