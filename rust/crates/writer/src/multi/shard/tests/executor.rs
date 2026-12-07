@@ -178,6 +178,29 @@ async fn a_put_on_four_shards_commits_as_one_cross_shard_transaction() {
     tokio::time::timeout(std::time::Duration::from_secs(30), commits_across(4, 2)).await.expect("the transaction commits in time");
 }
 
+/// A fresh read on a participant begun as soon as a cross-shard transaction is answered sees it (SHARD-v1 §4, §6):
+/// home appended the participant's `Apply` on its behalf, which its writer folds only as it next catches up, so the
+/// read waits for the fold, as a reader at a version at or above an open slot waits for its `Apply` or `Void`, rather
+/// than refusing `rtdb.shard/fresh-behind`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_for_its_apply_and_sees_it() {
+    let (_database, mut writers) = placed(2, home_port, Arc::new(NoClaims)).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    let receipt = writers[1].transact(&[put(b"across", ONE, &ids)]).await.remove(0).unwrap();
+    let slot = Version(receipt.basis.position());
+    let participant = writers[0].reader();
+    assert!(participant.applied() < slot, "home's writer has not folded its share when the transaction is answered");
+
+    let mut read = Box::pin(participant.fresh(None));
+    let pending = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(pending, &mut read).await.is_err(), "the read waits for the participant's Apply");
+    writers[0].catch_up().await.unwrap();
+    let at = tokio::time::timeout(std::time::Duration::from_secs(5), read).await.expect("the fold ends the wait")
+        .unwrap_or_else(|error| panic!("the read answers once the participant folded its Apply: {error:?}"));
+    assert!(at >= slot, "the read answers at or above the transaction's version");
+    assert!(written(&writers[0], ids[0]).await, "and the participant's state holds its row of the transaction");
+}
+
 /// A decision that refuses settles its slot refused: home voids it on every participant, and no row is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participant() {

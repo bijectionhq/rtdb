@@ -25,8 +25,8 @@ use super::port::ShardPort;
 /// The code of the refusal of a fresh read whose shard was not complete through the read's version within the read's
 /// patience: a shard whose writer died stays incomplete until home fences its epoch (V9).
 pub const SHARD_INCOMPLETE: &str = "rtdb.shard/incomplete";
-/// The code of the refusal of a fresh read on a shard whose writer has not applied every frame its stream holds: it
-/// catches up before it answers.
+/// The code of the refusal of a fresh read on a shard whose writer did not apply every frame its stream held at the
+/// read within the read's patience.
 pub const SHARD_FRESH_BEHIND: &str = "rtdb.shard/fresh-behind";
 
 /// How long a fresh read waits for completeness by default: about one detection interval of a dead shard (§4).
@@ -91,6 +91,13 @@ impl ShardProgress {
         let mut progress = self.progress.subscribe();
         // The sender lives as long as `self`, so the wait ends only once the predicate holds.
         drop(progress.wait_for(|progress| progress.applied > seen).await);
+    }
+
+    /// Waits until the writer's acknowledged head reaches `through`.
+    pub async fn applied_through_at_least(&self, through: Version) {
+        let mut progress = self.progress.subscribe();
+        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+        drop(progress.wait_for(|progress| progress.applied >= through).await);
     }
 
     /// Records that the writer's state applied through `applied`.
@@ -196,6 +203,12 @@ impl ShardReader {
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(LONGEST_PAUSE);
             }
+            // A frame home appended on the shard's behalf at or below `through`, a participant's `Apply` or `Void`
+            // (§6.3 step 6), is in its stream once it is complete, and its writer folds it as it next catches up.
+            let stream = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?.head;
+            if let Some(stream) = stream {
+                self.progress.applied_through_at_least(stream.min(through)).await;
+            }
             Ok::<(), Anomaly>(())
         };
         let Ok(polled) = tokio::time::timeout(self.patience, poll).await else {
@@ -215,18 +228,39 @@ impl ShardReader {
     ///
     /// Applies the one reader rule to the shard's stream, refusing `Stale` once the writer's `(shard, epoch)` or home
     /// epoch is no longer current, then waits until every grant the shard requested before the read is committed or
-    /// voided (O-M1). It answers at the shard's head, or at `basis` once the shard is complete through it when the
-    /// client's basis lies above the head.
+    /// voided (O-M1), until its writer applied every frame the round saw in its stream, and until no slot of a
+    /// cross-shard transaction is open at or below the head it answers at (§6: "readers at versions ≥ `v` on a
+    /// participant wait for its `Apply` or `Void`"). Home appends a participant's `Slot` and its ending on its behalf,
+    /// and its writer folds them as it next catches up. A shard not caught up within the reader's patience is refused
+    /// [`SHARD_FRESH_BEHIND`]. It answers at the shard's head, or at `basis` once the shard is complete through it when
+    /// the client's basis lies above the head.
     pub async fn fresh(&self, basis: Option<Version>) -> Result<Version> {
         let round = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?;
         // Counted after the round, so it covers every request sent before the read began and every frame the round saw.
         self.progress.settled(self.progress.issued()).await;
-        let head = self.progress.applied();
-        if round.head.is_some_and(|stream| stream > head) {
+        let caught_up = async {
+            let mut stream = round.head;
+            let mut pause = FIRST_PAUSE;
+            loop {
+                if let Some(stream) = stream {
+                    self.progress.applied_through_at_least(stream).await;
+                }
+                let head = self.progress.applied();
+                if self.port.completeness(self.shard, head).await? {
+                    return Ok::<Version, Anomaly>(head);
+                }
+                // A slot is open at or below the head: its ending lands in the stream, above it.
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(LONGEST_PAUSE);
+                stream = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?.head;
+            }
+        };
+        let Ok(head) = tokio::time::timeout(self.patience, caught_up).await else {
             return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_FRESH_BEHIND,
-                "The shard's writer has not applied every frame its stream holds")
+                "The shard's writer did not apply every frame its stream holds within the read's patience")
                 .with_context("shard", self.shard.0.into()));
-        }
+        };
+        let head = head?;
         match basis {
             Some(basis) if basis > head => {
                 self.await_complete(basis).await?;

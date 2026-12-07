@@ -173,3 +173,18 @@ async fn a_fenced_writer_answers_no_fresh_read_and_its_unwritten_grant_is_voided
     assert!(database.home.completeness(ShardId(1), granted).await.unwrap(), "the fence voids the old epoch's grant (V5)");
     assert!(is_stale(&one.reader().fresh(None).await.unwrap_err()), "only a current (shard, epoch) answers (V9)");
 }
+
+/// An idle shard's marker frame (V5, SHARD-v1 §13 A7) is its stream's head, so its writer acknowledges it: a fresh read
+/// on the shard answers at the marker at once, rather than waiting for a fold that never comes.
+#[tokio::test]
+async fn a_fresh_read_on_an_idle_shard_that_covered_its_stream_with_a_marker_answers_at_the_marker() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let mut a = database.writer(ShardId(1), 1).await;
+    let mut b = database.writer(ShardId(2), 1).await;
+    a.transact(&[delete(b"ten", ONE)]).await.remove(0).unwrap();
+    assert!(b.mark_idle().await.unwrap(), "B lags A's write and covers its stream");
+    let marker = database.home.stream_head(ShardId(2)).expect("B's stream holds its marker");
+    let at = tokio::time::timeout(PENDING, b.reader().fresh(None)).await.expect("the read waits for nothing").unwrap();
+    assert_eq!(at, marker, "the read answers at the marker");
+}

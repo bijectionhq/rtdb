@@ -345,7 +345,24 @@ impl Sharded {
                 }
             }
         }
+        self.fold_pushed().await;
         failed.map_or(Ok(()), Err)
+    }
+
+    /// Has every writer at rest fold what home appended on its behalf since it last caught up, as a running lane does
+    /// on home's push: a cross-shard participant's `Apply` or `Void` (SHARD-v1 §6.3 step 6). A lane halted before it
+    /// took the push leaves its writer's head below its stream, and a writer at rest folds nothing until it runs again,
+    /// so a fresh read on it would wait for a fold no one makes (§4). A writer that fails to fold keeps its head, and a
+    /// fresh read on it refuses `fresh-behind` after its patience; the operation that brought it to rest is not failed
+    /// for it.
+    async fn fold_pushed(&mut self) {
+        let home = Arc::clone(&self.home);
+        for (shard, writer) in &mut self.writers {
+            let behind = home.owes(*shard) || home.stream_head(*shard).is_some_and(|head| head > writer.stream_through());
+            if behind && let Err(error) = writer.catch_up().await {
+                tracing::warn!(code = %error.code, shard = shard.0, "A shard writer at rest did not fold the frames home appended on its behalf");
+            }
+        }
     }
 
     /// Whether the trim gate asks a shard's flush ([`Sharded::enforce_trim`]).

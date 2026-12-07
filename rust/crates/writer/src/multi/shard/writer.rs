@@ -519,12 +519,18 @@ impl ShardWriter {
         match self.port.submit(batch).await {
             Ok(Some(bound)) => {
                 self.note_frame(bound.through, bound.lsn);
+                // The frame folds nothing, but it is the stream's head now: a fresh read waits for the writer's
+                // acknowledged head to reach it (SHARD-v1 §4), so the writer acknowledges it.
+                self.settle_live();
                 Ok(())
             }
             Ok(None) => Err(Anomaly::fault("rtdb/transaction-order", "Home appended no control frame")),
             Err(error) if is_definite(&error) => Err(error),
             Err(error) => match self.reopen_lost(before, None).await {
-                Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => Ok(()),
+                Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => {
+                    self.settle_live();
+                    Ok(())
+                }
                 Ok(_) => Err(error),
                 Err(_) => {
                     self.uncertain = true;
