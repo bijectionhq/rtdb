@@ -142,3 +142,13 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     assert_eq!(writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), None, "nothing is read while the suspension is being decided");
     assert_eq!(writer.drop_limit().0, u64::MAX, "and nothing holds a drop");
 }
+
+#[tokio::test]
+async fn a_suspended_writer_admits_restorable_floor_raises_while_refusing_writes() {
+    let cell = Cell::new();
+    let (mut writer, _) = suspended_writer(&cell).await;
+    let epoch = writer.authority().unwrap();
+    let refused = writer.apply_transaction(&put(20, 20, "blocked")).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+    writer.flush_read().advance_history_floor(epoch).await.unwrap();
+}

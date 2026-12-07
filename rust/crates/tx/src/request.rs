@@ -1,6 +1,7 @@
 //! The closed set of kernel requests admitted at the database's ordering point.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use rtdb_fold_persisted::meta::Reinstated;
 pub use rtdb_fold_persisted::catalog::{
@@ -14,7 +15,7 @@ use rtdb_source_state::{
     LaneCursor, MapperSpec, RefusalPolicy, SourceKindId, Tier, UpstreamId,
 };
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, OutcomeEffect, Result},
     id::TableRef,
 };
 use serde::Serialize;
@@ -22,7 +23,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     ingest::{IngestBatch, SourceWrite},
-    transact::{Transact, TxKey, encoding},
+    ledger::SubmitRefusal,
+    transact::{Receipt, Transact, TxKey, encoding},
 };
 
 /// Which kernel family a [`Request`] belongs to, for writer admission checks.
@@ -352,6 +354,141 @@ pub(crate) fn ingest_key(bound_at: u64, end: &Cursor) -> Vec<u8> {
     hash.finalize().to_vec()
 }
 
+/// Typed refusal for a `Request::Write` submission (Pass E §3.3, Pass N §3.2, Amendment 9).
+#[derive(Clone, Debug)]
+pub enum WriteRefusal {
+    /// Ledger domain refusal (`KeyConflict`, `KeyExpired`, `KeyWindowTooLong`); always `NotApplied`.
+    Ledger(SubmitRefusal),
+    /// Any other refusal or interruption, carrying its typed `Anomaly`.
+    Anomaly(Anomaly),
+}
+
+/// Per-family outcome for `Request::Write` (Pass N §3.2, Amendment 9).
+#[derive(Clone, Debug)]
+pub enum WriteOutcome {
+    Applied(Receipt),
+    NotYet { retry_after: Duration },
+    Refused { refusal: WriteRefusal, effect: OutcomeEffect },
+}
+
+impl WriteOutcome {
+    pub fn from_ledger_refusal(refusal: SubmitRefusal) -> Self {
+        Self::Refused {
+            refusal: WriteRefusal::Ledger(refusal),
+            effect: OutcomeEffect::NotApplied,
+        }
+    }
+
+    pub fn from_anomaly(anomaly: Anomaly, handed_off: bool) -> Self {
+        let effect = if handed_off { anomaly.effect() } else { OutcomeEffect::NotApplied };
+        Self::Refused { refusal: WriteRefusal::Anomaly(anomaly), effect }
+    }
+
+    /// `None` when applied, else `Some(NotApplied | MayHaveApplied)`.
+    pub const fn effect(&self) -> Option<OutcomeEffect> {
+        match self {
+            Self::Applied(_) => None,
+            Self::NotYet { .. } => Some(OutcomeEffect::NotApplied),
+            Self::Refused { effect, .. } => Some(*effect),
+        }
+    }
+}
+
+/// Per-family outcome for `Request::Source` (Pass N §3.2, Amendment 9).
+#[derive(Clone, Debug)]
+pub enum SourceOutcome {
+    Applied(Receipt),
+    NotYet { retry_after: Duration },
+    Refused { anomaly: Anomaly, effect: OutcomeEffect },
+}
+
+impl SourceOutcome {
+    pub fn from_anomaly(anomaly: Anomaly, handed_off: bool) -> Self {
+        let effect = if handed_off { anomaly.effect() } else { OutcomeEffect::NotApplied };
+        Self::Refused { anomaly, effect }
+    }
+
+    pub const fn effect(&self) -> Option<OutcomeEffect> {
+        match self {
+            Self::Applied(_) => None,
+            Self::NotYet { .. } => Some(OutcomeEffect::NotApplied),
+            Self::Refused { effect, .. } => Some(*effect),
+        }
+    }
+}
+
+/// Per-family outcome for `Request::Erasure` (Pass N §3.2, Amendment 9).
+#[derive(Clone, Debug)]
+pub enum ErasureOutcome {
+    Applied(Receipt),
+    Refused { anomaly: Anomaly, effect: OutcomeEffect },
+}
+
+impl ErasureOutcome {
+    pub fn from_anomaly(anomaly: Anomaly, handed_off: bool) -> Self {
+        let effect = if handed_off { anomaly.effect() } else { OutcomeEffect::NotApplied };
+        Self::Refused { anomaly, effect }
+    }
+
+    pub const fn effect(&self) -> Option<OutcomeEffect> {
+        match self {
+            Self::Applied(_) => None,
+            Self::Refused { effect, .. } => Some(*effect),
+        }
+    }
+}
+
+/// Per-family outcome for `Request::Publication` (Pass N §3.2, Amendment 9).
+#[derive(Clone, Debug)]
+pub enum PublicationOutcome {
+    Decided(PublicationDecision),
+    Refused { anomaly: Anomaly, effect: OutcomeEffect },
+}
+
+impl PublicationOutcome {
+    pub fn from_anomaly(anomaly: Anomaly, handed_off: bool) -> Self {
+        let effect = if handed_off { anomaly.effect() } else { OutcomeEffect::NotApplied };
+        Self::Refused { anomaly, effect }
+    }
+
+    pub const fn effect(&self) -> Option<OutcomeEffect> {
+        match self {
+            Self::Decided(_) => None,
+            Self::Refused { effect, .. } => Some(*effect),
+        }
+    }
+}
+
+/// Closed per-family outcome sum matching [`Request`] (Pass E §3.1, Pass N §3.2, Amendment 9).
+#[derive(Clone, Debug)]
+pub enum RequestOutcome {
+    Write(WriteOutcome),
+    Source(SourceOutcome),
+    Erasure(ErasureOutcome),
+    Publication(PublicationOutcome),
+}
+
+impl RequestOutcome {
+    pub const fn kind(&self) -> RequestKind {
+        match self {
+            Self::Write(_) => RequestKind::Write,
+            Self::Source(_) => RequestKind::Source,
+            Self::Erasure(_) => RequestKind::Erasure,
+            Self::Publication(_) => RequestKind::Publication,
+        }
+    }
+
+    /// `None` when applied/decided, else `Some(OutcomeEffect::{NotApplied, MayHaveApplied})`.
+    pub const fn effect(&self) -> Option<OutcomeEffect> {
+        match self {
+            Self::Write(outcome) => outcome.effect(),
+            Self::Source(outcome) => outcome.effect(),
+            Self::Erasure(outcome) => outcome.effect(),
+            Self::Publication(outcome) => outcome.effect(),
+        }
+    }
+}
+
 fn unbind_key(retry_key: &[u8]) -> Vec<u8> {
     let mut hash = Sha256::new();
     hash.update(b"rtdb/v1/source-unbind\0");
@@ -399,5 +536,45 @@ mod tests {
             BTreeMap::from([(Lane::Partition(0), LaneCursor::Through(Mark::kafka_offset(6).unwrap()))]),
         );
         assert_ne!(original.key, SourceRetry::ingest(&batch).unwrap().key);
+    }
+
+    #[test]
+    fn per_family_outcomes_classify_not_applied_and_may_have_applied() {
+        use rtdb_value::{
+            error::{AnomalyCategory, Code, InterruptedKind, Kind},
+            timestamp::Timestamp,
+        };
+
+        let ledger = WriteOutcome::from_ledger_refusal(SubmitRefusal::KeyExpired {
+            not_after: Timestamp(100),
+        });
+        assert_eq!(ledger.effect(), Some(OutcomeEffect::NotApplied));
+        assert_eq!(RequestOutcome::Write(ledger).kind(), RequestKind::Write);
+
+        let not_yet = WriteOutcome::NotYet { retry_after: Duration::from_millis(50) };
+        assert_eq!(not_yet.effect(), Some(OutcomeEffect::NotApplied));
+
+        let unknown = Anomaly::from_code(
+            Code::new("rtdb/completion-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown)),
+            "append outcome unknown",
+        );
+        assert_eq!(WriteOutcome::from_anomaly(unknown.clone(), false).effect(), Some(OutcomeEffect::NotApplied));
+        assert_eq!(WriteOutcome::from_anomaly(unknown.clone(), true).effect(), Some(OutcomeEffect::MayHaveApplied));
+
+        let conflict = Anomaly::new(AnomalyCategory::Conflict, "rtdb/claim-conflict", "stale claim");
+        assert_eq!(WriteOutcome::from_anomaly(conflict.clone(), true).effect(), Some(OutcomeEffect::NotApplied));
+
+        let source = RequestOutcome::Source(SourceOutcome::from_anomaly(unknown.clone(), true));
+        assert_eq!(source.kind(), RequestKind::Source);
+        assert_eq!(source.effect(), Some(OutcomeEffect::MayHaveApplied));
+
+        let erasure = RequestOutcome::Erasure(ErasureOutcome::from_anomaly(conflict, true));
+        assert_eq!(erasure.kind(), RequestKind::Erasure);
+        assert_eq!(erasure.effect(), Some(OutcomeEffect::NotApplied));
+
+        let pub_ok = RequestOutcome::Publication(PublicationOutcome::Decided(PublicationDecision::Applied));
+        assert_eq!(pub_ok.kind(), RequestKind::Publication);
+        assert_eq!(pub_ok.effect(), None);
+        assert_eq!(PublicationOutcome::from_anomaly(unknown, true).effect(), Some(OutcomeEffect::MayHaveApplied));
     }
 }
