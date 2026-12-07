@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::RestoreMark};
+use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;

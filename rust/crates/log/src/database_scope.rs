@@ -11,8 +11,7 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
-use crate::applied_cut::DeclaredLossBasis;
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, DeclaredLossBasis, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
 use crate::log_address;
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through

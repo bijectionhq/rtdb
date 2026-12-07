@@ -18,7 +18,7 @@ pub enum HistoryStart {
 #[derive(Debug)]
 pub enum HistoryError {
     Retired(u64),
-    Undone(rtdb_log::applied_cut::RestoreMark),
+    Undone(rtdb_history::lineage::RestoreMark),
     Moved(String),
     Unsealable,
     Discontinuous,

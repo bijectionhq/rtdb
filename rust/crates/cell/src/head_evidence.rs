@@ -8,7 +8,7 @@ use rtdb_store::directory::registers::{named::{LossStage, NamedRecord, TenantAcc
 use crate::registers::{name::NameRecord};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
-    rtdb_log::{applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
+    rtdb_log::{scoped_head::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;

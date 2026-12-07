@@ -63,7 +63,7 @@ use crate::scoped_hold::ScopedHoldCommand;
 #[cfg(test)]
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
-use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::RestoreMark};
+use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 use crate::custody_release::{CustodyGroupId, CustodyRelease};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

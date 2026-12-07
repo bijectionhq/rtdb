@@ -9,7 +9,7 @@ use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::Restorab
 use rtdb_format::log_record::{KeptFork, Record};
 use rtdb_fold_persisted::meta::{FoldMetaEffect, FoldMetaView, PinnedRoot, Restore};
 use rtdb_unit_store::receipt_seals;
-use {rtdb_log::applied_cut::DeclaredLossBasis, rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
+use {rtdb_log::scoped_head::DeclaredLossBasis, rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};

@@ -1,4 +1,5 @@
 use prost::Message;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use rtdb_format::schema::{Schema, SchemaId};
 use rtdb_value::{
@@ -9,6 +10,15 @@ use rtdb_value::{
 };
 
 use crate::{proto, schemas::{BIRTH_ID, BIRTH_NAME}};
+
+/// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
+/// to, and the position `at` of its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreMark {
+    pub position: u64,
+    pub cap: Timestamp,
+    pub at: u64,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Birth {

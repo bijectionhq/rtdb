@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
 
-use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth};
+use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 
 use {rtdb_value::error::Result, crate::{frame_header::{FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
@@ -55,6 +55,13 @@ pub struct SealedBirth {
 }
 
 impl SealedBirth {
+    pub fn authenticates_fork_birth(proof: &[u8], database: [u8; 16], position: u64, time_micros: Option<i64>) -> bool {
+        Self::decode(proof).is_ok_and(|birth| {
+            birth.forked().is_some_and(|fork| fork.child().0 == database
+                && fork.branch().is_some_and(|point| point.cut.basis.version.0 == position && point.time_micros() == time_micros))
+        })
+    }
+
     pub fn from_batch(batch: SealedFrames) -> Result<Self> {
         let SealedFrames { witness, frames } = batch;
         let [frame] = <[FrameProof; 1]>::try_from(frames).map_err(|_| malformed())?;
@@ -150,8 +157,8 @@ impl SealedRestore {
     pub fn previous_marker(&self) -> Option<u64> { self.opening.fields.previous_marker }
     pub fn restore_time_micros(&self) -> Option<i64> { self.opening.fields.restore_time_micros }
 
-    pub fn mark(&self) -> crate::applied_cut::RestoreMark {
-        crate::applied_cut::RestoreMark {
+    pub fn mark(&self) -> RestoreMark {
+        RestoreMark {
             position: self.opening.fields.cap_position,
             cap: self.opening.fields.cap_time_micros.map_or(
                 rtdb_value::timestamp::Timestamp::MIN,

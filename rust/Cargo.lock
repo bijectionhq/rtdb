@@ -5417,6 +5417,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-format",
  "rtdb-value",
+ "serde",
  "sha2 0.10.9",
 ]
 
@@ -6446,6 +6447,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-history",
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-log",

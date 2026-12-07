@@ -13,7 +13,7 @@ use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
 use {
     rtdb_value::{ordered::StructFields, id::TableRef, logical::TimeUnit, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_log::applied_cut::RestoreMark,
+    rtdb_history::lineage::RestoreMark,
 };
 use tonic::{Response, Status};
 

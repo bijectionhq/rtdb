@@ -470,7 +470,7 @@ pub fn verify_restorable_floor(
         Evidence::DeclaredLoss(loss) => {
             let prefix = loss.surviving_prefix.as_ref().ok_or(SealRefused::Malformed)?;
             let predecessor = prefix.database_id.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
-            let proof = rtdb_log::applied_cut::DeclaredLossBasis { predecessor, basis: loss.basis.to_vec() };
+            let proof = rtdb_log::scoped_head::DeclaredLossBasis { predecessor, basis: loss.basis.to_vec() };
             if prefix.database_id.as_ref() == database_id
                 || prefix.position != start.position
                 || prefix.time_micros != start.time_micros

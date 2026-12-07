@@ -51,6 +51,5 @@ pub mod fence_backed;
 
 pub mod deadline;
 
-pub mod applied_cut;
 
 pub mod selection;

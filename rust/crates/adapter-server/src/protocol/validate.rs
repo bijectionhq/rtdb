@@ -1366,7 +1366,7 @@ fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool
 fn declared_loss_proves(cut: &proto::Cut, proof: &proto::DeclaredLossFloor) -> bool {
     let Some(prefix) = &proof.surviving_prefix else { return false };
     let Ok(predecessor) = prefix.database_id.as_ref().try_into() else { return false };
-    let proof = rtdb_log::applied_cut::DeclaredLossBasis { predecessor, basis: proof.basis.to_vec() };
+    let proof = rtdb_log::scoped_head::DeclaredLossBasis { predecessor, basis: proof.basis.to_vec() };
     prefix.database_id != cut.database_id && prefix.position == cut.position
         && prefix.time_micros == cut.time_micros && proof.covers(cut.position)
 }

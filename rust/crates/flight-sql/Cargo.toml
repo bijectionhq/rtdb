@@ -14,6 +14,7 @@ rtdb-store.workspace = true
 rtdb-budget.workspace = true
 rtdb-trust.workspace = true
 rtdb-fold-persisted.workspace = true
+rtdb-history.workspace = true
 rtdb-tx.workspace = true
 rtdb-log.workspace = true
 rtdb-keys.workspace = true
@@ -53,7 +54,6 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
-rtdb-history.workspace = true
 rcgen = "=0.14.10"
 rtdb-unit-store.workspace = true
 rtdb-reclaim = { path = "../reclaim" }

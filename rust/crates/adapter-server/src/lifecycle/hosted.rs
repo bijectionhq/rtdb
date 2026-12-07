@@ -503,7 +503,7 @@ fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_forma
         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(exact)?),
         RestoreCutProof::ForkBirth(bytes) => Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?),
         RestoreCutProof::DeclaredLoss(loss) => Proof::DeclaredLoss(crate::heads::declared_loss_evidence(
-            position, time_micros, &rtdb_log::applied_cut::DeclaredLossBasis { predecessor: loss.predecessor, basis: loss.basis.clone() },
+            position, time_micros, &rtdb_log::scoped_head::DeclaredLossBasis { predecessor: loss.predecessor, basis: loss.basis.clone() },
         )),
     })
 }

@@ -6,7 +6,7 @@ use super::{
 };
 use {
     rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
-    rtdb_log::applied_cut::FeedBound,
+    crate::read::FeedBound,
     rtdb_budget::kernel::{ForkEdge, LineageId, EraseBy},
     rtdb_fold_core::ancestry::Ancestor,
     crate::scoped_hold::ScopedHold,
@@ -32,7 +32,7 @@ pub trait FoldMetaView {
     fn restore_coverage(&self, floor: u64) -> RestoreCoverage;
     fn restores(&self) -> &[Restore];
     fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64;
-    fn undone_restore(&self, position: u64) -> Option<rtdb_log::applied_cut::RestoreMark>;
+    fn undone_restore(&self, position: u64) -> Option<rtdb_history::lineage::RestoreMark>;
     fn succeeds_loss(&self) -> Option<[u8; 16]>;
 
     fn changed_catalog(&self) -> Option<Basis>;
@@ -116,7 +116,7 @@ impl FoldMetaView for FoldMeta {
 
     fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 { self.lineage.surviving_position_at(position, time) }
 
-    fn undone_restore(&self, position: u64) -> Option<rtdb_log::applied_cut::RestoreMark> { self.lineage.undone_restore(position) }
+    fn undone_restore(&self, position: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.undone_restore(position) }
 
     fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
 

@@ -11,6 +11,14 @@ pub struct WriterSeal {
 }
 
 impl WriterSeal {
+    pub fn authenticates_exact(sealed: &[u8], database: [u8; 16], position: u64) -> bool {
+        position > 0 && Self::decode(sealed).is_some_and(|seal| {
+            crate::log_address::database(&seal.genesis.db).into_bytes() == database
+                && seal.seal.is_some_and(|batch| batch.span_valid(seal.genesis.base)
+                    && batch.holds(Lsn(position)) && batch.verifies_batch(&seal.genesis.header()))
+        })
+    }
+
     /// `genesis length u32 ‖ SegmentGenesis::bytes ‖ BatchSeal::put`, for a seal kept beside a receipt; `None` without a seal.
     pub fn bytes(&self) -> Option<Vec<u8>> {
         let seal = self.seal.as_ref()?;

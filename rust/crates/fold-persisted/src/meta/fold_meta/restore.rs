@@ -9,7 +9,9 @@
 
 use std::sync::Arc;
 
-use {rtdb_log::applied_cut::{FeedBound, RestoreMark}, rtdb_format::log_record::restore::RestoreScopeChange};
+use crate::read::FeedBound;
+use rtdb_history::lineage::RestoreMark;
+use rtdb_format::log_record::restore::RestoreScopeChange;
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};

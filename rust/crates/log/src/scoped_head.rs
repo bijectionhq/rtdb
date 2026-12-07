@@ -3,8 +3,10 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
-use crate::{applied_cut::{DeclaredLossBasis, RestoreMark}, sealed_frame::{SealedBirth, SealedRestore}, writer_seal::WriterSeal};
+use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, DurablePoint, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, RootBasis, UnbornFenceReceipt, Versioned};
+use rtdb_history::lineage::RestoreMark;
+use serde::{Deserialize, Serialize};
+use crate::{sealed_frame::{SealedBirth, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
@@ -122,6 +124,28 @@ pub struct HeadObservation {
     pub last_seal: HeadVersion,
     pub cut: RecordedCut,
     register: Option<ObservedRegister>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredLossBasis {
+    pub predecessor: [u8; 16],
+    pub basis: Vec<u8>,
+}
+
+impl DeclaredLossBasis {
+    pub fn covers(&self, position: u64) -> bool {
+        Self::covers_bytes(self.predecessor, &self.basis, position)
+    }
+
+    pub fn covers_bytes(predecessor: [u8; 16], basis: &[u8], position: u64) -> bool {
+        let Some(RootBasis::Lost { durable, .. }) = RootBasis::decode(basis) else { return false };
+        match durable {
+            DurablePoint::Empty => position == 0,
+            DurablePoint::Fork { cap, .. } => position == cap.0,
+            DurablePoint::Checkpoint(checkpoint) =>
+                crate::log_address::database(&checkpoint.db).into_bytes() == predecessor && position == checkpoint.through.0,
+        }
+    }
 }
 
 pub type LastRestoreEvidence = SealedRestore;

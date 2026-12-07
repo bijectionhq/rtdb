@@ -68,7 +68,7 @@ pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_
 }
 
 pub(crate) fn declared_loss_evidence(
-    position: u64, time_micros: Option<i64>, proof: &rtdb_log::applied_cut::DeclaredLossBasis,
+    position: u64, time_micros: Option<i64>, proof: &rtdb_log::scoped_head::DeclaredLossBasis,
 ) -> proto::DeclaredLossFloor {
     let surviving_prefix = proto::Cut {
         database_id: Bytes::copy_from_slice(&proof.predecessor), position, time_micros,
