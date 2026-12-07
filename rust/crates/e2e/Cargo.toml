@@ -10,6 +10,7 @@ description = "RTDB Multi on Logkeeper, end to end in one process"
 [dev-dependencies]
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

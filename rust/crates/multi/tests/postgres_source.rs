@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_host::{host_effects::os_effects, source_kinds};
+use rtdb_host::source_kinds;
 use rtdb_keys::secret_vault::{Secret, SecretVault};
 use rtdb_outbound::{NonZeroTimeout, TransportSecurity};
 use rtdb_source::PgCredential;
@@ -48,7 +48,7 @@ async fn postgres_source_runtime_validates_secret_free_settings_and_refuses_unkn
     let encoded_cred = Secret::new(serde_json::to_vec(&upstream).unwrap());
     let credentials: Arc<dyn SecretVault> =
         Arc::new(Credentials(BTreeMap::from([("upstream".into(), encoded_cred)])));
-    let effects = os_effects();
+    let effects = rtdb_effects::system::effects();
     let runtime = source_kinds(&credentials, &effects);
 
     let settings = PgSourceSettings {

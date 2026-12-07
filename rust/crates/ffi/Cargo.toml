@@ -15,6 +15,7 @@ all-backends = ["rtdb-host/all-backends", "rtdb-host/azure", "rtdb-host/gcs"]
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true

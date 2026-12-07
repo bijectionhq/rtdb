@@ -143,7 +143,7 @@ async fn open_cloud_objects(
             config.prefix = prefix.clone();
             config.user_managed_identity_client_id = user_managed_identity_client_id.clone();
             config.storage_account_endpoint = storage_account_endpoint.clone();
-            let wall = Arc::clone(crate::host_effects::os_effects().wall());
+            let wall = Arc::clone(rtdb_effects::system::effects().wall());
             let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
                 Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(user_managed_identity_client_id.clone(), wall)?);
             Ok(config.open(creds, io, root).await?)
@@ -156,7 +156,7 @@ async fn open_cloud_objects(
         CloudObjects::Gcs { project_id, bucket, prefix } => {
             let mut config = rtdb_gcs::GcsConfig::new(project_id.clone(), bucket.clone());
             config.prefix = prefix.clone();
-            let wall = Arc::clone(crate::host_effects::os_effects().wall());
+            let wall = Arc::clone(rtdb_effects::system::effects().wall());
             let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> =
                 Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
             Ok(config.open(creds, io, root).await?)

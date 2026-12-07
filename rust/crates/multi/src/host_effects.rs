@@ -1,105 +1,9 @@
-//! Production host effects (`OsHost`) and the single root-parsed observability configuration
-//! (`ObservabilityConfig`) (Pass G items 2 & 4).
+//! The single root-parsed observability configuration (`ObservabilityConfig`) (Pass G item 4).
+//! The production effects are [`rtdb_effects::system::SystemEffects`].
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::path::PathBuf;
 
-use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_effects::{CpuMeter, Effects, Entropy, Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
-
-/// Production passive host effects backed by OS wall time, Tokio monotonic time, OS CSPRNG, and thread CPU time.
-pub struct OsHost {
-    random: SystemRandom,
-}
-
-impl OsHost {
-    pub fn new() -> Self {
-        Self {
-            random: SystemRandom::new(),
-        }
-    }
-}
-
-impl Default for OsHost {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Monotonic for OsHost {
-    fn now(&self) -> Tick {
-        Tick::from_tokio(tokio::time::Instant::now())
-    }
-
-    fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
-        Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
-    }
-
-    fn yield_now(&self) -> Pause<'_> {
-        Box::pin(tokio::task::yield_now())
-    }
-
-    fn cooperate(&self) -> Pause<'_> {
-        Box::pin(tokio::task::consume_budget())
-    }
-}
-
-impl WallClock for OsHost {
-    fn now(&self) -> WallTime {
-        WallTime::from_system_time(std::time::SystemTime::now())
-    }
-}
-
-impl Entropy for OsHost {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
-        self.random.fill(dest).map_err(|_| {
-            Anomaly::fault(
-                "rtdb.effects/entropy",
-                "Could not draw random bytes from the OS entropy source",
-            )
-        })
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl CpuMeter for OsHost {
-    fn thread_cpu(&self) -> Result<Duration> {
-        let mut ts = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: clock_gettime writes only into the uniquely borrowed timespec.
-        let status = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
-        if status != 0 {
-            return Err(Anomaly::fault(
-                "rtdb.effects/thread-cpu",
-                "Could not read thread CPU time from the OS",
-            ));
-        }
-        let secs = u64::try_from(ts.tv_sec).map_err(|_| {
-            Anomaly::fault("rtdb.effects/thread-cpu", "Negative thread CPU seconds")
-        })?;
-        let nanos = u32::try_from(ts.tv_nsec).map_err(|_| {
-            Anomaly::fault("rtdb.effects/thread-cpu", "Invalid thread CPU nanoseconds")
-        })?;
-        Ok(Duration::new(secs, nanos))
-    }
-}
-
-/// Builds the root production [`Effects`] value backed by [`OsHost`].
-pub fn os_effects() -> Effects {
-    let host = Arc::new(OsHost::new());
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let cpu: Option<Arc<dyn CpuMeter>> = Some(Arc::clone(&host) as Arc<dyn CpuMeter>);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let cpu: Option<Arc<dyn CpuMeter>> = None;
-    Effects::new(
-        Arc::clone(&host) as Arc<dyn Monotonic>,
-        Arc::clone(&host) as Arc<dyn WallClock>,
-        host as Arc<dyn Entropy>,
-        cpu,
-    )
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LogFormat {
@@ -203,17 +107,5 @@ mod tests {
         assert_eq!(config.write_path_databases, vec!["alpha", "beta"]);
         assert_eq!(config.log_level, "debug");
         assert_eq!(config.log_format, LogFormat::Json);
-    }
-
-    #[test]
-    fn os_effects_supplies_entropy_and_wall_time() {
-        let effects = os_effects();
-        let first = effects.entropy().draw_u64().unwrap();
-        let second = effects.entropy().draw_u64().unwrap();
-        assert_ne!(first, second);
-        let wall = effects.wall().now();
-        assert!(wall.as_secs() > 1_600_000_000);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        assert!(effects.cpu().unwrap().thread_cpu().is_ok());
     }
 }

@@ -1,10 +1,12 @@
 //! Passive host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew
-//! (`Skew`, `Skewed`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! (`Skew`, `Skewed`), the production effects (`system::SystemEffects`), and the sole paused-runtime builder
+//! (`deterministic::DeterministicEffects`).
 
 pub mod cpu;
 pub mod deterministic;
 pub mod entropy;
 pub mod monotonic;
+pub mod system;
 pub mod wall;
 
 use std::sync::Arc;

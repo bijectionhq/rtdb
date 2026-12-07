@@ -132,7 +132,7 @@ mod grant_rotation_tests {
         let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
         let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
         let home = || DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone());
-        let effects = crate::host_effects::os_effects();
+        let effects = rtdb_effects::system::effects();
         let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
         GrantRoots::new(store.clone()).activate_signer(&pool, 1, &home()).await.unwrap();

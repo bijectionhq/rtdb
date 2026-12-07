@@ -4620,6 +4620,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-effects",
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
@@ -4666,6 +4667,8 @@ dependencies = [
 name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "ring",
  "rtdb-value",
  "tokio",
 ]
@@ -4742,6 +4745,7 @@ dependencies = [
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-effects",
  "rtdb-eval",
  "rtdb-format",
  "rtdb-host",
@@ -5008,7 +5012,6 @@ dependencies = [
  "hyper 1.12.0",
  "hyper-util",
  "keyhome",
- "libc",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-net",

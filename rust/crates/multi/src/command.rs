@@ -366,7 +366,7 @@ async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectSto
     let mut cfg = rtdb_s3::S3Config::new(bucket);
     cfg.region = aws.region().map(|r| r.as_ref().to_owned());
     cfg.endpoint = aws.endpoint_url().map(str::to_owned);
-    let wall = Arc::clone(crate::host_effects::os_effects().wall());
+    let wall = Arc::clone(rtdb_effects::system::effects().wall());
     let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
     let storage_root = if root.is_empty() { StorageRoot::root() } else { StorageRoot::parse(root)? };
     let opened = cfg.open(creds, rtdb_blob::IoRegion::new(), &storage_root).await?;

@@ -33,7 +33,7 @@ impl EmbeddedRegion {
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();
         let node = Self::run_on(&runtime, move || async move {
-            let effects = rtdb_host::host_effects::os_effects();
+            let effects = rtdb_effects::system::effects();
             let configuration = command::configuration(&arguments, "peer", effects.wall().as_ref())?;
             EmbeddedNode::open(&arguments, configuration, &name, effects).await
         })?;

@@ -34,7 +34,7 @@ async fn configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns
     let (address, server) = capture(Vec::new()).await;
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), service_name: "configured-native".into(), query_tracing: true, transaction_tracing: false };
-    let effects = rtdb_host::host_effects::os_effects();
+    let effects = rtdb_effects::system::effects();
     let (handle, exporter) = TraceExporter::open(
         &settings, Arc::clone(&memory),
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
@@ -61,7 +61,7 @@ async fn otlp_partial_rejection_is_counted_without_retrying_accepted_http_reques
     let (address, server) = capture(body).await;
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), service_name: "test".into(), query_tracing: true, transaction_tracing: true };
-    let effects = rtdb_host::host_effects::os_effects();
+    let effects = rtdb_effects::system::effects();
     let (handle, exporter) = TraceExporter::open(
         &settings, memory,
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),

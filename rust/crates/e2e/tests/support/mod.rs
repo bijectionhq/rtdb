@@ -256,7 +256,7 @@ impl Cell {
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = PlacedOptions { capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
-        let effects = rtdb_host::host_effects::os_effects();
+        let effects = rtdb_effects::system::effects();
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, effects.clone())).await?;
         let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
@@ -422,7 +422,7 @@ impl Cell {
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
-        let effects = rtdb_host::host_effects::os_effects();
+        let effects = rtdb_effects::system::effects();
         let options = DomainOptions {
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),

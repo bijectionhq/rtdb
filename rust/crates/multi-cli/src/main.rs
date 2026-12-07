@@ -64,7 +64,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         use rtdb_metrics::logging::{LogConfig, LogOutput};
         install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
     }
-    let effects = rtdb_host::host_effects::os_effects();
+    let effects = rtdb_effects::system::effects();
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
         "node" => node(&arguments, effects).await,
