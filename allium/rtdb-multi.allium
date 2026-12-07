@@ -1577,31 +1577,35 @@ rule HeadsReadNeverWakes {
     -- The writer folds each put, overwrite, delete and erase into the live contribution for its key.
     -- At each transaction cut the writer also consumes the valid-time transitions now due.
     -- A catalog root binds census quantities, their first moments and a reference to their paged continuation at its cut.
-    -- A moment adds each change in its quantity multiplied by the batch's recorded time, modulo 2^128.
-    -- Restore applies the change between its previous and restored census using the restore's recorded time.
-    -- A lineage mask binds the paged census snapshot that applies its changes at the mask record's time.
+    -- A moment adds each change in its quantity multiplied by the batch's recorded keeper-witnessed commit time, modulo 2^128.
+    -- Every fork root records an independent keeper-witnessed birth time so a fork child starts with moment equal to quantity multiplied by birth time.
+    -- Restore applies the change between its previous and restored census using the restore's recorded keeper-witnessed time.
+    -- A lineage mask binds the paged census snapshot that applies its changes at the mask record's keeper-witnessed time.
     -- Changing a row's contribution rewrites only the affected continuation pages and their paths to the root.
     -- Compaction preserves the logical totals of the cut.
     -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.
     -- Restore rebuilds the census at the surviving cut under the caps and erasures of the restored view, and persists its paged snapshot before appending so replay reads no rows.
     -- Each shard maintains the contributions of its owned places.
-    -- A database census merges the totals of its active shards at the common recorded cut.
-    -- EditCensusRegister rebuilds against each owned cut, persists each shard's paged census snapshot before appending, and orders a declaration with a version higher than the active version.
+    -- Splitting places keeps historical moments on the giver and starts the receiver's moments at zero, while merging shards adds both quantities and moments modulo 2^128.
+    -- A cross-shard batch records one shared keeper-witnessed commit time across all participant shares.
+    -- A database census merges the totals and moments of its active shards at the common recorded cut.
+    -- EditCensusRegister rebuilds against each owned cut, starts moments at quantity multiplied by the edit's keeper-witnessed commit time, persists each shard's paged census snapshot before appending, and orders a declaration with a version higher than the active version.
     -- The prior declaration and its totals remain active during the rebuild.
     -- The writer installs the replacement declaration and its totals together.
     -- Fold metadata retains the history of census registers across edits and restores.
     -- A historical fork inherits the register at the selected cut.
     -- Adapter ReadPage carries the register_version and canonical CensusRegister::digest of the register in force at the selected database and cut, unchanged across chunks of a streamed read.
     -- Read access to a database's Heads also admits LogicalCensus.
-    -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database (with Moved on a pool-moved source head).
+    -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, advances the database's durable census read fence before confirming head stability, and refuses Gone for a version a resume retired or an ended database (with Moved on a pool-moved source head).
+    -- Every later batch of that database, including in-flight appends and the first after a wake, Resume or pool move, is timed at or after every as_of_micros already issued.
     -- HeadChanged carries the current head version and its recorded cut.
     -- HeadChanged carries the held suspension's retry key and scope when its confirmed erase-only prefix covers that cut, including across a pool move of a suspended database.
     -- A census batch accepts up to 1024 distinct databases and answers them in request order.
     -- A census or HeadChanged carries the register version and digest of its observed cut.
     -- Writer quarantine returns the whole-census unknown with the observed head version and cut.
-    -- A census reads exact aggregate live key counts and logical key, value and index bytes (ordered Store keys and native ordered and ranked secondary indexes) for every group and its ungrouped remainder.
-    -- The census reply includes each declared counter's signed value.
+    -- A census reads exact aggregate live key counts and logical key, value and index bytes (ordered Store keys and native ordered and ranked secondary indexes) alongside their 16-byte big-endian first moments for every group and its ungrouped remainder, plus the read's keeper-witnessed as_of_micros.
+    -- The census reply includes each declared counter's signed value and 16-byte big-endian first moment.
     -- Each visible contribution carries the event's system time, ordinal, and custody group, so a census excludes rows covered by erases and custody revocations inherited from its lineage.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.

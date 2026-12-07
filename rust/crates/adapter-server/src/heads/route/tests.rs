@@ -559,8 +559,21 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert_eq!(read.databases.len(), 2);
     assert_eq!(read.databases[0].database_id, query(allowed).database_id);
     assert_eq!(read.databases[1].database_id, query(denied).database_id);
-    assert!(matches!(read.databases[0].outcome.as_ref(), Some(CensusOutcome::Census(census))
-        if census.head_version == current && census.register_version == 1 && census.register_digest.len() == 32));
+    let Some(CensusOutcome::Census(census)) = read.databases[0].outcome.as_ref() else {
+        panic!("expected census outcome: {:?}", read.databases[0].outcome);
+    };
+    assert_eq!(census.head_version, current);
+    assert_eq!(census.register_version, 1);
+    assert_eq!(census.register_digest.len(), 32);
+    assert!(census.as_of_micros >= 0, "LogicalCensus carries keeper-witnessed as_of_micros");
+    let Some(proto::logical_census::Contents::Groups(groups)) = census.contents.as_ref() else {
+        panic!("expected exact census groups: {:?}", census.contents);
+    };
+    let ungrouped = groups.ungrouped.as_ref().unwrap();
+    assert_eq!(ungrouped.live_keys_moment.as_ref(), &[0u8; 16]);
+    assert_eq!(ungrouped.logical_key_bytes_moment.as_ref(), &[0u8; 16]);
+    assert_eq!(ungrouped.logical_value_bytes_moment.as_ref(), &[0u8; 16]);
+    assert_eq!(ungrouped.index_bytes_moment.as_ref(), &[0u8; 16]);
     assert!(matches!(read.databases[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     assert!(output.next().await.is_none());
 

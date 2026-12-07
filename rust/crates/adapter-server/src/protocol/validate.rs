@@ -1019,6 +1019,12 @@ pub(super) fn logical_census_reply(
     use proto::{logical_census::Contents, logical_census_entry::Outcome};
     let invalid = || Status::internal("invalid adapter logical census");
     let identity = |version, digest: &[u8]| version != 0 && digest.len() == 32;
+    let valid_totals = |totals: &proto::CensusTotals| {
+        totals.live_keys_moment.len() == 16
+            && totals.logical_key_bytes_moment.len() == 16
+            && totals.logical_value_bytes_moment.len() == 16
+            && totals.index_bytes_moment.len() == 16
+    };
     match outcome {
         Outcome::HeadChanged(changed) if changed.current_head_version > 0
             && changed.current_head_version != request.expected_head_version
@@ -1037,11 +1043,12 @@ pub(super) fn logical_census_reply(
             if !census.cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
             match census.contents.as_ref() {
                 Some(Contents::Unknown(reason)) if *reason == i32::from(proto::CensusUnknown::WriterQuarantined) => Ok(()),
-                Some(Contents::Groups(groups)) if groups.ungrouped.is_some()
+                Some(Contents::Groups(groups)) if groups.ungrouped.as_ref().is_some_and(valid_totals)
                     && groups.groups.len() + groups.counters.len() <= rtdb_format::census::MAX_CENSUS_ENTRIES
-                    && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.is_some())
+                    && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.as_ref().is_some_and(valid_totals))
                     && groups.groups.windows(2).all(|pair| pair[0].name < pair[1].name)
                     && groups.counters.iter().all(|counter| !counter.name.is_empty()
+                        && counter.moment.len() == 16
                         && groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_err())
                     && groups.counters.windows(2).all(|pair| pair[0].name < pair[1].name) => Ok(()),
                 _ => Err(invalid()),

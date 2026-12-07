@@ -159,16 +159,18 @@ impl BoundHeads {
                     }),
                 }),
             }),
-            Census::At(CensusAt { version, cut, register, contents, .. }) => {
+            Census::At(CensusAt { version, cut, register, as_of, contents }) => {
                 let contents = match contents {
                     CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
                     CensusContents::Exact(aggregate) => Contents::Groups(Groups {
-                        groups: aggregate.groups().map(|(name, totals)| Group {
-                            name: name.to_owned(), totals: Some(census_totals(totals)),
+                        groups: aggregate.group_moments().map(|(name, group)| Group {
+                            name: name.to_owned(), totals: Some(census_totals(group)),
                         }).collect(),
-                        ungrouped: Some(census_totals(aggregate.ungrouped())),
+                        ungrouped: Some(census_totals(aggregate.ungrouped_moments())),
                         counters: aggregate.counters().map(|(name, total)| proto::logical_census::Counter {
-                            name: name.to_owned(), value: total.value,
+                            name: name.to_owned(),
+                            value: total.value,
+                            moment: total.moment.to_be_bytes().to_vec().into(),
                         }).collect(),
                     }),
                 };
@@ -177,6 +179,7 @@ impl BoundHeads {
                     cut: Some(cut_message(cut)),
                     register_version: register.version(),
                     register_digest: register.digest().to_vec().into(),
+                    as_of_micros: as_of.0,
                     contents: Some(contents),
                 })
             }
@@ -184,11 +187,15 @@ impl BoundHeads {
     }
 }
 
-fn census_totals(totals: rtdb_fold_persisted::census::Totals) -> proto::CensusTotals {
+fn census_totals(group: rtdb_fold_persisted::census::GroupTotals) -> proto::CensusTotals {
     proto::CensusTotals {
-        live_keys: totals.live_keys,
-        logical_key_bytes: totals.logical_key_bytes,
-        logical_value_bytes: totals.logical_value_bytes,
-        index_bytes: totals.index_bytes,
+        live_keys: group.totals.live_keys,
+        logical_key_bytes: group.totals.logical_key_bytes,
+        logical_value_bytes: group.totals.logical_value_bytes,
+        index_bytes: group.totals.index_bytes,
+        live_keys_moment: group.moments[0].to_be_bytes().to_vec().into(),
+        logical_key_bytes_moment: group.moments[1].to_be_bytes().to_vec().into(),
+        logical_value_bytes_moment: group.moments[2].to_be_bytes().to_vec().into(),
+        index_bytes_moment: group.moments[3].to_be_bytes().to_vec().into(),
     }
 }

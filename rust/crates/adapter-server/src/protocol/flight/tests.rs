@@ -2508,13 +2508,64 @@ async fn logical_census_uses_the_directory_exchange_without_rows() {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()),
         held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
     })).is_err());
-    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut),
         held: Some(SuspensionIdentity {
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 0 }, "p", "c")),
             ..valid_held
         }),
     })).is_err());
+}
+
+#[test]
+fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
+    use proto::{
+        CensusTotals, LogicalCensus,
+        logical_census::{Contents, Counter, Group, Groups},
+        logical_census_entry::Outcome,
+    };
+
+    let database_id = head_query(1).database_id;
+    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: 2 };
+    let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
+    let moment = |v: u128| Bytes::from(v.to_be_bytes().to_vec());
+    let valid_totals = || CensusTotals {
+        live_keys: 2,
+        logical_key_bytes: 12,
+        logical_value_bytes: 34,
+        index_bytes: 56,
+        live_keys_moment: moment(200),
+        logical_key_bytes_moment: moment(1_200),
+        logical_value_bytes_moment: moment(3_400),
+        index_bytes_moment: moment(5_600),
+    };
+    let valid_groups = || Groups {
+        groups: vec![Group { name: "rows".into(), totals: Some(valid_totals()) }],
+        ungrouped: Some(valid_totals()),
+        counters: vec![Counter { name: "balance".into(), value: -7, moment: moment((-7i128 as u128).wrapping_mul(100)) }],
+    };
+    let census = |groups| Outcome::Census(LogicalCensus {
+        head_version: 2,
+        cut: Some(valid_cut.clone()),
+        register_version: 1,
+        register_digest: vec![4; 32].into(),
+        as_of_micros: 500,
+        contents: Some(Contents::Groups(groups)),
+    });
+
+    assert!(validate::logical_census_reply(&request, &census(valid_groups())).is_ok());
+
+    let mut bad_ungrouped = valid_groups();
+    bad_ungrouped.ungrouped.as_mut().unwrap().live_keys_moment = Bytes::from_static(&[0; 8]);
+    assert!(validate::logical_census_reply(&request, &census(bad_ungrouped)).is_err());
+
+    let mut bad_group = valid_groups();
+    bad_group.groups[0].totals.as_mut().unwrap().index_bytes_moment = Bytes::new();
+    assert!(validate::logical_census_reply(&request, &census(bad_group)).is_err());
+
+    let mut bad_counter = valid_groups();
+    bad_counter.counters[0].moment = Bytes::from_static(&[1; 15]);
+    assert!(validate::logical_census_reply(&request, &census(bad_counter)).is_err());
 }
 
 #[test]

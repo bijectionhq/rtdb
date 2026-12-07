@@ -1061,6 +1061,11 @@ message CensusTotals {
   uint64 logical_key_bytes = 2;
   uint64 logical_value_bytes = 3;
   uint64 index_bytes = 4;
+  // First moments (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian each.
+  bytes live_keys_moment = 5;
+  bytes logical_key_bytes_moment = 6;
+  bytes logical_value_bytes_moment = 7;
+  bytes index_bytes_moment = 8;
 }
 
 message LogicalCensus {
@@ -1078,11 +1083,15 @@ message LogicalCensus {
   message Counter {
     string name = 1;
     sint64 value = 2;
+    // First moment (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian.
+    bytes moment = 3;
   }
   uint64 head_version = 1;
   Cut cut = 2;
   uint32 register_version = 5;
   bytes register_digest = 6;
+  // Keeper-witnessed time at the read; every later batch of this database is timed at or after this value.
+  sint64 as_of_micros = 8;
   oneof contents {
     CensusUnknown unknown = 4;
     Groups groups = 7;
