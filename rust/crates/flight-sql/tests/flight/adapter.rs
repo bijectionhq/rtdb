@@ -917,7 +917,7 @@ mod writer_scope {
     /// A typed read: one count query over `public.rows`.
     fn typed_read() -> proto::ReadRequest {
         let count = proto::Query {
-            predicate: Some(proto::Predicate { table: Some(table()), ..Default::default() }),
+            predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(b"public")], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
         };
         proto::ReadRequest { queries: vec![count], ..read() }
@@ -1175,97 +1175,132 @@ mod writer_scope {
 mod erase {
     use std::sync::Arc;
 
+    use bytes::Bytes;
     use futures::{TryStreamExt, stream};
     use prost::Message;
-    use rtdb_cell_api::protocol::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
-    use rtdb_data_api::{AdapterServer, NodeErase};
+    use rtdb_cell_api::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
+    use rtdb_cell_api::protocol::typed_rows;
+    use rtdb_data_api::{AdapterServer, NodeErase, NodeRead, NodeSubmit};
     use rtdb_flight_sql::FlightConfig;
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
-    use rtdb_session::cut::{QuerySource, Reads};
     use rtdb_testkit::placed::TestCell;
-    use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
-    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_fold_persisted::read::ReadSelector};
-    use tokio_util::sync::CancellationToken;
+    use rtdb_tx::typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     use super::super::{Client, Running};
     use super::adapter_request;
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
+    const PLACE: &[u8] = b"tenant";
 
-    fn table(name: &str) -> TableRef {
-        TableRef::new("public", name)
-    }
-
-    fn request(key: u8, ops: Vec<Op>) -> Transact {
-        Transact {
-            request_digest: None,
-            request_memory: None, anchor: Default::default(),
-            key: vec![key; 16],
-            require: vec![],
-            window: Window::default(),
-            guards: vec![],
-            ops,
-            otherwise: vec![],
-            requires: vec![],
+    fn definition() -> TableDef {
+        TableDef {
+            table: TableName { schema: "public".into(), name: "notes".into() },
+            columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, default: None }],
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
         }
     }
 
-    fn put(name: &str, ids: &[EntityId]) -> Op {
-        let rows = ids.iter().map(|id| Row {
-            id: id.clone(),
-            valid: None,
-            cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("held".into())))]),
-        }).collect();
-        Op::Put { table: table(name), rows, if_absent: false }
+    fn table() -> proto::Table {
+        proto::Table { schema: "public".into(), name: "notes".into() }
     }
 
-    fn erasable(name: &str) -> Op {
-        Op::Declare { table: table(name), change: Declaration::Erasable }
+    fn row(id: &[u8], unit: &[u8]) -> Row {
+        Row {
+            id: id.to_vec(),
+            place: PLACE.to_vec(),
+            units: [unit.to_vec()].into(),
+            valid: ValidTime::ALWAYS,
+            expires: None,
+            columns: [("text".to_owned(), Value::Utf8("held".into()))].into(),
+        }
     }
 
-    fn erase(retry: u8, name: &str, selector: erase_request::Selector) -> proto::EraseRequest {
-        proto::EraseRequest {
-            table: Some(proto::Table { schema: "public".into(), name: name.into() }),
-            retry_key: vec![retry; 16].into(),
-            permit_digest: vec![7; 32].into(),
-            selector: Some(selector),
-            scope: proto::EraseReach::IssuerAndDescendants.into(),
+    fn submit(retry: u8, mutations: Vec<proto::mutation::Op>, rows: Vec<proto::TableRows>) -> proto::SubmitRequest {
+        proto::SubmitRequest {
             database_id: DATABASE.as_bytes().to_vec().into(),
-            expected_head: None,
+            retry_key: vec![retry; 16].into(),
+            mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op) }).collect(),
+            rows,
+            ..Default::default()
         }
     }
 
-    async fn send(client: &mut Client, request: proto::EraseRequest) -> erase_reply::Outcome {
-        let frames = adapter_request("rtdb.data.v1.erase", [request]);
-        let response: Vec<_> = client.client.do_exchange(client.request(stream::iter(frames))).await.unwrap()
-            .into_inner().try_collect().await.unwrap();
-        let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
-        proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap()
+    /// Defines `public.notes` and puts `rows` at one place.
+    fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
+        let definition = definition();
+        let mut mutations = vec![proto::mutation::Op::Define(rtdb_cell_api::protocol::typed_wire::definition_to_wire(&definition))];
+        mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
+            table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![],
+        })));
+        let encoded = typed_rows::encode(&definition, rows, None).unwrap();
+        submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc: encoded }])
     }
 
-    /// The ids of `ids` that read in `name` at `at` through the node's served driver, and how many rows `name` holds.
-    async fn visible(running: &Running, name: &str, at: ReadSelector, ids: &[EntityId]) -> (Vec<EntityId>, u64) {
-        let database = running.node.catalog().database("tenant").unwrap();
-        let driver = database.serving();
-        let files = driver.files();
-        let source = QuerySource::new(at, Reads::Tables(vec![table(name)]));
-        let view = driver.query().open(source, false, Timestamp(10), &CancellationToken::new()).await.unwrap();
-        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &table(name), ids).await.unwrap();
-        (rows.into_iter().map(|(id, _)| id).collect(), total)
+    fn erase(retry: u8, units: &[&[u8]]) -> proto::SubmitRequest {
+        submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
+            units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+            permit_digest: vec![7; 32].into(),
+            hold: None,
+        })], vec![])
+    }
+
+    async fn exchange(client: &mut Client, command: &str, body: impl Message, epoch: Option<u64>) -> Bytes {
+        let mut request = client.request(stream::iter(adapter_request(command, [body])));
+        if let Some(epoch) = epoch {
+            request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, epoch.to_string().parse().unwrap());
+        }
+        let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
+        let [_, reply] = response.as_slice() else { panic!("expected the schema and one reply") };
+        reply.app_metadata.clone()
+    }
+
+    async fn send(client: &mut Client, request: proto::SubmitRequest) -> submit_reply::Outcome {
+        proto::SubmitReply::decode(exchange(client, "rtdb.data.v1.submit", request, None).await).unwrap().outcome.unwrap()
+    }
+
+    async fn status(client: &mut Client, erasure: &Bytes) -> erase_status_reply::Outcome {
+        let request = proto::EraseStatusRequest { database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone() };
+        proto::EraseStatusReply::decode(exchange(client, "rtdb.data.v1.erase_status", request, None).await).unwrap().outcome.unwrap()
+    }
+
+    /// How many rows of `public.notes` read at `at`, the head when `None`.
+    async fn count(client: &mut Client, at: Option<u64>) -> u64 {
+        let query = proto::Query {
+            predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
+        };
+        let request = proto::ReadRequest {
+            database_id: Some(DATABASE.as_bytes().to_vec().into()), at, queries: vec![query], ..Default::default()
+        };
+        let reply = proto::ReadReply::decode(exchange(client, "rtdb.data.v1.read", request, None).await).unwrap();
+        let Some(read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a read page: {reply:?}") };
+        match page.answers.as_slice() {
+            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)) }] => *count,
+            other => panic!("expected one count answer: {other:?}"),
+        }
+    }
+
+    fn server() -> FlightConfig {
+        FlightConfig {
+            adapter: Some(Arc::new(AdapterServer {
+                read: Some(Arc::new(NodeRead)),
+                submit: Some(Arc::new(NodeSubmit)),
+                erase: Some(Arc::new(NodeErase)),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
     }
 
     #[tokio::test]
-    async fn an_adapter_erase_over_flight_leaves_typed_and_string_ids_absent_at_every_cut_and_the_audit_finds_none() {
-        let running = Running::start_with_options(
-            Some("secret"),
-            FlightConfig { adapter: Some(Arc::new(AdapterServer { erase: Some(Arc::new(NodeErase)), ..Default::default() })), ..Default::default() },
-            &[],
-            None,
-            NodeOptions::default(),
-        ).await;
+    async fn a_typed_erase_by_unit_over_flight_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
+        let running = Running::start_with_options(Some("secret"), server(), &[], None, NodeOptions::default()).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
@@ -1277,102 +1312,68 @@ mod erase {
             permit,
         ).await.unwrap();
 
-        let integers = [1, 2, 3].map(EntityId::Integer);
-        let strings = ["sa", "sb", "sc"].map(|id| EntityId::String(id.into()));
-        let (integer_kept, string_kept) = (EntityId::Integer(4), EntityId::String("z".into()));
-        let written = serving.handle().transact(request(1, vec![
-            put("ints", &[&integers[..], &[integer_kept.clone()]].concat()),
-            put("strs", &[&strings[..], &[string_kept.clone()]].concat()),
-            erasable("ints"),
-            erasable("strs"),
-        ]).into()).await.unwrap();
-
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-        let ids = integers.iter().map(|id| {
-            let EntityId::Integer(id) = id else { unreachable!() };
-            proto::EraseId { id: Some(erase_id::Id::Integer(*id)) }
-        }).collect();
-        let erase_ints = erase(9, "ints", erase_request::Selector::Keys(proto::EraseKeys { keys: vec![], ids }));
-        let erase_ints_cut = match send(&mut client, erase_ints).await {
-            erase_reply::Outcome::Recorded(recorded) => {
-                assert_eq!((recorded.resolved, recorded.unmatched.len()), (3, 0), "{recorded:?}");
-                let anchor = recorded.evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref());
-                assert!(matches!(anchor, Some(proto::read_cut_evidence::Anchor::Record(record)) if record.frame_digest.len() == 32),
-                    "a recorded erase names its cut's frame: {recorded:?}");
-                recorded.cut.unwrap()
-            }
-            refused => panic!("an erase of integer ids by typed key is recorded: {refused:?}"),
+        let written = match send(&mut client, define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"erased"), row(b"c", b"kept")])).await {
+            submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position,
+            other => panic!("the definition and puts apply: {other:?}"),
         };
+        assert_eq!(count(&mut client, None).await, 3);
 
-        let range = |start: &[u8], end: &[u8]| proto::ByteRange { start: start.to_vec().into(), end: Some(end.to_vec().into()) };
-        let predicate = |ranges| erase_request::Selector::Predicate(proto::ErasePredicate { ranges });
-        match send(&mut client, erase(10, "ints", predicate(vec![range(b"", &[0xff])]))).await {
-            erase_reply::Outcome::Recorded(recorded) => assert_eq!(recorded.resolved, 0, "{recorded:?}"),
-            other => panic!("a key range names string and binary ids, so it names no integer id: {other:?}"),
+        let (erased_at, erasure) = match send(&mut client, erase(2, &[b"erased"])).await {
+            submit_reply::Outcome::Applied(applied) => {
+                let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
+                (applied.cut.unwrap().position, erasure.clone())
+            }
+            other => panic!("an erase by unit applies: {other:?}"),
+        };
+        assert!(erased_at > written);
+
+        for at in [Some(written), Some(erased_at), None] {
+            assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
-
-        let erase_strs_cut = match send(&mut client, erase(11, "strs", predicate(vec![range(b"s", b"t")]))).await {
-            erase_reply::Outcome::Recorded(recorded) => {
-                assert_eq!((recorded.resolved, recorded.unmatched.len()), (3, 0), "{recorded:?}");
-                recorded.cut.unwrap()
+        match status(&mut client, &erasure).await {
+            erase_status_reply::Outcome::Pending(pending) => {
+                assert_eq!(pending.erased.map(|cut| cut.position), Some(erased_at));
+                assert!(pending.erase_by_micros > 0);
             }
-            refused => panic!("a predicate over string ids is recorded: {refused:?}"),
-        };
-        assert!(erase_strs_cut.position > erase_ints_cut.position);
-
-        let check = async |when: &str| {
-            let basis = |position| rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position);
-            for at in [
-                ReadSelector::exact(written.basis),
-                ReadSelector::exact(basis(erase_ints_cut.position)),
-                ReadSelector::exact(basis(erase_strs_cut.position)),
-                ReadSelector::latest(),
-            ] {
-                for (name, erased, kept) in [("ints", &integers, &integer_kept), ("strs", &strings, &string_kept)] {
-                    let probe = [&erased[..], &[kept.clone()]].concat();
-                    assert_eq!(visible(&running, name, at, &probe).await, (vec![kept.clone()], 1), "{when}: {name} at {at:?}");
-                }
-            }
-        };
-        check("before the erase job").await;
+            other => panic!("an erase is pending until its erase job covers it: {other:?}"),
+        }
 
         serving.maintenance().retained_root(None).await.unwrap();
         let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
-        assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+        assert_eq!(outcomes.len(), 1, "{outcomes:?}");
         for outcome in outcomes.values() {
             assert!(outcome.audit == Some(Default::default()), "{outcome:?}");
         }
-        check("after the erase job").await;
+        match status(&mut client, &erasure).await {
+            erase_status_reply::Outcome::Purged(receipt) => {
+                assert_eq!(receipt.erasure, erasure);
+                assert_eq!(receipt.erased.map(|cut| cut.position), Some(erased_at));
+            }
+            other => panic!("the erase job covered the erase: {other:?}"),
+        }
+        for at in [Some(written), None] {
+            assert_eq!(count(&mut client, at).await, 1, "the purge keeps the kept unit's row at {at:?}");
+        }
 
         running.stop().await;
     }
 
     #[tokio::test]
-    async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
+    async fn while_suspended_a_typed_erase_naming_the_writer_epoch_is_refused_suspended() {
         use rtdb_store::register::Db;
         use rtdb_writer::{ScopeRef, SeatGrant, WriterAdmission};
         use rtdb_store::directory::registers::terminal::TerminalCut;
 
-        let running = Running::start_with_options(
-            Some("secret"),
-            FlightConfig { adapter: Some(Arc::new(AdapterServer { erase: Some(Arc::new(NodeErase)), ..Default::default() })), ..Default::default() },
-            &[],
-            None,
-            NodeOptions::default(),
-        ).await;
+        let running = Running::start_with_options(Some("secret"), server(), &[], None, NodeOptions::default()).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let ids = [1, 2].map(EntityId::Integer);
-        let initial = cell.writer(DATABASE, 1).await;
-        let written = initial.transact(request(1, vec![put("ints", &ids), erasable("ints")]).into()).await.unwrap();
-        let fence = written.basis.position();
-        drop(initial);
         let suspended_writer = cell.writer_with_grant(
             DATABASE,
             1,
             SeatGrant::from_admission(WriterAdmission::Suspended {
                 scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                fence: Some(TerminalCut { position: fence, time_micros: None }),
+                fence: Some(TerminalCut { position: 0, time_micros: None }),
                 retired_through: 0,
             }),
         ).await;
@@ -1385,34 +1386,15 @@ mod erase {
             PlacementAt { database: DATABASE, version: epoch, segment: 2 },
             permit,
         ).await.unwrap();
-        let keys = |id: i64| erase_request::Selector::Keys(proto::EraseKeys {
-            keys: vec![], ids: vec![proto::EraseId { id: Some(erase_id::Id::Integer(id)) }],
-        });
 
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-        let mut bound = client.request(stream::iter(adapter_request("rtdb.data.v1.erase", [erase(9, "ints", keys(1))])));
-        bound.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, epoch.to_string().parse().unwrap());
-        let response: Vec<_> = client.client.do_exchange(bound).await.unwrap().into_inner().try_collect().await.unwrap();
-        let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
-        match proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap() {
-            erase_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
+        let reply = exchange(&mut client, "rtdb.data.v1.submit", erase(9, &[b"erased"]), Some(epoch)).await;
+        match proto::SubmitReply::decode(reply).unwrap().outcome.unwrap() {
+            submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
-                assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
             }
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
         }
-
-        match send(&mut client, erase(10, "ints", keys(1))).await {
-            erase_reply::Outcome::Recorded(recorded) => {
-                assert!(recorded.cut.as_ref().is_some_and(|cut| cut.position > fence), "the erase moves the head past the fence");
-                let sealed = recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref());
-                assert!(sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty()),
-                    "an erase while suspended carries its own exact seal: {recorded:?}");
-            }
-            refused => panic!("an erase under the erase authority is never blocked by a suspension: {refused:?}"),
-        }
-        let (read, _) = visible(&running, "ints", ReadSelector::latest(), &ids).await;
-        assert_eq!(read, vec![ids[1].clone()], "a read that names no writer epoch is served while suspended");
         running.stop().await;
     }
 }
