@@ -1,17 +1,19 @@
 use std::{collections::BTreeSet, io::{self, Write}, ops::Range, sync::{Arc, LazyLock}};
 
-use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, UInt8Array, UInt32Array,
-    builder::{BinaryBuilder, FixedSizeBinaryBuilder}, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
+use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
 use arrow_buffer::{Buffer, bit_chunk_iterator::UnalignedBitChunk};
 use arrow_ipc::reader::{FileDecoder, read_footer_length};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
-use rtdb_columnar::builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedNullBufferBuilder};
+use rtdb_columnar::builders::{
+    FundedBinaryBuilder, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedInt64Builder,
+    FundedNullBufferBuilder, FundedUInt8Builder, FundedUInt32Builder,
+};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::data::{EncodedEvent, EventBatch, origin_array};
+use crate::data::{EncodedEvent, EventBatch};
 use rtdb_columnar::object_keys::{TableSlug, TrieKey};
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
@@ -402,39 +404,60 @@ impl<W: Write> HistoryWriter<W> {
     pub fn append(&mut self, page: u32, events: &EventBatch) -> Result<()> {
         for first in (0..events.len()).step_by(ROWS_PER_RANGE) {
             let end = (first + ROWS_PER_RANGE).min(events.len());
-            let bytes = (first..end).try_fold(16_384usize, |bytes, row| {
-                bytes.checked_add(512 + events.entity_key(row)?.map_or(0, <[u8]>::len).saturating_mul(4))
-                    .ok_or_else(|| invalid("Entity history page size overflow"))
-            })?;
-            let _scratch = self.charge.budget().reserve(bytes)?;
-            let headers = (first..end).map(|row| events.header(row)).collect::<Result<Vec<_>>>()?;
-            if headers.windows(2).any(|pair| pair[0].iid > pair[1].iid) { return Err(invalid("Primary page must be sorted by IID")); }
-            let mut iids = FixedSizeBinaryBuilder::with_capacity(end - first, 16);
-            let mut keys = BinaryBuilder::new();
-            let mut positions = FixedSizeBinaryBuilder::with_capacity(end - first, EventPosition::WIDTH);
-            for (row, header) in (first..end).zip(&headers) {
-                iids.append_value(header.iid.0).map_err(invalid)?;
-                keys.append_option(events.entity_key(row)?);
+            let len = end - first;
+            let credit = Credit::with_chunk(self.charge.budget(), 0);
+            let mut iids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, 16)?;
+            let mut system_from = FundedInt64Builder::with_capacity(&credit, len)?;
+            let mut valid_from = FundedInt64Builder::with_capacity(&credit, len)?;
+            let mut valid_to = FundedInt64Builder::with_capacity(&credit, len)?;
+            let mut ops = FundedUInt8Builder::with_capacity(&credit, len)?;
+            let mut commit_positions = FundedUInt32Builder::with_capacity(&credit, len)?;
+            let mut origins = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, EventOrigin::WIDTH)?;
+            let mut keys = FundedBinaryBuilder::with_capacity(&credit, len, 0)?;
+            let mut positions = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, EventPosition::WIDTH)?;
+            let mut low = None;
+            let mut high = None;
+            for row in first..end {
+                let header = events.header(row)?;
+                if high.is_some_and(|previous| previous > header.iid) {
+                    return Err(invalid("Primary page must be sorted by IID"));
+                }
+                if low.is_none() { low = Some(header.iid); }
+                high = Some(header.iid);
+                iids.append_value(&header.iid.0)?;
+                system_from.append_value(header.system_from.0)?;
+                valid_from.append_value(header.valid_time.lower().0)?;
+                valid_to.append_value(header.valid_time.upper().0)?;
+                ops.append_value(match header.op {
+                    EventOp::Put => 0, EventOp::Delete => 1, EventOp::Erase => 2, EventOp::Redacted => 3,
+                })?;
+                commit_positions.append_value(header.commit_position)?;
+                match events.origin(row)? {
+                    Some(origin) => origins.append_value(&origin.0)?,
+                    None => origins.append_null()?,
+                }
+                keys.append_option(events.entity_key(row)?)?;
                 match header.position {
-                    Some(position) => positions.append_value(position.to_bytes()).map_err(invalid)?,
-                    None => positions.append_null(),
+                    Some(position) => positions.append_value(&position.to_bytes())?,
+                    None => positions.append_null()?,
                 }
             }
-            let origins = (first..end).map(|row| events.origin(row)).collect::<Result<Vec<_>>>()?;
-            let batch = RecordBatch::try_new(Arc::clone(schema()), vec![
-                Arc::new(iids.finish()),
-                Arc::new(Int64Array::from_iter_values(headers.iter().map(|header| header.system_from.0))),
-                Arc::new(Int64Array::from_iter_values(headers.iter().map(|header| header.valid_time.lower().0))),
-                Arc::new(Int64Array::from_iter_values(headers.iter().map(|header| header.valid_time.upper().0))),
-                Arc::new(UInt8Array::from_iter_values(headers.iter().map(|header| match header.op {
-                    EventOp::Put => 0, EventOp::Delete => 1, EventOp::Erase => 2, EventOp::Redacted => 3,
-                }))),
-                Arc::new(UInt32Array::from_iter_values(headers.iter().map(|header| header.commit_position))),
-                Arc::new(origin_array(origins)?),
-                Arc::new(keys.finish()),
-                Arc::new(positions.finish()),
-            ]).map_err(invalid)?;
-            self.write_range(page, first, headers[0].iid, headers[headers.len() - 1].iid, &batch)?;
+            let columns = vec![
+                Arc::clone(iids.finish()?.array()),
+                Arc::clone(system_from.finish()?.array()),
+                Arc::clone(valid_from.finish()?.array()),
+                Arc::clone(valid_to.finish()?.array()),
+                Arc::clone(ops.finish()?.array()),
+                Arc::clone(commit_positions.finish()?.array()),
+                Arc::clone(origins.finish()?.array()),
+                Arc::clone(keys.finish()?.array()),
+                Arc::clone(positions.finish()?.array()),
+            ];
+            let batch = RecordBatch::try_new(Arc::clone(schema()), columns).map_err(invalid)?;
+            let encode_bound = batch.get_array_memory_size().checked_add(4096)
+                .ok_or_else(|| invalid("Entity history page size overflow"))?;
+            let _encode = self.charge.budget().reserve(encode_bound)?;
+            self.write_range(page, first, low.expect("nonempty range"), high.expect("nonempty range"), &batch)?;
         }
         Ok(())
     }
@@ -648,4 +671,28 @@ fn a_partially_written_history_range_cannot_be_finalized() {
     let iid = Iid([3; 16]);
     assert!(writer.write_range(0, 0, iid, iid, &batch).is_err());
     assert!(writer.finish().is_err());
+}
+
+#[test]
+fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
+    let iid = Iid([5; 16]);
+    let events = vec![crate::data::StoredEvent {
+        position: None,
+        origin: Some(EventOrigin([9; EventOrigin::WIDTH as usize])),
+        commit_position: 2,
+        entity_key: Some(b"entity-key".to_vec()),
+        recency: None,
+        iid,
+        system_from: Timestamp(10),
+        valid_time: Interval::ALL,
+        operation: crate::data::StoredOperation::Delete,
+    }];
+    let batch = EventBatch::new(crate::data::build_event_batch(&events, None, None).unwrap()).unwrap();
+    let memory = MemoryBudget::new(1 << 20);
+    let mut writer = HistoryWriter::new(Vec::new(), [11; 32], &memory).unwrap();
+    writer.append(0, &batch).unwrap();
+    let (bytes, root) = writer.finish().unwrap();
+    assert!(!bytes.is_empty());
+    assert!(root.length > 0);
+    assert_eq!(memory.used_bytes(), 0);
 }

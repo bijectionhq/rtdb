@@ -379,24 +379,26 @@ fn mutation_run_batch(
 /// A put's output with the `_iid` its rows' document `_id`s have in their table, at the place of their locality value
 /// in a placed table (SHARD-v1 §7): SQL derives no iid, the resolver does.
 fn with_put_iids(page: &OwnedBatch, iids: &RowIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
+    use rtdb_columnar::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder};
+
     let batch = page.batch();
     let rows = batch.num_rows();
-    let charge = memory.reserve(rows.checked_mul(std::mem::size_of::<Iid>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
     let documents = batch.column_by_name("doc")
         .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
-    let mut derived = arrow_array::builder::FixedSizeBinaryBuilder::with_capacity(rows, 16);
+    let credit = rtdb_budget::credit::Credit::with_chunk(memory, 0);
+    let mut derived = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 16)?;
     for row in 0..rows {
-        derived.append_value(put_iid(documents.as_ref(), iids, row)?.0)
-            .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
+        derived.append_value(&put_iid(documents.as_ref(), iids, row)?.0)?;
     }
+    let derived = derived.finish()?;
     let schema = batch.schema_ref();
     let mut fields = schema.fields().to_vec();
     fields.push(Arc::new(arrow_schema::Field::new("_iid", DataType::FixedSizeBinary(16), false)));
     let mut columns = batch.columns().to_vec();
-    columns.push(Arc::new(derived.finish()));
+    columns.push(Arc::clone(derived.array()));
     let batch = RecordBatch::try_new(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())), columns)
         .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
-    Ok((page.with_retained_buffers(batch), charge))
+    Ok((page.with_retained_buffers(batch), memory.reserve(0)?))
 }
 
 fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {
