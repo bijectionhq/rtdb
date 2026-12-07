@@ -12,8 +12,6 @@ pub mod log_cell;
 pub mod memory_store;
 pub mod node;
 pub mod placed;
-mod placed_attempt;
-pub mod replica;
 pub mod snapshot;
 pub mod visible_rows;
 mod writer_cell;

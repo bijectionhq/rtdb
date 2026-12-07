@@ -43,7 +43,6 @@ The `checkpoint-bench` features in format, metrics, storage, node, pgwire and se
 | `rtdb-types/test-key` | `rtdb-testkit::keys` owns the passive fixed lineage secret and the derived keys and statistics seed. |
 | `rtdb-identity/test-util` | `rtdb-testkit::identity` owns the passive fake CA and its scoped identity port. |
 | `rtdb-fold/test-support` | The empty feature is gone. |
-| `rtdb-tx/test-support`, `replica` and `placed_attempt` | `rtdb-testkit::replica` owns the passive replica decoder. Its terminal decoder stays private to testkit. |
 | `tx::inspection` | The passive operation decoder and its test compile together under `#[cfg(test)]` in tx. |
 | `storage::MemoryStore` | `rtdb-testkit::memory_store` owns the passive object store and its in-memory retirement ledger. |
 | `storage::sealing::keyrings::{ManualClock, UnitKeyrings::memory, UnitKeyrings::in_memory}` | `rtdb-testkit::keyrings` owns the passive lease clock and in-memory key home setup. |

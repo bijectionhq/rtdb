@@ -5,7 +5,6 @@ use rtdb_tx::*;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_format::ipc::funded::RetainedBytes;
 use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
-use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::SourceTransaction;
 use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
@@ -136,16 +135,18 @@ fn nullable_abort_messages_preserve_error_presence_and_release_all_retained_char
         assert!(!outcome.committed());
         assert_eq!(outcome.error().unwrap().message, message);
         let wire = outcome.encoded_error().unwrap().unwrap();
-        let encoded = rtdb_format::log::proto::ResolvedTx { tx_id: Some(1), system_time_micros: Some(2), committed: Some(false), error: Some(wire.as_slice().to_vec().into()), ..Default::default() };
-        let ReplayedTransaction { writes: staged, result: decoded, .. } = decode_replica(&encoded, None, &memory, &rtdb_testkit::keys::lineage_keys()).unwrap();
+        let decoded = TransactionResult::Aborted {
+            tx_key: TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) },
+            error: Some(RetainedAnomaly::from_json(wire.as_slice(), &memory).unwrap()),
+        };
         assert_eq!(decoded, outcome);
         let clone = decoded.clone();
-        drop(decoded); drop(outcome); drop(staged); drop(wire);
+        drop(decoded); drop(outcome);
         assert!(memory.used_bytes() > 0);
         assert_eq!(clone.error().unwrap().message, message);
         let bytes = clone.encoded_error().unwrap().unwrap();
-        assert_eq!(bytes.as_slice(), encoded.error.as_deref().unwrap());
-        drop(clone); assert!(memory.used_bytes() > 0);
+        assert_eq!(bytes.as_slice(), wire.as_slice());
+        drop(wire); drop(clone); assert!(memory.used_bytes() > 0);
         drop(bytes); assert_eq!(memory.used_bytes(), 0);
     }
 }
