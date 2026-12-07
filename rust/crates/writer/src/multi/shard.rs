@@ -31,6 +31,7 @@ mod fork;
 mod home;
 mod home_log;
 mod lane;
+mod own_log;
 mod park;
 mod port;
 mod read;
@@ -44,7 +45,8 @@ mod tests;
 
 use std::sync::Arc;
 
-pub use home::{Home, HomeResume, PendingGlobal};
+pub use home::{Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, PendingGlobal, SHARD_LEASE_DUE};
+pub use own_log::{MemoryShardDatabases, OwnLogPort, ShardDatabases};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_MISROUTED, SHARD_MOVED,

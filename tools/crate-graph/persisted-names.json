@@ -626,6 +626,7 @@
    "rtdb.shard/fresh-behind",
    "rtdb.shard/giver-incomplete",
    "rtdb.shard/incomplete",
+   "rtdb.shard/lease-due",
    "rtdb.shard/misrouted",
    "rtdb.shard/moved",
    "rtdb.shard/no-part",

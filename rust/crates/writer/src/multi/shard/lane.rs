@@ -193,7 +193,10 @@ async fn drive(
                     break;
                 }
                 let shard = writer.shard();
-                if routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through())
+                // Stage 2: home owes a shard writing its own log the frames it appends there, which its port appends
+                // as the writer catches up (`OwnLogPort::forwarded`).
+                let owed = routes.home().owes(shard);
+                if (owed || routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through()))
                     && let Err(error) = writer.catch_up().await
                 {
                     tracing::warn!(code = %error.code, shard = shard.0, "A shard writer did not fold the frames home appended on its behalf");

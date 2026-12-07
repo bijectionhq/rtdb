@@ -1,0 +1,357 @@
+//! Home's side of stage 2 (SHARD-v1 §0, §9 "Moving a shard to stage 2", V7, §6.8): the shards whose streams live in
+//! their own Logkeeper databases.
+//!
+//! Such a shard's writer appends its frames to its own log through its port ([`super::super::OwnLogPort`]); home never
+//! sees them in its log. Home stays the sequencer and the authority of completeness: the port asks home to admit each
+//! batch before it appends ([`Home::admit_own`]), which checks the epochs (V9), the grants and the stream order (V1) as
+//! home checks its own appends in stage 1, and reports what landed ([`Home::landed_own`]).
+//!
+//! **The version lease (V7).** A version or a time home grants such a shard is in no log home reads back, so a home
+//! that takes over could not resume above it. Home therefore grants such a shard only below the newest
+//! `VersionLease{through_v, through_t}` durable in its own log, renews the lease ahead of need, a window of
+//! [`LEASE_VERSIONS`] versions and [`LEASE_MICROS`] of time at a time, and a grant that would pass it waits for the
+//! renewal ([`SHARD_LEASE_DUE`]). A grant to home or to a shard whose stream is in home's log needs no lease: home's
+//! resume reads those versions and times back from its log. A new home resumes above both bounds of the newest lease
+//! its log holds ([`Home::resuming`]): every version and time the old home granted is below them, so none is granted
+//! twice and `t` never goes backwards. It writes a lease of its own before its first such grant, and owes each such
+//! shard one **beacon**: a marker frame at a fresh version above the old lease, which the shard's writer appends to its
+//! own log. Once it lands, the stream holds a frame above every version of the old lease, so each one the stream does
+//! not hold is a hole (V5) — the lease's void — and until then home does not take that shard as complete through any
+//! version of the old lease. A shard that never appends its beacon is failed over (V9), which fixes its log's end.
+//!
+//! **Frames home owes (§6.8).** In stage 1 home appends a cross-shard participant's `Slot` and its ending on the
+//! participant's behalf. In stage 2 the participant's log is its own, which only its writer appends: home builds the
+//! same frames at the same versions, in the same order, and delivers them to the participant's port instead (its
+//! grant channel, §6.3 step 1), which appends them before anything else and reports them landed — the durability ack
+//! of §6.3 step 5. A participant's grant that would wait on its own owed frame returns to its port instead, which
+//! delivers it and asks again ([`Home::grant_for`]).
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
+
+use super::super::home_log::HomeLog;
+use super::super::port::{CommittedFrame, FrameBatch};
+use super::{Home, HomeState};
+
+/// The code of home's answer to a grant that would pass the version lease (V7) while its renewal is in flight; home's
+/// own grant loops wait on it, and no shard writer sees it.
+pub const SHARD_LEASE_DUE: &str = "rtdb.shard/lease-due";
+
+/// How many versions one lease renewal leases ahead.
+pub const LEASE_VERSIONS: u64 = 1 << 16;
+
+/// How far one lease renewal leases system time ahead, in microseconds.
+pub const LEASE_MICROS: i64 = 2_000_000;
+
+/// The lease home holds: no version above `through` and no time above `time` goes to a shard writing its own log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Lease {
+    pub(super) through: Version,
+    pub(super) time: Timestamp,
+}
+
+/// Home's state for the shards that write their own logs, under home's lock.
+#[derive(Default)]
+pub(super) struct OwnStreams {
+    /// The newest lease durable in home's log under this home's epoch; `None` until the first lands, so a new home
+    /// grants such a shard nothing before it wrote a lease of its own.
+    pub(super) lease: Option<Lease>,
+    /// Whether a renewal is in flight.
+    pub(super) renewing: bool,
+    /// The highest version and time a grant asked beyond the lease, which the next renewal covers.
+    pub(super) wanted: Option<(Version, Timestamp)>,
+    /// The frames home owes each such shard, in version order, which its writer appends to its own log.
+    pub(super) mail: BTreeMap<ShardId, Vec<FrameBatch>>,
+    /// For each such shard after home took over, the old lease's version bound: home does not take the shard as
+    /// complete through a version at or below it until the shard's stream holds a frame above it.
+    pub(super) unknown_through: BTreeMap<ShardId, Version>,
+    /// The read side of each such shard's own log, which home reads a coordinator's installed end from (§6.6).
+    pub(super) readers: BTreeMap<ShardId, Arc<dyn HomeLog>>,
+}
+
+impl OwnStreams {
+    /// Whether home owes `shard` a frame its own writer appends.
+    pub(super) fn owes(&self, shard: ShardId) -> bool { self.mail.get(&shard).is_some_and(|mail| !mail.is_empty()) }
+
+    /// Raises the lease to the one a `VersionLease` record durable in home's log names.
+    pub(super) fn leased(&mut self, through: Version, time: Timestamp) {
+        self.lease = Some(match self.lease {
+            Some(lease) => Lease { through: lease.through.max(through), time: lease.time.max(time) },
+            None => Lease { through, time },
+        });
+        if self.wanted.is_some_and(|(version, at)| version <= through && at <= time) {
+            self.wanted = None;
+        }
+    }
+}
+
+/// Whether `error` is home's [`SHARD_LEASE_DUE`].
+pub(super) fn is_lease_due(error: &Anomaly) -> bool { error.code == SHARD_LEASE_DUE }
+
+fn lease_due() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, SHARD_LEASE_DUE, "The grant waits for home to renew its version lease")
+}
+
+/// The record of the next lease: a window above the highest of the current lease, every version taken and every
+/// version or time a grant asked beyond it.
+pub(super) fn next_lease(state: &HomeState) -> Record {
+    let (lease_through, lease_time) = state.own.lease.map_or((Version(0), Timestamp::MIN), |lease| (lease.through, lease.time));
+    let (wanted_version, wanted_time) = state.own.wanted.unwrap_or((Version(0), Timestamp::MIN));
+    let through = lease_through.max(wanted_version).max(state.sequencer.last()).0.saturating_add(LEASE_VERSIONS);
+    let from = lease_time.max(wanted_time).max(state.previous.unwrap_or(Timestamp::MIN)).0.max(0);
+    Record::Shard(ShardRecord::VersionLease { through_version: through, through_micros: from.saturating_add(LEASE_MICROS) })
+}
+
+impl Home {
+    /// V7: checks `grants`, computed for a shard writing its own log and not yet taken, against the lease. Within it,
+    /// a renewal starts once less than half a window is left; past it, or before home's first lease, the grant is
+    /// refused [`SHARD_LEASE_DUE`] and a renewal covering it starts.
+    pub(super) fn check_lease(&self, state: &mut HomeState, grants: &[super::super::super::sequencer::Grant]) -> Result<()> {
+        let Some(last) = grants.iter().map(|grant| grant.last()).max() else { return Ok(()) };
+        let time = grants.iter().filter_map(|grant| grant.time.ok().or(grant.fallback.and_then(Result::ok))).max()
+            .unwrap_or(Timestamp::MIN);
+        match state.own.lease {
+            Some(lease) if last <= lease.through && time <= lease.time => {
+                let versions_left = lease.through.0 - last.0;
+                let time_left = lease.time.0.saturating_sub(time.0);
+                if versions_left < LEASE_VERSIONS / 2 || time_left < LEASE_MICROS / 2 {
+                    self.start_renewal(state);
+                }
+                Ok(())
+            }
+            _ => {
+                let (version, at) = state.own.wanted.unwrap_or((last, time));
+                state.own.wanted = Some((version.max(last), at.max(time)));
+                self.start_renewal(state);
+                Err(lease_due())
+            }
+        }
+    }
+
+    /// Starts a lease renewal unless one is in flight. Outside a runtime none starts, and the grant waits for one that
+    /// a later grant starts.
+    fn start_renewal(&self, state: &mut HomeState) {
+        if state.own.renewing {
+            return;
+        }
+        if let (Some(home), Ok(runtime)) = (self.this.upgrade(), tokio::runtime::Handle::try_current()) {
+            state.own.renewing = true;
+            drop(runtime.spawn(home.renew_lease()));
+        }
+    }
+
+    /// Appends the next `VersionLease` on home's own stream (V7). It takes a version of home's stream, which home's log
+    /// holds, so it needs no lease itself. Home takes the lease once the record lands ([`Home::append_group`]), and
+    /// every grant waiting on it asks again then. A failed renewal leaves the lease where it was, and the next grant
+    /// past it starts another.
+    pub(super) async fn renew_lease(self: Arc<Self>) {
+        let record = next_lease(&self.lock());
+        let renewed = match self.begin_record(record, false) {
+            Ok(pending) => pending.commit().await.map(|_| ()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = renewed {
+            tracing::warn!(%error, "Home could not renew its version lease");
+        }
+        self.lock().own.renewing = false;
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// The lease home holds: `(through_v, through_t)`, `None` before its first.
+    pub fn version_lease(&self) -> Option<(Version, Timestamp)> {
+        self.lock().own.lease.map(|lease| (lease.through, lease.time))
+    }
+
+    /// Appends a lease now unless home holds one, and waits until home holds one (V7). A database moving its first
+    /// shard to stage 2 takes one before that shard's first grant, which would otherwise wait for it.
+    pub async fn ensure_lease(self: &Arc<Self>) -> Result<(Version, Timestamp)> {
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            {
+                let mut state = self.lock();
+                if let Some(lease) = state.own.lease {
+                    return Ok((lease.through, lease.time));
+                }
+                self.start_renewal(&mut state);
+            }
+            if committed.changed().await.is_err() {
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while it renewed its version lease"));
+            }
+        }
+    }
+
+    /// Registers `log`, the read side of `shard`'s own database's log: home reads the installed end of a coordinator
+    /// of that shard from it (§6.6), and its stream's frames after a failover.
+    pub fn read_own_log(&self, shard: ShardId, log: Arc<dyn HomeLog>) {
+        self.lock().own.readers.insert(shard, log);
+    }
+
+    /// The log `shard`'s stream lives in: its own database's, once registered, or home's.
+    pub(super) fn stream_log(&self, shard: ShardId) -> Arc<dyn HomeLog> {
+        self.lock().own.readers.get(&shard).cloned().unwrap_or_else(|| Arc::clone(&self.log))
+    }
+
+    /// Owes every shard writing its own log one beacon (V7): a marker frame at a fresh version, taken under a lease of
+    /// this home's, which the shard's writer appends to its own log. A new home does this once, after it resumed.
+    pub async fn beacon(self: &Arc<Self>) -> Result<()> {
+        self.ensure_lease().await?;
+        let mut state = self.lock();
+        let home_epoch = state.sequencer.home_epoch();
+        let shards: Vec<(ShardId, u64)> = state.meta.shard_placement().own_streams()
+            .filter_map(|(shard, _)| state.meta.shard_placement().epoch(shard).map(|epoch| (shard, epoch))).collect();
+        for (shard, epoch) in shards {
+            let seat = super::Seat { shard, epoch };
+            let ask = [super::GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
+            let version = self.take(&mut state, seat, super::GlobalGate::Owner, &ask, false)?[0].version;
+            state.own.mail.entry(shard).or_default().push(FrameBatch {
+                terms: Default::default(), shard, epoch, home_epoch,
+                frames: vec![super::ShardFrame { version, record: Record::Beacon }], released: Vec::new(),
+            });
+        }
+        drop(state);
+        self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(())
+    }
+
+    /// Whether home owes `shard` a frame its own writer appends: its lane folds what home owes it while idle.
+    pub fn owes(&self, shard: ShardId) -> bool { self.lock().own.owes(shard) }
+
+    /// The frames home owes `shard`, taken: its port appends each to the shard's own log, in order, and reports it
+    /// landed ([`Home::landed_own`]) or refused ([`Home::refused_own`]).
+    pub(crate) fn take_mail(&self, shard: ShardId) -> Vec<FrameBatch> {
+        self.lock().own.mail.remove(&shard).unwrap_or_default()
+    }
+
+    /// Checks `batch` before `shard`'s writer appends it to its own log (V9, V1; §6.3 step 5 for a coordinator's
+    /// `Settle`), as home checks a batch it appends itself: the epochs are current, every frame holds a version the
+    /// shard was granted and has not written, above the last one its stream holds. `on_behalf` is a frame home owes
+    /// the shard, which no writer may submit itself. A refusal is definite: the port releases the batch's versions
+    /// ([`Home::refused_own`]).
+    pub(crate) fn admit_own(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
+        let state = self.lock();
+        Self::admit_batch(&state, &state.meta, batch)?;
+        if !on_behalf {
+            for frame in &batch.frames {
+                state.slots.admit(batch.shard, batch.epoch, frame.version, &frame.record)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Records that `frames` landed on `shard`'s own log (V5), and that the versions `released` will never be
+    /// written: as a group home appended, each frame passes every lower version the shard holds, and a cross-shard
+    /// record moves its slot. `on_behalf` frames are ones home owed the shard. Wakes every waiter, and owes whatever
+    /// the landing made due.
+    pub(crate) fn landed_own(self: &Arc<Self>, shard: ShardId, frames: &[CommittedFrame], released: &[Version]) {
+        let lead = {
+            let mut state = self.lock();
+            if let Some(outstanding) = state.outstanding.get_mut(&shard) {
+                for version in released {
+                    outstanding.remove(version);
+                }
+            }
+            for frame in frames {
+                state.appended = state.appended.max(frame.version);
+                if !matches!(frame.record, Record::Beacon) {
+                    state.content = state.content.max(frame.version);
+                }
+                let head = state.streams.entry(shard).or_insert(frame.version);
+                *head = (*head).max(frame.version);
+                state.passed(shard, frame.version);
+                if state.own.unknown_through.get(&shard).is_some_and(|floor| frame.version > *floor) {
+                    state.own.unknown_through.remove(&shard);
+                }
+                if let Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }) = &frame.record {
+                    state.slots.landed(shard, &frame.record);
+                }
+                // What home forwards the shard, as for a frame home appended itself: a `Settle`'s original, and the
+                // frames owed on its behalf that its next grant ships.
+                state.forwarded.entry(shard).or_default().push(frame.clone());
+            }
+            self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
+        };
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        self.lead_detached(lead);
+    }
+
+    /// For a `Settle` of `shard`'s stream, the effects of the timed transaction it settles, which classify whether its
+    /// header masks, as home reads them for a `Settle` it appends itself; `None` for any other record.
+    pub(crate) fn settled_own(&self, shard: ShardId, record: &Record) -> Result<Option<Vec<rtdb_tx::transact::Effect>>> {
+        super::settled_effects(&self.lock(), shard, record)
+    }
+
+    /// Records that `batch`, which home owed `shard`, was refused, or its port read back that it did not land: a
+    /// `Slot` then never lands, so its slot can only be voided; an ending is owed again, under the shard's epoch then;
+    /// a beacon's version is a hole.
+    pub(crate) fn refused_own(self: &Arc<Self>, batch: &FrameBatch) {
+        {
+            let mut state = self.lock();
+            for frame in &batch.frames {
+                state.slots.refused(batch.shard, &frame.record, None);
+            }
+        }
+        let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).collect();
+        self.release(batch.shard, &versions);
+    }
+
+    /// Releases versions `shard` was granted and will never write to its own log: its port refused the batch before
+    /// appending it.
+    pub(crate) fn release_own(self: &Arc<Self>, shard: ShardId, versions: &[Version]) { self.release(shard, versions); }
+
+    /// Records that an append to `shard`'s own log holding `versions` failed with its outcome unknown: the stream goes
+    /// on above them, as home's own lost group does, until the shard's writer reopens it ([`Home::reopened_own`]).
+    pub(crate) fn lost_own(&self, shard: ShardId, versions: &[Version]) {
+        let mut state = self.lock();
+        for version in versions {
+            let head = state.streams.entry(shard).or_insert(*version);
+            *head = (*head).max(*version);
+            state.appended = state.appended.max(*version);
+            state.content = state.content.max(*version);
+            if let Some(outstanding) = state.outstanding.get_mut(&shard) {
+                outstanding.remove(version);
+            }
+        }
+    }
+
+    /// Records what `shard`'s writer read back from its own log after a lost append (SHARD-v1 §3, as today's writer
+    /// re-reads its log after an `Unknown`): `landed`, its frames above the version it named, and `owed`, the versions
+    /// it is granted again that did not land. Refused [`SHARD_STALE`](super::super::SHARD_STALE) once `(shard,
+    /// epoch)` or the home epoch is no longer current.
+    pub(crate) fn reopened_own(
+        self: &Arc<Self>, shard: ShardId, epoch: u64, home_epoch: rtdb_log::segment_log::Epoch, after: Version,
+        landed: &[CommittedFrame], owed: Vec<Version>,
+    ) -> Result<()> {
+        {
+            let mut state = self.lock();
+            if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {
+                return Err(super::stale("The reopened stream's shard epoch or home epoch is no longer current"));
+            }
+            let last = landed.last().map_or(after, |frame| frame.version.max(after));
+            if !landed.is_empty() || state.streams.contains_key(&shard) {
+                state.streams.insert(shard, last);
+            }
+            let outstanding = state.outstanding.entry(shard).or_default();
+            for version in owed.into_iter().filter(|version| *version > last) {
+                outstanding.insert(version);
+            }
+        }
+        self.landed_own(shard, landed, &[]);
+        Ok(())
+    }
+
+    /// Leads the queue on the runtime when `lead` says this caller took the lead outside an `async` context.
+    pub(super) fn lead_detached(self: &Arc<Self>, lead: bool) {
+        if !lead {
+            return;
+        }
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                let home = Arc::clone(self);
+                drop(runtime.spawn(async move { home.lead().await }));
+            }
+            Err(_) => self.lock().appending = false,
+        }
+    }
+}

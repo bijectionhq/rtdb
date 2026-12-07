@@ -859,6 +859,10 @@ impl ShardWriter {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 self.pipeline.fold_control(place_effect(places, *shard, *epoch, global.version.0))?;
             }
+            // Stage 2: where a shard's stream lives (SHARD-v1 §9), which every shard's placement map holds.
+            Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {
+                self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
+            }
             Record::Restored { .. } => self.apply_restored(global.version, &global.record)?,
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
