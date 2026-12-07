@@ -175,4 +175,84 @@ theorem a_name_without_the_ordinal_is_not_injective :
   refine ⟨rfl, ?_⟩
   decide
 
+/-! Every genesis is sealed at offset 0 (`tx/src/log_entry.rs` `encode_genesis`, bound in `shells/frame-address.json`):
+the genesis is sealed under `stream.require_aligned()`, home's stream at ordinal 0 with a nonnegative offset, and is
+refused unless `coordinates.version(lsn) == lsn`, whatever its kind. The other genesis checks only refuse more. -/
+
+/-- `FrameCoordinates::aligned(offset)`: home's stream at ordinal 0. -/
+def aligned (offset : Int) : Coordinates := ⟨0, offset, 0⟩
+
+/-- `FrameCoordinates::require_aligned`. -/
+def requireAligned (coordinates : Coordinates) : Option Coordinates :=
+  if 0 ≤ coordinates.offset ∧ coordinates = aligned coordinates.offset then some coordinates else none
+
+/-- `GenesisAppend`. -/
+inductive Genesis where
+  | created
+  | forked
+  | emptyLoss
+
+/-- The coordinates `encode_genesis` seals a genesis of any kind under, `none` where it refuses it. -/
+def acceptsGenesis (_kind : Genesis) (stream : Coordinates) (lsn : Nat) : Option Coordinates :=
+  match requireAligned stream with
+  | some coordinates => if version coordinates lsn = some lsn then some coordinates else none
+  | none => none
+
+theorem a_version_at_its_position_has_offset_zero {coordinates : Coordinates} {lsn : Nat}
+    (at_position : version coordinates lsn = some lsn) : coordinates.offset = 0 := by
+  unfold version at at_position
+  by_cases fits : 0 ≤ (lsn : Int) + coordinates.offset
+  · rw [if_pos fits, Option.some.injEq] at at_position
+    have cast := Int.toNat_of_nonneg fits
+    rw [at_position] at cast
+    omega
+  · rw [if_neg fits] at at_position
+    cases at_position
+
+/-- Every genesis `encode_genesis` accepts, created, forked or empty-loss, is sealed under home's coordinates. -/
+theorem every_accepted_genesis_is_sealed_at_home {kind : Genesis} {stream coordinates : Coordinates} {lsn : Nat}
+    (accepted : acceptsGenesis kind stream lsn = some coordinates) : coordinates = Coordinates.home := by
+  unfold acceptsGenesis at accepted
+  cases required : requireAligned stream with
+  | none =>
+    rw [required] at accepted
+    cases accepted
+  | some held =>
+    rw [required] at accepted
+    by_cases at_position : version held lsn = some lsn
+    · rw [if_pos at_position, Option.some.injEq] at accepted
+      subst accepted
+      unfold requireAligned at required
+      by_cases shaped : 0 ≤ stream.offset ∧ stream = aligned stream.offset
+      · rw [if_pos shaped, Option.some.injEq] at required
+        subst required
+        have zero := a_version_at_its_position_has_offset_zero at_position
+        have home := shaped.2
+        rw [zero] at home
+        exact home
+      · rw [if_neg shaped] at required
+        cases required
+    · rw [if_neg at_position] at accepted
+      cases accepted
+
+/-- The fork-birth law for every genesis the encoder accepts: the filter staged at `FrameAddress::birth(lsn)` and the
+genesis record share one unit, from the offset-0 invariant alone. -/
+theorem every_genesis_s_filter_and_record_share_a_unit (database : Database) {kind : Genesis}
+    {stream coordinates : Coordinates} {lsn : Nat} (accepted : acceptsGenesis kind stream lsn = some coordinates) :
+    sealName database coordinates lsn = some (recordObject database (birth lsn)) := by
+  rw [every_accepted_genesis_is_sealed_at_home accepted]
+  exact a_fork_birth_s_filter_and_record_share_a_unit database lsn
+
+/-- Control: an encoder that exempts `Forked` from the offset check. -/
+def acceptsGenesisExemptingForked : Genesis → Coordinates → Nat → Option Coordinates
+  | .forked, stream, _ => requireAligned stream
+  | kind, stream, lsn => acceptsGenesis kind stream lsn
+
+/-- Control: exempting `Forked` seals a fork genesis at offset 1, whose record unit is not the unit its filter is
+staged at. -/
+theorem exempting_forked_seals_a_fork_away_from_its_filter :
+    acceptsGenesisExemptingForked .forked (aligned 1) 5 = some (aligned 1) ∧
+    sealName () (aligned 1) 5 ≠ some (recordObject () (birth 5)) := by
+  constructor <;> decide
+
 end RTDB.Log.FrameAddress
