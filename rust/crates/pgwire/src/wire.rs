@@ -48,10 +48,32 @@ impl<R: AsyncRead + Unpin> Reader<R> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Column { pub name: String, pub ty: PgType, pub format: Format }
-pub(crate) struct Writer<W> { output: W, memory: Arc<MemoryBudget>, gateway: bool }
+pub(crate) struct Writer<W> {
+    output: W,
+    memory: Arc<MemoryBudget>,
+    gateway: bool,
+    handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
+}
 impl<W: AsyncWrite + Unpin> Writer<W> {
-    pub fn new(output: W, memory: Arc<MemoryBudget>) -> Self { Self { output, memory, gateway: false } }
+    pub fn new(output: W, memory: Arc<MemoryBudget>) -> Self {
+        Self {
+            output,
+            memory,
+            gateway: false,
+            handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff::new(),
+        }
+    }
     pub fn through_gateway(mut self, enabled: bool) -> Self { self.gateway = enabled; self }
+    pub fn with_handoff(
+        mut self,
+        handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
+    ) -> Self {
+        self.handoff = handoff;
+        self
+    }
+    pub fn handoff(&self) -> &rtdb_cell::database_handle::delivery::DeliveryHandoff {
+        &self.handoff
+    }
     pub async fn raw(&mut self, bytes: &[u8]) -> Result<()> { self.output.write_all(bytes).await.map_err(network)?; self.flush().await }
     pub async fn flush(&mut self) -> Result<()> {
         self.output.flush().await.map_err(network)
@@ -69,7 +91,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     async fn send_header(&mut self, tag: u8, body_len: usize) -> Result<()> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
-        if self.gateway && let Some(deadline) = rtdb_cell::database_handle::delivery::current_answer_cutoff() {
+        if self.gateway && let Some(deadline) = self.handoff.current_cutoff() {
             let cutoff = deadline.wire_nanos().ok_or_else(|| network("The answer deadline cannot be relayed"))?;
             let frame = crate::handoff::encode_answer_deadline(cutoff);
             let frame_len = i32::try_from(frame.len().checked_add(4).ok_or_else(|| protocol("Gateway deadline frame too large"))?)

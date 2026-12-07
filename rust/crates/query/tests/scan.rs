@@ -353,13 +353,19 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
     use rtdb_query_scan::{ScanFragment, TriePrefix};
     use rtdb_query::evaluate_fragment;
-    use rtdb_unit_store::{IoRegion, ReservedReads};
+    use rtdb_unit_store::{IoRegion, ReadContext, ReadContextSource, ReservedReads};
     use rtdb_store::StoredObject;
     use std::{path::Path, sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;
 
     struct ReadGate { started: oneshot::Sender<()>, finish: mpsc::Receiver<()> }
-    struct PausedStore { inner: Arc<MemoryStore>, io: Arc<IoRegion>, gate: Mutex<Option<ReadGate>> }
+    #[derive(Clone)]
+    struct PausedStore {
+        inner: Arc<MemoryStore>,
+        io: Arc<IoRegion>,
+        gate: Arc<Mutex<Option<ReadGate>>>,
+        read_ctx: ReadContextSource,
+    }
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for PausedStore {
@@ -372,7 +378,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
                     let bytes = self.inner.read_object(key, ObjectRead::Range(range)).await?;
                     let gate = self.gate.lock().unwrap().take();
                     if let Some(gate) = gate {
-                        return self.io.run_blocking(move || {
+                        let ctx = self.read_ctx.current();
+                        return self.io.run_blocking(&ctx, move || {
                             let _ = gate.started.send(());
                             let _ = gate.finish.recv();
                             Ok(bytes)
@@ -390,6 +397,11 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         async fn put_file(&self, key: &ObjectKey, source: &Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, source, staging).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
+        fn bind_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn rtdb_store::ObjectStore>> {
+            let mut bound = self.clone();
+            bound.read_ctx = self.read_ctx.overlay(source);
+            Some(Arc::new(bound))
+        }
     }
 
     #[async_trait::async_trait]
@@ -406,6 +418,11 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
                 .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
             self.put_file(name.key(), source, rtdb_store::UploadStaging::Plain).await?;
             Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
+        }
+        fn bind_unit_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
+            let mut bound = self.clone();
+            bound.read_ctx = self.read_ctx.overlay(source);
+            Some(Arc::new(bound))
         }
     }
 
@@ -426,7 +443,12 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     let io = IoRegion::new();
     let (started, reading) = oneshot::channel();
     let (resume, finish) = mpsc::channel();
-    let store = Arc::new(PausedStore { inner, io: Arc::clone(&io), gate: Mutex::new(Some(ReadGate { started, finish })) });
+    let store = Arc::new(PausedStore {
+        inner,
+        io: Arc::clone(&io),
+        gate: Arc::new(Mutex::new(Some(ReadGate { started, finish }))),
+        read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
+    });
     let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_testkit::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let cancellation = CancellationToken::new();

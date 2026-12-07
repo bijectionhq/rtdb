@@ -2,6 +2,7 @@ use bytes::Bytes;
 
 use crate::{
     error::Result,
+    io_region::ReadContext,
     key::ObjectKey,
     object::{CreateOutcome, ReplaceOutcome, Tag},
     spaces::RegisterSpace,
@@ -39,8 +40,8 @@ impl Register {
     }
 
     /// Reads the register in a single `get_tagged` call.
-    pub async fn read(&self, key: &ObjectKey) -> Result<RegisterState> {
-        Ok(match self.space.get_tagged(key).await? {
+    pub async fn read(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<RegisterState> {
+        Ok(match self.space.get_tagged(key, ctx).await? {
             None => RegisterState::Absent,
             Some((value, witness)) => RegisterState::Present { value, witness },
         })
@@ -50,7 +51,9 @@ impl Register {
     pub async fn create(&self, key: &ObjectKey, value: Bytes) -> Result<SwapOutcome> {
         match self.space.create(key, value).await? {
             CreateOutcome::Created(tag) => Ok(SwapOutcome::Swapped(tag)),
-            CreateOutcome::Occupied => Ok(SwapOutcome::Lost(self.read(key).await?)),
+            CreateOutcome::Occupied => {
+                Ok(SwapOutcome::Lost(self.read(key, &ReadContext::foreground()).await?))
+            }
         }
     }
 
@@ -63,7 +66,9 @@ impl Register {
     ) -> Result<SwapOutcome> {
         match self.space.replace(key, expected, value).await? {
             ReplaceOutcome::Replaced(tag) => Ok(SwapOutcome::Swapped(tag)),
-            ReplaceOutcome::Conflict => Ok(SwapOutcome::Lost(self.read(key).await?)),
+            ReplaceOutcome::Conflict => {
+                Ok(SwapOutcome::Lost(self.read(key, &ReadContext::foreground()).await?))
+            }
         }
     }
 

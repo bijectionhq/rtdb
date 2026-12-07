@@ -11,7 +11,8 @@ use std::path::Path;
 
 use bytes::Bytes;
 use rtdb_blob::{
-    BlobStore, ImmutableSpace, ObjectKey, Published, StagePayload, UploadToken, UnitSpace,
+    BlobStore, ImmutableSpace, ObjectKey, Published, ReadContext, StagePayload, UploadToken,
+    UnitSpace,
     error::{Error, Result},
     file_sha256, sha256,
 };
@@ -150,8 +151,12 @@ pub async fn write_intent(immutable: &ImmutableSpace, intent: &UploadIntent) -> 
 }
 
 /// Reads and decodes one [`UploadIntent`] from `immutable`.
-pub async fn read_intent(immutable: &ImmutableSpace, key: &ObjectKey) -> Result<UploadIntent> {
-    let bytes = immutable.read(key, None).await?;
+pub async fn read_intent(
+    immutable: &ImmutableSpace,
+    key: &ObjectKey,
+    ctx: &ReadContext,
+) -> Result<UploadIntent> {
+    let bytes = immutable.read(key, None, ctx).await?;
     decode_intent(&bytes)
 }
 
@@ -228,11 +233,15 @@ async fn publish_staged_with_token(
 /// 2. Reads back / inspects the target object and compares both length and SHA-256 against
 ///    `intent.size` and `intent.digest`.
 /// Stores nothing; pass D decides when to call this and removes the intent through its retirement handle.
-pub async fn settle_intent(intent: &UploadIntent, store: &dyn BlobStore) -> Result<Settlement> {
+pub async fn settle_intent(
+    intent: &UploadIntent,
+    store: &dyn BlobStore,
+    ctx: &ReadContext,
+) -> Result<Settlement> {
     if let Submission::Staged(token) = &intent.submission {
         store.abort(token).await?;
     }
-    let meta = match store.head(&intent.key).await {
+    let meta = match store.head(&intent.key, ctx).await {
         Ok(meta) => meta,
         Err(Error::MissingObject(_)) => return Ok(Settlement::Abandoned),
         Err(error) => return Err(error),
@@ -243,7 +252,7 @@ pub async fn settle_intent(intent: &UploadIntent, store: &dyn BlobStore) -> Resu
     let actual_digest = match meta.sha256 {
         Some(digest) => digest,
         None => {
-            let bytes = store.read(&intent.key, None).await?;
+            let bytes = store.read(&intent.key, None, ctx).await?;
             if bytes.len() as u64 != intent.size {
                 return Ok(Settlement::Abandoned);
             }
@@ -284,7 +293,8 @@ mod tests {
         .unwrap();
         assert_eq!(published.digest, sha256(&payload));
 
-        let decoded = read_intent(&spaces.immutable, &intent_obj).await.unwrap();
+        let ctx = ReadContext::foreground();
+        let decoded = read_intent(&spaces.immutable, &intent_obj, &ctx).await.unwrap();
         assert_eq!(decoded.database, db);
         assert_eq!(decoded.origin, TagOrigin::Writer { epoch: WriterEpoch::new(3) });
         assert!(matches!(decoded.submission, Submission::Staged(_)));
@@ -292,7 +302,10 @@ mod tests {
         // Settle against the full key in the underlying store.
         let mut full_intent = decoded.clone();
         full_intent.key = units.qualify(&key).unwrap();
-        assert_eq!(settle_intent(&full_intent, store.as_ref()).await.unwrap(), Settlement::Written);
+        assert_eq!(
+            settle_intent(&full_intent, store.as_ref(), &ctx).await.unwrap(),
+            Settlement::Written
+        );
     }
 
     #[tokio::test]
@@ -313,7 +326,10 @@ mod tests {
             submission: Submission::Staged(token.clone()),
         };
 
-        assert_eq!(settle_intent(&intent, store.as_ref()).await.unwrap(), Settlement::Abandoned);
+        assert_eq!(
+            settle_intent(&intent, store.as_ref(), &ReadContext::foreground()).await.unwrap(),
+            Settlement::Abandoned
+        );
         // Because settle_intent aborted the token first, completing it afterwards MUST fail.
         assert!(units.complete_staged(&token, sha256(&payload), payload.len() as u64).await.is_err());
     }
@@ -332,6 +348,9 @@ mod tests {
             size: 15,
             submission: Submission::Direct,
         };
-        assert_eq!(settle_intent(&intent, store.as_ref()).await.unwrap(), Settlement::Abandoned);
+        assert_eq!(
+            settle_intent(&intent, store.as_ref(), &ReadContext::foreground()).await.unwrap(),
+            Settlement::Abandoned
+        );
     }
 }

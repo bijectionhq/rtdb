@@ -5,6 +5,7 @@ use bytes::Bytes;
 
 use crate::{
     error::{Error, Result},
+    io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
@@ -34,13 +35,13 @@ pub trait BlobStore: Send + Sync {
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool>;
 
     /// Reads the whole object (`range == None`) or the requested byte range (`range == Some(r)`).
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes>;
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes>;
 
     /// Reads fresh metadata for `key`.
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta>;
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta>;
 
     /// Fresh bytes and their conditional-write tag from one observation, or `None` when absent.
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>>;
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>>;
 
     /// Complete, unordered paged listing by opaque continuation token.
     async fn list_page(
@@ -48,6 +49,7 @@ pub trait BlobStore: Send + Sync {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage>;
 
     /// Stages bytes invisibly until [`Self::complete`] and returns an opaque, namespace-bound fence token.
@@ -140,12 +142,13 @@ pub async fn list_all(
     store: &dyn BlobStore,
     prefix: Option<&ObjectKey>,
     page_limit: usize,
+    ctx: &ReadContext,
 ) -> Result<Vec<BlobMeta>> {
     let limit = page_limit.max(1);
     let mut entries = Vec::new();
     let mut continuation: Option<ListContinuation> = None;
     loop {
-        let page = store.list_page(prefix, continuation.as_ref(), limit).await?;
+        let page = store.list_page(prefix, continuation.as_ref(), limit, ctx).await?;
         entries.extend(page.entries);
         match page.next {
             None => return Ok(entries),

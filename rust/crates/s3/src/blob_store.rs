@@ -34,8 +34,8 @@ use bytes::Bytes;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
-    ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag,
-    UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
+    StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     sha256, strong_entity_tag,
 };
@@ -415,8 +415,9 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         let checksum = sha256_b64(&bytes);
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 match client
                     .put_object()
                     .bucket(&bucket)
@@ -446,8 +447,9 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         let checksum = sha256_b64(&bytes);
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 match client
                     .put_object()
                     .bucket(&bucket)
@@ -476,8 +478,9 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 match client
                     .delete_object()
                     .bucket(&bucket)
@@ -500,7 +503,12 @@ impl BlobStore for S3BlobStore {
             .await
     }
 
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
         if let Some(r) = &range {
             if r.start > r.end {
                 return Err(Error::InvalidRange {
@@ -511,7 +519,7 @@ impl BlobStore for S3BlobStore {
                 });
             }
             if r.is_empty() {
-                let meta = self.head(key).await?;
+                let meta = self.head(key, ctx).await?;
                 if r.end > meta.size {
                     return Err(Error::InvalidRange {
                         key: key.to_string(),
@@ -529,7 +537,7 @@ impl BlobStore for S3BlobStore {
         let key_owned = key.clone();
         let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
         self.io
-            .run_async_sized(bytes_hint, async move {
+            .run_async_sized(ctx, bytes_hint, async move {
                 let mut req = client.get_object().bucket(&bucket).key(physical.as_str());
                 if let Some(r) = &range {
                     req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
@@ -555,14 +563,14 @@ impl BlobStore for S3BlobStore {
             .await
     }
 
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
         let physical = self.physical_key(key)?;
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         let s3_ns = self.s3_namespace.clone();
         self.io
-            .run_async(async move {
+            .run_async(ctx, async move {
                 let out = client
                     .head_object()
                     .bucket(&bucket)
@@ -583,13 +591,17 @@ impl BlobStore for S3BlobStore {
             .await
     }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
         let physical = self.physical_key(key)?;
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         self.io
-            .run_async(async move {
+            .run_async(ctx, async move {
                 let out = match client.get_object().bucket(&bucket).key(physical.as_str()).send().await {
                     Ok(out) => out,
                     Err(error) => {
@@ -620,6 +632,7 @@ impl BlobStore for S3BlobStore {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
         let physical_prefix = match (&self.prefix, prefix) {
             (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
@@ -634,7 +647,7 @@ impl BlobStore for S3BlobStore {
         let base_prefix = self.prefix.clone();
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
         self.io
-            .run_async(async move {
+            .run_async(ctx, async move {
                 let mut req = client.list_objects_v2().bucket(&bucket).max_keys(max_keys);
                 if let Some(p) = physical_prefix {
                     req = req.prefix(p);
@@ -679,8 +692,9 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         let namespace = self.namespace.clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 let created = client
                     .create_multipart_upload()
                     .bucket(&bucket)
@@ -771,8 +785,9 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = token.key().clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 let completed_parts: Vec<CompletedPart> = payload
                     .parts
                     .into_iter()
@@ -805,8 +820,9 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = token.key().clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 abort_multipart(&client, &bucket, &physical, &key_owned, &payload.upload_id).await
             })
             .await
@@ -814,7 +830,8 @@ impl BlobStore for S3BlobStore {
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         let payload = self.decode_token(token)?;
-        let meta = match self.head(token.key()).await {
+        let ctx = ReadContext::foreground();
+        let meta = match self.head(token.key(), &ctx).await {
             Ok(meta) => meta,
             Err(Error::MissingObject(_)) => return Ok(None),
             Err(error) => return Err(error),
@@ -824,7 +841,7 @@ impl BlobStore for S3BlobStore {
         }
         let observed = match meta.sha256 {
             Some(digest) => digest,
-            None => sha256(&self.read(token.key(), None).await?),
+            None => sha256(&self.read(token.key(), None, &ctx).await?),
         };
         Ok((observed == payload.digest).then_some(meta))
     }
@@ -900,7 +917,7 @@ fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
 #[async_trait]
 impl VersionInventory for S3BlobStore {
     async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
-        self.head(key).await
+        self.head(key, &ReadContext::foreground()).await
     }
 
     async fn observe_read(
@@ -913,8 +930,9 @@ impl VersionInventory for S3BlobStore {
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         let s3_ns = self.s3_namespace.clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 let mut req = client.get_object().bucket(&bucket).key(physical.as_str());
                 if let Some(r) = &range {
                     if !r.is_empty() {
@@ -959,8 +977,9 @@ impl VersionInventory for S3BlobStore {
         let base_prefix = self.prefix.clone();
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
         let cursor = continuation.map(|c| c.as_str().to_owned());
+        let ctx = ReadContext::background();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 let mut req = client.list_object_versions().bucket(&bucket).max_keys(max_keys);
                 if let Some(p) = physical_prefix {
                     req = req.prefix(p);
@@ -1052,8 +1071,9 @@ impl RetentionHolds for S3BlobStore {
         let secs = retain_until.0.div_euclid(1_000_000);
         let nanos = (retain_until.0.rem_euclid(1_000_000) * 1_000) as u32;
         let retain_date = AwsDateTime::from_secs_and_nanos(secs, nanos);
+        let ctx = ReadContext::background();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 let retention = ObjectLockRetention::builder()
                     .mode(ObjectLockRetentionMode::Compliance)
                     .retain_until_date(retain_date)
@@ -1086,8 +1106,9 @@ impl BlobRetirement for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
+        let ctx = ReadContext::background();
         self.io
-            .run_async(async move {
+            .run_async(&ctx, async move {
                 let mut key_marker: Option<String> = None;
                 let mut version_marker: Option<String> = None;
                 let mut latest_hold: Option<Timestamp> = None;

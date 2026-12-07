@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_unit_store::{IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, object_store::checked_range};
+use rtdb_unit_store::{IoRegion, LocalFile, ObjectStore, ReadContext, ReadContextSource, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, object_store::checked_range};
 use crate::durability::{AppleSync, sync_parents, sync_publication_parents};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
@@ -29,6 +29,7 @@ use rtdb_store::{ExpectedObject, ObservedRead, sha256};
 #[cfg(test)]
 use rtdb_testkit::memory_store::MemoryStore;
 
+#[derive(Clone)]
 pub struct LocalStore {
     monotonic: Arc<dyn Monotonic>,
     root: Arc<PathBuf>,
@@ -36,6 +37,7 @@ pub struct LocalStore {
     mapped: Arc<parking_lot::Mutex<MappedObjects>>,
     segments: Arc<crate::segments::Segments>,
     apple_sync: AppleSync,
+    read_ctx: ReadContextSource,
 }
 
 /// The mappings of every local store on one root, so that removing an object through any of them releases its mapping.
@@ -196,7 +198,7 @@ impl LocalStore {
     /// Shares a caller-owned I/O region with sibling stores; closing the region closes admission for every sibling.
     pub fn open_in(root: impl AsRef<Path>, io: Arc<IoRegion>, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         let selected = Arc::new(root.as_ref().to_path_buf());
-        let _operation = io.admit_read(selected.clone(), ())?;
+        let _operation = io.admit_read(&ReadContext::foreground(), selected.clone(), ())?;
         let root = selected.as_path();
         fs::create_dir_all(root).map_err(|err| Error::io(root, err))?;
         let root = fs::canonicalize(root).map_err(|err| Error::io(root, err))?;
@@ -209,7 +211,18 @@ impl LocalStore {
             mapped,
             segments,
             apple_sync: AppleSync::Full,
+            read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
         })
+    }
+
+    fn with_read_context_source(&self, source: &ReadContextSource) -> Self {
+        let mut bound = self.clone();
+        bound.read_ctx = self.read_ctx.overlay(source);
+        bound
+    }
+
+    pub(crate) fn read_context(&self) -> ReadContext {
+        self.read_ctx.current()
     }
     /// Selects the Apple platform sync policy for this store's durable file and directory flushes.
     pub fn with_apple_sync(mut self, apple_sync: AppleSync) -> Self {
@@ -223,7 +236,8 @@ impl LocalStore {
     pub async fn sync_existing(&self, key: &ObjectKey) -> Result<()> {
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+        let ctx = self.read_context();
+        self.io.read(&ctx, self.root.clone(), key.clone(), move |root, key| {
             check_key(key)?;
             let (path, file) = match segments.open(key)? {
                 Some(member) => (member.path, member.file),
@@ -246,7 +260,8 @@ impl LocalStore {
         let root = Arc::clone(&self.root);
         let segments = Arc::clone(&self.segments);
         let apple_sync = self.apple_sync;
-        self.io.run(move || {
+        let ctx = self.read_context();
+        self.io.run(&ctx, move || {
             for (key, bytes) in &objects {
                 let key = ObjectKey::new(key.clone())?;
                 if let Some(member) = segments.open(&key)? { same_member_bytes(&member, &key, bytes)?; continue; }
@@ -278,7 +293,8 @@ impl LocalStore {
     /// An I/O or synchronization error can occur after the destination has been published.
     pub async fn copy_to(&self, source: &ObjectKey, destination: &LocalStore, key: &ObjectKey) -> Result<()> {
         check_key(source)?;
-        let admission = self.io.admit_read(self.root.clone(), source.clone())?;
+        let ctx = self.read_context();
+        let admission = self.io.admit_read(&ctx, self.root.clone(), source.clone())?;
         let local = match self.segments.open(source)? {
             // SAFETY: segment members are windows of an immutable publication.
             Some(member) => unsafe { LocalFile::from_immutable(member.file, member.window) },
@@ -294,8 +310,9 @@ impl LocalStore {
         let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
+        let ctx = self.read_context();
         self.io
-            .run_sized(bytes.len() as u64, move || {
+            .run_sized(&ctx, bytes.len() as u64, move || {
                 let _guard = guard;
                 check_key(&key)?;
                 if let Some(member) = segments.open(&key)? {
@@ -357,8 +374,9 @@ impl LocalStore {
         let mapped = Arc::clone(&self.mapped);
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
+        let ctx = self.read_context();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let _lock = lock_tagged_objects(&root)?;
                 remove_object(&segments, &root, &key, &path, &mapped, apple_sync)?;
                 Ok(confirmed())
@@ -370,7 +388,8 @@ impl LocalStore {
         let (root, path, key) = (Arc::clone(&self.root), self.path(key), key.clone());
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
-        self.io.run(move || {
+        let ctx = self.read_context();
+        self.io.run(&ctx, move || {
             let _guard = guard;
             let mut input = input;
             check_key(&key)?;
@@ -391,7 +410,8 @@ impl LocalStore {
 
     async fn fork_upload_lock(&self, id: uuid::Uuid) -> Result<File> {
         let root = self.root.clone();
-        self.io.run(move || {
+        let ctx = self.read_context();
+        self.io.run(&ctx, move || {
             let scratch = root.join(".tmp");
             fs::create_dir_all(&scratch).map_err(|error| Error::io(&scratch, error))?;
             let path = scratch.join(format!("fork-upload-{:02x}.lock", id.as_bytes()[0]));
@@ -501,7 +521,8 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
 impl LocalStore {
     async fn read_whole(&self, key: &ObjectKey) -> Result<Bytes> {
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+        let ctx = self.read_context();
+        self.io.read(&ctx, self.root.clone(), key.clone(), move |root, key| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? { return member.read(key); }
             let path = root.join(key.as_str());
@@ -514,7 +535,8 @@ impl LocalStore {
 
     async fn read_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
         let segments = Arc::clone(&self.segments);
-        self.io.read_sized(length as u64, self.root.clone(), key.clone(), move |root, key| {
+        let ctx = self.read_context();
+        self.io.read_sized(&ctx, length as u64, self.root.clone(), key.clone(), move |root, key| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? {
                 if member.len() != length as u64 { return Err(wrong_size(key, length)); }
@@ -532,7 +554,8 @@ impl LocalStore {
     async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         let segments = Arc::clone(&self.segments);
         let bytes = range.end.saturating_sub(range.start);
-        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+        let ctx = self.read_context();
+        self.io.read_sized(&ctx, bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? { return member.read_range(key, range.clone()); }
             read_local_range(&root.join(key.as_str()), key, range.clone())
@@ -545,7 +568,8 @@ impl rtdb_store::ObjectStore for LocalStore {
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+        let ctx = self.read_context();
+        self.io.read(&ctx, self.root.clone(), key.clone(), move |root, key| {
             check_key(key)?;
             if let Some(size) = segments.with_member(key, |member| Ok(member.len()))? { return Ok(StoredObject { key: key.clone(), size }); }
             let path = root.join(key.as_str());
@@ -600,7 +624,8 @@ impl rtdb_store::ObjectStore for LocalStore {
         }.into_reader();
         let path = self.path(&upload.key);
         let (expected, length) = (upload.digest, upload.length);
-        self.io.run(move || {
+        let ctx = self.read_context();
+        self.io.run(&ctx, move || {
             let _guard = guard;
             let (digest, measured) = rtdb_store::reader_sha256(&mut file, &path)?;
             Ok(if measured == length && digest == expected { UploadOutcome::Written } else { UploadOutcome::Abandoned })
@@ -613,7 +638,8 @@ impl rtdb_store::ObjectStore for LocalStore {
         let segments = self.segments.clone();
         let mapped = self.mapped.clone();
         let apple_sync = self.apple_sync;
-        self.io.run(move || {
+        let ctx = self.read_context();
+        self.io.run(&ctx, move || {
             let _lock = lock_tagged_objects(&root)?;
             let current = match segments.open(&key)? {
                 Some(member) => Some(member.read(&key)?),
@@ -627,13 +653,14 @@ impl rtdb_store::ObjectStore for LocalStore {
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
-        let admission = self.io.admit_read(self.root.clone(), source.to_path_buf())?;
+        let ctx = self.read_context();
+        let admission = self.io.admit_read(&ctx, self.root.clone(), source.to_path_buf())?;
         let file = File::open(source).map_err(|error| Error::io(source, error))?;
         let length = file.metadata().map_err(|error| Error::io(source, error))?.len();
         let mut input = AdmittedFile { file, _admission: admission };
         if let UploadStaging::Fork(staging) = staging {
             let source = source.to_owned();
-            let (digest, measured, file) = self.io.run(move || {
+            let (digest, measured, file) = self.io.run(&ctx, move || {
                 let (digest, measured) = rtdb_store::reader_sha256(&mut input.file, &source)?;
                 input.file.rewind().map_err(|error| Error::io(&source, error))?;
                 Ok((digest, measured, input))
@@ -653,7 +680,8 @@ impl rtdb_store::ObjectStore for LocalStore {
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         let segments = Arc::clone(&self.segments);
         if let Some(directory) = directory { check_key(directory)?; }
-        self.io.read(self.root.clone(), directory.cloned(), move |root, directory| {
+        let ctx = self.read_context();
+        self.io.read(&ctx, self.root.clone(), directory.cloned(), move |root, directory| {
             fn visit(root: &Path, path: &Path, result: &mut Vec<StoredObject>) -> Result<()> {
                 let metadata = match fs::symlink_metadata(path) {
                     Ok(metadata) => metadata,
@@ -690,6 +718,10 @@ impl rtdb_store::ObjectStore for LocalStore {
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         self.remove_in_region(key.clone(), || ()).await
     }
+
+    fn bind_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn rtdb_store::ObjectStore>> {
+        Some(Arc::new(self.with_read_context_source(source)))
+    }
 }
 
 #[async_trait]
@@ -707,6 +739,9 @@ impl ObjectStore for LocalStore {
         self.put_file(name.key(), source, UploadStaging::Plain).await?;
         Ok(StoredUnit { sha256, length, sealed: None })
     }
+    fn bind_unit_read_context(&self, source: &ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
+        Some(Arc::new(self.with_read_context_source(source)))
+    }
 }
 
 #[async_trait::async_trait]
@@ -714,7 +749,8 @@ impl ReservedReads for LocalStore {
     /// A local object is never rewritten under its key, and an open file outlives a delete, so the file is the object for as long as it is held.
     async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+        let ctx = self.read_context();
+        self.io.read(&ctx, self.root.clone(), key.clone(), move |root, key| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? {
                 // SAFETY: segment members are windows of an immutable publication.
@@ -737,7 +773,8 @@ impl ReservedReads for LocalStore {
         reservation.check_range(&range)?;
         let segments = Arc::clone(&self.segments);
         let bytes = range.end - range.start;
-        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+        let ctx = reservation.read_context(&self.read_context());
+        self.io.read_sized(&ctx, bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? { return reservation.finish(member.read_range(key, range.clone())?); }
             reservation.finish(read_local_range(&root.join(key.as_str()), key, range.clone())?)
@@ -748,7 +785,8 @@ impl ReservedReads for LocalStore {
         let mapped = Arc::clone(&self.mapped);
         let monotonic = Arc::clone(&self.monotonic);
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+        let ctx = reservation.read_context(&self.read_context());
+        self.io.read(&ctx, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
             check_key(key)?;
             let member = segments.with_member(key, |member| {
                 let within = checked_range(key, range.clone(), member.len())?;
@@ -1164,14 +1202,15 @@ mod provider_lanes {
         let first = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
         let standby = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
         let peer = owner.child_in_deployment_lane(lane, Arc::from("second"));
+        let ctx = ReadContext::foreground();
         let mut active = Vec::new();
         for region in [&first, &standby] {
             for _ in 0..4 {
-                active.push(region.admit_scheduled(1).await.unwrap());
+                active.push(region.admit_scheduled(&ctx, 1).await.unwrap());
             }
         }
         let child = first.child();
-        let mut waiting = Box::pin(child.admit_scheduled(1));
+        let mut waiting = Box::pin(child.admit_scheduled(&ctx, 1));
         assert!(poll_fn(|cx| Poll::Ready(waiting.as_mut().poll(cx).is_pending())).await);
         let directory = tempfile::tempdir().unwrap();
         let store = LocalStore::open_in(directory.path(), peer, rtdb_testkit::monotonic()).unwrap();

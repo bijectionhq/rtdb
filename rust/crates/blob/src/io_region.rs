@@ -12,12 +12,201 @@ use crate::{
     read_lease::ReadLease,
 };
 
-tokio::task_local! {
-    static RETAINED_OWNER: Arc<dyn Send + Sync>;
-    static READ_LEASE: Option<Arc<ReadLease>>;
-    static HELD_VIEW: Option<Arc<HeldView>>;
-    static READ_CANCELLATION: CancellationToken;
-    static IO_CLASS: IoClass;
+/// Explicit per-operation read context replacing the `RETAINED_OWNER`, `READ_LEASE`,
+/// `HELD_VIEW`, `READ_CANCELLATION`, and `IO_CLASS` task-locals (Pass G §3.2).
+///
+/// Intentionally does not implement `Default` so an absent context is a compile error.
+#[derive(Clone)]
+pub struct ReadContext {
+    class: IoClass,
+    lease: Option<Arc<ReadLease>>,
+    held_view: Option<Arc<HeldView>>,
+    cancellation: Option<CancellationToken>,
+    retained_owner: Option<Arc<dyn Send + Sync>>,
+}
+
+impl ReadContext {
+    pub fn new(class: IoClass) -> Self {
+        Self {
+            class,
+            lease: None,
+            held_view: None,
+            cancellation: None,
+            retained_owner: None,
+        }
+    }
+
+    pub fn foreground() -> Self {
+        Self::new(IoClass::Foreground)
+    }
+
+    pub fn background() -> Self {
+        Self::new(IoClass::Background)
+    }
+
+    pub fn replay() -> Self {
+        Self::new(IoClass::Replay)
+    }
+
+    pub fn class(&self) -> IoClass {
+        self.class
+    }
+
+    pub fn lease(&self) -> Option<&Arc<ReadLease>> {
+        self.lease.as_ref()
+    }
+
+    pub fn held_view(&self) -> Option<&Arc<HeldView>> {
+        self.held_view.as_ref()
+    }
+
+    pub fn cancellation(&self) -> Option<&CancellationToken> {
+        self.cancellation.as_ref()
+    }
+
+    pub fn retained_owner(&self) -> Option<&Arc<dyn Send + Sync>> {
+        self.retained_owner.as_ref()
+    }
+
+    pub fn with_class(mut self, class: IoClass) -> Self {
+        self.class = self.class.max(class);
+        self
+    }
+
+    pub fn with_lease(mut self, lease: Option<Arc<ReadLease>>) -> Self {
+        self.lease = match (self.lease, lease) {
+            (Some(parent), Some(next)) => Some(next.earlier(parent)),
+            (Some(parent), None) => Some(parent),
+            (None, Some(next)) => Some(next),
+            (None, None) => None,
+        };
+        self
+    }
+
+    pub fn with_held_view(mut self, view: Arc<HeldView>) -> Self {
+        self.held_view = Some(match self.held_view {
+            Some(parent) if !Arc::ptr_eq(&parent, &view) => HeldView::nested(parent, view),
+            _ => view,
+        });
+        self
+    }
+
+    pub fn with_cancellation(mut self, cancellation: CancellationToken) -> Self {
+        self.cancellation = Some(cancellation);
+        self
+    }
+
+    pub fn with_retained_owner(mut self, owner: Arc<dyn Send + Sync>) -> Self {
+        self.retained_owner = Some(match self.retained_owner {
+            Some(parent) if !Arc::ptr_eq(&parent, &owner) => Arc::new((parent, owner)),
+            _ => owner,
+        });
+        self
+    }
+
+    pub fn without_read_authority(mut self) -> Self {
+        self.held_view = None;
+        self.lease = None;
+        self
+    }
+
+    /// Combines `self` with `other`: keeps the stricter I/O class, earlier read lease,
+    /// nested held views, both retained owners, and `other`'s cancellation if present.
+    pub fn merged_with(&self, other: &Self) -> Self {
+        let mut merged = self.clone().with_class(other.class).with_lease(other.lease.clone());
+        if let Some(view) = &other.held_view {
+            merged = merged.with_held_view(Arc::clone(view));
+        }
+        if let Some(cancellation) = &other.cancellation {
+            merged = merged.with_cancellation(cancellation.clone());
+        }
+        if let Some(owner) = &other.retained_owner {
+            merged = merged.with_retained_owner(Arc::clone(owner));
+        }
+        merged
+    }
+}
+
+/// Per-execution slot holding the active [`ReadContext`] for a query or operation whose
+/// storage handles outlive any individual read turn, without creating reference cycles.
+#[derive(Clone)]
+pub struct ReadContextSlot {
+    stack: Arc<Mutex<Vec<ReadContext>>>,
+}
+
+impl ReadContextSlot {
+    pub fn new(base: ReadContext) -> Self {
+        Self { stack: Arc::new(Mutex::new(vec![base])) }
+    }
+
+    pub fn current(&self) -> ReadContext {
+        let stack = self.stack.lock();
+        stack.last().expect("ReadContextSlot always retains its base context").clone()
+    }
+
+    /// Pushes `ctx` (merged onto the current slot context) and restores the previous context on drop.
+    pub fn enter(&self, ctx: ReadContext) -> ReadContextGuard<'_> {
+        let mut stack = self.stack.lock();
+        let next = stack
+            .last()
+            .expect("ReadContextSlot always retains its base context")
+            .merged_with(&ctx);
+        stack.push(next);
+        ReadContextGuard { slot: self }
+    }
+}
+
+pub struct ReadContextGuard<'a> {
+    slot: &'a ReadContextSlot,
+}
+
+impl Drop for ReadContextGuard<'_> {
+    fn drop(&mut self) {
+        let mut stack = self.slot.stack.lock();
+        if stack.len() > 1 {
+            stack.pop();
+        }
+    }
+}
+
+/// Either a fixed [`ReadContext`] or a [`ReadContextSlot`] overlaid with fixed additions
+/// (such as per-read memory reservations).
+#[derive(Clone)]
+pub enum ReadContextSource {
+    Fixed(ReadContext),
+    Dynamic { base: ReadContext, slot: ReadContextSlot },
+}
+
+impl ReadContextSource {
+    pub fn fixed(ctx: ReadContext) -> Self {
+        Self::Fixed(ctx)
+    }
+
+    pub fn dynamic(slot: ReadContextSlot) -> Self {
+        Self::Dynamic { base: ReadContext::foreground(), slot }
+    }
+
+    pub fn current(&self) -> ReadContext {
+        match self {
+            Self::Fixed(ctx) => ctx.clone(),
+            Self::Dynamic { base, slot } => base.merged_with(&slot.current()),
+        }
+    }
+
+    pub fn overlay(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::Fixed(a), Self::Fixed(b)) => Self::Fixed(a.merged_with(b)),
+            (Self::Fixed(a), Self::Dynamic { base, slot }) => {
+                Self::Dynamic { base: a.merged_with(base), slot: slot.clone() }
+            }
+            (Self::Dynamic { base, slot }, Self::Fixed(b)) => {
+                Self::Dynamic { base: base.merged_with(b), slot: slot.clone() }
+            }
+            (Self::Dynamic { base: a, .. }, Self::Dynamic { base: b, slot }) => {
+                Self::Dynamic { base: a.merged_with(b), slot: slot.clone() }
+            }
+        }
+    }
 }
 
 pub trait RootReadAuthority: Send + Sync {
@@ -93,72 +282,6 @@ impl IoRegion {
         Self::region(None, None, None)
     }
 
-    pub fn in_class<F: std::future::Future>(
-        class: IoClass,
-        work: F,
-    ) -> impl std::future::Future<Output = F::Output> {
-        let class = IO_CLASS.try_with(|current| class.max(*current)).unwrap_or(class);
-        IO_CLASS.scope(class, work)
-    }
-
-    pub async fn retaining<T>(
-        owner: Arc<dyn Send + Sync>,
-        work: impl std::future::Future<Output = T>,
-    ) -> T {
-        let owner: Arc<dyn Send + Sync> = match RETAINED_OWNER.try_with(Arc::clone) {
-            Ok(parent) if !Arc::ptr_eq(&parent, &owner) => Arc::new((parent, owner)),
-            _ => owner,
-        };
-        RETAINED_OWNER.scope(owner, work).await
-    }
-
-    pub async fn reading<F: std::future::Future>(view: Arc<HeldView>, work: F) -> F::Output {
-        let view = match Self::current_held_view() {
-            Some(parent) if !Arc::ptr_eq(&parent, &view) => HeldView::nested(parent, view),
-            _ => view,
-        };
-        HELD_VIEW.scope(Some(view), work).await
-    }
-
-    pub async fn without_read_authority<F: std::future::Future>(work: F) -> F::Output {
-        HELD_VIEW.scope(None, READ_LEASE.scope(None, work)).await
-    }
-
-    fn current_held_view() -> Option<Arc<HeldView>> {
-        HELD_VIEW.try_with(Clone::clone).ok().flatten()
-    }
-
-    pub fn inherit_reading<F: std::future::Future>(
-        work: F,
-    ) -> impl std::future::Future<Output = F::Output> {
-        let view = Self::current_held_view();
-        let work = Self::in_class(IoClass::Foreground, Self::leased(None, work));
-        async move {
-            match view {
-                Some(view) => Self::reading(view, work).await,
-                None => work.await,
-            }
-        }
-    }
-
-    pub fn leased<F: std::future::Future>(
-        lease: Option<Arc<ReadLease>>,
-        work: F,
-    ) -> impl std::future::Future<Output = F::Output> {
-        use tokio_util::either::Either;
-        let lease = match (lease, Self::current_read_lease()) {
-            (Some(lease), Some(parent)) => lease.earlier(parent),
-            (Some(lease), None) => lease,
-            (None, Some(parent)) => parent,
-            (None, None) => return Either::Right(work),
-        };
-        Either::Left(READ_LEASE.scope(Some(lease), work))
-    }
-
-    pub fn current_read_lease() -> Option<Arc<ReadLease>> {
-        READ_LEASE.try_with(Clone::clone).ok().flatten()
-    }
-
     pub fn child(self: &Arc<Self>) -> Arc<Self> {
         self.child_holding(None)
     }
@@ -197,28 +320,25 @@ impl IoRegion {
         })
     }
 
-    pub fn admit(&self) -> Result<IoAdmission> {
+    pub fn admit(&self, ctx: &ReadContext) -> Result<IoAdmission> {
         let closed = self.closed.lock();
         if *closed {
             return Err(Error::Closed("I/O region is closed".into()));
         }
-        let lease = if self.parent.is_none() { Self::current_read_lease() } else { None };
+        let lease = if self.parent.is_none() { ctx.lease.clone() } else { None };
         if let Some(lease) = &lease {
             lease.check()?;
         }
         let mut admission = match &self.parent {
-            Some(parent) => parent.admit()?,
+            Some(parent) => parent.admit(ctx)?,
             None => {
-                let mut lifetimes: Vec<Arc<dyn Send + Sync>> = RETAINED_OWNER
-                    .try_with(Arc::clone)
-                    .ok()
-                    .into_iter()
-                    .collect();
-                if let Some(view) = Self::current_held_view() {
+                let mut lifetimes: Vec<Arc<dyn Send + Sync>> =
+                    ctx.retained_owner.iter().cloned().collect();
+                if let Some(view) = &ctx.held_view {
                     for root in view.roots.iter() {
                         lifetimes.push(root.begin_io()?);
                     }
-                    lifetimes.push(view);
+                    lifetimes.push(Arc::clone(view));
                 }
                 IoAdmission { tokens: Vec::new(), lifetimes, lease }
             }
@@ -228,17 +348,16 @@ impl IoRegion {
         Ok(admission)
     }
 
-    pub async fn admit_scheduled(&self, bytes: u64) -> Result<IoAdmission> {
-        let mut operation = self.admit()?;
+    pub async fn admit_scheduled(&self, ctx: &ReadContext, bytes: u64) -> Result<IoAdmission> {
+        let mut operation = self.admit(ctx)?;
         if let Some(provider) = &self.lane {
-            let class = IO_CLASS.try_with(|class| *class).unwrap_or(IoClass::Foreground);
-            let queued = provider.lane.admit(class, bytes, provider.deployment.as_ref());
-            let admission = match READ_CANCELLATION.try_with(Clone::clone) {
-                Ok(cancellation) => cancellation
+            let queued = provider.lane.admit(ctx.class, bytes, provider.deployment.as_ref());
+            let admission = match &ctx.cancellation {
+                Some(cancellation) => cancellation
                     .run_until_cancelled(queued)
                     .await
                     .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))??,
-                Err(_) => queued.await?,
+                None => queued.await?,
             };
             if let Some(lease) = &operation.lease {
                 lease.check()?;
@@ -265,13 +384,15 @@ impl IoRegion {
 
     pub async fn run_blocking<T: Send + 'static>(
         &self,
+        ctx: &ReadContext,
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        self.run(work).await
+        self.run(ctx, work).await
     }
 
     pub async fn read<T, O, A>(
         &self,
+        ctx: &ReadContext,
         owner: Arc<O>,
         target: A,
         work: impl FnOnce(&O, &A) -> Result<T> + Send + 'static,
@@ -281,11 +402,12 @@ impl IoRegion {
         O: Send + Sync + ?Sized + 'static,
         A: Send + Sync + 'static,
     {
-        self.read_sized(0, owner, target, work).await
+        self.read_sized(ctx, 0, owner, target, work).await
     }
 
     pub async fn read_sized<T, O, A>(
         &self,
+        ctx: &ReadContext,
         bytes: u64,
         owner: Arc<O>,
         target: A,
@@ -298,11 +420,16 @@ impl IoRegion {
     {
         let selection = Arc::new((owner, target));
         let view = HeldView::new(selection.clone());
-        Self::reading(view, self.run_sized(bytes, move || work(&selection.0, &selection.1))).await
+        let ctx = ctx.clone().with_held_view(view);
+        self.run_sized(&ctx, bytes, move || work(&selection.0, &selection.1)).await
     }
 
-    pub fn read_inline<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        let operation = self.admit()?;
+    pub fn read_inline<T>(
+        &self,
+        ctx: &ReadContext,
+        work: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let operation = self.admit(ctx)?;
         let lease = operation.lease.clone();
         let result = work();
         drop(operation);
@@ -312,25 +439,24 @@ impl IoRegion {
         }
     }
 
-    pub fn admit_read<O, A>(&self, owner: Arc<O>, target: A) -> Result<IoAdmission>
+    pub fn admit_read<O, A>(
+        &self,
+        ctx: &ReadContext,
+        owner: Arc<O>,
+        target: A,
+    ) -> Result<IoAdmission>
     where
         O: Send + Sync + ?Sized + 'static,
         A: Send + Sync + 'static,
     {
-        let mut operation = self.admit()?;
+        let mut operation = self.admit(ctx)?;
         operation.lifetimes.push(HeldView::new(Arc::new((owner, target))));
         Ok(operation)
     }
 
-    pub async fn cancelling_reads<F: std::future::Future>(
-        cancellation: CancellationToken,
-        work: F,
-    ) -> F::Output {
-        READ_CANCELLATION.scope(cancellation, work).await
-    }
-
     pub async fn read_async<T, O, A, F>(
         &self,
+        ctx: &ReadContext,
         owner: Arc<O>,
         target: A,
         work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
@@ -341,11 +467,12 @@ impl IoRegion {
         A: Clone + Send + Sync + 'static,
         F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
-        self.read_async_sized(0, owner, target, work).await
+        self.read_async_sized(ctx, 0, owner, target, work).await
     }
 
     pub async fn read_async_sized<T, O, A, F>(
         &self,
+        ctx: &ReadContext,
         bytes: u64,
         owner: Arc<O>,
         target: A,
@@ -359,36 +486,36 @@ impl IoRegion {
     {
         let selection = Arc::new((owner, target));
         let view = HeldView::new(selection.clone());
-        let cancellation = READ_CANCELLATION.try_with(Clone::clone).ok();
-        Self::reading(
-            view,
-            self.run_async_sized(bytes, async move {
-                let read = work(selection.0.clone(), selection.1.clone());
-                match cancellation {
-                    Some(cancellation) => cancellation
-                        .run_until_cancelled(read)
-                        .await
-                        .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))?,
-                    None => read.await,
-                }
-            }),
-        )
+        let cancellation = ctx.cancellation.clone();
+        let ctx = ctx.clone().with_held_view(view);
+        self.run_async_sized(&ctx, bytes, async move {
+            let read = work(selection.0.clone(), selection.1.clone());
+            match cancellation {
+                Some(cancellation) => cancellation
+                    .run_until_cancelled(read)
+                    .await
+                    .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))?,
+                None => read.await,
+            }
+        })
         .await
     }
 
     pub async fn run<T: Send + 'static>(
         &self,
+        ctx: &ReadContext,
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        self.run_sized(0, work).await
+        self.run_sized(ctx, 0, work).await
     }
 
     pub async fn run_sized<T: Send + 'static>(
         &self,
+        ctx: &ReadContext,
         bytes: u64,
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let operation = self.admit_scheduled(bytes).await?;
+        let operation = self.admit_scheduled(ctx, bytes).await?;
         Self::run_admitted(operation, work).await
     }
 
@@ -421,17 +548,19 @@ impl IoRegion {
 
     pub async fn run_async<T: Send + 'static>(
         &self,
+        ctx: &ReadContext,
         work: impl std::future::Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
-        self.run_async_sized(0, work).await
+        self.run_async_sized(ctx, 0, work).await
     }
 
     pub async fn run_async_sized<T: Send + 'static>(
         &self,
+        ctx: &ReadContext,
         bytes: u64,
         work: impl std::future::Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
-        Self::run_async_admitted(self.admit_scheduled(bytes).await?, work).await
+        Self::run_async_admitted(self.admit_scheduled(ctx, bytes).await?, work).await
     }
 
     pub async fn run_async_admitted<T: Send + 'static>(
@@ -451,7 +580,6 @@ impl IoRegion {
         work: impl std::future::Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        let work = Self::inherit_reading(work);
         tokio::spawn(async move {
             let operation = operation;
             drop(sender.send(work.await));
@@ -485,9 +613,11 @@ mod tests {
         for _ in 0..13 {
             uploads.push(lane.admit(IoClass::Background, 1, None).await.unwrap());
         }
-        let mut background = Box::pin(IoRegion::in_class(IoClass::Background, region.run_async_sized(1, async { Ok(7) })));
+        let bg = ReadContext::background();
+        let fg = ReadContext::foreground();
+        let mut background = Box::pin(region.run_async_sized(&bg, 1, async { Ok(7) }));
         assert!(futures::poll!(&mut background).is_pending());
-        assert_eq!(region.run_async(async { Ok(5) }).await.unwrap(), 5);
+        assert_eq!(region.run_async(&fg, async { Ok(5) }).await.unwrap(), 5);
         drop(uploads);
         assert_eq!(background.await.unwrap(), 7);
         owner.close_and_wait().await;
@@ -504,7 +634,8 @@ mod tests {
         let read = {
             let region = region.clone();
             tokio::spawn(async move {
-                region.read(owner, key, move |root, key| {
+                let ctx = ReadContext::foreground();
+                region.read(&ctx, owner, key, move |root, key| {
                     assert_eq!(root.as_str(), "root");
                     assert_eq!(key.as_str(), "blocks/b00.binpb");
                     entered.send(()).unwrap();
@@ -531,12 +662,13 @@ mod tests {
         let (finish_work, work_release) = std::sync::mpsc::channel();
         let (dropping, drop_started) = tokio::sync::oneshot::channel();
         let (finish_drop, drop_release) = std::sync::mpsc::channel();
-        let mut request = Box::pin(IoRegion::retaining(retained, region.run_blocking(move || {
+        let ctx = ReadContext::foreground().with_retained_owner(retained);
+        let mut request = Box::pin(region.run_blocking(&ctx, move || {
             working.send(()).unwrap(); work_release.recv().unwrap();
             Ok(HeldDrop { entered: Some(dropping), release: drop_release })
-        })));
+        }));
         poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
-        started.await.unwrap(); drop(request); finish_work.send(()).unwrap();
+        started.await.unwrap(); drop(request); drop(ctx); finish_work.send(()).unwrap();
         drop_started.await.unwrap();
         assert!(owner.upgrade().is_some());
         let mut close = Box::pin(region.close_and_wait());
@@ -548,7 +680,8 @@ mod tests {
     #[tokio::test]
     async fn delivered_result_is_owned_by_the_caller_after_drain() {
         let region = IoRegion::new();
-        let result = region.run_blocking(|| Ok(Arc::new(()))).await.unwrap();
+        let ctx = ReadContext::foreground();
+        let result = region.run_blocking(&ctx, || Ok(Arc::new(()))).await.unwrap();
         let weak = Arc::downgrade(&result);
         region.close_and_wait().await;
         assert!(weak.upgrade().is_some());
@@ -558,7 +691,8 @@ mod tests {
     #[tokio::test]
     async fn panicking_worker_releases_the_region_and_reports_the_join_failure() {
         let region = IoRegion::new();
-        let result: Result<()> = region.run_blocking(|| panic!("injected I/O failure")).await;
+        let ctx = ReadContext::foreground();
+        let result: Result<()> = region.run_blocking(&ctx, || panic!("injected I/O failure")).await;
         assert!(matches!(result, Err(Error::Task(_))));
         region.close_and_wait().await;
     }
@@ -566,11 +700,12 @@ mod tests {
     #[tokio::test]
     async fn cancelled_async_waiter_keeps_admitted_work_until_its_final_effect() {
         let region = IoRegion::new();
+        let ctx = ReadContext::foreground();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (release, finish) = tokio::sync::oneshot::channel();
         let result = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let completed = Arc::clone(&result);
-        let mut request = Box::pin(region.run_async(async move {
+        let mut request = Box::pin(region.run_async(&ctx, async move {
             entered.send(()).unwrap();
             finish.await.unwrap();
             completed.store(true, std::sync::atomic::Ordering::Release);
@@ -581,7 +716,7 @@ mod tests {
         drop(request);
         let mut close = Box::pin(region.close_and_wait());
         poll_fn(|context| { assert!(close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
-        assert!(matches!(region.run_async(async { Ok(()) }).await, Err(Error::Closed(_))));
+        assert!(matches!(region.run_async(&ctx, async { Ok(()) }).await, Err(Error::Closed(_))));
         assert!(!result.load(std::sync::atomic::Ordering::Acquire));
         release.send(()).unwrap();
         close.await;
@@ -591,7 +726,8 @@ mod tests {
     #[tokio::test]
     async fn panicking_async_operation_releases_admission_and_reports_join_failure() {
         let region = IoRegion::new();
-        let result: Result<()> = region.run_async(async { panic!("injected asynchronous I/O failure") }).await;
+        let ctx = ReadContext::foreground();
+        let result: Result<()> = region.run_async(&ctx, async { panic!("injected asynchronous I/O failure") }).await;
         assert!(matches!(result, Err(Error::Task(_))));
         region.close_and_wait().await;
     }
@@ -601,9 +737,10 @@ mod tests {
         let parent = IoRegion::new();
         let child = parent.child();
         let grandchild = child.child();
+        let ctx = ReadContext::foreground();
         parent.close_and_wait().await;
-        assert!(matches!(child.admit(), Err(Error::Closed(_))));
-        assert!(matches!(grandchild.admit(), Err(Error::Closed(_))));
+        assert!(matches!(child.admit(&ctx), Err(Error::Closed(_))));
+        assert!(matches!(grandchild.admit(&ctx), Err(Error::Closed(_))));
         grandchild.close_and_wait().await;
         child.close_and_wait().await;
     }
@@ -613,19 +750,20 @@ mod tests {
         let parent = IoRegion::new();
         let child = parent.child();
         let sibling = parent.child();
+        let ctx = ReadContext::foreground();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (release, finish) = tokio::sync::oneshot::channel();
-        let mut request = Box::pin(child.run_async(async move { entered.send(()).unwrap(); finish.await.unwrap(); Ok(()) }));
+        let mut request = Box::pin(child.run_async(&ctx, async move { entered.send(()).unwrap(); finish.await.unwrap(); Ok(()) }));
         poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
         started.await.unwrap();
         drop(request);
         let mut child_close = Box::pin(child.close_and_wait());
         poll_fn(|context| { assert!(child_close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
-        assert!(matches!(child.admit(), Err(Error::Closed(_))));
-        sibling.run_async(async { Ok(()) }).await.unwrap();
+        assert!(matches!(child.admit(&ctx), Err(Error::Closed(_))));
+        sibling.run_async(&ctx, async { Ok(()) }).await.unwrap();
         let mut parent_close = Box::pin(parent.close_and_wait());
         poll_fn(|context| { assert!(parent_close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
-        assert!(matches!(sibling.admit(), Err(Error::Closed(_))));
+        assert!(matches!(sibling.admit(&ctx), Err(Error::Closed(_))));
         release.send(()).unwrap();
         child_close.await;
         parent_close.await;
@@ -635,11 +773,12 @@ mod tests {
     async fn combined_admissions_retain_cancelled_result_destruction_in_both_regions() {
         let first = IoRegion::new();
         let second = IoRegion::new();
+        let ctx = ReadContext::foreground();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (release, finish) = std::sync::mpsc::channel();
         let (dropping, drop_started) = tokio::sync::oneshot::channel();
         let (finish_drop, drop_release) = std::sync::mpsc::channel();
-        let admission = first.admit().unwrap().and(second.admit().unwrap());
+        let admission = first.admit(&ctx).unwrap().and(second.admit(&ctx).unwrap());
         let mut request = Box::pin(IoRegion::run_admitted(admission, move || {
             entered.send(()).unwrap();
             finish.recv().unwrap();
@@ -660,5 +799,54 @@ mod tests {
         finish_drop.send(()).unwrap();
         first_close.await;
         second_close.await;
+    }
+
+    #[tokio::test]
+    async fn explicit_read_context_enforces_lease_cancellation_and_slot_release() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+
+        let region = IoRegion::new();
+        let now = Arc::new(AtomicI64::new(0));
+        let clock = {
+            let now = Arc::clone(&now);
+            Arc::new(move || now.load(Ordering::Relaxed))
+        };
+        let lease = Arc::new(ReadLease::new(10, clock));
+        let owner = Arc::new(());
+        let weak = Arc::downgrade(&owner);
+        let slot = ReadContextSlot::new(ReadContext::foreground());
+        {
+            let _guard = slot.enter(
+                ReadContext::foreground()
+                    .with_lease(Some(Arc::clone(&lease)))
+                    .with_held_view(HeldView::new(Arc::clone(&owner)))
+                    .with_retained_owner(Arc::clone(&owner)),
+            );
+            let active = slot.current();
+            let admission = region.admit(&active).unwrap();
+            drop(owner);
+            assert!(weak.upgrade().is_some());
+            drop(admission);
+        }
+        assert!(weak.upgrade().is_none(), "dropping the slot guard releases the retained owner");
+        now.store(10, Ordering::Relaxed);
+        let expired = ReadContext::foreground().with_lease(Some(lease));
+        assert!(matches!(region.admit(&expired), Err(Error::ReadLeaseExpired { .. })));
+
+        let lane = IoLane::cell();
+        let lane_region = region.child_in_lane(lane.clone());
+        let mut uploads = Vec::new();
+        for _ in 0..13 {
+            uploads.push(lane.admit(IoClass::Background, 1, None).await.unwrap());
+        }
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let cancelled = ReadContext::background().with_cancellation(cancel);
+        assert!(matches!(
+            lane_region.admit_scheduled(&cancelled, 1).await,
+            Err(Error::Closed(_))
+        ));
+        drop(uploads);
+        region.close_and_wait().await;
     }
 }

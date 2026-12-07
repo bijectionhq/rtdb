@@ -5,6 +5,7 @@ use rtdb_value::position::PhysicalObjectVersion;
 
 use crate::{
     error::{Error, Result},
+    io_region::ReadContext,
     key::ObjectKey,
     object::{CreateOutcome, Tag, UploadToken, file_sha256, sha256},
     store::BlobStore,
@@ -81,14 +82,15 @@ async fn verify_occupied(
     expected_digest: [u8; 32],
     expected_size: u64,
 ) -> Result<Published> {
-    let meta = store.head(key).await?;
+    let ctx = ReadContext::foreground();
+    let meta = store.head(key, &ctx).await?;
     if meta.size != expected_size {
         return Err(Error::ConflictingObject(key.to_string()));
     }
     let stored_digest = match meta.sha256 {
         Some(digest) => digest,
         None => {
-            let stored = store.read(key, None).await?;
+            let stored = store.read(key, None, &ctx).await?;
             if stored.len() as u64 != expected_size {
                 return Err(Error::ConflictingObject(key.to_string()));
             }

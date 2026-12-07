@@ -4,6 +4,7 @@ use bytes::Bytes;
 
 use crate::{
     error::Result,
+    io_region::ReadContext,
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
@@ -96,14 +97,19 @@ impl UnitSpace {
         Ok(unqualify_meta(&self.prefix, meta))
     }
 
-    pub async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    pub async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
         let full = self.qualify(key)?;
-        self.store.read(&full, range).await
+        self.store.read(&full, range, ctx).await
     }
 
-    pub async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
         let full = self.qualify(key)?;
-        let mut meta = self.store.head(&full).await?;
+        let mut meta = self.store.head(&full, ctx).await?;
         meta.key = key.clone();
         Ok(meta)
     }
@@ -113,24 +119,30 @@ impl UnitSpace {
         subprefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
         let full_prefix = match subprefix {
             Some(sub) => self.qualify(sub)?,
             None => self.prefix.clone(),
         };
-        let page = self.store.list_page(Some(&full_prefix), continuation, limit).await?;
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
         Ok(ListPage {
             entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
             next: page.next,
         })
     }
 
-    pub async fn list_all(&self, subprefix: Option<&ObjectKey>) -> Result<Vec<BlobMeta>> {
+    pub async fn list_all(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        ctx: &ReadContext,
+    ) -> Result<Vec<BlobMeta>> {
         let full_prefix = match subprefix {
             Some(sub) => self.qualify(sub)?,
             None => self.prefix.clone(),
         };
-        let entries = list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT).await?;
+        let entries =
+            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
         Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
     }
 }
@@ -203,21 +215,30 @@ impl ImmutableSpace {
         Ok(unqualify_meta(&self.prefix, meta))
     }
 
-    pub async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    pub async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
         let full = self.qualify(key)?;
-        self.store.read(&full, range).await
+        self.store.read(&full, range, ctx).await
     }
 
-    pub async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
         let full = self.qualify(key)?;
-        let mut meta = self.store.head(&full).await?;
+        let mut meta = self.store.head(&full, ctx).await?;
         meta.key = key.clone();
         Ok(meta)
     }
 
-    pub async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    pub async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
         let full = self.qualify(key)?;
-        self.store.get_tagged(&full).await
+        self.store.get_tagged(&full, ctx).await
     }
 
     pub async fn list_page(
@@ -225,24 +246,30 @@ impl ImmutableSpace {
         subprefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
         let full_prefix = match subprefix {
             Some(sub) => self.qualify(sub)?,
             None => self.prefix.clone(),
         };
-        let page = self.store.list_page(Some(&full_prefix), continuation, limit).await?;
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
         Ok(ListPage {
             entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
             next: page.next,
         })
     }
 
-    pub async fn list_all(&self, subprefix: Option<&ObjectKey>) -> Result<Vec<BlobMeta>> {
+    pub async fn list_all(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        ctx: &ReadContext,
+    ) -> Result<Vec<BlobMeta>> {
         let full_prefix = match subprefix {
             Some(sub) => self.qualify(sub)?,
             None => self.prefix.clone(),
         };
-        let entries = list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT).await?;
+        let entries =
+            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
         Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
     }
 }
@@ -287,9 +314,13 @@ impl RegisterSpace {
         self.store.delete_tagged(&full, tag).await
     }
 
-    pub async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    pub async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
         let full = self.qualify(key)?;
-        self.store.get_tagged(&full).await
+        self.store.get_tagged(&full, ctx).await
     }
 
     pub async fn list_page(
@@ -297,24 +328,30 @@ impl RegisterSpace {
         subprefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
         let full_prefix = match subprefix {
             Some(sub) => self.qualify(sub)?,
             None => self.prefix.clone(),
         };
-        let page = self.store.list_page(Some(&full_prefix), continuation, limit).await?;
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
         Ok(ListPage {
             entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
             next: page.next,
         })
     }
 
-    pub async fn list_all(&self, subprefix: Option<&ObjectKey>) -> Result<Vec<BlobMeta>> {
+    pub async fn list_all(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        ctx: &ReadContext,
+    ) -> Result<Vec<BlobMeta>> {
         let full_prefix = match subprefix {
             Some(sub) => self.qualify(sub)?,
             None => self.prefix.clone(),
         };
-        let entries = list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT).await?;
+        let entries =
+            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
         Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
     }
 }

@@ -2,23 +2,43 @@ use std::{future::Future, sync::Arc};
 
 use super::read_capture::CapturedHead;
 use rtdb_effects::{Monotonic, Tick, WallClock};
-use rtdb_unit_store::{HeldView, IoRegion, ReadLease, delivery::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView, ReleasePermit}};
+use rtdb_unit_store::{
+    HeldView, ReadContext, ReadLease,
+    delivery::{
+        AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery,
+        PlaintextView, ReleasePermit,
+    },
+};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
-/// Applies the current answer's custody fence at each socket write and flush.
-pub fn protect_socket<S>(socket: S) -> impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin
+/// Explicit per-connection handoff channel connecting a protected socket to its writer
+/// and active [`DeliveryGrant::deliver`] calls (replaces `ANSWER_HANDOFF`, Pass G §3.2).
+#[derive(Clone, Default)]
+pub struct DeliveryHandoff(AnswerHandoff);
+
+impl DeliveryHandoff {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn current_cutoff(&self) -> Option<DeliveryCutoff> {
+        self.0.current_deadline().map(DeliveryCutoff::from)
+    }
+}
+
+/// Applies the explicit answer handoff custody fence at each socket write and flush.
+pub fn protect_socket<S>(
+    socket: S,
+    handoff: DeliveryHandoff,
+) -> impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin,
 {
-    rtdb_unit_store::delivery::DeliveryIo::new(socket)
+    rtdb_unit_store::delivery::DeliveryIo::new(socket, handoff.0)
 }
 
 pub fn release_permit(started: Tick, hold: impl Send + Sync + 'static, monotonic: Arc<dyn Monotonic>) -> ReleasePermit {
     ReleasePermit::new(started.saturating_add(PLAINTEXT_DELIVERY_WINDOW), hold, monotonic)
-}
-
-pub fn current_answer_cutoff() -> Option<DeliveryCutoff> {
-    rtdb_unit_store::delivery::current_delivery_deadline().map(DeliveryCutoff::from)
 }
 
 /// A transport cutoff under both the cell's scheduling and wall clocks.
@@ -65,8 +85,12 @@ impl From<DeliveryDeadline> for DeliveryCutoff {
 pub struct DeliveryGrant(PlaintextDelivery);
 
 impl DeliveryGrant {
-    pub async fn deliver<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
-        self.0.deliver(work).await
+    pub async fn deliver<T>(
+        &self,
+        handoff: &DeliveryHandoff,
+        work: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        self.0.deliver(&handoff.0, work).await
     }
 
     pub fn check(&self) -> Result<()> {
@@ -100,8 +124,8 @@ impl AnswerRead {
         Self(PlaintextView::new(memory, monotonic, Some(wall)))
     }
 
-    pub async fn reading<T>(&self, work: impl Future<Output = T>) -> T {
-        self.0.reading(work).await
+    pub fn track_protected_cut(&self, view: Arc<HeldView>, lease: Arc<ReadLease>) -> Result<()> {
+        self.0.track_protected_cut(view, lease)
     }
 
     pub async fn grant(&self) -> Result<DeliveryGrant> {
@@ -113,7 +137,7 @@ impl AnswerRead {
 impl super::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
     pub fn protected_answer<T, F>(
-        &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<CapturedHead>) -> F,
+        &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
         F: Future<Output = Result<T>>,
@@ -124,12 +148,13 @@ impl super::DatabaseHandle {
         let lease = Arc::new(ReadLease::until(deadline, Arc::clone(&monotonic)));
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
-            let value = answer.reading(async {
-                let head = Arc::new(self.current_head().await?);
-                let held = HeldView::new(head.clone());
-                PlaintextView::track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
-                IoRegion::reading(held, IoRegion::leased(Some(lease), read(head))).await
-            }).await?;
+            let head = Arc::new(self.current_head().await?);
+            let held = HeldView::new(head.clone());
+            answer.track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
+            let read_ctx = ReadContext::foreground()
+                .with_held_view(held)
+                .with_lease(Some(lease));
+            let value = read(head, read_ctx).await?;
             Ok((value, answer))
         }
     }
@@ -139,10 +164,11 @@ impl super::DatabaseHandle {
 #[tokio::test]
 async fn the_relay_observes_the_active_answer_cutoff_only_within_delivery() {
     let cutoff = DeliveryCutoff::answer_window(rtdb_testkit::monotonic(), rtdb_testkit::wall());
-    assert!(current_answer_cutoff().is_none());
-    cutoff.0.writing(async {
-        assert_eq!(current_answer_cutoff().unwrap().wire_nanos(), cutoff.wire_nanos());
+    let handoff = DeliveryHandoff::new();
+    assert!(handoff.current_cutoff().is_none());
+    cutoff.0.writing(&handoff.0, async {
+        assert_eq!(handoff.current_cutoff().unwrap().wire_nanos(), cutoff.wire_nanos());
         Ok(())
     }).await.unwrap();
-    assert!(current_answer_cutoff().is_none());
+    assert!(handoff.current_cutoff().is_none());
 }

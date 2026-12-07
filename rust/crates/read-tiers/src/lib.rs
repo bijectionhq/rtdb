@@ -31,7 +31,7 @@ mod tests {
     use bytes::Bytes;
     use rtdb_blob::{
         error::Result,
-        io_region::IoRegion,
+        io_region::{IoRegion, ReadContext},
         key::ObjectKey,
         memory::MemoryBlobStore,
         object::sha256,
@@ -134,7 +134,8 @@ mod tests {
             memory.reserve(true_bad_bytes.len()).unwrap(),
             None,
         );
-        let fetched = tiers.read_reserved_object(&bad_key, res).await.unwrap();
+        let fetched =
+            tiers.read_reserved_object(&bad_key, res, &ReadContext::foreground()).await.unwrap();
         assert_eq!(fetched.as_slice(), &true_bad_bytes[..]);
 
         tiers.forget(&good_key);

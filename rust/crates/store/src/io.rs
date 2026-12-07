@@ -88,6 +88,17 @@ pub trait ObjectStore: Send + Sync {
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
         self.put(destination, self.read_object(source, ObjectRead::Whole).await?).await
     }
+
+    /// Returns a view of this store whose reads run under `source` instead of task-locals
+    /// (Pass G §3.2). Stores backed by an [`rtdb_blob::IoRegion`] or [`rtdb_blob::BlobStore`]
+    /// override this to propagate the caller's lease, held view, class, cancellation and
+    /// retained owners.
+    fn bind_read_context(
+        &self,
+        _source: &rtdb_blob::ReadContextSource,
+    ) -> Option<std::sync::Arc<dyn ObjectStore>> {
+        None
+    }
 }
 
 #[async_trait]

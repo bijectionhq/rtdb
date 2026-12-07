@@ -35,7 +35,7 @@ use rtdb_format::{
     log::proto::ArtefactRecord,
 };
 use rtdb_scratch::ScratchRegion;
-use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
+use rtdb_unit_store::{HeldView, ObjectStore, ReadContext};
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     id::TableRef,
@@ -566,7 +566,9 @@ async fn execute_job(
     let base = snapshot.head()?.catalog.at();
     let entry = snapshot.table_catalog().require_entry(&job.table)?.clone();
     let view = HeldView::new(snapshot.clone());
-    let owner_events = IoRegion::reading(view, read_owner_events(job, &snapshot, &store, &memory, cancellation)).await?;
+    let read_ctx = ReadContext::foreground().with_held_view(view);
+    let store = rtdb_unit_store::with_read_context(&store, &read_ctx);
+    let owner_events = read_owner_events(job, &snapshot, &store, &memory, cancellation).await?;
     let stager = TempDirStager::new()?;
     let built = builder.build(job.declaration.as_ref(), &owner_events, &stager, cancellation).await?;
 

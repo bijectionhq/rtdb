@@ -325,8 +325,9 @@ pub struct BufferPool {
     memory: Arc<MemoryBudget>,
     id: u64,
     metadata: Option<Arc<MemoryBudget>>,
-    scan_timing: ScanTiming,
-    inflight: Mutex<HashMap<FlightKey, Arc<tokio::sync::Mutex<()>>>>,
+    scan_timing: Arc<ScanTiming>,
+    inflight: Arc<Mutex<HashMap<FlightKey, Arc<tokio::sync::Mutex<()>>>>>,
+    read_ctx: crate::ReadContextSource,
 }
 
 struct ScanTiming { latency_micros: AtomicU64, bytes_per_millisecond: AtomicU64 }
@@ -380,7 +381,48 @@ impl BufferPool {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
         let shares_reads = store.permits_shared_read_cache();
-        Self { store, publication: None, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default(), inflight: Mutex::new(HashMap::new()) }
+        Self {
+            store,
+            publication: None,
+            shares_reads,
+            budget,
+            memory,
+            id,
+            metadata,
+            scan_timing: Arc::new(ScanTiming::default()),
+            inflight: Arc::new(Mutex::new(HashMap::new())),
+            read_ctx: crate::ReadContextSource::fixed(crate::ReadContext::foreground()),
+        }
+    }
+
+    /// Returns a view of this pool sharing the same cache budget, coalescing locks and timing
+    /// state while binding every backing store read to `ctx` (Pass G §3.2).
+    pub fn with_read_context(&self, ctx: &crate::ReadContext) -> Arc<Self> {
+        self.with_read_context_source(crate::ReadContextSource::fixed(ctx.clone()))
+    }
+
+    /// Returns a view of this pool sharing the same cache state while binding every backing store
+    /// read to `source` (Pass G §3.2).
+    pub fn with_read_context_source(&self, source: crate::ReadContextSource) -> Arc<Self> {
+        let read_ctx = self.read_ctx.overlay(&source);
+        let store = crate::with_read_context_source(&self.store, &source);
+        Arc::new(Self {
+            store,
+            publication: self.publication.clone(),
+            shares_reads: self.shares_reads,
+            budget: Arc::clone(&self.budget),
+            memory: Arc::clone(&self.memory),
+            id: self.id,
+            metadata: self.metadata.clone(),
+            scan_timing: Arc::clone(&self.scan_timing),
+            inflight: Arc::clone(&self.inflight),
+            read_ctx,
+        })
+    }
+
+    /// Whether `other` is the same logical buffer pool (including context-bound views of it).
+    pub fn same_pool(&self, other: &Self) -> bool {
+        self.id == other.id && Arc::ptr_eq(&self.budget, &other.budget)
     }
 
     /// Charges the bookkeeping of retained objects to `metadata`, and their bytes and every view to `budget`.
@@ -629,7 +671,9 @@ impl BufferPool {
     pub async fn get_fresh_exact_or(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
-        let bytes = reservation.retaining_io(self.store.read_object(key, ObjectRead::FreshExact(length))).await?;
+        let ctx = reservation.read_context(&self.read_ctx.current());
+        let store = crate::with_read_context(&self.store, &ctx);
+        let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         Ok(CacheLease { allocation, range: 0..length })
     }
@@ -640,7 +684,9 @@ impl BufferPool {
     ) -> Result<Option<CacheLease>> {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();
-        let observed = reservation.retaining_io(self.store.observe_object(key, ObservedRead::Exact(length))).await?;
+        let ctx = reservation.read_context(&self.read_ctx.current());
+        let store = crate::with_read_context(&self.store, &ctx);
+        let observed = store.observe_object(key, ObservedRead::Exact(length)).await?;
         if observed.version.as_ref() != publication { return Ok(None); }
         let allocation = Arc::new(reservation.finish(observed.value)?);
         Ok(Some(CacheLease { allocation, range: 0..length }))
@@ -668,7 +714,9 @@ impl BufferPool {
                     let allocation = self.store.exact_object_allocation(key, length)?;
                     if let Ok(reservation) = reserve_read(length, allocation, |bytes| self.reserve(bytes)) {
                         self.budget.missed();
-                        let bytes = reservation.retaining_io(self.store.read_object(key, ObjectRead::FreshExact(length))).await?;
+                        let ctx = reservation.read_context(&self.read_ctx.current());
+                        let store = crate::with_read_context(&self.store, &ctx);
+                        let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
                         let allocation = Arc::new(reservation.finish(bytes)?);
                         *slot = Some(allocation.clone());
                         cleanup.armed = false;

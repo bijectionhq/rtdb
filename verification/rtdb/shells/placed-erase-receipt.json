@@ -43,7 +43,7 @@
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
-        "republishing authenticates each stored unit and writes to the original keyring": "(?s)let sealed = self\\.inner\\.read_object\\(&key, ObjectRead::Fresh\\)\\.await\\?;\\s*let seal = UnitHeader::parse\\(&key, &sealed\\)\\?\\.seal;\\s*self\\.open\\(&key, &sealed\\)\\.await\\?;\\s*match rings.entry\\(seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.entry\\(seal\\.object\\).*?self\\.keys\\.publish_names\\(ring, &names\\)\\.await\\?;"
+        "republishing authenticates each stored unit and writes to the original keyring": "(?s)let sealed = self\\.inner\\.read_object\\(&key, ObjectRead::Fresh, &ctx\\)\\.await\\?;\\s*let seal = UnitHeader::parse\\(&key, &sealed\\)\\?\\.seal;\\s*self\\.open\\(&key, &sealed\\)\\.await\\?;\\s*match rings.entry\\(seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.entry\\(seal\\.object\\).*?self\\.keys\\.publish_names\\(ring, &names\\)\\.await\\?;"
       }
     }
   ]

@@ -23,8 +23,8 @@ use ring::hmac;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
-    ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag,
-    UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
+    StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     sha256, strong_entity_tag,
 };
@@ -500,19 +500,26 @@ impl BlobStore for AzureBlobStore {
         }
     }
 
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
         if let Some(r) = &range {
             if r.start > r.end {
                 return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: 0 });
             }
             if r.is_empty() {
-                let meta = self.head(key).await?;
+                let meta = self.head(key, ctx).await?;
                 if r.end > meta.size {
                     return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: meta.size });
                 }
                 return Ok(Bytes::new());
             }
         }
+        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
+        let _admission = self.io.admit_scheduled(ctx, bytes_hint).await?;
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let range_hdr = range.as_ref().map(|r| format!("bytes={}-{}", r.start, r.end - 1));
@@ -540,7 +547,8 @@ impl BlobStore for AzureBlobStore {
         Ok(bytes)
     }
 
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let response = self.send_authed(key, Method::HEAD, &url, Bytes::new(), &[]).await?;
@@ -568,7 +576,12 @@ impl BlobStore for AzureBlobStore {
         Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
     }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
@@ -594,7 +607,9 @@ impl BlobStore for AzureBlobStore {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
         let mut url = self.container_url.clone();
         let physical_prefix = match (&self.prefix, prefix) {
             (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
@@ -759,7 +774,8 @@ impl BlobStore for AzureBlobStore {
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         let payload = self.decode_token(token)?;
-        let meta = match self.head(token.key()).await {
+        let ctx = ReadContext::foreground();
+        let meta = match self.head(token.key(), &ctx).await {
             Ok(meta) => meta,
             Err(Error::MissingObject(_)) => return Ok(None),
             Err(error) => return Err(error),
@@ -767,7 +783,7 @@ impl BlobStore for AzureBlobStore {
         if meta.size != payload.size {
             return Ok(None);
         }
-        let bytes = self.read(token.key(), None).await?;
+        let bytes = self.read(token.key(), None, &ctx).await?;
         Ok((sha256(&bytes) == payload.digest).then_some(meta))
     }
 }
@@ -775,7 +791,7 @@ impl BlobStore for AzureBlobStore {
 #[async_trait]
 impl VersionInventory for AzureBlobStore {
     async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
-        self.head(key).await
+        self.head(key, &ReadContext::foreground()).await
     }
 
     async fn observe_read(

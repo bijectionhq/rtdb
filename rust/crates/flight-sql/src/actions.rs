@@ -116,7 +116,7 @@ impl Service {
             }
         });
         let plaintext = rtdb_cell::database_handle::delivery::AnswerRead::new(Arc::clone(call.memory()), call.monotonic(), call.wall());
-        let replies = call.cancellation.run_until_cancelled(plaintext.reading(work)).await
+        let replies = call.cancellation.run_until_cancelled(work).await
             .ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
         self.publish();
         action_result_stream(call, replies, plaintext).await

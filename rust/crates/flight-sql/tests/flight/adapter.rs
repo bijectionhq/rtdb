@@ -207,11 +207,7 @@ impl AdapterRoute<Database> for HeldRead {
             Arc::clone(&monotonic),
         ));
         let delivery = PlaintextView::new(rtdb_budget::memory::MemoryBudget::new(1 << 20), monotonic, Some(rtdb_testkit::wall()));
-        delivery
-            .reading(async {
-                PlaintextView::track_protected_cut(held, lease).unwrap();
-            })
-            .await;
+        delivery.track_protected_cut(held, lease).unwrap();
         let page = proto::ReadPage {
             cut: Some(proto::Cut {
                 database_id: request.database_id.unwrap(),

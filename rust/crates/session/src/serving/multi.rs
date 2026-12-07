@@ -296,6 +296,10 @@ impl Attachment {
         ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
     }
 
+    fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles) -> ChangeSource<'a> {
+        ChangeSource { head, storage, memory: &self.memory, floor: 0, generation: None }
+    }
+
     /// The head an unscoped read is served from, and what its gates admitted there: the mirrored head where it reads
     /// `source` as the confirmed head would, otherwise the confirmed one.
     async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<CapturedHead>, AdmittedRead)> {
@@ -519,11 +523,28 @@ impl FeedPort<'_> {
         }).await
     }
 
+    async fn changes_with_storage(
+        &self,
+        request: Changes,
+        storage: &DatabaseFiles,
+        cancellation: &CancellationToken,
+    ) -> Result<ChangePage> {
+        self.0.serve(async {
+            request.require_limit()?;
+            let request = &request;
+            request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
+                let head = self.0.current_head().await?;
+                change_page(self.0.change_source_with(&head, storage), request).await
+            }).await
+        }).await
+    }
+
     pub async fn changes_with_delivery(
         &self, request: Changes, context: crate::StatementRead, cancellation: &CancellationToken,
     ) -> Result<(ChangePage, crate::StatementRead)> {
         let context = context.with_plaintext();
-        let page = context.0.reading(self.changes(request, cancellation)).await?;
+        let storage = self.0.storage.with_read_context_source(&context.0.read_context_source());
+        let page = context.0.reading(self.changes_with_storage(request, &storage, cancellation)).await?;
         Ok((page, context))
     }
 }
@@ -611,8 +632,9 @@ impl AdapterReader for Attachment {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_adapter_ranges_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(
-                self.handle.protected_answer(Arc::clone(&self.memory), |head| async move {
-                    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &self.storage, at).await?;
+                self.handle.protected_answer(Arc::clone(&self.memory), |head, read_ctx| async move {
+                    let storage = self.storage.with_read_context(&read_ctx);
+                    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                     let register = match at {
                         Some(position) => head.census_register_at(position).clone(),
                         None => head.census_register().clone(),
@@ -628,7 +650,7 @@ impl AdapterReader for Attachment {
                                 .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
                         }
                     };
-                    let rows = read_adapter_ranges_at(&head, &self.storage, &ranges, cut, register).await?;
+                    let rows = read_adapter_ranges_at(&head, &storage, &ranges, cut, register).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }),
             ).await.ok_or_else(interrupted)??;

@@ -24,9 +24,16 @@ pub mod receipt_seals;
 pub mod seal_archive;
 
 pub use rtdb_blob::io_region;
-pub use rtdb_blob::{HeldView, IoClass, IoLane, IoRegion, ReadLease};
+pub use rtdb_blob::{
+    HeldView, IoClass, IoLane, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
+    ReadContextSource, ReadLease,
+};
 pub use reserved_reads::ReservedReads;
-pub use object_store::{ForkStagedObjectStore, LocalFile, LocalFileReader, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
+pub use object_store::{
+    ForkStagedObjectStore, LocalFile, LocalFileReader, ObjectReadAllocation, ObjectStore,
+    ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, with_read_context,
+    with_read_context_source,
+};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 

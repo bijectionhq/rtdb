@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{Error, Result},
+    io_region::ReadContext,
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
@@ -175,7 +176,15 @@ impl BlobStore for MemoryBlobStore {
         }
     }
 
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
+        if let Some(lease) = ctx.lease() {
+            lease.check()?;
+        }
         let state = self.state.lock();
         let entry = state
             .objects
@@ -198,7 +207,10 @@ impl BlobStore for MemoryBlobStore {
         }
     }
 
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        if let Some(lease) = ctx.lease() {
+            lease.check()?;
+        }
         let state = self.state.lock();
         let entry = state
             .objects
@@ -207,7 +219,14 @@ impl BlobStore for MemoryBlobStore {
         Ok(self.meta_of(key, entry))
     }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
+        if let Some(lease) = ctx.lease() {
+            lease.check()?;
+        }
         let state = self.state.lock();
         Ok(state.objects.get(key).map(|entry| (entry.bytes.clone(), entry.tag.clone())))
     }
@@ -217,7 +236,11 @@ impl BlobStore for MemoryBlobStore {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
+        if let Some(lease) = ctx.lease() {
+            lease.check()?;
+        }
         let state = self.state.lock();
         let start = continuation.map(|c| c.as_str().to_string());
         let mut matched: Vec<BlobMeta> = state
@@ -325,7 +348,7 @@ impl BlobRetirement for MemoryBlobStore {
 #[async_trait]
 impl VersionInventory for MemoryBlobStore {
     async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
-        self.head(key).await
+        self.head(key, &ReadContext::foreground()).await
     }
 
     async fn observe_read(
@@ -362,7 +385,7 @@ impl VersionInventory for MemoryBlobStore {
         continuation: Option<&ListContinuation>,
         limit: usize,
     ) -> Result<VersionPage> {
-        let page = self.list_page(prefix, continuation, limit).await?;
+        let page = self.list_page(prefix, continuation, limit, &ReadContext::foreground()).await?;
         Ok(VersionPage {
             entries: page
                 .entries

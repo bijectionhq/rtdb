@@ -9,7 +9,7 @@ use bytes::Bytes;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_blob::{
     error::{Error, Result},
-    io_region::IoRegion,
+    io_region::{IoRegion, ReadContext},
     key::ObjectKey,
     object::BlobMeta,
     read_reservation::{ReadReservation, RetainedBytes, ScanRange, ScanRead},
@@ -130,13 +130,13 @@ impl ReadTiers {
         }
     }
 
-    pub async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
-        let _admission = self.io.admit()?;
-        self.provider.head(key).await
+    pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        let _admission = self.io.admit(ctx)?;
+        self.provider.head(key, ctx).await
     }
 
     /// Reads the whole sealed object `key` through disk cache -> peer -> provider, caching on miss.
-    pub async fn read_whole(&self, key: &ObjectKey) -> Result<Bytes> {
+    pub async fn read_whole(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Bytes> {
         if let Some(hit) = self.local(key) {
             return Ok(hit);
         }
@@ -144,23 +144,29 @@ impl ReadTiers {
             self.keep(key, &peer);
             return Ok(peer);
         }
-        let _admission = self.io.admit()?;
-        let bytes = self.provider.read(key, None).await?;
+        let _admission = self.io.admit(ctx)?;
+        let bytes = self.provider.read(key, None, ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         self.keep(key, &bytes);
         Ok(bytes)
     }
 
     /// Reads sealed byte `range` of `key` through disk cache -> peer -> provider.
-    pub async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+    pub async fn read_range(
+        &self,
+        key: &ObjectKey,
+        range: Range<u64>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
         if let Some(hit) = self.local_range(key, range.clone()) {
             return Ok(hit);
         }
         if let Some(peer) = self.cache.peer_range(&self.cache_key(key)?, range.clone()).await {
             return Ok(peer.bytes);
         }
-        let _admission = self.io.admit_scheduled(range.end.saturating_sub(range.start)).await?;
-        let bytes = self.provider.read(key, Some(range)).await?;
+        let _admission =
+            self.io.admit_scheduled(ctx, range.end.saturating_sub(range.start)).await?;
+        let bytes = self.provider.read(key, Some(range), ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         Ok(bytes)
     }
@@ -172,6 +178,7 @@ impl ReadTiers {
         key: &ObjectKey,
         range: Range<u64>,
         reservation: ReadReservation,
+        ctx: &ReadContext,
     ) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         if let Some(hit) = self.local_range(key, range.clone()) {
@@ -180,10 +187,9 @@ impl ReadTiers {
         if let Some(peer) = self.cache.peer_range(&self.cache_key(key)?, range.clone()).await {
             return reservation.finish(peer.bytes);
         }
-        let _admission = self.io.admit_scheduled(range.end - range.start).await?;
-        let bytes = reservation
-            .retaining_io(self.provider.read(key, Some(range)))
-            .await?;
+        let ctx = reservation.read_context(ctx);
+        let _admission = self.io.admit_scheduled(&ctx, range.end - range.start).await?;
+        let bytes = self.provider.read(key, Some(range), &ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         reservation.finish(bytes)
     }
@@ -193,12 +199,14 @@ impl ReadTiers {
         &self,
         key: &ObjectKey,
         reservation: ReadReservation,
+        ctx: &ReadContext,
     ) -> Result<RetainedBytes> {
         if let Some(hit) = self.local(key) {
             return reservation.finish(hit);
         }
-        let _admission = self.io.admit_scheduled(reservation.length() as u64).await?;
-        let bytes = reservation.retaining_io(self.provider.read(key, None)).await?;
+        let ctx = reservation.read_context(ctx);
+        let _admission = self.io.admit_scheduled(&ctx, reservation.length() as u64).await?;
+        let bytes = self.provider.read(key, None, &ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         self.keep(key, &bytes);
         reservation.finish(bytes)
@@ -208,12 +216,14 @@ impl ReadTiers {
     pub fn read_reserved_scan_ranges(
         self: Arc<Self>,
         read: ScanRead,
+        ctx: ReadContext,
     ) -> BoxStream<'static, Result<RetainedBytes>> {
         futures::stream::iter(read.ranges)
             .then(move |ScanRange { range, reservation, frames, .. }| {
                 let tiers = Arc::clone(&self);
                 let key = read.key.clone();
                 let length = read.length;
+                let ctx = ctx.clone();
                 async move {
                     if range.start > range.end || range.end > length {
                         return Err(Error::InvalidRange {
@@ -223,7 +233,8 @@ impl ReadTiers {
                             length,
                         });
                     }
-                    let retained = tiers.read_reserved_range(&key, range.clone(), reservation).await?;
+                    let retained =
+                        tiers.read_reserved_range(&key, range.clone(), reservation, &ctx).await?;
                     for frame in frames {
                         if frame.range.start >= range.start && frame.range.end <= range.end {
                             let start = (frame.range.start - range.start) as usize;

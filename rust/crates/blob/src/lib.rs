@@ -19,7 +19,10 @@ pub mod store;
 
 pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
 pub use io_lane::{IoClass, IoLane};
-pub use io_region::{HeldView, IoAdmission, IoRegion, RootReadAuthority};
+pub use io_region::{
+    HeldView, IoAdmission, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
+    ReadContextSource, RootReadAuthority,
+};
 pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use object::{
@@ -92,8 +95,9 @@ mod tests {
         let (opened, _) = store.open_with_retirement(&StorageRoot::parse("cell-1").unwrap()).unwrap();
         let reg = Register::new(opened.registers);
         let key = ObjectKey::new("head").unwrap();
+        let ctx = ReadContext::foreground();
 
-        assert_eq!(reg.read(&key).await.unwrap(), RegisterState::Absent);
+        assert_eq!(reg.read(&key, &ctx).await.unwrap(), RegisterState::Absent);
         let SwapOutcome::Swapped(t1) = reg.create(&key, Bytes::from_static(b"v1")).await.unwrap() else {
             panic!("expected created");
         };
@@ -118,7 +122,7 @@ mod tests {
 
         assert!(!reg.remove(&key, &t1).await.unwrap());
         assert!(reg.remove(&key, &t2).await.unwrap());
-        assert_eq!(reg.read(&key).await.unwrap(), RegisterState::Absent);
+        assert_eq!(reg.read(&key, &ctx).await.unwrap(), RegisterState::Absent);
         assert!(reg.remove(&key, &t2).await.unwrap());
     }
 
@@ -133,12 +137,13 @@ mod tests {
         spaces.immutable.publish(&key, Bytes::from_static(b"imm")).await.unwrap();
         spaces.registers.create(&key, Bytes::from_static(b"reg")).await.unwrap();
 
-        assert_eq!(units.read(&key, None).await.unwrap(), Bytes::from_static(b"unit"));
-        assert_eq!(spaces.immutable.read(&key, None).await.unwrap(), Bytes::from_static(b"imm"));
-        assert_eq!(spaces.registers.get_tagged(&key).await.unwrap().unwrap().0, Bytes::from_static(b"reg"));
+        let ctx = ReadContext::foreground();
+        assert_eq!(units.read(&key, None, &ctx).await.unwrap(), Bytes::from_static(b"unit"));
+        assert_eq!(spaces.immutable.read(&key, None, &ctx).await.unwrap(), Bytes::from_static(b"imm"));
+        assert_eq!(spaces.registers.get_tagged(&key, &ctx).await.unwrap().unwrap().0, Bytes::from_static(b"reg"));
 
         let full_unit = units.qualify(&key).unwrap();
-        let meta = store.head(&full_unit).await.unwrap();
+        let meta = store.head(&full_unit, &ctx).await.unwrap();
         let Holds::Retention(holds) = &spaces.profile.holds else {
             panic!("expected retention holds");
         };
@@ -150,7 +155,7 @@ mod tests {
 
         store.set_clock_micros(6_000_000);
         assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
-        assert!(matches!(units.read(&key, None).await, Err(Error::MissingObject(_))));
+        assert!(matches!(units.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]
@@ -159,7 +164,8 @@ mod tests {
         let s2 = MemoryBlobStore::new("ns-2");
         let key = ObjectKey::new("staged/item").unwrap();
         let token = s1.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
-        assert!(matches!(s1.read(&key, None).await, Err(Error::MissingObject(_))));
+        let ctx = ReadContext::foreground();
+        assert!(matches!(s1.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
         assert!(matches!(s2.complete(&token).await, Err(Error::ForeignUploadToken { .. })));
 
         s1.abort(&token).await.unwrap();
@@ -182,10 +188,10 @@ mod tests {
         async fn create(&self, _: &ObjectKey, _: Bytes) -> Result<CreateOutcome> { unreachable!() }
         async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> Result<ReplaceOutcome> { unreachable!() }
         async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<bool> { unreachable!() }
-        async fn read(&self, _: &ObjectKey, _: Option<std::ops::Range<u64>>) -> Result<Bytes> { unreachable!() }
-        async fn head(&self, _: &ObjectKey) -> Result<BlobMeta> { unreachable!() }
-        async fn get_tagged(&self, _: &ObjectKey) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
-        async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize) -> Result<ListPage> {
+        async fn read(&self, _: &ObjectKey, _: Option<std::ops::Range<u64>>, _: &ReadContext) -> Result<Bytes> { unreachable!() }
+        async fn head(&self, _: &ObjectKey, _: &ReadContext) -> Result<BlobMeta> { unreachable!() }
+        async fn get_tagged(&self, _: &ObjectKey, _: &ReadContext) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
+        async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> Result<ListPage> {
             Ok(ListPage { entries: Vec::new(), next: Some(ListContinuation::new("same-token")) })
         }
         async fn stage(&self, _: &ObjectKey, _: StagePayload) -> Result<UploadToken> { unreachable!() }
@@ -197,7 +203,7 @@ mod tests {
     #[tokio::test]
     async fn list_all_refuses_non_advancing_continuation() {
         let store = Arc::new(StuckListStore { ns: NamespaceId::from_probe("stuck") });
-        let err = list_all(store.as_ref(), None, 10).await.unwrap_err();
+        let err = list_all(store.as_ref(), None, 10, &ReadContext::foreground()).await.unwrap_err();
         assert!(matches!(err, Error::Remote { .. }));
     }
 }

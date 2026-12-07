@@ -1,7 +1,7 @@
 //! Schedule replay under the writer's I/O class and install or withdraw the applied prefix.
 
 use logkeeper_contract::{Head, Lsn};
-use rtdb_unit_store::{IoClass, IoRegion};
+use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -89,7 +89,7 @@ impl WriterCore {
             && self.write_state.writer.as_ref().is_some_and(|writer| !writer.recovering)
             && let Some(state) = self.seat.health.prefix()
         {
-            match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.db_log)).await {
+            match state.verify_unchanged_head(&self.db_log).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
                 Err(error) if error.code == "rtdb/log-regressed" || error.code == rtdb_log::WRITER_EQUIVOCATED => return Err(self.fail_regressed(error)),
@@ -104,13 +104,12 @@ impl WriterCore {
         } else {
             IoClass::Replay
         };
-        let replay = async {
-            match end {
-                Some(end) => Committed::read_through(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, end, previous).await,
-                None => Committed::read_head(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, previous).await,
-            }
+        let mut catalogs = self.catalogs.clone();
+        catalogs.store = rtdb_unit_store::with_read_context(&catalogs.store, &ReadContext::new(class));
+        let result = match end {
+            Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await,
+            None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await,
         };
-        let result = IoRegion::in_class(class, replay).await;
         self.write_state.writer = writer;
         let replayed = match result {
             Ok(replayed) => replayed,

@@ -77,9 +77,10 @@ impl Directory {
 impl<'a> LocalPublicationBatch<'a> {
     pub(crate) async fn open(store: &'a LocalStore, segmented: bool) -> Result<Option<Self>> {
         let Some(capacity) = staging_capacity() else { return Ok(None); };
-        let admission = store.io_region().admit()?;
+        let ctx = store.read_context();
+        let admission = store.io_region().admit(&ctx)?;
         let path = store.root().to_path_buf();
-        let (root, scratch) = store.io_region().run(move || {
+        let (root, scratch) = store.io_region().run(&ctx, move || {
             let root = Directory::open(path)?;
             let scratch = root.path.join(".tmp");
             fs::create_dir_all(&scratch).map_err(|error| Error::io(&scratch, error))?;
@@ -130,7 +131,8 @@ impl<'a> LocalPublicationBatch<'a> {
         }
         let root = Arc::clone(&self.root);
         let scratch = self.scratch.clone();
-        let groups = self.store.io_region().run(move || {
+        let ctx = self.store.read_context();
+        let groups = self.store.io_region().run(&ctx, move || {
             std::thread::scope(|scope| {
                 let mut workers = Vec::with_capacity(groups.len());
                 for (index, keys) in groups.into_iter().enumerate() {
@@ -180,8 +182,9 @@ impl<'a> LocalPublicationBatch<'a> {
         let root = Arc::clone(&self.root);
         let scratch = self.scratch.clone();
         let io = Arc::clone(self.store.io_region());
+        let ctx = self.store.read_context();
         let fill_group = async move {
-            io.run(move || {
+            io.run(&ctx, move || {
                 let staged = Self::allocate_files(&root.path, &scratch, keys)?;
                 let files = staged.iter().map(|object| object.upload.as_file()).collect::<Vec<_>>();
                 let filled = fill(&files);
@@ -201,7 +204,8 @@ impl<'a> LocalPublicationBatch<'a> {
 
     async fn new_staged_file(&mut self, key: ObjectKey) -> Result<StagedObject> {
         if self.pending_files()?.len() + self.preceding_file_count() == self.capacity { self.flush().await?; }
-        let _admission = self.store.io_region().admit()?;
+        let ctx = self.store.read_context();
+        let _admission = self.store.io_region().admit(&ctx)?;
         Self::allocate_file(&self.root.path, &self.scratch, key)
     }
 
@@ -264,7 +268,8 @@ impl<'a> LocalPublicationBatch<'a> {
             let preceding = self.preceding.take();
             let root = Arc::clone(&self.root);
             let policy = self.store.apple_sync();
-            let (installed, prepared) = tokio::join!(self.store.io_region().run(move || {
+            let ctx = self.store.read_context();
+            let (installed, prepared) = tokio::join!(self.store.io_region().run(&ctx, move || {
                 apple::install_phase(&root, preceding, files, policy)
             }), prepare);
             self.preceding = Some(installed?);
@@ -287,10 +292,11 @@ impl<'a> LocalPublicationBatch<'a> {
         let pending = self.pending.take().expect("checked that the batch is open");
         let root = Arc::clone(&self.root);
         let policy = self.store.apple_sync();
+        let ctx = self.store.read_context();
         if self.segmented {
             let store_segments = Arc::clone(self.store.segments());
             let bytes = std::mem::take(&mut self.segment_bytes);
-            self.store.io_region().run(move || segments::publish(
+            self.store.io_region().run(&ctx, move || segments::publish(
                 &root, &store_segments, pending, bytes, policy,
             )).await?;
             self.pending = Some(Vec::new());
@@ -298,7 +304,7 @@ impl<'a> LocalPublicationBatch<'a> {
         }
         #[cfg(target_vendor = "apple")]
         let preceding = self.preceding.take();
-        self.store.io_region().run(move || {
+        self.store.io_region().run(&ctx, move || {
             #[cfg(target_vendor = "apple")]
             return apple::finish(&root, preceding, pending, policy);
             #[cfg(not(target_vendor = "apple"))]

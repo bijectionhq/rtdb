@@ -148,13 +148,14 @@ impl ReadReservation {
         Ok(())
     }
 
-    /// Keeps output and temporary charges alive in provider tasks admitted while polling this read.
-    pub async fn retaining_io<T>(&self, work: impl std::future::Future<Output = T>) -> T {
+    /// Attaches this reservation's retained and scratch charges to `ctx` so provider tasks
+    /// admitted with the returned context keep the allocation alive until drain.
+    pub fn read_context(&self, ctx: &crate::ReadContext) -> crate::ReadContext {
         let owner: Arc<dyn Send + Sync> = match &self.scratch {
             Some((_, scratch)) => Arc::new((Arc::clone(&self.retention), Arc::clone(scratch))),
             None => Arc::clone(&self.retention),
         };
-        crate::IoRegion::retaining(owner, work).await
+        ctx.clone().with_retained_owner(owner)
     }
 
     pub fn retain_part(&self, bytes: Bytes) -> Result<RetainedBytes> {
@@ -208,6 +209,25 @@ pub trait ObjectStore: ReservedReads {
         let bytes = source.read_all().map_err(|error| Error::io(source.path(), error))?;
         self.put_unit(name, form, Bytes::from(bytes)).await
     }
+    /// Returns a view of this unit store whose reads run under `source` instead of task-locals
+    /// (Pass G §3.2).
+    fn bind_unit_read_context(&self, _source: &crate::ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
+        None
+    }
+}
+
+/// Returns `store` bound to an explicit [`crate::ReadContext`], or `store` unchanged if the leaf
+/// does not use an [`crate::IoRegion`] or [`rtdb_blob::BlobStore`].
+pub fn with_read_context(store: &Arc<dyn ObjectStore>, ctx: &crate::ReadContext) -> Arc<dyn ObjectStore> {
+    with_read_context_source(store, &crate::ReadContextSource::fixed(ctx.clone()))
+}
+
+/// Returns `store` bound to an explicit [`crate::ReadContextSource`].
+pub fn with_read_context_source(
+    store: &Arc<dyn ObjectStore>,
+    source: &crate::ReadContextSource,
+) -> Arc<dyn ObjectStore> {
+    store.bind_unit_read_context(source).unwrap_or_else(|| Arc::clone(store))
 }
 
 #[async_trait]
@@ -220,6 +240,10 @@ impl ObjectStore for ForkStagedObjectStore {
     }
     async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
         self.inner.put_unit_scratch(name, form, source).await
+    }
+    fn bind_unit_read_context(&self, source: &crate::ReadContextSource) -> Option<Arc<dyn ObjectStore>> {
+        let inner = self.inner.bind_unit_read_context(source)?;
+        Some(Self::new(inner, self.staging.clone()))
     }
 }
 
@@ -273,6 +297,10 @@ impl rtdb_store::ObjectStore for ForkStagedObjectStore {
     async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<rtdb_store::StoredObject>> { self.inner.list_page(directory, after, limit).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { self.inner.copy(source, destination).await }
+    fn bind_read_context(&self, source: &crate::ReadContextSource) -> Option<Arc<dyn rtdb_store::ObjectStore>> {
+        let inner = self.inner.bind_unit_read_context(source)?;
+        Some(Self::new(inner, self.staging.clone()))
+    }
 }
 
 #[async_trait]

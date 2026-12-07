@@ -293,22 +293,25 @@ pub async fn register_store(spec: &str, monotonic: Arc<dyn rtdb_effects::Monoton
 async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectStore>> {
     use rtdb_blob::{CreateOutcome, ReplaceOutcome, StorageRoot};
 
-    struct RegisterSpaceStore(rtdb_blob::RegisterSpace);
+    struct RegisterSpaceStore(rtdb_blob::RegisterSpace, rtdb_blob::ReadContextSource);
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for RegisterSpaceStore {
         async fn head(&self, key: &rtdb_blob::ObjectKey) -> rtdb_blob::Result<rtdb_store::StoredObject> {
-            let Some((bytes, _)) = self.0.get_tagged(key).await? else {
+            let ctx = self.1.current();
+            let Some((bytes, _)) = self.0.get_tagged(key, &ctx).await? else {
                 return Err(rtdb_blob::Error::MissingObject(key.to_string()));
             };
             Ok(rtdb_store::StoredObject { key: key.clone(), size: bytes.len() as u64 })
         }
         async fn read_object(&self, key: &rtdb_blob::ObjectKey, _read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::Result<bytes::Bytes> {
-            self.0.get_tagged(key).await?.map(|(b, _)| b)
+            let ctx = self.1.current();
+            self.0.get_tagged(key, &ctx).await?.map(|(b, _)| b)
                 .ok_or_else(|| rtdb_blob::Error::MissingObject(key.to_string()))
         }
         async fn get_tagged(&self, key: &rtdb_blob::ObjectKey) -> rtdb_blob::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-            Ok(self.0.get_tagged(key).await?.map(|(b, t)| (b, rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned)).unwrap_or_else(|| rtdb_store::Tag::content(&b)))))
+            let ctx = self.1.current();
+            Ok(self.0.get_tagged(key, &ctx).await?.map(|(b, t)| (b, rtdb_store::Tag::provider(t.entity_tag().map(str::to_owned), t.generation().map(str::to_owned)).unwrap_or_else(|| rtdb_store::Tag::content(&b)))))
         }
         async fn put_if(&self, key: &rtdb_blob::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::Result<rtdb_store::PutOutcome> {
             match condition {
@@ -343,14 +346,19 @@ async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectSto
             Ok(())
         }
         async fn list(&self, directory: Option<&rtdb_blob::ObjectKey>) -> rtdb_blob::Result<Vec<rtdb_store::StoredObject>> {
-            let entries = self.0.list_all(directory).await?;
+            let ctx = self.1.current();
+            let entries = self.0.list_all(directory, &ctx).await?;
             Ok(entries.into_iter().map(|m| rtdb_store::StoredObject { key: m.key, size: m.size }).collect())
         }
         async fn delete(&self, key: &rtdb_blob::ObjectKey) -> rtdb_blob::Result<()> {
-            if let Some((_, tag)) = self.0.get_tagged(key).await? {
+            let ctx = self.1.current();
+            if let Some((_, tag)) = self.0.get_tagged(key, &ctx).await? {
                 let _ = self.0.delete_tagged(key, &tag).await?;
             }
             Ok(())
+        }
+        fn bind_read_context(&self, source: &rtdb_blob::ReadContextSource) -> Option<Arc<dyn rtdb_store::ObjectStore>> {
+            Some(Arc::new(RegisterSpaceStore(self.0.clone(), self.1.overlay(source))))
         }
     }
 
@@ -362,7 +370,10 @@ async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectSto
     let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
     let storage_root = if root.is_empty() { StorageRoot::root() } else { StorageRoot::parse(root)? };
     let opened = cfg.open(creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
-    Ok(Arc::new(RegisterSpaceStore(opened.registers)))
+    Ok(Arc::new(RegisterSpaceStore(
+        opened.registers,
+        rtdb_blob::ReadContextSource::fixed(rtdb_blob::ReadContext::foreground()),
+    )))
 }
 
 #[cfg(not(feature = "registers-s3"))]

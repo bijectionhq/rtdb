@@ -969,7 +969,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             let consumption: Result<()> = async {
                 let _scratch = memory.reserve(4096)?;
                 let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
-                grant.deliver(crate::wire::while_sending(token, async {
+                let handoff = writer.handoff().clone();
+                grant.deliver(&handoff, crate::wire::while_sending(token, async {
                     let result: Result<()> = async {
                         let encoders: Vec<_> = columns.iter().enumerate()
                             .map(|(index, column)| CellEncoder::new(column.ty, column.format, &layout.types[index], &environment))
@@ -999,7 +1000,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             emitted += rows;
         }
         let grant = query.cursor.delivery_grant().await?;
-        grant.deliver(crate::wire::while_sending(token, async {
+        let handoff = writer.handoff().clone();
+        grant.deliver(&handoff, crate::wire::while_sending(token, async {
             if limit != 0 && emitted == limit {
                 writer.empty(b's').await?;
                 writer.flush().await

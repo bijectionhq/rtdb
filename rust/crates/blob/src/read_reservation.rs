@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use crate::{
     error::{Error, Result},
-    io_region::IoRegion,
+    io_region::ReadContext,
     key::ObjectKey,
 };
 
@@ -168,12 +168,14 @@ impl ReadReservation {
         Ok(())
     }
 
-    pub async fn retaining_io<T>(&self, work: impl std::future::Future<Output = T>) -> T {
+    /// Attaches this reservation's retained and scratch charges to `ctx` so provider tasks
+    /// admitted with the returned context keep the allocation alive until drain.
+    pub fn read_context(&self, ctx: &ReadContext) -> ReadContext {
         let owner: Arc<dyn Send + Sync> = match &self.scratch {
             Some((_, scratch)) => Arc::new((Arc::clone(&self.retention), Arc::clone(scratch))),
             None => Arc::clone(&self.retention),
         };
-        IoRegion::retaining(owner, work).await
+        ctx.clone().with_retained_owner(owner)
     }
 
     pub fn retain_part(&self, bytes: Bytes) -> Result<RetainedBytes> {

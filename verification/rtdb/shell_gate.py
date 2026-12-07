@@ -2584,7 +2584,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
-        used = "let page = context.0.reading(self.changes(request, cancellation)).await?;"
+        used = "let page = context.0.reading(self.changes_with_storage(request, &storage, cancellation)).await?;"
         self.check_rejected_replacements(
             "change-feed", "feed reading and delivery share the same plaintext context",
             used, (used.replace("context.0.reading", "other_context.0.reading"),),

@@ -150,7 +150,8 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let schema = DeclaredSchema::with_reservation(arrow_schema::Schema::new(fields), schema_charge);
     let (mut encoder, header) = CopyArrowEncoder::new(schema.schema())?;
     let grant = cursor.delivery_grant().await?;
-    grant.deliver(crate::wire::while_sending(token, async {
+    let handoff = wire.handoff().clone();
+    grant.deliver(&handoff, crate::wire::while_sending(token, async {
         wire.send(b'H', &[1, 0, 1, 0, 1]).await?;
         send_copy_arrow(wire, std::slice::from_ref(&header), usize::MAX).await?;
         drop(header);
@@ -181,14 +182,16 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
         let (rows, page) = encoded.inspect_err(|_| cursor.record_consumer_error())?;
         count = count.checked_add(rows).ok_or_else(|| protocol("COPY TO row count overflow"))?;
         let grant = cursor.delivery_grant().await?;
-        grant.deliver(crate::wire::while_sending(token, async {
+        let handoff = wire.handoff().clone();
+        grant.deliver(&handoff, crate::wire::while_sending(token, async {
             send_copy_arrow(wire, &page.messages, COPY_CHUNK_BYTES).await?;
             drop(page);
             wire.flush().await
         })).await.map_err(crate::wire::delivery_error)?;
     }
     let grant = cursor.delivery_grant().await?;
-    grant.deliver(crate::wire::while_sending(token, async {
+    let handoff = wire.handoff().clone();
+    grant.deliver(&handoff, crate::wire::while_sending(token, async {
         wire.send(b'd', &COPY_ARROW_END).await?;
         wire.empty(b'c').await?;
         wire.string(b'C', &format!("COPY {count}")).await?;

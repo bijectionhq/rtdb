@@ -32,6 +32,7 @@ pub(crate) struct Startup {
 pub(crate) struct ConnectionDriver<N: NativeSessionHost> {
     process: i32,
     stream: Stream,
+    handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
     address: SocketAddr,
     encrypted: bool,
     proof: ConnectionProof,
@@ -57,9 +58,11 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         cancellation: CancellationToken,
         draining: CancellationToken,
     ) -> Self {
+        let handoff = rtdb_cell::database_handle::delivery::DeliveryHandoff::new();
         Self {
             process,
-            stream: Box::new(rtdb_cell::database_handle::delivery::protect_socket(stream)),
+            stream: Box::new(rtdb_cell::database_handle::delivery::protect_socket(stream, handoff.clone())),
+            handoff,
             address,
             encrypted,
             proof,
@@ -128,10 +131,13 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
             settings,
             Arc::clone(&registration.slot),
         );
-        let (read, write) = tokio::io::split(rtdb_cell::database_handle::delivery::protect_socket(stream));
+        let (read, write) = tokio::io::split(
+            rtdb_cell::database_handle::delivery::protect_socket(stream, self.handoff.clone()),
+        );
         let mut reader = Reader::new(read, Arc::clone(&memory));
         let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory)
-            .through_gateway(gateway);
+            .through_gateway(gateway)
+            .with_handoff(self.handoff);
         let reader_stop = self.cancellation.child_token();
         let (sender, mut receiver) = mpsc::channel(64);
         let reader_token = reader_stop.clone();

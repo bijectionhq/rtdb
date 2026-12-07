@@ -70,7 +70,11 @@ pub trait ReservedReads: ObjectStore {
         if range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
-        let observed = reservation.retaining_io(self.observe_object(key, ObservedRead::Range(range))).await?;
+        let ctx = reservation.read_context(&crate::ReadContext::foreground());
+        let observed = match self.bind_read_context(&crate::ReadContextSource::fixed(ctx)) {
+            Some(bound) => bound.observe_object(key, ObservedRead::Range(range)).await?,
+            None => self.observe_object(key, ObservedRead::Range(range)).await?,
+        };
         if observed.version.as_ref() != Some(version) {
             return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
         }

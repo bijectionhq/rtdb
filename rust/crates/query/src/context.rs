@@ -365,7 +365,15 @@ impl CatalogSnapshot {
     /// Checks the placement that authorized the captured or reconstructed catalog.
     pub fn belongs_to_storage(&self, database: &str, current: &Arc<BufferPool>) -> Result<bool> {
         let captured = self.database(database)?;
-        Ok(Arc::ptr_eq(&captured.storage, current))
+        Ok(captured.storage.same_pool(current))
+    }
+
+    pub(crate) fn bind_read_context(&mut self, slot: rtdb_unit_store::ReadContextSlot) {
+        let source = rtdb_unit_store::ReadContextSource::dynamic(slot);
+        for (_, database) in self.database_snapshots_mut() {
+            let bound = database.storage.with_read_context_source(source.clone());
+            database.replace_storage(bound);
+        }
     }
 
     pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_unit_store::HeldView>> {
@@ -662,6 +670,7 @@ pub struct QueryContext {
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     reader_scope: rtdb_query_scan::ReaderScope,
+    read_ctx: rtdb_unit_store::ReadContextSlot,
 }
 
 fn default_server_identity() -> rtdb_lang::ServerIdentity {
@@ -713,12 +722,17 @@ impl QueryContext {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
         let _ = catalog.database(&catalog.default_database)?;
+        let read_ctx = rtdb_unit_store::ReadContextSlot::new(
+            rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
+        );
+        let mut catalog = catalog;
+        catalog.bind_read_context(read_ctx.clone());
         let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
         let current_time = current_time.into();
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, read_ctx }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
@@ -898,36 +912,40 @@ impl QueryContext {
 
     /// Holds the selected catalogs from before the first read through answer production.
     pub async fn reading<T>(self: &Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-        // Each wrapper below moves `work`; boxing it first keeps those moves pointer-sized.
+        // Boxing `work` keeps the future move pointer-sized across the cancellation wrappers.
         let work = Box::pin(work);
         self.check_cancelled()?;
         let view = self.owner_cancellation.run_until_cancelled(
             self.cancellation.run_until_cancelled(self.catalog.held_view()),
         ).await.flatten().ok_or_else(cancelled)??;
         let lease = self.catalog.read_lease();
-        let work = rtdb_unit_store::IoRegion::retaining(self.clone(), rtdb_unit_store::IoRegion::leased(lease.clone(), work));
+        let active_ctx = rtdb_unit_store::ReadContext::foreground()
+            .with_held_view(view)
+            .with_lease(lease.clone())
+            .with_retained_owner(self.clone());
+        let _read_guard = self.read_ctx.enter(active_ctx);
         let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone()));
-        let work = plaintext.reading(async {
-            for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
-                if let Some(read) = partition.certified_read() {
-                    PlaintextView::track_certified_read(read)?;
-                }
+        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
+            if let Some(read) = partition.certified_read() {
+                plaintext.track_certified_read(read)?;
             }
-            let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
-            let answer = if let Some(lease) = lease {
-                lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
-            } else {
-                work.await
-            }.flatten().ok_or_else(cancelled)??;
-            self.grant_delivery(&plaintext).await?;
-            Ok(answer)
-        });
-        rtdb_unit_store::IoRegion::reading(view, work).await
+        }
+        let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
+        let answer = if let Some(lease) = lease {
+            lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
+        } else {
+            work.await
+        }.flatten().ok_or_else(cancelled)??;
+        self.grant_delivery(&plaintext).await?;
+        Ok(answer)
     }
 
     /// Attach the exact catalog used by a read-only action to its answer transport.
     pub async fn retain_delivery_cut(&self, cutoff: Arc<rtdb_unit_store::ReadLease>) -> Result<()> {
         self.check_cancelled()?;
+        let plaintext = self.plaintext.as_ref().ok_or_else(|| Anomaly::new(
+            AnomalyCategory::Unavailable, "rtdb.query/no-delivery-scope", "The answer has no plaintext delivery scope",
+        ))?;
         let catalog = self.catalog.read_lease().ok_or_else(|| Anomaly::new(
             AnomalyCategory::Unavailable, "rtdb.query/no-delivery-lease", "The answer has no protected catalog lease",
         ))?;
@@ -936,10 +954,10 @@ impl QueryContext {
         let view = self.catalog.held_view().await?;
         for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
             if let Some(read) = partition.certified_read() {
-                PlaintextView::track_certified_read(read)?;
+                plaintext.track_certified_read(read)?;
             }
         }
-        PlaintextView::track_protected_cut(view, lease)
+        plaintext.track_protected_cut(view, lease)
     }
 
     /// This context with the stored tables in `scans` made resident by the catalog's statement residency, if it has one.
@@ -977,12 +995,20 @@ impl QueryContext {
         self
     }
 
+    /// Dynamic read-context source bound to this query's active [`Self::reading`] scope (Pass G §3.2).
+    pub fn read_context_source(&self) -> rtdb_unit_store::ReadContextSource {
+        rtdb_unit_store::ReadContextSource::dynamic(self.read_ctx.clone())
+    }
+
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
         let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone()));
         let view = self.catalog.held_view().await?;
         let lease = self.catalog.read_lease();
-        let work = rtdb_unit_store::IoRegion::leased(lease.clone(), self.grant_delivery(&plaintext));
-        let grant = rtdb_unit_store::IoRegion::reading(view.clone(), work).await?;
+        let active_ctx = rtdb_unit_store::ReadContext::foreground()
+            .with_held_view(view.clone())
+            .with_lease(lease.clone());
+        let _read_guard = self.read_ctx.enter(active_ctx);
+        let grant = self.grant_delivery(&plaintext).await?;
         Ok(grant.holding(view, lease))
     }
 

@@ -20,8 +20,8 @@ use parking_lot::Mutex;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, LocalFile, LocalFiles, Locality, NamespaceId, ObjectKey,
-    OpenedProvider, ProviderProfile, ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload,
-    StorageRoot, Tag, UploadToken, Versioning,
+    OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry,
+    StagePayload, StorageRoot, Tag, UploadToken, Versioning,
     error::{Error, Result},
     file_sha256, sha256,
 };
@@ -283,8 +283,9 @@ impl BlobStore for FsBlobStore {
         let root = Arc::clone(&self.root);
         let key = key.clone();
         let apple_sync = self.apple_sync;
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let stage_path = write_stage_file(&root, Uuid::new_v4(), &bytes, apple_sync)?;
                 let dest = root.join(key.as_str());
                 if link_create_only(&root, &stage_path, &dest, apple_sync)? {
@@ -303,8 +304,9 @@ impl BlobStore for FsBlobStore {
         let tag = tag.clone();
         let apple_sync = self.apple_sync;
         let lock = Arc::clone(&self.cas_lock);
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let _guard = lock.lock();
                 let dest = root.join(key.as_str());
                 let current = match read_meta(&dest, &key) {
@@ -333,8 +335,9 @@ impl BlobStore for FsBlobStore {
         let tag = tag.clone();
         let apple_sync = self.apple_sync;
         let lock = Arc::clone(&self.cas_lock);
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let _guard = lock.lock();
                 let dest = root.join(key.as_str());
                 let current = match read_meta(&dest, &key) {
@@ -357,12 +360,17 @@ impl BlobStore for FsBlobStore {
             .await
     }
 
-    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+    async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
         reject_hidden(key)?;
         let root = Arc::clone(&self.root);
         let key = key.clone();
         self.io
-            .run(move || {
+            .run(ctx, move || {
                 let path = root.join(key.as_str());
                 let mut file = match File::open(&path) {
                     Ok(file) => file,
@@ -400,19 +408,23 @@ impl BlobStore for FsBlobStore {
             .await
     }
 
-    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
         reject_hidden(key)?;
         let root = Arc::clone(&self.root);
         let key = key.clone();
-        self.io.run(move || read_meta(&root.join(key.as_str()), &key)).await
+        self.io.run(ctx, move || read_meta(&root.join(key.as_str()), &key)).await
     }
 
-    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+    async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
         reject_hidden(key)?;
         let root = Arc::clone(&self.root);
         let key = key.clone();
         self.io
-            .run(move || {
+            .run(ctx, move || {
                 let path = root.join(key.as_str());
                 match fs::read(&path) {
                     Ok(bytes) => {
@@ -431,13 +443,14 @@ impl BlobStore for FsBlobStore {
         prefix: Option<&ObjectKey>,
         continuation: Option<&ListContinuation>,
         limit: usize,
+        ctx: &ReadContext,
     ) -> Result<ListPage> {
         let limit = limit.max(1);
         let root = Arc::clone(&self.root);
         let prefix = prefix.cloned();
         let after = continuation.map(|c| c.as_str().to_owned());
         self.io
-            .run(move || {
+            .run(ctx, move || {
                 let mut keys = Vec::new();
                 collect_keys(&root, &root, &mut keys)?;
                 keys.sort();
@@ -473,8 +486,9 @@ impl BlobStore for FsBlobStore {
         let namespace = self.namespace.clone();
         let key = key.clone();
         let apple_sync = self.apple_sync;
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let stage_id = Uuid::new_v4();
                 let (digest, size) = match payload {
                     StagePayload::Bytes(bytes) => {
@@ -500,8 +514,9 @@ impl BlobStore for FsBlobStore {
         let root = Arc::clone(&self.root);
         let key = token.key().clone();
         let apple_sync = self.apple_sync;
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let stage_path = root.join(STAGE_DIR).join(payload.stage_id.simple().to_string());
                 if !stage_path.exists() {
                     return Err(Error::Remote {
@@ -523,8 +538,9 @@ impl BlobStore for FsBlobStore {
         let payload = decode_token(token, &self.namespace)?;
         let root = Arc::clone(&self.root);
         let apple_sync = self.apple_sync;
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let stage_path = root.join(STAGE_DIR).join(payload.stage_id.simple().to_string());
                 match fs::remove_file(&stage_path) {
                     Ok(()) => {
@@ -543,8 +559,9 @@ impl BlobStore for FsBlobStore {
         let payload = decode_token(token, &self.namespace)?;
         let root = Arc::clone(&self.root);
         let key = token.key().clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let stage_path = root.join(STAGE_DIR).join(payload.stage_id.simple().to_string());
                 if stage_path.exists() {
                     return Ok(None);
@@ -572,8 +589,9 @@ impl BlobRetirement for FsBlobStore {
         let root = Arc::clone(&self.root);
         let key = key.clone();
         let apple_sync = self.apple_sync;
+        let ctx = ReadContext::background();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let dest = root.join(key.as_str());
                 match fs::remove_file(&dest) {
                     Ok(()) => {
@@ -600,8 +618,9 @@ impl LocalFiles for FsBlobStore {
         reject_hidden(key)?;
         let root = Arc::clone(&self.root);
         let key = key.clone();
+        let ctx = ReadContext::foreground();
         self.io
-            .run(move || {
+            .run(&ctx, move || {
                 let path = root.join(key.as_str());
                 match LocalFile::open(&path) {
                     Ok(file) => Ok(file),
@@ -655,11 +674,12 @@ mod tests {
             units.publish(&key, Bytes::from_static(b"conflicting")).await,
             Err(Error::ConflictingObject(_))
         ));
-        assert_eq!(units.read(&key, Some(0..6)).await.unwrap(), Bytes::from_static(b"sealed"));
+        let ctx = ReadContext::foreground();
+        assert_eq!(units.read(&key, Some(0..6), &ctx).await.unwrap(), Bytes::from_static(b"sealed"));
 
         let staged_key = ObjectKey::new("staged/02").unwrap();
         let token = spaces.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
-        assert!(matches!(spaces.immutable.read(&staged_key, None).await, Err(Error::MissingObject(_))));
+        assert!(matches!(spaces.immutable.read(&staged_key, None, &ctx).await, Err(Error::MissingObject(_))));
         spaces.immutable.abort(&token).await.unwrap();
         assert!(spaces.immutable.complete_staged(&token, sha256(b"xyz"), 3).await.is_err());
 
@@ -669,7 +689,7 @@ mod tests {
 
         let reg = Register::new(spaces.registers);
         let rkey = ObjectKey::new("head").unwrap();
-        assert_eq!(reg.read(&rkey).await.unwrap(), RegisterState::Absent);
+        assert_eq!(reg.read(&rkey, &ctx).await.unwrap(), RegisterState::Absent);
         let SwapOutcome::Swapped(t1) = reg.create(&rkey, Bytes::from_static(b"v1")).await.unwrap() else {
             panic!("expected created");
         };
@@ -680,6 +700,6 @@ mod tests {
         assert!(reg.remove(&rkey, &t2).await.unwrap());
 
         assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
-        assert!(matches!(units.read(&key, None).await, Err(Error::MissingObject(_))));
+        assert!(matches!(units.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
     }
 }

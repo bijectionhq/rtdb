@@ -25,7 +25,7 @@ use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_maintenance::{EntityHistoryPublication, available_artefact_jobs, retired_artefacts};
 use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
 use rtdb_fold_persisted::derived::ArtefactSource;
-use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
+use rtdb_unit_store::{HeldView, ObjectStore, ReadContext};
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -275,7 +275,10 @@ impl DomainStorage {
     ) -> Result<Option<PublishRecord>> {
         let JobKind::Artefact { table, kind, .. } = job else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };
-        let Some((_, builder)) = self.artefact_builders(db_id, store)?.into_iter().find(|(name, _)| name == kind) else {
+        let view = HeldView::new(value.clone());
+        let read_ctx = ReadContext::foreground().with_held_view(view);
+        let bound_store = rtdb_unit_store::with_read_context(store, &read_ctx);
+        let Some((_, builder)) = self.artefact_builders(db_id, &bound_store)?.into_iter().find(|(name, _)| name == kind) else {
             return Err(unregistered(kind));
         };
         let mut jobs = builder.repairs(&value, cancellation).await?;
@@ -285,8 +288,7 @@ impl DomainStorage {
         };
         let base = value.head()?.catalog.at();
         let captured = Captured::new(cancellation);
-        let view = HeldView::new(value.clone());
-        let built = IoRegion::reading(view, builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop)).await;
+        let built = builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop).await;
         captured.take(built.map(drop))
     }
 
