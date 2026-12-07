@@ -1177,6 +1177,24 @@ impl ControlRecords {
             })
             .await
     }
+
+    /// Removes an unfinished receipt created during a race where the watermark moved past `key`.
+    pub async fn delete_unfinished_receipt(
+        &self,
+        pool: &Pool,
+        key: &ReceiptKey,
+        fingerprint: [u8; 32],
+    ) -> Result<()> {
+        let reg_key = self.receipt_key(pool, key)?;
+        let reg = self.receipts();
+        if let Some(existing) = reg.read(&reg_key).await?
+            && existing.value.request_fingerprint == fingerprint
+            && existing.value.outcome.is_none()
+        {
+            reg.delete(&reg_key).await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]

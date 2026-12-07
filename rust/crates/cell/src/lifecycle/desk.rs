@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::UpdateOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
@@ -259,6 +260,81 @@ pub enum LifecycleAct {
     ClearQuarantine { name: DatabaseName, db: Db },
 }
 
+/// Pure decision of receipt admission given the confirmed pool watermark, skew ceiling,
+/// request fingerprint, and any existing receipt record (no async, no store types; Pass C3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReceiptAdmissionStep {
+    /// Key `issued_at_millis` is at or below the pool's `expired_through` watermark.
+    Expired,
+    /// Key `issued_at_millis` exceeds `now_millis + max_future_skew_millis`.
+    FutureSkew,
+    /// An existing receipt carries a different request fingerprint.
+    Conflict,
+    /// An existing receipt already holds a recorded outcome — replay without dispatching.
+    Replay(LifecycleOutcome),
+    /// Proceed to dispatch the lifecycle act.
+    Dispatch,
+}
+
+/// Pure step function for C3 receipt admission (Verus-verifiable, no async, no store types).
+pub fn admit_receipt_step(
+    issued_at_millis: i64,
+    now_millis: i64,
+    max_future_skew_millis: i64,
+    watermark_millis: i64,
+    fingerprint: [u8; 32],
+    existing: Option<&ReceiptRecord>,
+) -> ReceiptAdmissionStep {
+    if issued_at_millis <= watermark_millis {
+        return ReceiptAdmissionStep::Expired;
+    }
+    if issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
+        return ReceiptAdmissionStep::FutureSkew;
+    }
+    if let Some(record) = existing {
+        if record.request_fingerprint != fingerprint {
+            return ReceiptAdmissionStep::Conflict;
+        }
+        if let Some(outcome) = &record.outcome {
+            return ReceiptAdmissionStep::Replay(outcome.clone());
+        }
+    }
+    ReceiptAdmissionStep::Dispatch
+}
+
+/// Pure decision after attempting `finish_receipt` CAS (no async, no store types; Pass C3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FinishReceiptStep {
+    /// Our CAS won; our dispatched outcome is now the recorded receipt outcome.
+    Recorded(LifecycleOutcome),
+    /// Another concurrent caller won `finish_receipt`; answer from the recorded receipt.
+    ReplayWinner(LifecycleOutcome),
+    /// The receipt now holds a different request fingerprint.
+    Conflict,
+    /// Receipt was missing or remained unfinished after contention.
+    Unavailable,
+}
+
+/// Pure step function resolving the `finish_receipt` race (Verus-verifiable, no async, no store types).
+pub fn finish_receipt_step(
+    fingerprint: [u8; 32],
+    dispatched: LifecycleOutcome,
+    applied: bool,
+    recorded: Option<&ReceiptRecord>,
+) -> FinishReceiptStep {
+    if applied {
+        return FinishReceiptStep::Recorded(dispatched);
+    }
+    match recorded {
+        Some(existing) if existing.request_fingerprint != fingerprint => FinishReceiptStep::Conflict,
+        Some(existing) => match &existing.outcome {
+            Some(winner) => FinishReceiptStep::ReplayWinner(winner.clone()),
+            None => FinishReceiptStep::Unavailable,
+        },
+        None => FinishReceiptStep::Unavailable,
+    }
+}
+
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
 #[async_trait]
 pub trait ActDispatcher: Send + Sync {
@@ -368,26 +444,102 @@ impl LifecycleDesk {
             issued_at_millis: receipt_key.issued_at_millis,
         };
 
-        if let Err(existing) = self.records.begin_receipt(&pool, receipt_key, &initial).await? {
-            if existing.value.request_fingerprint != fingerprint {
+        let (created_fresh, existing) = match self.records.begin_receipt(&pool, receipt_key, &initial).await? {
+            Ok(_) => (true, None),
+            Err(existing) => (false, Some(existing.value)),
+        };
+
+        // Re-read the pool watermark after receipt creation/lookup so an admission that observed a
+        // stale watermark cannot recreate a deleted receipt and dispatch after the watermark passed
+        // the key.
+        let confirmed_watermark = self
+            .records
+            .receipt_watermarks()
+            .read(&self.records.receipt_watermark_key(&pool)?)
+            .await?
+            .map_or(i64::MIN, |t| t.value);
+        match admit_receipt_step(
+            receipt_key.issued_at_millis,
+            now_millis,
+            self.max_future_skew_millis,
+            confirmed_watermark,
+            fingerprint,
+            existing.as_ref(),
+        ) {
+            ReceiptAdmissionStep::Expired => {
+                if created_fresh {
+                    let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;
+                }
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    "rtdb.multi/receipt-expired",
+                    "Retry key issued_at is at or below the pool's expired_through watermark",
+                ));
+            }
+            ReceiptAdmissionStep::FutureSkew => {
+                if created_fresh {
+                    let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;
+                }
+                return Err(Anomaly::incorrect(
+                    "rtdb.multi/receipt-skew",
+                    "Retry key issued_at exceeds allowed clock skew",
+                ));
+            }
+            ReceiptAdmissionStep::Conflict => {
                 return Err(Anomaly::new(
                     AnomalyCategory::Conflict,
                     "rtdb.multi/retry-conflict",
                     "Retry key was already used for a different lifecycle request",
                 ));
             }
-            if let Some(outcome) = existing.value.outcome {
-                return Ok(outcome);
-            }
+            ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),
+            ReceiptAdmissionStep::Dispatch => {}
         }
 
-        // Dispatch typed Act to the holding pool node; its exact report lands before returning.
+        // Dispatch typed Act to the holding pool node; if a concurrent retry won `finish_receipt`,
+        // answer from the recorded receipt rather than the losing caller's outcome.
         let outcome = self.dispatcher.dispatch(&pool, act).await?;
-        let _ = self
+        let finish = self
             .records
             .finish_receipt(&pool, receipt_key, fingerprint, outcome.clone())
             .await?;
-        Ok(outcome)
+        let (applied, recorded) = match finish {
+            UpdateOutcome::Applied(tagged) => (true, Some(tagged.value)),
+            UpdateOutcome::Unchanged(existing) => (false, existing.map(|t| t.value)),
+            UpdateOutcome::Contended => {
+                let latest = self
+                    .records
+                    .receipts()
+                    .read(&self.records.receipt_key(&pool, receipt_key)?)
+                    .await?
+                    .map(|t| t.value);
+                (false, latest)
+            }
+        };
+        match finish_receipt_step(fingerprint, outcome, applied, recorded.as_ref()) {
+            FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {
+                Ok(recorded)
+            }
+            FinishReceiptStep::Conflict => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/retry-conflict",
+                "Retry key was already used for a different lifecycle request",
+            )),
+            FinishReceiptStep::Unavailable => {
+                let latest_watermark = self
+                    .records
+                    .receipt_watermarks()
+                    .read(&self.records.receipt_watermark_key(&pool)?)
+                    .await?
+                    .map_or(i64::MIN, |t| t.value);
+                receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;
+                Err(Anomaly::new(
+                    AnomalyCategory::Unavailable,
+                    rtdb_store::register::OUTCOME_UNKNOWN,
+                    "Lifecycle receipt could not be finalized or read back",
+                ))
+            }
+        }
     }
 }
 
@@ -496,5 +648,196 @@ mod tests {
             planned: Db(Uuid::from_u128(13)),
         };
         assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code, "rtdb.auth/access-denied");
+    }
+
+    #[tokio::test]
+    async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
+        use tokio::sync::Barrier;
+
+        struct RacingDispatcher {
+            calls: AtomicUsize,
+            barrier: Arc<Barrier>,
+        }
+
+        #[async_trait]
+        impl ActDispatcher for RacingDispatcher {
+            async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+                let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+                // Wait so both concurrent retries dispatch before either finishes the receipt.
+                self.barrier.wait().await;
+                match act {
+                    LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
+                        database: db,
+                        writer_epoch: n as u64,
+                        pool: pool.clone(),
+                        birth_bytes: vec![n as u8],
+                    }),
+                    other => panic!("unexpected act {other:?}"),
+                }
+            }
+        }
+
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(RacingDispatcher {
+            calls: AtomicUsize::new(0),
+            barrier: Arc::new(Barrier::new(2)),
+        });
+        let desk = Arc::new(LifecycleDesk::new(
+            Cell::new("c1"),
+            records.clone(),
+            policy,
+            30_000,
+            Arc::new(AllowAll),
+            dispatcher.clone(),
+        ));
+
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+        let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "race-1".into() };
+        let db = Db(Uuid::from_u128(42));
+        let req = LifecycleRequest::Create {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            history_window: None,
+            planned: db,
+        };
+
+        let (a, b) = tokio::join!(
+            desk.admit(&caller, &key, 2_000, req.clone()),
+            desk.admit(&caller, &key, 2_000, req),
+        );
+        let a = a.unwrap();
+        let b = b.unwrap();
+        assert_eq!(a, b);
+        let stored = records
+            .receipts()
+            .read(&records.receipt_key(&Pool::new("p1"), &key).unwrap())
+            .await
+            .unwrap()
+            .unwrap()
+            .value
+            .outcome
+            .unwrap();
+        assert_eq!(a, stored);
+    }
+
+    #[tokio::test]
+    async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race() {
+        use bytes::Bytes;
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_store::{Condition, ObjectRead, ObjectStore, PutOutcome, StoredObject};
+        use std::sync::atomic::AtomicBool;
+
+        struct WatermarkRacingStore {
+            inner: Arc<MemoryStore>,
+            watermark_key: String,
+            watermark_bytes: Bytes,
+            armed: AtomicBool,
+        }
+
+        #[async_trait]
+        impl ObjectStore for WatermarkRacingStore {
+            async fn get_object(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<Bytes>> {
+                self.inner.get_object(key).await
+            }
+            async fn get_with_tag(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_store::Tag)>> {
+                self.inner.get_with_tag(key).await
+            }
+            async fn put(&self, key: &ObjectKey, data: Bytes) -> rtdb_blob::error::Result<()> {
+                self.inner.put(key, data).await
+            }
+            async fn put_if(&self, key: &ObjectKey, data: Bytes, condition: Condition) -> rtdb_blob::error::Result<PutOutcome> {
+                let outcome = self.inner.put_if(key, data, condition).await?;
+                if key.as_str().contains("/receipt/") && self.armed.swap(false, Ordering::SeqCst) {
+                    let wm = ObjectKey::new(&self.watermark_key).unwrap();
+                    self.inner.put(&wm, self.watermark_bytes.clone()).await?;
+                }
+                Ok(outcome)
+            }
+            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+                self.inner.delete(key).await
+            }
+            async fn list(&self, prefix: &ObjectKey) -> rtdb_blob::error::Result<Vec<ObjectKey>> {
+                self.inner.list(prefix).await
+            }
+            async fn list_page(&self, prefix: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> rtdb_blob::error::Result<Vec<ObjectKey>> {
+                self.inner.list_page(prefix, after, limit).await
+            }
+            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
+                self.inner.head(key).await
+            }
+            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
+                self.inner.read_object(key, read).await
+            }
+            async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> {
+                self.inner.put_file(key, file).await
+            }
+        }
+
+        let inner = Arc::new(MemoryStore::default());
+        let seed_records = ControlRecords::new(inner.clone());
+        let pool = Pool::new("p1");
+        let wm_key = seed_records.receipt_watermark_key(&pool).unwrap();
+        let wm_bytes = Bytes::from(rtdb_store::register::encode_envelope(1, &5_000i64).unwrap());
+
+        let racing_store = Arc::new(WatermarkRacingStore {
+            inner: inner.clone(),
+            watermark_key: wm_key.as_str().to_owned(),
+            watermark_bytes: wm_bytes,
+            armed: AtomicBool::new(true),
+        });
+        let records = ControlRecords::new(racing_store);
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
+        let desk = LifecycleDesk::new(
+            Cell::new("c1"),
+            records.clone(),
+            policy,
+            30_000,
+            Arc::new(AllowAll),
+            dispatcher.clone(),
+        );
+
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+        let expired_key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "old-1".into() };
+        let req = LifecycleRequest::Create {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: pool.clone(),
+            history_window: None,
+            planned: Db(Uuid::from_u128(99)),
+        };
+
+        // Watermark races past 4_000 after initial read and receipt create; post-create re-read
+        // refuses with rtdb.multi/receipt-expired without dispatching and cleans up the receipt.
+        let err = desk.admit(&caller, &expired_key, 6_000, req.clone()).await.unwrap_err();
+        assert_eq!(err.code, "rtdb.multi/receipt-expired");
+        assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+        assert!(records.receipts().read(&records.receipt_key(&pool, &expired_key).unwrap()).await.unwrap().is_none());
+
+        // Subsequent retry after watermark already moved past key is refused immediately.
+        let err2 = desk.admit(&caller, &expired_key, 6_001, req).await.unwrap_err();
+        assert_eq!(err2.code, "rtdb.multi/receipt-expired");
+        assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner() {
+        let fp = [7u8; 32];
+        let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5 };
+        let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6 };
+        let pending = ReceiptRecord { request_fingerprint: fp, planned: None, outcome: None, issued_at_millis: 100 };
+        let finished = ReceiptRecord { request_fingerprint: fp, planned: None, outcome: Some(winner.clone()), issued_at_millis: 100 };
+        let other = ReceiptRecord { request_fingerprint: [9u8; 32], planned: None, outcome: None, issued_at_millis: 100 };
+
+        assert_eq!(admit_receipt_step(100, 200, 10, 100, fp, None), ReceiptAdmissionStep::Expired);
+        assert_eq!(admit_receipt_step(250, 200, 10, 50, fp, None), ReceiptAdmissionStep::FutureSkew);
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, fp, Some(&other)), ReceiptAdmissionStep::Conflict);
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, fp, Some(&finished)), ReceiptAdmissionStep::Replay(winner.clone()));
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, fp, Some(&pending)), ReceiptAdmissionStep::Dispatch);
+
+        assert_eq!(finish_receipt_step(fp, winner.clone(), true, Some(&finished)), FinishReceiptStep::Recorded(winner.clone()));
+        assert_eq!(finish_receipt_step(fp, loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
+        assert_eq!(finish_receipt_step(fp, LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&other)), FinishReceiptStep::Conflict);
+        assert_eq!(finish_receipt_step(fp, LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&pending)), FinishReceiptStep::Unavailable);
     }
 }
