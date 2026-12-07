@@ -44,17 +44,24 @@ async fn ordinary_predicates_bind_above_comparison_and_below_common_values() {
     assert_eq!(query("SELECT NULL LIKE 'a' OR FALSE,NOT 1 BETWEEN 0 AND 2",vec![]).await.unwrap(),[vec![V::Null,V::Bool(false)]]);
 }
 
-#[tokio::test(start_paused = true)]
-async fn escape_values_are_syntax_only_and_never_bind_or_execute() {
-    let start = tokio::time::Instant::now();
-    for escape in ["1 / 0","PG_SLEEP(0.005)","unknown_column","UNREGISTERED_FUNCTION()","(SELECT missing FROM missing_table)","(NOT TRUE)","CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END"] {
-        assert_eq!(query(&format!("SELECT 'a' LIKE 'a' ESCAPE {escape}"),vec![]).await.unwrap(),[vec![V::Bool(true)]],"{escape}");
-    }
-    assert_eq!(tokio::time::Instant::now(),start);
-    let source = "SELECT 'a' LIKE 'a' ESCAPE ?,?";
-    assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(),2);
-    let prepared = prepare(source,&context().catalog,&PrepareOptions::default()).unwrap();
-    assert_eq!(prepared.parameter_types.keys().copied().collect::<Vec<_>>(),[1]);
+#[test]
+fn escape_values_are_syntax_only_and_never_bind_or_execute() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let monotonic = std::sync::Arc::clone(det.effects().monotonic());
+    det.block_on(async move {
+        let start = monotonic.now();
+        for escape in ["1 / 0","PG_SLEEP(0.005)","unknown_column","UNREGISTERED_FUNCTION()","(SELECT missing FROM missing_table)","(NOT TRUE)","CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END"] {
+            assert_eq!(query(&format!("SELECT 'a' LIKE 'a' ESCAPE {escape}"),vec![]).await.unwrap(),[vec![V::Bool(true)]],"{escape}");
+        }
+        assert_eq!(monotonic.now(),start);
+        let source = "SELECT 'a' LIKE 'a' ESCAPE ?,?";
+        assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(),2);
+        let prepared = prepare(source,&context().catalog,&PrepareOptions::default()).unwrap();
+        assert_eq!(prepared.parameter_types.keys().copied().collect::<Vec<_>>(),[1]);
+    });
 }
 
 #[test]

@@ -25,9 +25,6 @@ pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CER
 pub use signed_time::{FoldedWitness, WitnessedTime};
 pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
 
-#[cfg(test)]
-fn test_runtime_now() -> std::time::Instant { tokio::time::Instant::now().into_std() }
-
 pub mod keeper;
 
 pub mod seal_pack;

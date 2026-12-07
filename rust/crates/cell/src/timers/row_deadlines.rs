@@ -168,8 +168,14 @@ mod tests {
         fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, RegisterResult<Vec<u8>>> { self.inner.feed_key(db) }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_armed_slot() {
+    #[test]
+    fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_armed_slot() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
         let objects = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
         let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
@@ -179,7 +185,7 @@ mod tests {
         let fresh_owner = || {
             let registers = Registers::new(objects.clone());
             let raw = Arc::new(FireStore {
-                inner: LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()),
+                inner: LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)),
                 fail_publication: fail_publication.clone(),
                 fail_adoption: None,
             });
@@ -247,10 +253,19 @@ mod tests {
         let mut frozen = Vec::new();
         index.visit_fired(fired, None, |row| { frozen.push(row); Ok(true) }).await.unwrap();
         assert_eq!(frozen, pending);
+        });
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event() {
+    #[test]
+    fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let effects = det.effects();
+        let monotonic = Arc::clone(effects.monotonic());
+        let wall = Arc::clone(effects.wall());
+        det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::directory::Cell;
         use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
@@ -275,7 +290,7 @@ mod tests {
         let fail_adoption = Arc::new(AtomicBool::new(true));
         let dest_key = logkeeper::head_key(&rtdb_log::log_address::db_ref(&scope(&to), db.0));
         let raw = Arc::new(FireStore {
-            inner: LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()),
+            inner: LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)),
             fail_publication: Arc::new(AtomicBool::new(false)),
             fail_adoption: Some((dest_key, fail_adoption.clone())),
         });
@@ -300,7 +315,7 @@ mod tests {
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
+            }, Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
         let (source, destination) = (lifecycle(&from), lifecycle(&to));
         let (from_runner, to_runner) = (source.due_timers(8), destination.due_timers(8));
@@ -352,7 +367,7 @@ mod tests {
         assert!(timers.due(&to, &staged.prefix(), pacing_millis(armed.at_micros), 8).await.unwrap().iter().any(|work| work.marker == staged));
         assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
 
-        tokio::time::advance(Duration::from_millis(100)).await;
+        monotonic.sleep(Duration::from_millis(100)).await;
         let now = 100;
         assert!(from_runner.fire(&original, now).await.is_err());
         assert!(to_runner.fire(&staged, now).await.is_err());
@@ -391,6 +406,7 @@ mod tests {
             crate::pool_feed::classify_head(&fired_head.value, &annex, &crate::standing::Standing::default(), None),
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == annex.row_deadlines.fired
         ));
+        });
     }
 
     #[tokio::test]
@@ -448,8 +464,16 @@ mod tests {
         assert_eq!(log.head().await.unwrap(), parked);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume() {
+    #[test]
+    fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let effects = det.effects();
+        let monotonic = Arc::clone(effects.monotonic());
+        let wall = Arc::clone(effects.wall());
+        det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::directory::registers::{
             suspension::{Resume, ScopeRef, Suspension, SuspensionRecord},
@@ -479,7 +503,7 @@ mod tests {
         let pool = Pool::new("pool");
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
@@ -496,7 +520,7 @@ mod tests {
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
+            }, Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
         let runner = lifecycle.due_timers(8);
         let db = Db(Uuid::from_u128(27));
@@ -550,7 +574,7 @@ mod tests {
         registers.shared().suspensions().put_suspension(&cell_name, db, None, &suspended).await.unwrap();
 
         let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &due_during);
-        tokio::time::advance(Duration::from_millis(50)).await;
+        monotonic.sleep(Duration::from_millis(50)).await;
         assert_eq!(runner.pass_prefix(due_marker.prefix(), 50).await.unwrap(), 0);
         assert_eq!(log.head().await.unwrap(), suspended_head);
 
@@ -592,7 +616,7 @@ mod tests {
         registers.shared().suspensions().put_suspension(&cell_name, db, Some(&current.tag), &resumed).await.unwrap();
 
         let fire_at = rescheduled.at + 50;
-        tokio::time::advance(Duration::from_millis(fire_at as u64)).await;
+        monotonic.sleep(Duration::from_millis(fire_at as u64)).await;
         assert_eq!(runner.pass_prefix(rescheduled.prefix(), fire_at).await.unwrap(), 1);
         assert!(registers.timers().markers_of(&pool, due_marker.subject()).await.unwrap().is_empty());
         let fired_head = log.head().await.unwrap();
@@ -618,10 +642,19 @@ mod tests {
             crate::pool_feed::classify_head(&fired_head.value, &after_annex, &crate::standing::Standing::default(), before_annex.row_deadlines.fired),
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == after_annex.row_deadlines.fired
         ));
+        });
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_discontinuity() {
+    #[test]
+    fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_discontinuity() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let effects = det.effects();
+        let monotonic = Arc::clone(effects.monotonic());
+        let wall = Arc::clone(effects.wall());
+        det.block_on(async move {
         use std::sync::atomic::AtomicI64;
         use rtdb_fold_persisted::{
             meta::DEFAULT_HISTORY_WINDOW,
@@ -660,7 +693,7 @@ mod tests {
         let pool = Pool::new("pool");
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
@@ -677,7 +710,7 @@ mod tests {
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
+            }, Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
         let runner = lifecycle.due_timers(8);
         let db = Db(Uuid::from_u128(41));
@@ -703,7 +736,7 @@ mod tests {
         });
 
         // Batch 1 at cap (10 ms): arm keep (900 ms) and fire_above (20 ms).
-        tokio::time::advance(Duration::from_millis(10)).await;
+        monotonic.sleep(Duration::from_millis(10)).await;
         let (r1, _) = writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
@@ -719,7 +752,7 @@ mod tests {
 
         // Batch 2 above cap (50 ms): cancel keep, arm armed_above (30 ms) and stale_above (800 ms), then park.
         now.store(50_000, Ordering::SeqCst);
-        tokio::time::advance(Duration::from_millis(40)).await;
+        monotonic.sleep(Duration::from_millis(40)).await;
         let (r2, _) = writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![2; 16], guards: vec![], alternative: None,
@@ -752,7 +785,7 @@ mod tests {
 
         // Cold in-place restore back to Batch 1 at 60 ms, then reconcile external due registers (d).
         now.store(60_000, Ordering::SeqCst);
-        tokio::time::advance(Duration::from_millis(10)).await;
+        monotonic.sleep(Duration::from_millis(10)).await;
         let parked_before_restore = log.head().await.unwrap();
         let restorer = storage.reader_database(db.0).await.unwrap();
         let (restored_head, _) = restorer.restore_cold(&log, r1.system_time, parked_before_restore.version).await.unwrap();
@@ -810,5 +843,6 @@ mod tests {
             crate::pool_feed::classify_head(&refired_head.value, &refired_annex, &crate::standing::Standing::default(), None),
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
         ));
+        });
     }
 }

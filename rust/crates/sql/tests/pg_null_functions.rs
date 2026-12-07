@@ -42,25 +42,32 @@ async fn generic_sql_function_schema_qualifiers_keep_the_reference_name_resoluti
     assert!(query("SELECT catalog.schema.abs(1)").await.is_err());
 }
 
-#[tokio::test(start_paused = true)]
-async fn sql_null_catalogue_calls_discard_payloads_but_keep_control_and_union_demands() {
-    let start = tokio::time::Instant::now();
-    for expression in [
-        "COL_DESCRIPTION(1 / 0,1)", "PG_INDEXAM_HAS_PROPERTY(1 / 0,'anything')",
-        "COL_DESCRIPTION(NULL,1 / 0)", "COL_DESCRIPTION(1 / 0,NULL)",
-        "PG_INDEXAM_HAS_PROPERTY(NULL,1 / 0)", "PG_INDEXAM_HAS_PROPERTY(1 / 0,NULL)",
-        "COL_DESCRIPTION(PG_SLEEP(60.0),1)", "PG_INDEXAM_HAS_PROPERTY(1,PG_SLEEP(60.0))",
-    ] {
-        assert_eq!(query(&format!("SELECT {expression}")).await.unwrap(), [vec![V::Null]], "{expression}");
-    }
-    assert_eq!(tokio::time::Instant::now(), start);
-    for expression in [
-        "COL_DESCRIPTION(CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END,1)",
-        "COL_DESCRIPTION(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,1)",
-        "PG_INDEXAM_HAS_PROPERTY(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,'anything')",
-    ] {
-        assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{expression}");
-    }
+#[test]
+fn sql_null_catalogue_calls_discard_payloads_but_keep_control_and_union_demands() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let monotonic = std::sync::Arc::clone(det.effects().monotonic());
+    det.block_on(async move {
+        let start = monotonic.now();
+        for expression in [
+            "COL_DESCRIPTION(1 / 0,1)", "PG_INDEXAM_HAS_PROPERTY(1 / 0,'anything')",
+            "COL_DESCRIPTION(NULL,1 / 0)", "COL_DESCRIPTION(1 / 0,NULL)",
+            "PG_INDEXAM_HAS_PROPERTY(NULL,1 / 0)", "PG_INDEXAM_HAS_PROPERTY(1 / 0,NULL)",
+            "COL_DESCRIPTION(PG_SLEEP(60.0),1)", "PG_INDEXAM_HAS_PROPERTY(1,PG_SLEEP(60.0))",
+        ] {
+            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap(), [vec![V::Null]], "{expression}");
+        }
+        assert_eq!(monotonic.now(), start);
+        for expression in [
+            "COL_DESCRIPTION(CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END,1)",
+            "COL_DESCRIPTION(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,1)",
+            "PG_INDEXAM_HAS_PROPERTY(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,'anything')",
+        ] {
+            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{expression}");
+        }
+    });
 }
 
 #[tokio::test]

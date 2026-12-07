@@ -19,7 +19,7 @@ impl PoolLogs for OnePool {
     fn of(&self, _: &Pool) -> rtdb_value::error::Result<PoolLog> { Ok(self.0.clone()) }
 }
 
-fn loss_lifecycle(shared: &SharedLog) -> (Arc<CellLifecycle>, PoolLog) {
+fn loss_lifecycle(shared: &SharedLog, effects: &rtdb_effects::Effects) -> (Arc<CellLifecycle>, PoolLog) {
     let storage = Arc::new(FakeStorage::default());
     let pool = Pool::new("p");
     let writer = shared.as_writer(key(1)).pool_log(&pool, &storage);
@@ -30,7 +30,7 @@ fn loss_lifecycle(shared: &SharedLog) -> (Arc<CellLifecycle>, PoolLog) {
     };
     let lifecycle = CellLifecycle::new(
         registers(), LifecycleLogs { pools: Arc::new(OnePool(operator)), parent_roots: None }, storage.lifecycle_ports(),
-        options, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
+        options, Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
     ).unwrap();
     (lifecycle, writer)
 }
@@ -63,63 +63,80 @@ async fn lost_database(
     (db, hot.head().version, evidence)
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_declared_loss_waits_out_the_segment_head_lease() {
-    let shared = SharedLog::default();
-    let (lifecycle, writer) = loss_lifecycle(&shared);
-    let (db, version, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", false).await;
-    let successor = Db(uuid::Uuid::new_v4());
-    let mut loss = std::pin::pin!(lifecycle.prepare_loss("lost", &evidence, successor));
-    assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS - 1), &mut loss).await.is_err());
-    let log = writer.database(db.0);
-    assert_eq!(log.head().await.unwrap().version, version);
-
-    assert_eq!(loss.await.unwrap(), (Outcome::Gone, None));
-    assert!(matches!(log.head().await.unwrap().value, Head::End { .. }));
+fn deterministic<T>(f: impl FnOnce(rtdb_effects::Effects) -> std::pin::Pin<Box<dyn std::future::Future<Output = T>>>) -> T {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(f(effects))
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_declared_loss_leaves_the_database_turn_available_to_wake() {
-    let shared = SharedLog::default();
-    let (lifecycle, writer) = loss_lifecycle(&shared);
-    let (db, _, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", true).await;
-    let successor = Db(uuid::Uuid::new_v4());
-    assert_eq!(lifecycle.prepare_loss("lost", &evidence, successor).await.unwrap().0, Outcome::Created { db: successor });
+#[test]
+fn a_declared_loss_waits_out_the_segment_head_lease() {
+    deterministic(|effects| Box::pin(async move {
+        let shared = SharedLog::default();
+        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
+        let (db, version, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", false).await;
+        let successor = Db(uuid::Uuid::new_v4());
+        let mut loss = std::pin::pin!(lifecycle.prepare_loss("lost", &evidence, successor));
+        assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS - 1), &mut loss).await.is_err());
+        let log = writer.database(db.0);
+        assert_eq!(log.head().await.unwrap().version, version);
 
-    let mut loss = std::pin::pin!(lifecycle.seal_loss("lost", &evidence, successor));
-    let step = Duration::from_millis(20);
-    assert!(tokio::time::timeout(step, &mut loss).await.is_err());
-    assert_eq!(tokio::time::timeout(step, lifecycle.wake(db, false)).await.unwrap().unwrap(), Outcome::Redirect { writer: key(1) });
-    assert_eq!(loss.await.unwrap(), Outcome::Created { db: successor });
+        assert_eq!(loss.await.unwrap(), (Outcome::Gone, None));
+        assert!(matches!(log.head().await.unwrap().value, Head::End { .. }));
+    }));
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
-    let shared = SharedLog::default();
-    let (lifecycle, writer) = loss_lifecycle(&shared);
-    let (_, _, earlier_evidence) = lost_database(&shared, &lifecycle, &writer, "earlier", false).await;
-    let (_, _, later_evidence) = lost_database(&shared, &lifecycle, &writer, "later", false).await;
-    let mut earlier = std::pin::pin!(lifecycle.prepare_loss("earlier", &earlier_evidence, Db(uuid::Uuid::new_v4())));
-    assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
-    let mut later = std::pin::pin!(lifecycle.prepare_loss("later", &later_evidence, Db(uuid::Uuid::new_v4())));
-    assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
+#[test]
+fn a_declared_loss_leaves_the_database_turn_available_to_wake() {
+    deterministic(|effects| Box::pin(async move {
+        let shared = SharedLog::default();
+        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
+        let (db, _, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", true).await;
+        let successor = Db(uuid::Uuid::new_v4());
+        assert_eq!(lifecycle.prepare_loss("lost", &evidence, successor).await.unwrap().0, Outcome::Created { db: successor });
 
-    assert_eq!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), (Outcome::Gone, None));
-    assert!(tokio::time::timeout(Duration::from_millis(20), &mut later).await.is_err());
-    assert_eq!(tokio::time::timeout(Duration::from_millis(30), &mut later).await.unwrap().unwrap(), (Outcome::Gone, None));
+        let mut loss = std::pin::pin!(lifecycle.seal_loss("lost", &evidence, successor));
+        let step = Duration::from_millis(20);
+        assert!(tokio::time::timeout(step, &mut loss).await.is_err());
+        assert_eq!(tokio::time::timeout(step, lifecycle.wake(db, false)).await.unwrap().unwrap(), Outcome::Redirect { writer: key(1) });
+        assert_eq!(loss.await.unwrap(), Outcome::Created { db: successor });
+    }));
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_declared_loss_uses_one_window_from_evidence_arrival() {
-    let shared = SharedLog::default();
-    let (lifecycle, writer) = loss_lifecycle(&shared);
-    let (db, _, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", true).await;
-    let turn = lifecycle.hold_turn(db).await;
-    let mut loss = std::pin::pin!(lifecycle.declare_lost_surviving("lost", &evidence));
-    assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS + 20), &mut loss).await.is_err());
-    drop(turn);
+#[test]
+fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
+    deterministic(|effects| Box::pin(async move {
+        let shared = SharedLog::default();
+        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
+        let (_, _, earlier_evidence) = lost_database(&shared, &lifecycle, &writer, "earlier", false).await;
+        let (_, _, later_evidence) = lost_database(&shared, &lifecycle, &writer, "later", false).await;
+        let mut earlier = std::pin::pin!(lifecycle.prepare_loss("earlier", &earlier_evidence, Db(uuid::Uuid::new_v4())));
+        assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
+        let mut later = std::pin::pin!(lifecycle.prepare_loss("later", &later_evidence, Db(uuid::Uuid::new_v4())));
+        assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
 
-    let (outcome, surviving) = tokio::time::timeout(Duration::from_millis(20), &mut loss).await.unwrap().unwrap();
-    assert!(matches!(outcome, Outcome::Created { .. }));
-    assert!(surviving.is_some());
+        assert_eq!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), (Outcome::Gone, None));
+        assert!(tokio::time::timeout(Duration::from_millis(20), &mut later).await.is_err());
+        assert_eq!(tokio::time::timeout(Duration::from_millis(30), &mut later).await.unwrap().unwrap(), (Outcome::Gone, None));
+    }));
+}
+
+#[test]
+fn a_declared_loss_uses_one_window_from_evidence_arrival() {
+    deterministic(|effects| Box::pin(async move {
+        let shared = SharedLog::default();
+        let (lifecycle, writer) = loss_lifecycle(&shared, &effects);
+        let (db, _, evidence) = lost_database(&shared, &lifecycle, &writer, "lost", true).await;
+        let turn = lifecycle.hold_turn(db).await;
+        let mut loss = std::pin::pin!(lifecycle.declare_lost_surviving("lost", &evidence));
+        assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS + 20), &mut loss).await.is_err());
+        drop(turn);
+
+        let (outcome, surviving) = tokio::time::timeout(Duration::from_millis(20), &mut loss).await.unwrap().unwrap();
+        assert!(matches!(outcome, Outcome::Created { .. }));
+        assert!(surviving.is_some());
+    }));
 }

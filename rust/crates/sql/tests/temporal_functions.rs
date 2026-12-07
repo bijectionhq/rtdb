@@ -124,11 +124,18 @@ fn temporal_sql_grammar_is_identical_in_query_and_setting_expressions() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn sql_extract_does_not_demand_a_monomorphic_null_sleep_payload() {
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT EXTRACT(YEAR FROM PG_SLEEP(1))","UTC").await.unwrap(),[vec![V::Null]]);
-    assert_eq!(tokio::time::Instant::now(),start);
+#[test]
+fn sql_extract_does_not_demand_a_monomorphic_null_sleep_payload() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let monotonic = Arc::clone(det.effects().monotonic());
+    det.block_on(async move {
+        let start = monotonic.now();
+        assert_eq!(query("SELECT EXTRACT(YEAR FROM PG_SLEEP(1))","UTC").await.unwrap(),[vec![V::Null]]);
+        assert_eq!(monotonic.now(),start);
+    });
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

@@ -48,34 +48,41 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
     successor.require_scope(current.0).await.unwrap();
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expires() {
+#[test]
+fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expires() {
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::Duration;
     use rtdb_store::directory::Registers;
 
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let logs = cell.logs.with_storage(cell.storage.clone().with_directory_registers(Registers::new(cell.marks.clone())));
-    let mut writer = logs.writer(DATABASE, 1).await.unwrap();
-    let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
-    let heads = super::seated::count_scope_heads(&mut writer);
-    let suspensions = cell.marks.suspension_reads.load(Relaxed);
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let monotonic = Arc::clone(det.effects().monotonic());
+    det.block_on(async move {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let logs = cell.logs.with_storage(cell.storage.clone().with_directory_registers(Registers::new(cell.marks.clone())));
+        let mut writer = logs.writer(DATABASE, 1).await.unwrap();
+        let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
+        let heads = super::seated::count_scope_heads(&mut writer);
+        let suspensions = cell.marks.suspension_reads.load(Relaxed);
 
-    let writer_epoch = writer.authority().unwrap();
-    writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
-    let before = heads.load(Relaxed);
-    writer.require_scope(epoch.0).await.unwrap();
-    writer.require_scope(epoch.0).await.unwrap();
-    assert_eq!(heads.load(Relaxed), before);
-    assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 2);
+        let writer_epoch = writer.authority().unwrap();
+        writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
+        let before = heads.load(Relaxed);
+        writer.require_scope(epoch.0).await.unwrap();
+        writer.require_scope(epoch.0).await.unwrap();
+        assert_eq!(heads.load(Relaxed), before);
+        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 2);
 
-    let quiet_ms = writer.db_log.quiet_micros() / 1_000;
-    let rate_drift_ms = (quiet_ms * 2 * logkeeper_contract::WITNESS_DRIFT_PPM).div_ceil(1_000_000);
-    tokio::time::advance(Duration::from_millis(quiet_ms - rate_drift_ms - 1)).await;
-    writer.require_scope(epoch.0).await.unwrap();
-    assert_eq!(heads.load(Relaxed), before + 1);
-    assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 3);
+        let quiet_ms = writer.db_log.quiet_micros() / 1_000;
+        let rate_drift_ms = (quiet_ms * 2 * logkeeper_contract::WITNESS_DRIFT_PPM).div_ceil(1_000_000);
+        monotonic.sleep(Duration::from_millis(quiet_ms - rate_drift_ms - 1)).await;
+        writer.require_scope(epoch.0).await.unwrap();
+        assert_eq!(heads.load(Relaxed), before + 1);
+        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 3);
+    });
 }
 
 #[tokio::test]

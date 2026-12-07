@@ -151,31 +151,38 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-    #[tokio::test(start_paused = true)]
-    async fn a_started_job_loop_plans_on_demand_or_at_the_backstop() {
-        let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
-        let demand = Arc::new(Notify::new());
-        let passes = Arc::new(AtomicUsize::new(0));
-        let cancellation = CancellationToken::new();
-        let task = tokio::spawn({
-            let (demand, passes, cancellation) = (Arc::clone(&demand), Arc::clone(&passes), cancellation.clone());
-            async move { paced(pacing, &demand, &cancellation, || { passes.fetch_add(1, SeqCst); async {} }).await }
+    #[test]
+    fn a_started_job_loop_plans_on_demand_or_at_the_backstop() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
+            let demand = Arc::new(Notify::new());
+            let passes = Arc::new(AtomicUsize::new(0));
+            let cancellation = CancellationToken::new();
+            let task = tokio::spawn({
+                let (demand, passes, cancellation) = (Arc::clone(&demand), Arc::clone(&passes), cancellation.clone());
+                async move { paced(pacing, &demand, &cancellation, || { passes.fetch_add(1, SeqCst); async {} }).await }
+            });
+            monotonic.sleep(Duration::from_secs(599)).await;
+            assert_eq!(passes.load(SeqCst), 1, "the loop plans on start and waits for demand or the backstop");
+            demand.notify_one();
+            monotonic.sleep(Duration::from_secs(1)).await;
+            assert_eq!(passes.load(SeqCst), 2, "a flushed root is planned at once once the spacing has passed");
+            demand.notify_one();
+            demand.notify_one();
+            monotonic.sleep(Duration::from_secs(28)).await;
+            assert_eq!(passes.load(SeqCst), 2, "no two passes within the spacing");
+            monotonic.sleep(Duration::from_secs(2)).await;
+            assert_eq!(passes.load(SeqCst), 3, "the demands during the spacing make one pass after it");
+            monotonic.sleep(Duration::from_secs(600)).await;
+            assert_eq!(passes.load(SeqCst), 4, "the backstop retries once nothing asked");
+            cancellation.cancel();
+            task.await.unwrap();
         });
-        tokio::time::sleep(Duration::from_secs(599)).await;
-        assert_eq!(passes.load(SeqCst), 1, "the loop plans on start and waits for demand or the backstop");
-        demand.notify_one();
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert_eq!(passes.load(SeqCst), 2, "a flushed root is planned at once once the spacing has passed");
-        demand.notify_one();
-        demand.notify_one();
-        tokio::time::sleep(Duration::from_secs(28)).await;
-        assert_eq!(passes.load(SeqCst), 2, "no two passes within the spacing");
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        assert_eq!(passes.load(SeqCst), 3, "the demands during the spacing make one pass after it");
-        tokio::time::sleep(Duration::from_secs(600)).await;
-        assert_eq!(passes.load(SeqCst), 4, "the backstop retries once nothing asked");
-        cancellation.cancel();
-        task.await.unwrap();
     }
 
 

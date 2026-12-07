@@ -39,16 +39,23 @@ async fn sql_registered_math_calls_reach_the_numeric_core() {
     assert!(query("SELECT SINH('invalid')").await.is_err());
 }
 
-#[tokio::test(start_paused = true)]
-async fn sql_mod_discards_payloads_at_either_null_argument_and_preserves_selection_demands() {
-    let start = tokio::time::Instant::now();
-    for expression in ["MOD(NULL,1 / 0)", "MOD(1 / 0,NULL)", "MOD(PG_SLEEP(60.0),1 / 0)", "MOD(1 / 0,PG_SLEEP(60.0))"] {
-        assert_eq!(query(&format!("SELECT {expression}")).await.unwrap(), [vec![V::Null]], "{expression}");
-    }
-    assert_eq!(tokio::time::Instant::now(), start);
-    for expression in ["MOD(CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END,NULL)", "MOD(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,NULL)"] {
-        assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{expression}");
-    }
+#[test]
+fn sql_mod_discards_payloads_at_either_null_argument_and_preserves_selection_demands() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let monotonic = std::sync::Arc::clone(det.effects().monotonic());
+    det.block_on(async move {
+        let start = monotonic.now();
+        for expression in ["MOD(NULL,1 / 0)", "MOD(1 / 0,NULL)", "MOD(PG_SLEEP(60.0),1 / 0)", "MOD(1 / 0,PG_SLEEP(60.0))"] {
+            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap(), [vec![V::Null]], "{expression}");
+        }
+        assert_eq!(monotonic.now(), start);
+        for expression in ["MOD(CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END,NULL)", "MOD(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,NULL)"] {
+            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "xtdb.expression/division-by-zero", "{expression}");
+        }
+    });
 }
 
 #[tokio::test]

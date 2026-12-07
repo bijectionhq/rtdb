@@ -984,8 +984,14 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     })));
 }
 
-#[tokio::test(start_paused = true)]
-async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
+#[test]
+fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let monotonic = Arc::clone(det.effects().monotonic());
+    det.block_on(async move {
     use std::sync::atomic::Ordering;
     use rtdb_crypto::KeyDigest;
     use rtdb_trust::capability::PoolSigner;
@@ -1032,9 +1038,10 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     let at_tail = fixture.changing.reads.load(Ordering::Relaxed);
     assert!(at_tail > before);
 
-    tokio::time::advance(Duration::from_secs(6)).await;
+    monotonic.sleep(Duration::from_secs(6)).await;
     assert!(futures::poll!(&mut next).is_pending());
     assert_eq!(fixture.changing.reads.load(Ordering::Relaxed), at_tail);
+    });
 }
 
 #[tokio::test]
@@ -1057,8 +1064,13 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
 
-#[tokio::test(start_paused = true)]
-async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
+#[test]
+fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    det.block_on(async move {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
@@ -1138,6 +1150,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     roots.activate_signer(&pool, 2, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(2).await.unwrap();
     assert_eq!(watch.roots.version(), 2);
+    });
 }
 
 #[tokio::test]
@@ -1608,8 +1621,13 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     assert_eq!(after.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(proof)) }));
 }
 
-#[tokio::test(start_paused = true)]
-async fn heads_reports_the_declared_loss_successors_surviving_basis() {
+#[test]
+fn heads_reports_the_declared_loss_successors_surviving_basis() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    det.block_on(async move {
     use crate::protocol::seal_evidence::verify_fork_birth;
     use logkeeper_contract::LossEvidence;
     use proto::restorable_floor::Evidence;
@@ -1674,6 +1692,7 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: 1, time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
     assert_eq!(verify_fork_birth(&evidence).unwrap(), loss_birth);
+    });
 }
 
 #[tokio::test]

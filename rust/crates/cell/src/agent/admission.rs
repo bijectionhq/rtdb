@@ -469,23 +469,30 @@ mod tests {
         assert!(admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.is_ok());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn reported_utilization_covers_activations_and_refilling_genesis_tokens() {
-        let memory = 1 << 30;
-        let options = AdmissionOptions {
-            max_activations: 2, failover_share: 0.0, geneses_per_second: 1.0,
-            ..AdmissionOptions::for_memory(memory)
-        };
-        let admission = Admission::new(options, rtdb_testkit::monotonic());
-        assert_eq!(admission.utilization(load(), memory), 0.0);
-        let admitted = admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.unwrap();
-        assert_eq!(admission.utilization(load(), memory), 1.0);
-        tokio::time::advance(Duration::from_secs(1)).await;
-        assert_eq!(admission.utilization(load(), memory), 0.5);
-        drop(admitted);
-        assert_eq!(admission.utilization(load(), memory), 0.0);
-        assert_eq!(admission.utilization(Load { open: options.max_open, ..load() }, memory), 1.0);
-        assert_eq!(admission.utilization(Load { memory_available: options.memory_per_open, ..load() }, memory), 1.0);
+    #[test]
+    fn reported_utilization_covers_activations_and_refilling_genesis_tokens() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let memory = 1 << 30;
+            let options = AdmissionOptions {
+                max_activations: 2, failover_share: 0.0, geneses_per_second: 1.0,
+                ..AdmissionOptions::for_memory(memory)
+            };
+            let admission = Admission::new(options, Arc::clone(&monotonic));
+            assert_eq!(admission.utilization(load(), memory), 0.0);
+            let admitted = admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.unwrap();
+            assert_eq!(admission.utilization(load(), memory), 1.0);
+            monotonic.sleep(Duration::from_secs(1)).await;
+            assert_eq!(admission.utilization(load(), memory), 0.5);
+            drop(admitted);
+            assert_eq!(admission.utilization(load(), memory), 0.0);
+            assert_eq!(admission.utilization(Load { open: options.max_open, ..load() }, memory), 1.0);
+            assert_eq!(admission.utilization(Load { memory_available: options.memory_per_open, ..load() }, memory), 1.0);
+        });
     }
 
     /// No park-to-admit path exists: an activation past the cap refuses `AwakeState`, so the caller tries the next node of

@@ -71,8 +71,18 @@ fn a_tier_on_keepers_hands_out_one_logkeeper_client_per_pool() {
     assert!(Arc::ptr_eq(&log, &tier.log(&pool).unwrap()));
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
+fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {
+    rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(0),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    )
+    .unwrap()
+    .block_on(future)
+}
+
+#[test]
+fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
+    deterministic(async {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
@@ -99,10 +109,12 @@ async fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
         keepers.stop(member.keeper);
     }
     assert_eq!(log.witness(&scope, [13; 32]).await, Err(Refusal::Unreachable));
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
+#[test]
+fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
+    deterministic(async {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
@@ -114,10 +126,12 @@ async fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
         Err(WriteError::Definite(Refusal::HeadMoved { current })) => assert_eq!(*current, created),
         other => panic!("a CAS over a stale version is HeadMoved with the current head, not {other:?}"),
     }
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
+#[test]
+fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
+    deterministic(async {
     use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, restorable_floor::RestorableFloor, scoped_head::ROLLING_FROM};
 
     let cell = CellId::new("cell").unwrap();
@@ -148,10 +162,12 @@ async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll(
     assert_eq!(current.writer_epoch, hot.version.0);
     assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));
     assert_eq!(RowDeadlineHead::from_head(&current.head), Ok(RowDeadlineHead::Open(roots)));
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication() {
+#[test]
+fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication() {
+    deterministic(async {
     use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
     use logkeeper_contract::{Ending, Lsn};
 
@@ -181,10 +197,12 @@ async fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publ
     assert_eq!(retired.row_deadlines, RowDeadlineRoots { slots: None, fired: roots.fired });
     assert_eq!(retired.row_deadline_append, None);
     assert!(matches!(log.compare_row_deadline_roots(ended, late).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
+#[test]
+fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
+    deterministic(async {
     use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};
     use logkeeper_contract::{Ending, Lsn, Record};
 
@@ -222,6 +240,7 @@ async fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame()
         assert_eq!(annex.row_deadline_append, None);
         assert_eq!(log.read_row_deadline_head(&sealed).await, Ok(RowDeadlineHead::Frozen { through: Lsn(1), fired }));
     }
+    });
 }
 
 fn now_ms() -> u64 {
@@ -341,8 +360,9 @@ async fn one_directory_refreshes_every_pool_log_over_one_discovery() {
     assert!(counted.counts.take().is_empty(), "both logs' keepers are located from what the refreshes learned");
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper_of_its_zone() {
+#[test]
+fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper_of_its_zone() {
+    deterministic(async {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
@@ -381,6 +401,7 @@ async fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_
         store.join("cell", &hint, now_ms()).await.unwrap();
     }
     assert_eq!(tier.refresh_keepers(&pool).await.unwrap(), 3, "a hint that says draining is not placed on");
+    });
 }
 
 /// The keeper, register, key-home and hint operations of one refresh and one wake of a cold database, on a cell that
@@ -434,8 +455,9 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     [port.counts.take(), registers.counts.take(), keys.counts.take(), hints.counts.take()]
 }
 
-#[tokio::test(start_paused = true)]
-async fn waking_a_cold_database_costs_the_same_operations_however_many_databases_the_cell_holds() {
+#[test]
+fn waking_a_cold_database_costs_the_same_operations_however_many_databases_the_cell_holds() {
+    deterministic(async {
     let alone = wake_cost(1).await;
     assert!(alone.iter().all(|counts| !counts.is_empty()), "the wake reads hints and writes a head, a key and a segment: {alone:?}");
     assert_eq!(
@@ -443,4 +465,5 @@ async fn waking_a_cold_database_costs_the_same_operations_however_many_databases
         "a refresh from cached depths is one GET per hash point and zone, and lists nothing",
     );
     assert_eq!(wake_cost(64).await, alone, "keeper, register, key-home and hint operations, in that order");
+    });
 }
