@@ -15,7 +15,7 @@ use tokio_util::task::TaskTracker;
 
 use rtdb_cell::routing::CellRouter;
 
-pub const NO_NODE: &str = "rtdb.multi/no-node";
+pub const NO_NODE: &str = "rtdb.edge/no-node";
 
 /// The port a node accepts client TLS on (`front`), on the host its member record advertises.
 pub const NODE_CLIENT_PORT: u16 = 6432;
@@ -71,7 +71,7 @@ pub struct Ingress {
 impl Ingress {
     pub fn new(router: CellRouter, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
-            return Err(Anomaly::incorrect("rtdb.multi/ingress-limits", "Ingress connection limits and k must be positive"));
+            return Err(Anomaly::incorrect("rtdb.edge/ingress-limits", "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
             router,
@@ -84,7 +84,7 @@ impl Ingress {
         let (hello, server_name) = tokio::time::timeout(self.options.hello_within, read_client_hello(&mut client)).await
             .map_err(|_| hello_timeout())??;
         let pool = server_name.as_deref().and_then(sni_pool)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the pool by SNI"))?;
+            .ok_or_else(|| Anomaly::incorrect("rtdb.edge/sni", "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-connections", "This pool has reached its connection limit"))?;
         let candidates = self.router.pool_candidates(&pool, &remote.to_string());
@@ -281,15 +281,15 @@ pub async fn read_client_hello(client: &mut (impl AsyncRead + Unpin)) -> Result<
         let room = (MAXIMUM_HELLO_BYTES - buffer.len()).min(chunk.len());
         let read = client.read(&mut chunk[..room]).await.map_err(io)?;
         if read == 0 {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/ingress-io", "The client closed before its ClientHello"));
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.edge/ingress-io", "The client closed before its ClientHello"));
         }
         buffer.extend_from_slice(&chunk[..read]);
     }
 }
 
-fn not_tls() -> Anomaly { Anomaly::incorrect("rtdb.multi/client-hello", "The client did not open with a TLS ClientHello") }
-fn hello_timeout() -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/hello-timeout", "The client did not send its ClientHello in time") }
-fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/ingress-io", error.to_string()) }
+fn not_tls() -> Anomaly { Anomaly::incorrect("rtdb.edge/client-hello", "The client did not open with a TLS ClientHello") }
+fn hello_timeout() -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.edge/hello-timeout", "The client did not send its ClientHello in time") }
+fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.edge/ingress-io", error.to_string()) }
 
 #[cfg(test)]
 mod tests;

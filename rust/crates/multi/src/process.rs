@@ -36,7 +36,7 @@ use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
 use rtdb_adapter_server::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
-use rtdb_edge::front::{FlightIngress, Front, Holdings};
+use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
 use rtdb_edge::ingress::{Ingress, IngressOptions};
 use rtdb_cell::peer::advertised;
 use rtdb_edge::relay::{NodeActs, NodeHandler};
@@ -242,6 +242,13 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     }
 }
 
+struct PoolPgwire(rtdb_pgwire::ServerHandle);
+impl PgwireIngress for PoolPgwire {
+    fn client(&self, stream: tokio_rustls::server::TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
+        self.0.accept_pool_client(stream, remote)
+    }
+}
+
 struct PoolFlight(rtdb_flight_sql::ServerHandle);
 
 impl FlightIngress for PoolFlight {
@@ -326,7 +333,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
             return Err(error);
         }
     };
-    let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A node needs a pgwire listener"))?.address();
+    let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn FlightIngress>);
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
     let client = TcpListener::bind(settings.client).await.map_err(io)?;
@@ -365,7 +372,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     agent.bind_pool_acts(&lifecycle_acts);
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
+    let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));

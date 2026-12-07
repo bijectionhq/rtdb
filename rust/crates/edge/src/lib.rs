@@ -1,8 +1,7 @@
-//! Module `edge` (IDEAL draft 4 §13): how a client and a peer reach the node that serves a database.
+//! Layer-4 cell edge: SNI TLS splice (`ingress`), client TLS ALPN dispatch (`front`), and peer relay (`relay`).
 //!
-//! `ingress` is the edge process's stateless layer-4 SNI splice, `front` the node's client front where client TLS
-//! ends, and `relay` the node's end of the peer protocol. The node itself is behind `front::Holdings` and
-//! `relay::NodeActs`, which the process implements.
+//! The edge decodes no PostgreSQL and holds no database-residency logic; pgwire and Flight SQL are handed the
+//! accepted TLS stream in-process.
 #![recursion_limit = "256"]
 
 pub mod front;

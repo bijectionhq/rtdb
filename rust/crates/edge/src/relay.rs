@@ -52,7 +52,7 @@ impl Handler for NodeHandler {
                 }
             }
             Request::Takeover { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool hands a database over",
+                AnomalyCategory::Forbidden, "rtdb.edge/takeover-pool", "Only a node of this pool hands a database over",
             )),
             // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
             Request::SealHandoff { db_id, handed, last_writer } if self.node.cell().admits_pool_node(&peer).await => {
@@ -63,7 +63,7 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool seals over a handoff",
+                AnomalyCategory::Forbidden, "rtdb.edge/takeover-pool", "Only a node of this pool seals over a handoff",
             )),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
@@ -83,7 +83,7 @@ impl Handler for NodeHandler {
                     return;
                 }
                 Answer::refused(&Anomaly::new(
-                    AnomalyCategory::Unavailable, "rtdb.multi/adapter-relay", "This member cannot relay Flight",
+                    AnomalyCategory::Unavailable, "rtdb.edge/adapter-relay", "This member cannot relay Flight",
                 ))
             }
             Request::TimerChanged { key, armed } => {
@@ -95,10 +95,10 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Act(_) => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a current node of this pool can follow a lifecycle redirect",
+                AnomalyCategory::Forbidden, "rtdb.edge/takeover-pool", "Only a current node of this pool can follow a lifecycle redirect",
             )),
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "This request goes to a control process",
+                AnomalyCategory::Unsupported, "rtdb.edge/not-control", "This request goes to a control process",
             )),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
