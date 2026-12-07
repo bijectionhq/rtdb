@@ -1672,6 +1672,9 @@ impl WriteView<'_> {
         if !request.is_row_or_catalog_write() {
             return Ok(None);
         }
+        if self.database.seat.health.prefix().is_none() {
+            return Err(no_writer());
+        }
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
         self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
@@ -1850,7 +1853,6 @@ impl Writes<'_> {
         requests: &[Transact],
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
-        let stream = self.database.state().stream;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
@@ -1880,6 +1882,7 @@ impl Writes<'_> {
                     None => self.database.write_view().sample_ordering_clock(request).await,
                 };
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+                let stream = self.database.state().stream;
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let commit_ts = witnessed.map_or(commit_ts, |time| commit_ts.max(time.upper()));
@@ -2875,6 +2878,25 @@ mod waiting_tests {
     use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::coord::Version};
 
     use super::*;
+
+    #[tokio::test]
+    async fn row_retries_need_an_available_durable_prefix() {
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::{seat::Health, tests::put};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.seat.health = Health::Unavailable(None);
+        let claims = VerifiedClaims::default();
+        let request = put(1, 1, "unavailable");
+
+        let single = writer.writes().decide_one(&request, None, &claims).await;
+        assert!(matches!(single, Err(error) if error.code == "rtdb/no-writer"));
+        let group = writer.writes().decide_group(&[request, put(2, 2, "unavailable")], &claims).await;
+        assert_eq!(group.len(), 2);
+        assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code == "rtdb/no-writer")));
+    }
 
     #[tokio::test]
     async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {

@@ -2416,3 +2416,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `refactor(columnar): own the canonical float document layout` (ex-writer, E §3.6). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --lib document_float_copy_preserves_values_bits_and_missing_cells` and `cargo test --locked -p rtdb-tx --lib receipt_float_columns_encode_the_same_ipc_as_the_row_writer` in the final pass.
 - Per commit: `refactor(seal): create pure Foundation crate rtdb-seal with Frames, Record, KeySource, and Binding` (lx-storage, Pass L §1.6–1.7, §3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-seal`.
+
+- Per commit: `fix(writer): answer unavailable receipt prefixes without panicking` (ex-writer, E §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib row_retries_need_an_available_durable_prefix` in the final pass.
