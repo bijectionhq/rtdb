@@ -1948,7 +1948,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 F6: a shard's flush publishes its root only when its image is complete
 
-- status: claimed RT-A 2026-12-07T21:30Z
+- status: todo (moot after d3b8d044b9 pending coordinator re-rule)
 - files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`flush_shard`), `verification/rtdb/shells/shard-image.json`
 - obligation: `flush_shard` writes and returns a `ShardRoot` only if `catalog.image_complete(frontier)` holds for the catalog it writes, as home's `publish_catalog` and park do; otherwise it fails `rtdb/shard-image-incomplete` (Busy) before any root is written, leaving the shard's head unchanged. So the union theorem for exact reads across shard roots may assume every listed shard root's image complete.
 - maps-to: SHARD-v1 §0, exact reads across shard roots; `image_complete` (FL-3(a)).
