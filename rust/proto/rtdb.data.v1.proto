@@ -1176,22 +1176,94 @@ message EraseStatusRequest {
   bytes erasure = 2;
 }
 
-message PurgeReceipt {
-  bytes erasure = 1;
-  // The erase's commit position and time.
-  Cut erased = 2;
-  // When every file holding an erased version had been rewritten, every
-  // superseded object reaped and every log segment past it trimmed.
-  sint64 purged_micros = 3;
-  // Superseded objects reaped and log segments trimmed.
-  uint64 objects_reaped = 4;
-  uint64 segments_trimmed = 5;
+// One place an erased value's bytes can sit. Store surfaces are the copies
+// RTDB and Bijection operate; outside surfaces lie beyond them and are only
+// ever forwarded.
+enum PurgeSurface {
+  PURGE_SURFACE_UNSPECIFIED = 0;
+  // Table and index files at every level, historical ones included.
+  PURGE_SURFACE_PAGES = 1;
+  // Log segments on every replica.
+  PURGE_SURFACE_LOG = 2;
+  // Superseded objects and their object versions.
+  PURGE_SURFACE_OBJECTS = 3;
+  // Backups, retained no longer than the deadline.
+  PURGE_SURFACE_BACKUPS = 4;
+  // Text and vector files, caches and spill files.
+  PURGE_SURFACE_DERIVED = 5;
+  // Lake files and Iceberg manifests holding erased bounds.
+  PURGE_SURFACE_LAKE = 6;
+  PURGE_SURFACE_EXPORT = 7;
+  PURGE_SURFACE_CUSTOMER_CATALOG = 8;
+  PURGE_SURFACE_TARGET = 9;
+  PURGE_SURFACE_OUTBOUND_CALL = 10;
+  PURGE_SURFACE_CLIENT_DEVICE = 11;
 }
 
-// Masked at erased; the physical purge is still owed, due by erase_by_micros.
+// One surface's line of a purge receipt.
+message SurfacePurge {
+  message Forwarded {
+    // The receiver answered.
+    bool acknowledged = 1;
+  }
+  PurgeSurface surface = 1;
+  oneof status {
+    // Still running; past the deadline this is a breach.
+    Empty pending = 2;
+    // Every copy was deleted or rewritten without the erased versions.
+    Empty deleted = 3;
+    // Every remaining copy is unreadable: its key was punctured and no key
+    // copy survives.
+    Empty punctured = 4;
+    // Copied under a hold that existed before the erase.
+    Empty held = 5;
+    // Outside surfaces only.
+    Forwarded forwarded = 6;
+  }
+  // Files, pages, segments or objects deleted or rewritten.
+  uint64 deleted_count = 7;
+  // Keys punctured.
+  uint64 punctured_count = 8;
+  // 32 bytes: the digest of the surface's evidence.
+  bytes digest = 9;
+  optional sint64 settled_micros = 10;
+}
+
+// The writer's attestation that an erase left every physical copy it
+// operates, surface by surface. Comparable with the store's manifests; not a
+// cryptographic proof.
+message PurgeReceipt {
+  bytes erasure = 1;
+  // The commit that masked the units, at the fork-family root.
+  Cut erased = 2;
+  sint64 purged_micros = 3;
+  reserved 4, 5;
+  reserved "objects_reaped", "segments_trimmed";
+  // The operational target and the contract deadline.
+  sint64 target_micros = 6;
+  sint64 deadline_micros = 7;
+  // One line per surface; each surface at most once.
+  repeated SurfacePurge surfaces = 8;
+  // 32 bytes: the key posture after the purge, which key generations remain
+  // for the punctured pages and log frames.
+  bytes key_posture = 9;
+  // The 16-byte ids of every database of the fork family the erase reached,
+  // root first.
+  repeated bytes databases = 10;
+  // The held copies the erase made in sys.held.
+  uint64 held = 11;
+  // 32 bytes: the digest of the erase's audit record.
+  bytes audit = 12;
+  // The writer's signature over the receipt with this field empty.
+  bytes seal = 13;
+}
+
+// Masked at erased; the physical purge is still owed, aimed at target_micros
+// and due by erase_by_micros.
 message ErasePending {
   Cut erased = 1;
   sint64 erase_by_micros = 2;
+  sint64 target_micros = 3;
 }
 
 message EraseStatusReply {
