@@ -5714,6 +5714,7 @@ name = "rtdb-maintenance"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-ipc",
  "arrow-schema",
  "arrow-select",
@@ -6904,6 +6905,24 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-xtdb-wire"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "base64 0.22.1",
+ "half",
+ "num-bigint",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-pg-codec",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

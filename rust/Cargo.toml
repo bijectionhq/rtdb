@@ -77,6 +77,7 @@ rtdb-pg-source = { path = "crates/pg-source" }
 rtdb-pg-codec = { path = "crates/pg-codec" }
 rtdb-record-decode = { path = "crates/record-decode" }
 rtdb-pgwire = { path = "crates/pgwire" }
+rtdb-xtdb-wire = { path = "crates/xtdb-wire" }
 rtdb-host = { path = "crates/multi" }
 rtdb-metrics = { path = "crates/metrics" }
 rtdb-native-api = { path = "crates/native-api" }

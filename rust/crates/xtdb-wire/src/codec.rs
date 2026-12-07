@@ -1,0 +1,1055 @@
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Read, Seek};
+use std::mem::size_of;
+use std::ops::ControlFlow;
+use std::sync::Arc;
+
+use arrow_array::UnionArray;
+use arrow_array::builder::{
+    ArrayBuilder, FixedSizeBinaryBuilder, Int8Builder, Int16Builder, Int32Builder, Int64Builder,
+    StringBuilder, make_builder,
+};
+use arrow_schema::DataType;
+use num_bigint::BigInt;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::to_field;
+use rtdb_value::calendar::{CivilDate, CivilDateTime, MILLIS_PER_DAY};
+use rtdb_value::decimal_text::decimal_parts_text;
+use rtdb_value::error::{Anomaly, Result as RtdbResult};
+use rtdb_value::id::Keyword;
+use rtdb_value::list_value::{ListBuilder, ListValue, ListView};
+use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
+use rtdb_value::numeric::cast_number;
+use rtdb_value::ordered::StructFields;
+use rtdb_value::sql_time::{parse_sql_timestamp_micros, parse_timestamp};
+use rtdb_value::temporal_text::{
+    TextDialect, date as date_text, format_iso_duration, interval as interval_text, interval_parts,
+    nanos, time_text, timestamp_with_dialect as timestamp_text,
+};
+use rtdb_value::timestamp::Timestamp;
+use rtdb_value::uri::UriParts;
+use rtdb_value::value::Value;
+use rtdb_value::zone::ZoneId;
+
+use crate::interval::{matches_interval, period_duration};
+use crate::refusal::TransitRefusal;
+use crate::wire::{self, MAX_DEPTH, TransitReadBuilder, TransitValue as T};
+
+/// A decoded native value paired with its retained memory reservation.
+#[derive(Debug)]
+pub struct DecodedTransit {
+    value: Value,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl DecodedTransit {
+    pub fn value(&self) -> &Value { &self.value }
+
+    pub fn into_parts(self) -> (Value, Arc<MemoryReservation>) {
+        (self.value, self.reservation)
+    }
+}
+
+/// Passive client wire codec translating between XTDB Transit (JSON / MessagePack) and native RTDB [`Value`]s.
+///
+/// JVM-only Transit kinds have no RTDB representation and are refused with [`TransitRefusal`] at decode.
+pub struct TransitCodec;
+
+impl TransitCodec {
+    /// Decodes a single Transit JSON payload into a native [`Value`].
+    pub fn decode_json(bytes: &[u8]) -> Result<Value, TransitRefusal> {
+        let input = wire::decode_json_with(bytes, &mut NativeInput).map_err(TransitRefusal::from)?;
+        input.into_value()
+    }
+
+    /// Decodes a single Transit MessagePack payload into a native [`Value`].
+    pub fn decode_msgpack(bytes: &[u8]) -> Result<Value, TransitRefusal> {
+        let wire = wire::decode_msgpack(bytes).map_err(TransitRefusal::from)?;
+        Self::wire_to_value(wire)
+    }
+
+    /// Encodes a native [`Value`] as Transit JSON, omitting null/undefined struct fields.
+    pub fn encode_json(value: &Value) -> Result<Vec<u8>, TransitRefusal> {
+        let wire = Self::value_to_wire(&without_absent_fields(value))?;
+        wire::encode_json(&wire).map_err(TransitRefusal::from)
+    }
+
+    /// Encodes a native [`Value`] as Transit MessagePack, omitting null/undefined struct fields.
+    pub fn encode_msgpack(value: &Value) -> Result<Vec<u8>, TransitRefusal> {
+        let wire = Self::value_to_wire(&without_absent_fields(value))?;
+        wire::encode_msgpack(&wire).map_err(TransitRefusal::from)
+    }
+
+    /// Encodes a native [`Value`] as Transit JSON with narrow integer/float tags (`i8`, `i16`, `i32`, `f32`)
+    /// and optional `rtdb/struct` tagging for embedded client rows.
+    pub fn encode_typed_json(value: &Value, typed_structs: bool) -> Result<Vec<u8>, TransitRefusal> {
+        let wire = typed_output(value, typed_structs, 0)?;
+        wire::encode_json(&wire).map_err(TransitRefusal::from)
+    }
+
+    /// Decodes a sequence of consecutive Transit JSON values, resetting the Transit cache for each value.
+    pub fn decode_json_sequence(bytes: &[u8]) -> Result<Vec<Value>, TransitRefusal> {
+        let inputs = wire::decode_json_sequence_with(bytes, &mut NativeInput).map_err(TransitRefusal::from)?;
+        inputs.into_iter().map(Input::into_value).collect()
+    }
+
+    /// Decodes a sequence of consecutive Transit MessagePack values, resetting the Transit cache for each value.
+    pub fn decode_msgpack_sequence(bytes: &[u8]) -> Result<Vec<Value>, TransitRefusal> {
+        let inputs = wire::decode_msgpack_sequence_with(bytes, &mut NativeInput).map_err(TransitRefusal::from)?;
+        inputs.into_iter().map(Input::into_value).collect()
+    }
+
+    /// Streams consecutive Transit JSON values from a seekable reader, invoking `visit` on each decoded value.
+    /// Wire validation continues across the remainder of the sequence even after `visit` breaks.
+    pub fn visit_json_sequence(
+        reader: impl BufRead + Seek,
+        io_error: fn(io::Error) -> Anomaly,
+        mut visit: impl FnMut(Value) -> RtdbResult<ControlFlow<()>>,
+    ) -> RtdbResult<ControlFlow<()>> {
+        let mut conversion = Ok(ControlFlow::Continue(()));
+        let native = |input: Input| {
+            if matches!(conversion, Ok(ControlFlow::Continue(()))) {
+                conversion = input.into_value().map_err(TransitRefusal::into_anomaly).and_then(&mut visit);
+            }
+        };
+        wire::visit_json_sequence_with(reader, io_error, &mut NativeInput, native)?;
+        conversion
+    }
+
+    /// Streams consecutive Transit MessagePack values from a reader of known byte length.
+    /// Wire validation continues across the remainder of the sequence even after `visit` breaks.
+    pub fn visit_msgpack_sequence(
+        reader: impl Read,
+        length: usize,
+        io_error: fn(io::Error) -> Anomaly,
+        mut visit: impl FnMut(Value) -> RtdbResult<ControlFlow<()>>,
+    ) -> RtdbResult<ControlFlow<()>> {
+        let mut conversion = Ok(ControlFlow::Continue(()));
+        let native = |input: Input| {
+            if matches!(conversion, Ok(ControlFlow::Continue(()))) {
+                conversion = input.into_value().map_err(TransitRefusal::into_anomaly).and_then(&mut visit);
+            }
+        };
+        wire::visit_msgpack_sequence_with(reader, length, io_error, &mut NativeInput, native)?;
+        conversion
+    }
+
+    /// Decodes one Transit MessagePack value under a [`MemoryBudget`].
+    pub fn decode_msgpack_in(bytes: &[u8], memory: &Arc<MemoryBudget>) -> RtdbResult<DecodedTransit> {
+        decode_msgpack_shaped(bytes, memory, Shape::Value)
+    }
+
+    /// Decodes a Transit MessagePack transaction payload under a [`MemoryBudget`], packing entity ID lists.
+    pub fn decode_transaction_msgpack_in(bytes: &[u8], memory: &Arc<MemoryBudget>) -> RtdbResult<DecodedTransit> {
+        decode_msgpack_shaped(bytes, memory, Shape::Transaction)
+    }
+
+    /// Converts a wire [`TransitValue`] directly into a native [`Value`], refusing JVM-only kinds.
+    pub fn wire_to_value(value: T) -> Result<Value, TransitRefusal> {
+        wire_to_native(value)
+    }
+
+    /// Converts a native [`Value`] into a wire [`TransitValue`].
+    pub fn value_to_wire(value: &Value) -> Result<T, TransitRefusal> {
+        if value.has_calendar_object() {
+            return Err(TransitRefusal::Malformed("Transit output requires admitted calendar values".into()));
+        }
+        cell(value, 0)
+    }
+}
+
+fn size_error() -> Anomaly {
+    Anomaly::fault("rtdb.xtdb-wire/allocation-overflow", "Transit allocation exceeds addressable memory")
+}
+
+fn decode_msgpack_shaped(bytes: &[u8], memory: &Arc<MemoryBudget>, shape: Shape) -> RtdbResult<DecodedTransit> {
+    let (input, wire_reservation) = wire::decode_msgpack_with_in(bytes, memory, &mut NativeInput)?;
+    let bound = input.conversion_bound()?.checked_add(8192).ok_or_else(size_error)?;
+    let mut reservation = memory.reserve(bound)?;
+    let value = input.convert(shape).map_err(TransitRefusal::into_anomaly)?;
+    drop(wire_reservation);
+    let retained = value.retained_bytes()?.checked_add(8192).ok_or_else(size_error)?;
+    Arc::get_mut(&mut reservation).expect("Transit conversion owns its reservation").shrink_to(retained)?;
+    Ok(DecodedTransit { value, reservation })
+}
+
+fn cell(value: &Value, depth: usize) -> Result<T, TransitRefusal> {
+    if depth > MAX_DEPTH {
+        return Err(TransitRefusal::Malformed("Transit cell exceeds the nesting limit".into()));
+    }
+    let next = |value| cell(value, depth + 1);
+    Ok(match value {
+        Value::Undefined | Value::Null => T::Null,
+        Value::Bool(value) => T::Bool(*value),
+        Value::I8(value) => T::Integer(i64::from(*value)),
+        Value::I16(value) => T::Integer(i64::from(*value)),
+        Value::I32(value) => T::Integer(i64::from(*value)),
+        Value::Oid(value) => tagged("xt/oid", T::Integer(i64::from(*value))),
+        Value::RegClass(value) => tagged("xt/regclass", T::Integer(i64::from(*value))),
+        Value::RegProc(value) => tagged("xt/regproc", T::Integer(i64::from(*value))),
+        Value::I64(value) => T::Integer(*value),
+        Value::U8(value) => T::Integer(i64::from(*value)),
+        Value::U16(value) => T::Integer(i64::from(*value)),
+        Value::U32(value) => T::Integer(i64::from(*value)),
+        Value::U64(value) => {
+            i64::try_from(*value).map_or_else(|_| tagged_text("n", value.to_string()), T::Integer)
+        }
+        Value::F16(value) => T::Float(f64::from(half::f16::from_bits(*value).to_f32())),
+        Value::F32(value) => T::Float(f64::from(*value)),
+        Value::F64(value) => T::Float(*value),
+        Value::Utf8(value) => T::String(value.clone()),
+        Value::Keyword(value) => T::Keyword(value.as_str().into()),
+        Value::Binary(value) | Value::FixedSizeBinary(value) => T::Bytes(value.clone()),
+        Value::Transit(_) => {
+            return Err(TransitRefusal::Malformed("Opaque Transit values cannot be encoded".into()));
+        }
+        Value::Decimal(value) => tagged_text(
+            "f",
+            decimal_parts_text(&BigInt::from_signed_bytes_be(&value.unscaled), value.scale),
+        ),
+        Value::Uuid(value) => tagged_text("u", uuid::Uuid::from_bytes(*value).to_string()),
+        Value::Uri(value) => tagged_text("r", value.clone()),
+        Value::Date(value) => tagged_text("time/date", value.date().to_string()),
+        Value::DateDay(value) => tagged_text("time/date", date_text(i64::from(*value))?),
+        Value::DateMilli(value) => tagged_text("time/date", date_text(value.div_euclid(MILLIS_PER_DAY))?),
+        Value::Time { value, unit, .. } => tagged_text("time/time", time_text(nanos(*value, *unit), false)?),
+        Value::Timestamp { value, unit, timezone } => tagged_text(
+            if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" },
+            timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?,
+        ),
+        Value::Duration { value, unit } => tagged_text("time/duration", format_iso_duration(nanos(*value, *unit))),
+        value @ (Value::IntervalYearMonth(_)
+        | Value::IntervalDayTime { .. }
+        | Value::IntervalMonthDayMicro { .. }
+        | Value::IntervalMonthDayNano { .. }) => {
+            let (months, days, nanos) = interval_parts(value).expect("matched interval cell");
+            tagged_text("xtdb/interval", interval_text(months, days, nanos))
+        }
+        Value::List(values) | Value::FixedSizeList(values) => T::Array(
+            values
+                .iter()
+                .map(|value| cell(value.as_ref(), depth + 1))
+                .collect::<Result<_, _>>()?,
+        ),
+        Value::Set(values) => tagged("set", T::Array(values.iter().map(next).collect::<Result<_, _>>()?)),
+        Value::Struct(values) => T::Map(
+            values
+                .iter()
+                .map(|(key, value)| Ok((T::String(key.clone()), cell(value, depth + 1)?)))
+                .collect::<Result<_, TransitRefusal>>()?,
+        ),
+        Value::Map { entries, .. } => T::Map(
+            entries
+                .iter()
+                .map(|(key, value)| Ok((next(key)?, next(value)?)))
+                .collect::<Result<_, TransitRefusal>>()?,
+        ),
+        Value::TimestampTzRange { lower, upper } => {
+            let bound = |value, absent| -> Result<T, TransitRefusal> {
+                if value == absent {
+                    return Ok(T::Null);
+                }
+                Ok(tagged_text(
+                    "time/zoned-date-time",
+                    timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?,
+                ))
+            };
+            tagged("xtdb/tstz-range", T::Array(vec![bound(*lower, i64::MIN)?, bound(*upper, i64::MAX)?]))
+        }
+    })
+}
+
+fn typed_output(value: &Value, typed_structs: bool, depth: usize) -> Result<T, TransitRefusal> {
+    if depth > MAX_DEPTH {
+        return Err(TransitRefusal::Malformed("Transit cell exceeds the nesting limit".into()));
+    }
+    Ok(match value {
+        Value::I8(value) => tagged("i8", T::Integer(i64::from(*value))),
+        Value::I16(value) => tagged("i16", T::Integer(i64::from(*value))),
+        Value::I32(value) => tagged("i32", T::Integer(i64::from(*value))),
+        Value::F32(value) => tagged("f32", T::Float(f64::from(*value))),
+        Value::List(_) | Value::FixedSizeList(_) => T::Array(
+            value
+                .list_view()
+                .unwrap()
+                .iter()
+                .map(|value| typed_output(value.as_ref(), typed_structs, depth + 1))
+                .collect::<Result<_, _>>()?,
+        ),
+        Value::Set(values) => tagged(
+            "set",
+            T::Array(
+                values
+                    .iter()
+                    .map(|value| typed_output(value, typed_structs, depth + 1))
+                    .collect::<Result<_, _>>()?,
+            ),
+        ),
+        Value::Struct(fields) => {
+            let entries = fields
+                .iter()
+                .filter(|(_, value)| !is_absent(value))
+                .map(|(key, value)| Ok((T::String(key.clone()), typed_output(value, typed_structs, depth + 1)?)))
+                .collect::<Result<Vec<_>, TransitRefusal>>()?;
+            let map = T::Map(entries);
+            if typed_structs { tagged("rtdb/struct", map) } else { map }
+        }
+        Value::Map { entries, .. } => T::Map(
+            entries
+                .iter()
+                .map(|(key, value)| {
+                    Ok((
+                        typed_output(key, typed_structs, depth + 1)?,
+                        typed_output(value, typed_structs, depth + 1)?,
+                    ))
+                })
+                .collect::<Result<_, TransitRefusal>>()?,
+        ),
+        value => TransitCodec::value_to_wire(&without_absent_fields(value))?,
+    })
+}
+
+fn is_absent(value: &Value) -> bool {
+    matches!(value, Value::Null | Value::Undefined)
+}
+
+fn without_absent_fields(value: &Value) -> Cow<'_, Value> {
+    match value {
+        Value::Struct(fields) => Cow::Owned(Value::Struct(
+            fields
+                .iter()
+                .filter(|(_, value)| !is_absent(value))
+                .map(|(key, value)| (key.clone(), without_absent_fields(value).into_owned()))
+                .collect(),
+        )),
+        Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) if contains_struct(value) => {
+            let values: Vec<Value> = value
+                .list_view()
+                .unwrap()
+                .iter()
+                .map(|value| without_absent_fields(value.as_ref()).into_owned())
+                .collect();
+            Cow::Owned(match value {
+                Value::List(_) => Value::list(values),
+                Value::Set(_) => Value::Set(values),
+                _ => Value::FixedSizeList(values.into()),
+            })
+        }
+        Value::Map { entries, sorted } if entries.iter().any(|(_, value)| contains_struct(value)) => {
+            Cow::Owned(Value::Map {
+                entries: entries
+                    .iter()
+                    .map(|(key, value)| (key.clone(), without_absent_fields(value).into_owned()))
+                    .collect(),
+                sorted: *sorted,
+            })
+        }
+        value => Cow::Borrowed(value),
+    }
+}
+
+fn contains_struct(value: &Value) -> bool {
+    match value {
+        Value::Struct(_) => true,
+        Value::Set(values) => values.iter().any(contains_struct),
+        Value::List(values) | Value::FixedSizeList(values) => {
+            matches!(values.view(), ListView::Values(values) if values.iter().any(contains_struct))
+        }
+        Value::Map { entries, .. } => entries.iter().any(|(_, value)| contains_struct(value)),
+        _ => false,
+    }
+}
+
+fn tagged_text(tag: &str, text: String) -> T {
+    tagged(tag, T::String(text))
+}
+
+fn tagged(tag: &str, representation: T) -> T {
+    T::Tagged { tag: tag.into(), representation: Box::new(representation) }
+}
+
+fn malformed(message: impl Into<String>) -> TransitRefusal {
+    TransitRefusal::Malformed(message.into())
+}
+
+fn wire_to_native(value: T) -> Result<Value, TransitRefusal> {
+    Ok(match value {
+        T::Null => Value::Null,
+        T::Bool(value) => Value::Bool(value),
+        T::Integer(value) => Value::I64(value),
+        T::Float(value) => Value::F64(value),
+        T::Float32(value) => Value::F64(f64::from(value)),
+        T::String(value) => Value::Utf8(value),
+        T::Keyword(value) => Value::Keyword(Keyword::from_name(value)),
+        T::Bytes(value) => Value::Binary(value),
+        T::Symbol(_) => return Err(TransitRefusal::ClojureForm),
+        T::Array(values) => {
+            let mut list = ListBuilder::with_capacity(values.len());
+            for value in values {
+                list.push(wire_to_native(value)?);
+            }
+            Value::List(list.finish())
+        }
+        T::Map(entries) => {
+            let mut fields = BTreeMap::new();
+            for (key, value) in entries {
+                let key = match key {
+                    T::String(key) => key,
+                    T::Keyword(key) => normalize_keyword(&key),
+                    _ => return Err(TransitRefusal::UnsupportedMapKey),
+                };
+                fields.insert(key, wire_to_native(value)?);
+            }
+            Value::Struct(StructFields::from(fields))
+        }
+        T::Tagged { tag, representation } => decode_tag(tag, *representation)?,
+    })
+}
+
+fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
+    let string = || match &representation {
+        T::String(text) => Ok(text.as_str()),
+        _ => Err(malformed("Transit tag requires text")),
+    };
+    Ok(match tag.as_str() {
+        "u" => match &representation {
+            T::String(text) => Value::Uuid(parse_uuid(text)?),
+            T::Array(parts) => {
+                let [T::Integer(high), T::Integer(low)] = parts.as_slice() else {
+                    return Err(malformed("Transit UUID requires two signed 64-bit words"));
+                };
+                Value::Uuid(uuid_words(*high, *low))
+            }
+            _ => return Err(malformed("Transit UUID requires text or two signed 64-bit words")),
+        },
+        "f" => rtdb_pg_codec::read_text(1700, string()?)?,
+        "r" => {
+            let text = string()?;
+            UriParts::parse(text)?;
+            Value::Uri(text.to_owned())
+        }
+        "m" => {
+            let millis = match &representation {
+                T::Integer(millis) => *millis,
+                T::String(millis) => millis.parse::<i64>().map_err(|error| malformed(error.to_string()))?,
+                _ => return Err(malformed("Transit date requires epoch milliseconds")),
+            };
+            let micros = millis.checked_mul(1000).ok_or_else(|| malformed("Transit date overflow"))?;
+            Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
+        }
+        "time/instant" => {
+            let (value, _) = parse_zoned_timestamp(string()?)?;
+            Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
+        }
+        "time/zoned-date-time" | "time/offset-date-time" => {
+            let (value, zone) = parse_zoned_timestamp(string()?)?;
+            Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(zone) }
+        }
+        "time/date-time" => rtdb_pg_codec::read_text(1114, string()?)?,
+        "time/date" => rtdb_pg_codec::read_text(1082, string()?)?,
+        "time/time" => rtdb_pg_codec::read_text(1083, string()?)?,
+        "time/duration" => rtdb_pg_codec::read_text(11112, string()?)?,
+        "xtdb/interval" => {
+            let text = string()?;
+            if matches_interval(text) {
+                rtdb_pg_codec::read_text(1186, text)?
+            } else {
+                Value::Null
+            }
+        }
+        "xt/oid" | "xt/regclass" | "xt/regproc" => {
+            let T::Integer(oid) = representation else {
+                return Err(malformed("PostgreSQL reference requires an integer OID"));
+            };
+            let oid = i32::try_from(oid).map_err(|_| malformed("PostgreSQL OID out of range"))?;
+            match tag.as_str() {
+                "xt/oid" => Value::Oid(oid),
+                "xt/regclass" => Value::RegClass(oid),
+                _ => Value::RegProc(oid),
+            }
+        }
+        "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => {
+            cast_transit_number(&tag, wire_to_native(representation)?)?
+        }
+        "set" => {
+            let T::Array(values) = representation else {
+                return Err(malformed("Transit set requires an array"));
+            };
+            let decoded = values.into_iter().map(wire_to_native).collect::<Result<Vec<_>, _>>()?;
+            Value::Set(unique(decoded))
+        }
+        "list" => {
+            let T::Array(values) = representation else {
+                return Err(malformed("Transit list requires an array"));
+            };
+            Value::list(values.into_iter().map(wire_to_native).collect::<Result<Vec<_>, _>>()?)
+        }
+        "xtdb/byte-array" => match representation {
+            T::Bytes(bytes) => Value::Binary(bytes),
+            T::String(text) => {
+                let hex = text
+                    .strip_prefix("0x")
+                    .or_else(|| text.strip_prefix("0X"))
+                    .or_else(|| text.strip_prefix("\\x"))
+                    .ok_or_else(|| malformed("Transit byte-array requires a hexadecimal prefix"))?;
+                rtdb_pg_codec::read_text(17, &format!("\\x{hex}"))?
+            }
+            _ => return Err(malformed("Transit byte-array requires hex text or bytes")),
+        },
+        "xtdb/tstz-range" => {
+            let T::Array(bounds) = representation else {
+                return Err(malformed("Transit timestamp range requires an array"));
+            };
+            if bounds.len() != 2 {
+                return Err(malformed("Transit timestamp range requires two bounds"));
+            }
+            let mut bounds = bounds.into_iter();
+            let lower = match bounds.next().expect("lower bound") {
+                T::Null => i64::MIN,
+                value => transit_timestamp_micros(&wire_to_native(value)?)?.0,
+            };
+            let upper = match bounds.next().expect("upper bound") {
+                T::Null => i64::MAX,
+                value => transit_timestamp_micros(&wire_to_native(value)?)?.0,
+            };
+            Value::TimestampTzRange { lower, upper }
+        }
+        "xtdb/period-duration" => {
+            let T::Array(parts) = representation else {
+                return Err(malformed("Transit period-duration requires an array"));
+            };
+            let [T::String(period), T::String(duration), ..] = parts.as_slice() else {
+                return Err(malformed("Transit period-duration requires period and duration strings"));
+            };
+            period_duration(period, duration)?
+        }
+        "xt/clj-form" | "xtdb/clj-form" => return Err(TransitRefusal::ClojureForm),
+        "xt/error" | "xtdb/illegal-arg" | "xtdb/runtime-err" | "xtdb/exception-info" => {
+            return Err(TransitRefusal::Throwable);
+        }
+        "link" => return Err(TransitRefusal::Link),
+        "xtdb/tx-key" => return Err(TransitRefusal::TxKey),
+        "xt/path" => return Err(TransitRefusal::Path),
+        "xtdb/key-fn" => return Err(TransitRefusal::KeyFn),
+        _ => return Err(TransitRefusal::UnknownTag(tag)),
+    })
+}
+
+fn parse_zoned_timestamp(text: &str) -> Result<(i64, String), TransitRefusal> {
+    let (value, zone) = parse_sql_timestamp_micros(text)?;
+    let zone = zone.ok_or_else(|| malformed("Zoned timestamp requires an offset or region"))?;
+    Ok((value, ZoneId::parse(&zone)?.to_string()))
+}
+
+fn parse_uuid(text: &str) -> Result<[u8; 16], TransitRefusal> {
+    Ok(*uuid::Uuid::parse_str(text).map_err(|error| malformed(error.to_string()))?.as_bytes())
+}
+
+fn uuid_words(high: i64, low: i64) -> [u8; 16] {
+    let mut bytes = [0; 16];
+    bytes[..8].copy_from_slice(&high.to_be_bytes());
+    bytes[8..].copy_from_slice(&low.to_be_bytes());
+    bytes
+}
+
+fn cast_transit_number(tag: &str, value: Value) -> Result<Value, TransitRefusal> {
+    let scalar = match tag {
+        "i8" => ScalarType::I8,
+        "i16" => ScalarType::I16,
+        "i32" => ScalarType::I32,
+        "i64" => ScalarType::I64,
+        "f32" => ScalarType::F32,
+        _ => ScalarType::F64,
+    };
+    Ok(match &value {
+        Value::Null | Value::Undefined => Value::Null,
+        Value::Oid(oid) | Value::RegClass(oid) | Value::RegProc(oid) if scalar == ScalarType::I32 => {
+            Value::I32(*oid)
+        }
+        _ if value.logical_type() == LogicalType::Scalar(scalar.clone()) => value,
+        _ => cast_number(&value, &scalar)?,
+    })
+}
+
+fn transit_timestamp_micros(value: &Value) -> Result<Timestamp, TransitRefusal> {
+    if let Some(days) = value.date_days() {
+        let local = CivilDateTime::midnight(CivilDate::from_epoch_day(days)?);
+        return Ok(ZoneId::parse("UTC")?.resolve_local(local, None)?.as_micros()?);
+    }
+    match value {
+        Value::Timestamp { value, unit, .. } => Ok(unit.timestamp_micros(*value)?),
+        Value::Utf8(text) => Ok(parse_timestamp(text, "UTC")?),
+        _ => Err(malformed("Timestamp range bound must be a date, timestamp, or ISO timestamp string")),
+    }
+}
+
+fn normalize_keyword(name: &str) -> String {
+    let name = name.strip_prefix("xt/").map_or_else(|| name.to_owned(), |name| format!("_{name}"));
+    name.replace('-', "_").replace(['.', '/', '$'], "$").to_lowercase()
+}
+
+fn unique(values: Vec<Value>) -> Vec<Value> {
+    let mut result = Vec::new();
+    for value in values {
+        if !result.contains(&value) {
+            result.push(value);
+        }
+    }
+    result
+}
+
+#[derive(Clone)]
+enum Input {
+    Null,
+    Bool(bool),
+    Integer(i64),
+    Float(f64),
+    TaggedF32(f64),
+    String(String),
+    Keyword(String),
+    Symbol(String),
+    Bytes(Vec<u8>),
+    Array(Vec<Input>),
+    Map(Vec<(Input, Input)>),
+    Tagged(String, Box<Input>),
+    Floats(Vec<f64>),
+    TaggedFloats(Vec<f64>),
+}
+
+struct NativeInput;
+
+struct InputArray {
+    items: Vec<Input>,
+    limit: usize,
+}
+
+impl InputArray {
+    fn push(&mut self, item: Input) {
+        if self.items.len() == self.items.capacity() {
+            let next = (self.items.len() * 2).clamp(1, self.limit);
+            self.items.reserve_exact(next - self.items.len());
+        }
+        self.items.push(item);
+    }
+}
+
+impl TransitReadBuilder for NativeInput {
+    type Value = Input;
+    type Array = InputArray;
+    type Map = Vec<(Input, Input)>;
+
+    fn null(&mut self) -> RtdbResult<Input> { Ok(Input::Null) }
+    fn boolean(&mut self, value: bool) -> RtdbResult<Input> { Ok(Input::Bool(value)) }
+    fn integer(&mut self, value: i64) -> RtdbResult<Input> { Ok(Input::Integer(value)) }
+    fn float(&mut self, value: f64) -> RtdbResult<Input> { Ok(Input::Float(value)) }
+    fn string(&mut self, value: String) -> RtdbResult<Input> { Ok(Input::String(value)) }
+    fn keyword(&mut self, value: String) -> RtdbResult<Input> { Ok(Input::Keyword(value)) }
+    fn symbol(&mut self, value: String) -> RtdbResult<Input> { Ok(Input::Symbol(value)) }
+    fn bytes(&mut self, value: Vec<u8>) -> RtdbResult<Input> { Ok(Input::Bytes(value)) }
+
+    fn start_array(&mut self, _: Option<&str>, size: usize) -> RtdbResult<Self::Array> {
+        Ok(InputArray { items: Vec::new(), limit: size })
+    }
+
+    fn array_item(&mut self, array: &mut Self::Array, value: Input) -> RtdbResult<()> {
+        match value {
+            Input::TaggedF32(value) => match array.items.last_mut() {
+                Some(item @ Input::TaggedF32(_)) => {
+                    let Input::TaggedF32(first) = *item else { unreachable!() };
+                    *item = Input::TaggedFloats(vec![first, value]);
+                }
+                Some(Input::TaggedFloats(values)) => values.push(value),
+                _ => array.push(Input::TaggedF32(value)),
+            },
+            value => array.push(value),
+        }
+        Ok(())
+    }
+
+    fn array_floats(&mut self, array: &mut Self::Array, values: Vec<f64>) -> RtdbResult<()> {
+        array.push(Input::Floats(values));
+        Ok(())
+    }
+
+    fn finish_array(&mut self, array: Self::Array) -> RtdbResult<Input> { Ok(Input::Array(array.items)) }
+    fn start_map(&mut self, size: usize) -> RtdbResult<Self::Map> { Ok(Vec::with_capacity(size)) }
+    fn map_entry(&mut self, map: &mut Self::Map, key: Input, value: Input) -> RtdbResult<()> {
+        map.push((key, value));
+        Ok(())
+    }
+    fn finish_map(&mut self, map: Self::Map) -> RtdbResult<Input> { Ok(Input::Map(map)) }
+
+    fn tagged_float(&mut self, tag: String, value: f64) -> RtdbResult<Input> {
+        if tag == "f32" { Ok(Input::TaggedF32(value)) } else { self.tagged(tag, Input::Float(value)) }
+    }
+
+    fn tagged(&mut self, tag: String, representation: Input) -> RtdbResult<Input> {
+        match (tag.as_str(), representation) {
+            ("'", value) => Ok(value),
+            ("cmap", Input::Array(items)) => {
+                let count = len(&items);
+                if count % 2 != 0 {
+                    return Err(wire::invalid("Composite map has an unmatched key"));
+                }
+                let mut items = elements(items);
+                let mut entries = Vec::with_capacity(count / 2);
+                while let Some(key) = items.next() {
+                    let value = items.next().ok_or_else(|| wire::invalid("Composite map has an unmatched key"))?;
+                    entries.push((key, value));
+                }
+                Ok(Input::Map(entries))
+            }
+            ("cmap", _) => Err(wire::invalid("Composite map representation is not an array")),
+            (_, Input::String(value)) => Ok(match wire::resolve_tag(tag, T::String(value))? {
+                T::Null => Input::Null,
+                T::Bool(value) => Input::Bool(value),
+                T::Integer(value) => Input::Integer(value),
+                T::Float(value) => Input::Float(value),
+                T::Tagged { tag, representation } => {
+                    let T::String(value) = *representation else { unreachable!() };
+                    Input::Tagged(tag, Box::new(Input::String(value)))
+                }
+                _ => unreachable!("string tag resolution returns a scalar or its original representation"),
+            }),
+            ("f32", Input::Float(value)) => Ok(Input::TaggedF32(value)),
+            (_, representation) => Ok(Input::Tagged(tag, Box::new(representation))),
+        }
+    }
+}
+
+fn elements(items: Vec<Input>) -> impl Iterator<Item = Input> {
+    items.into_iter().flat_map(|item| {
+        let (single, floats, tagged) = match item {
+            Input::Floats(values) => (None, values, false),
+            Input::TaggedFloats(values) => (None, values, true),
+            value => (Some(value), Vec::new(), false),
+        };
+        single.into_iter().chain(floats.into_iter().map(move |value| {
+            if tagged { Input::TaggedF32(value) } else { Input::Float(value) }
+        }))
+    })
+}
+
+fn len(items: &[Input]) -> usize {
+    items
+        .iter()
+        .map(|item| match item {
+            Input::Floats(values) | Input::TaggedFloats(values) => values.len(),
+            _ => 1,
+        })
+        .sum()
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Value,
+    Transaction,
+    Operations,
+    Operation,
+    DeleteIds,
+}
+
+fn list(items: Vec<Input>, shape: Shape) -> Result<Value, TransitRefusal> {
+    if matches!(shape, Shape::DeleteIds)
+        && let Some(ids) = pack_delete_ids(&items)
+    {
+        return Ok(Value::List(ids));
+    }
+    let element = if matches!(shape, Shape::Operations) { Shape::Operation } else { Shape::Value };
+    let mut list = ListBuilder::with_capacity(len(&items));
+    for item in items {
+        match item {
+            Input::Float(value) => list.push_f64(value),
+            Input::Floats(values) => values.into_iter().for_each(|value| list.push_f64(value)),
+            Input::TaggedF32(value) => list.push_f32(value as f32),
+            Input::TaggedFloats(values) => values.into_iter().for_each(|value| list.push_f32(value as f32)),
+            value => list.push(value.convert(element)?),
+        }
+    }
+    Ok(Value::List(list.finish()))
+}
+
+impl Input {
+    fn into_value(self) -> Result<Value, TransitRefusal> {
+        self.convert(Shape::Value)
+    }
+
+    fn convert(self, shape: Shape) -> Result<Value, TransitRefusal> {
+        Ok(match self {
+            Self::Array(items) => return list(items, shape),
+            Self::Map(entries) => {
+                let deletes = matches!(shape, Shape::Operation)
+                    && entries
+                        .iter()
+                        .rev()
+                        .find(|(key, _)| match key {
+                            Self::String(key) => key == "op",
+                            Self::Keyword(key) => normalize_keyword(key) == "op",
+                            _ => false,
+                        })
+                        .is_some_and(|(_, value)| {
+                            matches!(value, Self::String(kind) if matches!(kind.as_str(), "delete-docs" | "erase-docs"))
+                        });
+                let mut fields = BTreeMap::new();
+                for (key, value) in entries {
+                    let key = match key {
+                        Self::String(key) => key,
+                        Self::Keyword(key) => normalize_keyword(&key),
+                        _ => return Err(TransitRefusal::UnsupportedMapKey),
+                    };
+                    let field_shape = match (shape, key.as_str()) {
+                        (Shape::Transaction, "operations") => Shape::Operations,
+                        (Shape::Operation, "ids") if deletes => Shape::DeleteIds,
+                        _ => Shape::Value,
+                    };
+                    fields.insert(key, value.convert(field_shape)?);
+                }
+                Value::Struct(StructFields::from(fields))
+            }
+            Self::Tagged(tag, representation) => match tag.as_str() {
+                "list" => {
+                    let Self::Array(items) = *representation else {
+                        return Err(malformed("Transit list requires an array"));
+                    };
+                    return list(items, shape);
+                }
+                "set" => {
+                    let Self::Array(items) = *representation else {
+                        return Err(malformed("Transit set requires an array"));
+                    };
+                    let values = elements(items).map(Self::into_value).collect::<Result<Vec<_>, _>>()?;
+                    Value::Set(unique(values))
+                }
+                "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => {
+                    cast_transit_number(&tag, representation.into_value()?)?
+                }
+                _ => return decode_tag(tag, representation.into_wire()),
+            },
+            Self::TaggedF32(value) => Value::F32(value as f32),
+            scalar => return wire_to_native(scalar.into_wire()),
+        })
+    }
+
+    fn into_wire(self) -> T {
+        match self {
+            Self::Null => T::Null,
+            Self::Bool(value) => T::Bool(value),
+            Self::Integer(value) => T::Integer(value),
+            Self::Float(value) => T::Float(value),
+            Self::TaggedF32(value) => T::Tagged { tag: "f32".into(), representation: Box::new(T::Float(value)) },
+            Self::String(value) => T::String(value),
+            Self::Keyword(value) => T::Keyword(value),
+            Self::Symbol(value) => T::Symbol(value),
+            Self::Bytes(value) => T::Bytes(value),
+            Self::Array(items) => T::Array(elements(items).map(Self::into_wire).collect()),
+            Self::Map(entries) => T::Map(entries.into_iter().map(|(key, value)| (key.into_wire(), value.into_wire())).collect()),
+            Self::Tagged(tag, representation) => T::Tagged { tag, representation: Box::new(representation.into_wire()) },
+            Self::Floats(_) | Self::TaggedFloats(_) => unreachable!("Float runs belong to arrays"),
+        }
+    }
+
+    fn conversion_bound(&self) -> RtdbResult<usize> {
+        const INLINE: usize = size_of::<Value>() * 8 + 256;
+        const MAP_ENTRY: usize = size_of::<(String, Value)>() * 16 + 256;
+        const TAGGED_F32: usize = INLINE * 2 + 3 * 8;
+        let add = |left: usize, right: usize| left.checked_add(right).ok_or_else(size_error);
+        let text = |length: usize| length.checked_mul(8).ok_or_else(size_error);
+        match self {
+            Self::String(value) | Self::Keyword(value) | Self::Symbol(value) => add(INLINE, text(value.len())?),
+            Self::Bytes(value) => add(INLINE, text(value.len())?),
+            Self::Array(items) => items.iter().try_fold(INLINE, |bytes, item| add(bytes, item.conversion_bound()?)),
+            Self::Map(entries) => entries.iter().try_fold(INLINE, |bytes, (key, value)| {
+                add(add(add(bytes, MAP_ENTRY)?, key.conversion_bound()?)?, value.conversion_bound()?)
+            }),
+            Self::Tagged(tag, representation) => {
+                add(add(INLINE, text(tag.len())?)?, representation.conversion_bound()?)
+            }
+            Self::TaggedF32(_) => Ok(TAGGED_F32),
+            Self::Floats(values) => values.len().checked_mul(INLINE).ok_or_else(size_error),
+            Self::TaggedFloats(values) => values.len().checked_mul(TAGGED_F32).ok_or_else(size_error),
+            _ => Ok(INLINE),
+        }
+    }
+}
+
+fn pack_delete_ids(items: &[Input]) -> Option<ListValue> {
+    use ScalarType as S;
+
+    let mut legs = Vec::new();
+    let mut text_bytes = [0usize; 2];
+    for item in items {
+        let (ty, bytes) = id_type(item)?;
+        if let S::Utf8 | S::Keyword = ty {
+            let total = &mut text_bytes[usize::from(ty == S::Keyword)];
+            *total = total.checked_add(bytes)?;
+            i32::try_from(*total).ok()?;
+        }
+        if !legs.contains(&ty) {
+            legs.push(ty);
+        }
+    }
+    if !legs.iter().any(|ty| matches!(ty, S::Utf8 | S::Keyword | S::Uuid)) {
+        return None;
+    }
+    i32::try_from(items.len()).ok()?;
+
+    let ty = LogicalType::from_legs(legs.iter().cloned().map(LogicalType::Scalar));
+    let field = Arc::new(to_field("value", &ty).ok()?);
+    let array = if let DataType::Union(fields, _) = field.data_type() {
+        let mut children = fields.iter().map(|(_, field)| make_builder(field.data_type(), 0)).collect::<Vec<_>>();
+        let mut tags = Vec::with_capacity(items.len());
+        let mut offsets = Vec::with_capacity(items.len());
+        for item in items {
+            let (ty, _) = id_type(item)?;
+            let leg = legs.iter().position(|candidate| *candidate == ty)?;
+            let child = &mut children[leg];
+            offsets.push(i32::try_from(child.len()).ok()?);
+            tags.push(i8::try_from(leg).ok()?);
+            append_id(child.as_mut(), item)?;
+        }
+        let children = children.iter_mut().map(|child| child.finish()).collect();
+        Arc::new(UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).ok()?)
+    } else {
+        let mut builder = make_builder(field.data_type(), items.len());
+        for item in items {
+            append_id(builder.as_mut(), item)?;
+        }
+        builder.finish()
+    };
+    ListValue::from_entity_id_arrow(field, array)
+}
+
+fn id_type(input: &Input) -> Option<(ScalarType, usize)> {
+    use ScalarType as S;
+    Some(match input {
+        Input::String(text) => (S::Utf8, text.len()),
+        Input::Keyword(name) => (S::Keyword, name.len()),
+        Input::Integer(_) => (S::I64, 0),
+        Input::Tagged(tag, _) => (
+            match tag.as_str() {
+                "u" => S::Uuid,
+                "i8" => S::I8,
+                "i16" => S::I16,
+                "i32" => S::I32,
+                "i64" => S::I64,
+                _ => return None,
+            },
+            0,
+        ),
+        _ => return None,
+    })
+}
+
+fn append_id(builder: &mut dyn ArrayBuilder, input: &Input) -> Option<()> {
+    macro_rules! push {
+        ($builder:ty, $value:expr) => {
+            builder.as_any_mut().downcast_mut::<$builder>()?.append_value($value)
+        };
+    }
+    match input {
+        Input::String(text) | Input::Keyword(text) => push!(StringBuilder, text),
+        Input::Integer(value) => push!(Int64Builder, *value),
+        Input::Tagged(tag, representation) if tag == "u" => {
+            let bytes = match representation.as_ref() {
+                Input::String(text) => parse_uuid(text).ok()?,
+                Input::Array(words) => {
+                    let [Input::Integer(high), Input::Integer(low)] = words.as_slice() else { return None; };
+                    uuid_words(*high, *low)
+                }
+                _ => return None,
+            };
+            builder.as_any_mut().downcast_mut::<FixedSizeBinaryBuilder>()?.append_value(bytes).ok()?;
+        }
+        Input::Tagged(tag, representation) => {
+            match cast_transit_number(tag, representation.as_ref().clone().into_value().ok()?).ok()? {
+                Value::I8(value) => push!(Int8Builder, value),
+                Value::I16(value) => push!(Int16Builder, value),
+                Value::I32(value) => push!(Int32Builder, value),
+                Value::I64(value) => push!(Int64Builder, value),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_native_values_across_json_and_msgpack() {
+        let mut fields = StructFields::new();
+        fields.insert("a".into(), Value::I64(42));
+        fields.insert("b".into(), Value::Bool(true));
+        fields.insert("bytes".into(), Value::Binary(vec![0xde, 0xad, 0xbe, 0xef]));
+        fields.insert("kw".into(), Value::Keyword(Keyword::from_name("app/status")));
+        fields.insert("list".into(), Value::list(vec![Value::Utf8("hello".into()), Value::F64(1.5)]));
+        fields.insert("set".into(), Value::Set(vec![Value::I64(1), Value::I64(2)]));
+        fields.insert("uri".into(), Value::Uri("https://example.com/path".into()));
+        fields.insert("uuid".into(), Value::Uuid([1; 16]));
+        let doc = Value::Struct(fields);
+
+        let json = TransitCodec::encode_json(&doc).unwrap();
+        assert_eq!(TransitCodec::decode_json(&json).unwrap(), doc);
+
+        let msgpack = TransitCodec::encode_msgpack(&doc).unwrap();
+        assert_eq!(TransitCodec::decode_msgpack(&msgpack).unwrap(), doc);
+    }
+
+    #[test]
+    fn decodes_xtdb_byte_array_into_native_bytes() {
+        let json = br#"["~#xtdb/byte-array","0xdeadbeef"]"#;
+        assert_eq!(TransitCodec::decode_json(json).unwrap(), Value::Binary(vec![0xde, 0xad, 0xbe, 0xef]));
+
+        let msgpack = wire::encode_msgpack(&T::Tagged {
+            tag: "xtdb/byte-array".into(),
+            representation: Box::new(T::String("0x0102".into())),
+        })
+        .unwrap();
+        assert_eq!(TransitCodec::decode_msgpack(&msgpack).unwrap(), Value::Binary(vec![1, 2]));
+    }
+
+    #[test]
+    fn sorts_decoded_map_keys_in_utf8_byte_order() {
+        let json = br#"["^ ","z",1,"a",2,"m",3]"#;
+        let Value::Struct(fields) = TransitCodec::decode_json(json).unwrap() else {
+            panic!("expected struct");
+        };
+        let keys: Vec<&str> = fields.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["a", "m", "z"]);
+    }
+
+    #[test]
+    fn refuses_jvm_only_and_unknown_transit_kinds() {
+        let cases: &[(&[u8], TransitRefusal)] = &[
+            (br#"["~#xtdb/clj-form",["~$+",1,2]]"#, TransitRefusal::ClojureForm),
+            (br#"["~#xt/clj-form","(+ 1 2)"]"#, TransitRefusal::ClojureForm),
+            (br#"["~#'","~$my/sym"]"#, TransitRefusal::ClojureForm),
+            (br#"["~#xt/error",["~:incorrect","~:code","msg",null]]"#, TransitRefusal::Throwable),
+            (br#"["~#xtdb/illegal-arg",["~:code","msg",null]]"#, TransitRefusal::Throwable),
+            (br#"["~#xtdb/runtime-err",["~:code","msg",null]]"#, TransitRefusal::Throwable),
+            (br#"["~#xtdb/exception-info",["msg",null]]"#, TransitRefusal::Throwable),
+            (br#"["~#link",{"href":"https://example.com"}]"#, TransitRefusal::Link),
+            (br#"["~#xtdb/tx-key",{"tx-id":1}]"#, TransitRefusal::TxKey),
+            (br#"["~#xt/path","/tmp/file"]"#, TransitRefusal::Path),
+            (br#"["~#xtdb/key-fn","~:camel-case"]"#, TransitRefusal::KeyFn),
+            (br#"["~#custom/tag",123]"#, TransitRefusal::UnknownTag("custom/tag".into())),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(TransitCodec::decode_json(input).unwrap_err(), *expected);
+        }
+    }
+
+    #[test]
+    fn decodes_sequences_and_resets_cache_between_values() {
+        let input = br#"{"_id":1,"k":"~:cached/value"}{"_id":2,"k":"~:cached/value"}"#;
+        let values = TransitCodec::decode_json_sequence(input).unwrap();
+        assert_eq!(values.len(), 2);
+
+        let broken = br#"["~:cache/first",1] ["^0"]"#;
+        assert!(matches!(TransitCodec::decode_json_sequence(broken), Err(TransitRefusal::Malformed(_))));
+    }
+}
