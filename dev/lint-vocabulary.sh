@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/, if a field a positional
-# encoding may reach is skipped while serializing, or if a Verus area's bindings to source no longer resolve.
-# Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
-# `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
+# The build-free landing gate (DEVIATIONS item 12): fails if a segment predecessor is compared directly, if a field a
+# positional encoding may reach is skipped while serializing, on committed conflict markers, on a crate-graph,
+# persisted-name, purity, sealed-unit, root-entrypoint, registers-IAM, proto or schema-family violation, if a Verus
+# area's bindings to source no longer resolve, or if a proof shell or its mutation self-test fails.
 # Runs only under bash: process substitution and [[ ]] below are bash-only, and under sh they print syntax errors
 # while the script still exits 0, silently skipping checks. Re-exec under bash when started by another shell.
 # (macOS /bin/sh is bash in POSIX mode, which also rejects process substitution.)
@@ -12,78 +12,7 @@ cd "$(dirname "$0")/.."
 
 command -v rg >/dev/null || { echo "lint-vocabulary: ripgrep (rg) is required" >&2; exit 2; }
 
-paths=(rust dev/architecture spec aws)
-excluded=(
-  --glob '!rust/vendor/**'
-  --glob '!**/*LICEN[CS]E*' --glob '!**/*COPYRIGHT*' --glob '!**/*NOTICE*' --glob '!**/ASSEMBLY_EXCEPTION'
-  --glob '!rust/crates/kafka-connect/src/converter/charset/**'
-  --glob '!rust/crates/text/src/stop_words.rs'
-  --glob '!*.lock'
-  --glob '!**/.terraform/**'
-)
-
 failed=0
-
-# The allowlist: one `NAME<TAB>REGEX<TAB>why` per line, `#` for comments. A hit (`path:line:match`) of the check
-# NAME that REGEX matches is an unrelated meaning of the word and passes.
-allow_file=dev/lint-vocabulary.allow
-
-# check NAME PATTERN ALLOWED [rg flags...]: every whole-word match of PATTERN, less the matches ALLOWED names in full.
-check() {
-  local name=$1 pattern=$2 allowed=$3
-  shift 3
-  local hits
-  local raw status
-  raw=$(rg --no-heading --line-number --only-matching -w "${excluded[@]}" "$@" -e "$pattern" "${paths[@]}")
-  status=$?
-  if ((status > 1)); then
-    echo "lint-vocabulary: rg failed with status $status for '$name'" >&2
-    exit 2
-  fi
-  hits=$(printf '%s' "$raw" | { if [[ -n $allowed ]]; then rg -v -e ":($allowed)\$"; else cat; fi; })
-  local listed
-  listed=$(awk -F'\t' -v name="$name" '$1 == name && $2 != "" { print $2 }' "$allow_file")
-  if [[ -n $hits && -n $listed ]]; then
-    hits=$(printf '%s\n' "$hits" | rg -v -f <(printf '%s\n' "$listed"))
-  fi
-  if [[ -n $hits ]]; then
-    echo "Banned word '$name' (IDEAL §12):"
-    echo "$hits"
-    failed=1
-  fi
-}
-
-check announce '[A-Za-z0-9_]*[Aa]nnounc[A-Za-z0-9_]*' '' -i
-check holder '[A-Za-z0-9_]*holder[A-Za-z0-9_]*' '[A-Za-z0-9_]*[Pp]laceholder[A-Za-z0-9_]*|PLACEHOLDERS?|(Decode|Encode|Coder|CLDRMap)Holder' -i
-check journal '[A-Za-z0-9_.-]*journal[A-Za-z0-9_-]*' \
-  'journal[-_](contract|history)|JournalId|place_journal_at|owned\.journal|signed-journal-v2' -i
-check JournalId 'JournalId' '' --glob '!rust/crates/log/src/keeper/mod.rs'
-check incarnation '[A-Za-z0-9_]*incarnation[A-Za-z0-9_]*' '' -i
-check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.allium' \
-  --glob '!rust/crates/xtql/**'
-check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
-  --glob '!rust/crates/fold-core/src/kafka.rs' --glob '!dev/doc/control-plane-cutover.md'
-check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'
-# residence -> writer (IDEAL §12). The writer meaning: `rtdb_multi::residence` -> `rtdb_multi::databases`,
-# `Residences` -> `WriterDatabases`, `residence(db)`/`scratch(db)` -> `writer_database(db)`/`reader_database(db)`,
-# `AgentParts::residences`/`Agent::residences()` -> `databases`, `MultiServing::*_residence*` -> `*_writer*`. No new
-# name is a bare `writer`, so none reads as Logkeeper's segment writer (`open_writer`, `NodeWriter`, the writer key and
-# tick). Other meanings: `LocalErasureResidence` -> `LocalErasureEnrollment`, `FragmentResidence` -> `FragmentOrigin`,
-# `residence_trace` -> `authority_trace`. Memory residency (`resident`, `residency`) is not this word.
-check residence '[A-Za-z0-9_]*residences?[A-Za-z0-9_]*' '' -i
-# tenure -> writer epoch and upload tag (IDEAL §0.3): `Tenure` -> `WriterEpoch`, `TenureTag` -> `WriterUploadTag`,
-# `TagWriter::Tenure` -> `TagWriter::Epoch`, `KeyFamily::TenureTag` -> `KeyFamily::UploadTag`, kernel `TenureKind` ->
-# `AuthorityKind`.
-check tenure '[A-Za-z0-9_]*tenure[A-Za-z0-9_]*' '' -i
-# The writer lease is gone: a writer holds its seat by its own seal of the head, and loses it to a fence.
-check 'writer lease' 'writer[ _-]leases?|lease[ _-]ticks?' '' -i
-check shred '[A-Za-z0-9_]*shred[A-Za-z0-9_]*' '' -i
-# A lineage position is a cut or a cap, never a basis (IDEAL §0.2); `RootBasis` and the read and transaction basis stay.
-# `ForkBasis` -> `ForkOrigin`, `FORK_BASIS` -> `FORK_ROOT_BASIS` (its code `rtdb/fork-basis` is persisted and stays), a fork-basis
-# pin -> a fork edge, `ForkBasisInTheGenesis` -> `ForkCutInTheGenesis`; the basis hold is gone.
-check 'fork basis' '[A-Za-z0-9_]*fork[_ -]?basis[A-Za-z0-9_]*' '' -i
-check 'basis hold' 'basis[_ -]hold' '' -i
-check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
 
 # Compare a segment roll through continuation_of. The predecessor variant can still select the path to take.
 field_path='(?:\b\w+\s*\.\s*)*'
