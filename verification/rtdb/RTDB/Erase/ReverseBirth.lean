@@ -189,4 +189,231 @@ theorem an_eligible_birth_pack_can_be_collected_with_its_scoped_proof_intact (da
       (collectBirthPack database last observed disposed evidence).scopedHead = evidence.scopedHead := by
   simp [collectBirthPack, collectable]
 
+/-! Phase two of a disposed fork leaf (`reclaim/src/collection.rs` `BirthReleaseCheck`, `kept_covered_by_birth`;
+`erasure/src/passes/collection.rs` `collect_disposal`, `certified_leaf_birth_release`). Phase one keeps
+`BranchWalk::follow` and `reach` with `BirthPages::Protect`, so the birth index pages stay protected while
+`settle_records`, `collect_orphans` and `sweep_disposed` run; phase two decides when the leaf may be swept and
+`forget_ended` may release its incoming birth reference. -/
+
+structure BirthReleaseCheck where
+  certifiedDisposal : Bool
+  hasLineageHolds : Bool
+  hasPendingRegistry : Bool
+  hasIncomingBirth : Bool
+
+def BirthReleaseCheck.ready (check : BirthReleaseCheck) : Bool :=
+  check.certifiedDisposal && !check.hasLineageHolds && !check.hasPendingRegistry && check.hasIncomingBirth
+
+theorem a_birth_release_is_ready_iff_a_certified_leaf_without_holds_or_registry_has_its_birth
+    (check : BirthReleaseCheck) :
+    check.ready = true ↔
+      check.certifiedDisposal = true ∧ check.hasLineageHolds = false ∧
+        check.hasPendingRegistry = false ∧ check.hasIncomingBirth = true := by
+  cases check with
+  | mk certified holds registry birth =>
+    cases certified <;> cases holds <;> cases registry <;> cases birth <;> decide
+
+/-- `kept_covered_by_birth`: each kept key is either a protected index page of the birth (`protects_page`, checked
+first) or shared through the birth catalog (`shares`); the first uncovered key refuses and errors propagate. -/
+def keptCovered {Error : Type} (protectsCheck sharesCheck : Nat → Except Error Bool) :
+    List Nat → Except Error Bool
+  | [] => .ok true
+  | key :: rest =>
+    match protectsCheck key with
+    | .error error => .error error
+    | .ok true => keptCovered protectsCheck sharesCheck rest
+    | .ok false =>
+      match sharesCheck key with
+      | .error error => .error error
+      | .ok false => .ok false
+      | .ok true => keptCovered protectsCheck sharesCheck rest
+
+theorem keptCovered_protects_error {Error : Type} {protectsCheck sharesCheck : Nat → Except Error Bool}
+    {key : Nat} {rest : List Nat} {error : Error} (failed : protectsCheck key = .error error) :
+    keptCovered protectsCheck sharesCheck (key :: rest) = .error error := by
+  simp [keptCovered, failed]
+
+theorem keptCovered_protected {Error : Type} {protectsCheck sharesCheck : Nat → Except Error Bool}
+    {key : Nat} {rest : List Nat} (page : protectsCheck key = .ok true) :
+    keptCovered protectsCheck sharesCheck (key :: rest) = keptCovered protectsCheck sharesCheck rest := by
+  simp [keptCovered, page]
+
+theorem keptCovered_shares_error {Error : Type} {protectsCheck sharesCheck : Nat → Except Error Bool}
+    {key : Nat} {rest : List Nat} {error : Error} (page : protectsCheck key = .ok false)
+    (failed : sharesCheck key = .error error) :
+    keptCovered protectsCheck sharesCheck (key :: rest) = .error error := by
+  simp [keptCovered, page, failed]
+
+theorem keptCovered_shared {Error : Type} {protectsCheck sharesCheck : Nat → Except Error Bool}
+    {key : Nat} {rest : List Nat} (page : protectsCheck key = .ok false) (shared : sharesCheck key = .ok true) :
+    keptCovered protectsCheck sharesCheck (key :: rest) = keptCovered protectsCheck sharesCheck rest := by
+  simp [keptCovered, page, shared]
+
+theorem keptCovered_unshared {Error : Type} {protectsCheck sharesCheck : Nat → Except Error Bool}
+    {key : Nat} {rest : List Nat} (page : protectsCheck key = .ok false) (unshared : sharesCheck key = .ok false) :
+    keptCovered protectsCheck sharesCheck (key :: rest) = .ok false := by
+  simp [keptCovered, page, unshared]
+
+theorem every_kept_key_is_a_protected_page_or_shared_through_the_birth
+    {Error : Type} {protectsCheck sharesCheck : Nat → Except Error Bool} :
+    ∀ (kept : List Nat), keptCovered protectsCheck sharesCheck kept = .ok true →
+      ∀ key ∈ kept, protectsCheck key = .ok true ∨
+        (protectsCheck key = .ok false ∧ sharesCheck key = .ok true)
+  | [], _ => by
+    intro key member
+    simp at member
+  | first :: rest, covered => by
+    intro key member
+    have step : (protectsCheck first = .ok true ∨
+        (protectsCheck first = .ok false ∧ sharesCheck first = .ok true)) ∧
+          keptCovered protectsCheck sharesCheck rest = .ok true := by
+      cases page : protectsCheck first with
+      | error _ =>
+        rw [keptCovered_protects_error page] at covered
+        cases covered
+      | ok protectedPage =>
+        cases protectedPage with
+        | true =>
+          rw [keptCovered_protected page] at covered
+          exact ⟨.inl rfl, covered⟩
+        | false =>
+          cases shared : sharesCheck first with
+          | error _ =>
+            rw [keptCovered_shares_error page shared] at covered
+            cases covered
+          | ok sharedObject =>
+            cases sharedObject with
+            | true =>
+              rw [keptCovered_shared page shared] at covered
+              exact ⟨.inr ⟨rfl, rfl⟩, covered⟩
+            | false =>
+              rw [keptCovered_unshared page shared] at covered
+              cases covered
+    rcases List.mem_cons.mp member with rfl | later
+    · exact step.1
+    · exact every_kept_key_is_a_protected_page_or_shared_through_the_birth rest step.2 key later
+
+/-- The objects `certified_leaf_birth_release` checks: every key its pending retirement records name, with erasure
+successors, that is still stored (`head_fresh` succeeds or reads a damaged unit); a missing object is gone. -/
+def keptOf (stored : Nat → Bool) (recorded : List Nat) : List Nat :=
+  recorded.filter stored
+
+/-- `certified_leaf_birth_release`: refuses unless `ready`; otherwise re-settles the pending records under the
+certified disposal (`retry`), releases when none remain pending, and else answers `kept_covered_by_birth`. -/
+def leafBirthRelease {Error : Type} (check : BirthReleaseCheck) (retry : Except Error Nat)
+    (covered : Except Error Bool) : Except Error Bool :=
+  if check.ready then
+    match retry with
+    | .error error => .error error
+    | .ok 0 => .ok true
+    | .ok (_ + 1) => covered
+  else .ok false
+
+/-- `collect_disposal` reaches `disposal_pending`, `sweep_disposed` and `forget_ended` only when phase one left
+nothing pending or, short-circuited after it, the leaf's birth release holds. -/
+def proceedsToSweep {Error : Type} (pending : Nat) (release : Except Error Bool) : Except Error Bool :=
+  if pending = 0 then .ok true else release
+
+theorem a_disposal_sweeps_only_after_phase_one_drains_or_a_covered_leaf_birth_release
+    {Error : Type} {check : BirthReleaseCheck} {pending : Nat} {retry : Except Error Nat}
+    {protectsCheck sharesCheck : Nat → Except Error Bool} {kept : List Nat}
+    (sweeps : proceedsToSweep pending
+      (leafBirthRelease check retry (keptCovered protectsCheck sharesCheck kept)) = .ok true) :
+    pending = 0 ∨
+      (check.ready = true ∧
+        (retry = .ok 0 ∨ ∀ key ∈ kept, protectsCheck key = .ok true ∨
+          (protectsCheck key = .ok false ∧ sharesCheck key = .ok true))) := by
+  unfold proceedsToSweep at sweeps
+  by_cases drained : pending = 0
+  · exact .inl drained
+  · rw [if_neg drained] at sweeps
+    right
+    unfold leafBirthRelease at sweeps
+    by_cases ready : check.ready = true
+    · rw [if_pos ready] at sweeps
+      refine ⟨ready, ?_⟩
+      cases retry with
+      | error _ => simp at sweeps
+      | ok remaining =>
+        cases remaining with
+        | zero => exact .inl rfl
+        | succ _ => exact .inr (every_kept_key_is_a_protected_page_or_shared_through_the_birth kept sweeps)
+    · rw [if_neg ready] at sweeps
+      simp at sweeps
+
+/-- Released with records still pending, every still-stored object they name is a protected page of the birth or
+shared through its catalog: an object only the child created was deleted and punctured in phase one. -/
+theorem a_released_leaf_keeps_no_object_only_the_child_reached
+    {Error : Type} {patch : Nat → Nat → Prop} {edge : BirthEdge} {protectsPage : Nat → Prop}
+    {protectsCheck sharesCheck : Nat → Except Error Bool} {stored : Nat → Bool} {recorded : List Nat}
+    (protectsSound : ∀ key, protectsCheck key = .ok true → protectsPage key)
+    (sharesSound : ∀ key, sharesCheck key = .ok true → shares patch edge key)
+    (covered : keptCovered protectsCheck sharesCheck (keptOf stored recorded) = .ok true) :
+    ∀ key ∈ recorded, stored key = true → protectsPage key ∨ shares patch edge key := by
+  intro key named still
+  have kept : key ∈ keptOf stored recorded := by
+    unfold keptOf
+    exact List.mem_filter.mpr ⟨named, still⟩
+  rcases every_kept_key_is_a_protected_page_or_shared_through_the_birth _ covered key kept with
+    page | ⟨_, shared⟩
+  · exact .inl (protectsSound key page)
+  · exact .inr (sharesSound key shared)
+
+/-- Forgetting the birth keeps the owner and its catalog, so an object shared through it stays named by the
+owner's catalog once `forget_ended` releases the child's incoming reference. -/
+theorem a_shared_object_stays_in_the_owner_catalog_after_the_birth_is_forgotten
+    (edge forgotten : BirthEdge) (children openEdges : Nat) (patch : Nat → Nat → Prop) (key : Nat)
+    (removed : forgetBirth edge children openEdges = some forgotten) :
+    forgotten.owner = edge.owner ∧ forgotten.catalog = edge.catalog ∧
+      (shares patch forgotten key ↔ shares patch edge key) := by
+  by_cases leaf : children = 0 ∧ openEdges = 0
+  · have same : { edge with hasBirth := false } = forgotten := by simpa [forgetBirth, leaf] using removed
+    subst same
+    exact ⟨rfl, rfl, Iff.rfl⟩
+  · simp [forgetBirth, leaf] at removed
+
+/-! Mutation controls: each mutant admits a release the law refuses. -/
+
+def readyWithoutCertifiedDisposal (check : BirthReleaseCheck) : Bool :=
+  !check.hasLineageHolds && !check.hasPendingRegistry && check.hasIncomingBirth
+
+def readyWithoutLineageHolds (check : BirthReleaseCheck) : Bool :=
+  check.certifiedDisposal && !check.hasPendingRegistry && check.hasIncomingBirth
+
+def readyWithoutPendingRegistry (check : BirthReleaseCheck) : Bool :=
+  check.certifiedDisposal && !check.hasLineageHolds && check.hasIncomingBirth
+
+def readyWithoutIncomingBirth (check : BirthReleaseCheck) : Bool :=
+  check.certifiedDisposal && !check.hasLineageHolds && !check.hasPendingRegistry
+
+theorem each_dropped_ready_conjunct_admits_a_refused_release :
+    readyWithoutCertifiedDisposal ⟨false, false, false, true⟩ = true ∧
+      BirthReleaseCheck.ready ⟨false, false, false, true⟩ = false ∧
+    readyWithoutLineageHolds ⟨true, true, false, true⟩ = true ∧
+      BirthReleaseCheck.ready ⟨true, true, false, true⟩ = false ∧
+    readyWithoutPendingRegistry ⟨true, false, true, true⟩ = true ∧
+      BirthReleaseCheck.ready ⟨true, false, true, true⟩ = false ∧
+    readyWithoutIncomingBirth ⟨true, false, false, false⟩ = true ∧
+      BirthReleaseCheck.ready ⟨true, false, false, false⟩ = false := by
+  decide
+
+/-- Skipping `edges.shares(birth, &wanted)` covers a kept object only the child reached. -/
+def keptCoveredWithoutShares {Error : Type} (protectsCheck : Nat → Except Error Bool) :
+    List Nat → Except Error Bool
+  | [] => .ok true
+  | key :: rest =>
+    match protectsCheck key with
+    | .error error => .error error
+    | .ok _ => keptCoveredWithoutShares protectsCheck rest
+
+theorem skipping_the_share_check_covers_an_object_only_the_child_reached :
+    keptCoveredWithoutShares (Error := Unit) (fun _ => .ok false) [7] = .ok true ∧
+      keptCovered (Error := Unit) (fun _ => .ok false) (fun _ => .ok false) [7] = .ok false := ⟨rfl, rfl⟩
+
+/-- Hardcoding `Ok(true)` for coverage, or bypassing the release, sweeps with an uncovered kept object pending. -/
+theorem bypassing_coverage_sweeps_with_an_uncovered_object_pending :
+    proceedsToSweep (Error := Unit) 1 (leafBirthRelease ⟨true, false, false, true⟩ (.ok 1) (.ok true)) = .ok true ∧
+      proceedsToSweep (Error := Unit) 1 (leafBirthRelease ⟨true, false, false, true⟩ (.ok 1)
+        (keptCovered (fun _ => .ok false) (fun _ => .ok false) [7])) = .ok false := ⟨rfl, rfl⟩
+
 end RTDB.Erase.ReverseBirth
