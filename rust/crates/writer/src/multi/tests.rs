@@ -2208,7 +2208,9 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let planned = |record: &rtdb_format::PublishRecord| rtdb_budget::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
+    let census_before = writer.head().meta.census_aggregate().clone();
     assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
+    assert_eq!(writer.head().meta.census_aggregate(), &census_before);
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
         "a follower folds the same horizon its writer checked the publication against");
 }

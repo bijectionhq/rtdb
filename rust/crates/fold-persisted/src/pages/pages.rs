@@ -75,7 +75,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 14;
+const PAGE_FORMAT: u32 = 15;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -1877,6 +1877,15 @@ mod tests {
 
     #[test]
     fn catalog_root_refuses_the_page_format_before_filtered_birth_census() {
+        refuses_retired_page_format(13);
+    }
+
+    #[test]
+    fn catalog_root_refuses_the_page_format_before_writer_census() {
+        refuses_retired_page_format(14);
+    }
+
+    fn refuses_retired_page_format(format: u32) {
         let empty = BoundedCatalog::empty(
             database_id(), registry(), Arc::new(MemoryStore::default()),
             rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)),
@@ -1884,7 +1893,7 @@ mod tests {
         let delta = empty.write_delta(&empty, Lsn(0)).unwrap();
         let (_, top) = delta.pages.last().unwrap();
         let mut retired = decode_top(top).unwrap();
-        retired.format = 13;
+        retired.format = format;
         assert!(decode_top(&encode_top(&retired).unwrap()).is_err());
     }
 

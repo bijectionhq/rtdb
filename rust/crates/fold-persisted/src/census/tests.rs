@@ -38,6 +38,36 @@ fn assert_recount(aggregate: &Aggregate, rows: &BTreeMap<&[u8], RowSize>) {
 }
 
 #[test]
+fn census_fold_roundtrip_preserves_current_rows_and_valid_time_transitions() -> Result<()> {
+    use rtdb_value::id::Iid;
+
+    let subject = (Iid::MIN, Iid([1; 16]));
+    let ungrouped = (Iid::MIN, Iid([2; 16]));
+    let original = row(b"d/a", b"first", 3);
+    let next = row(b"d/a", b"overwrite", 5);
+    let other = row(b"other", b"remaining", 2);
+    let mut census = CensusFold::empty(register(1));
+    census.put(subject, b"d/a", Timestamp(1), Interval::ALL, original)?;
+    census.put(ungrouped, b"other", Timestamp(2), Interval::ALL, other)?;
+    census.put(subject, b"d/a", Timestamp(3), Interval::new(Timestamp(5), Timestamp(8))?, next)?;
+    assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], original), (&b"other"[..], other)]));
+
+    let mut encoded = Vec::new();
+    ciborium::into_writer(&census, &mut encoded).unwrap();
+    let mut census: CensusFold = ciborium::from_reader(encoded.as_slice()).unwrap();
+    census.advance(Timestamp(5))?;
+    assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], next), (&b"other"[..], other)]));
+    census.delete(subject, Timestamp(6), Interval::new(Timestamp(6), Timestamp(7))?)?;
+    assert_recount(census.aggregate(), &BTreeMap::from([(&b"other"[..], other)]));
+    census.advance(Timestamp(7))?;
+    assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], next), (&b"other"[..], other)]));
+    census.erase(subject)?;
+    census.advance(Timestamp(8))?;
+    assert_recount(census.aggregate(), &BTreeMap::from([(&b"other"[..], other)]));
+    Ok(())
+}
+
+#[test]
 fn census_replacements_match_a_recount_of_grouped_and_ungrouped_keys() -> Result<()> {
     let mut aggregate = Aggregate::empty(register(1));
     let mut rows = BTreeMap::new();

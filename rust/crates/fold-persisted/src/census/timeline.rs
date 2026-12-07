@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
 
 use super::RowSize;
 
 /// One key's contribution as valid time advances with the database's system time.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowTimeline {
     at: Timestamp,
     current: Option<RowSize>,

@@ -403,7 +403,9 @@ impl HeadState {
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
-        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) })
+        let next = Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) };
+        debug_assert_eq!(next.meta.census_aggregate(), self.meta.census_aggregate());
+        Ok(next)
     }
 }
 

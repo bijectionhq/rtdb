@@ -505,7 +505,7 @@ pub struct FoldMeta {
     erasure: Erasure,
     source: Source,
     shard_placement: ShardPlacement,
-    census: Arc<rtdb_format::census::CensusRegister>,
+    census: Arc<crate::census::CensusFold>,
     filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -569,7 +569,7 @@ struct FoldMetaWire {
     changed_catalog: Option<Basis>,
     #[serde(default, skip_serializing_if = "ShardPlacement::is_absent")]
     shard_placement: ShardPlacement,
-    census: Arc<rtdb_format::census::CensusRegister>,
+    census: Arc<crate::census::CensusFold>,
     filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
 }
 
@@ -618,7 +618,7 @@ impl FoldMeta {
             retention: Retention::default(),
             format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
             shard_placement: ShardPlacement::default(),
-            census: Arc::new(rtdb_format::census::CensusRegister::ungrouped()),
+            census: Arc::new(crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped())),
             filtered_birth_census: None,
             limits: FoldMetaLimits::default(), read_masks: ReadMaskMemo::default(),
         }
@@ -662,10 +662,19 @@ impl FoldMeta {
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 
-    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { &self.census }
+    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census.aggregate().register() }
+
+    pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census.aggregate() }
+
+    pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { Arc::make_mut(&mut self.census) }
+
+    pub fn with_census_fold(mut self, census: crate::census::CensusFold) -> Self {
+        self.census = Arc::new(census);
+        self
+    }
 
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
-        self.census = Arc::new(census);
+        self.census = Arc::new(crate::census::CensusFold::empty(census));
         self
     }
 
@@ -721,6 +730,7 @@ impl FoldMeta {
             return Err(Anomaly::fault("rtdb/transaction-order", "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();
+        next.census_fold_mut().advance(cut.system_time)?;
         next.head.cut = cut;
         Ok(next)
     }

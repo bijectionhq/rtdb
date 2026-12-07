@@ -1570,6 +1570,10 @@ rule HeadsReadNeverWakes {
     -- A fork inherits the register from its parent checkpoint, including when it materializes a filtered birth.
     -- A filtered birth folds its selected live rows into the inherited register's groups and ungrouped remainder as it materializes the child.
     -- The filtered catalog binds those totals to the filter's source cut and the inherited register.
+    -- The writer folds each put, overwrite, delete and erase into the live contribution for its key.
+    -- At each transaction cut the writer also consumes the valid-time transitions now due.
+    -- A catalog root binds the census totals and their continuation state at its cut.
+    -- Compaction preserves the logical totals of the cut.
     -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.
     -- Read access to a database's Heads also admits LogicalCensus.

@@ -14,6 +14,8 @@ use {
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
+const HOME_HEADER: &[u8] = b"RTDBH\x01";
+
 /// Passive: custody group keys in the key home, scoped by the database's fork family, so every fork of the family
 /// reads the groups it inherits through the one key (IDEAL §6.1).
 pub trait CustodyKeys: Send + Sync {
@@ -159,6 +161,18 @@ fn value_aad(group: [u8; 16], binding: [u8; 32]) -> Vec<u8> {
     [&b"rtdb/custody-value/v1\0"[..], &group, &binding].concat()
 }
 
+pub fn custody_payload_bytes(envelope: &[u8]) -> Result<usize> {
+    use super::{aad::SERVICE_HEADER, aead, envelope::Envelope, invalid_envelope};
+
+    let (length, overhead) = if let Some(home) = envelope.strip_prefix(HOME_HEADER) {
+        (home.len(), NONCE_LEN + AES_256_GCM.tag_len())
+    } else {
+        let service = Envelope::parse(SERVICE_HEADER, envelope)?;
+        (service.ciphertext.len(), aead::sealed_size(0).expect("GCM overhead fits in usize"))
+    };
+    length.checked_sub(overhead).ok_or_else(invalid_envelope)
+}
+
 fn aes(key: &[u8; 32]) -> Result<LessSafeKey> {
     Ok(LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).map_err(|_| Anomaly::fault("rtdb.crypt/custody-key", "A custody key is not an AES key"))?))
 }
@@ -169,10 +183,11 @@ fn seal_value(key: &[u8; 32], group: [u8; 16], binding: [u8; 32], payload: &[u8]
     let mut body = payload.to_vec();
     aes(key)?.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(value_aad(group, binding)), &mut body)
         .map_err(|_| Anomaly::fault("rtdb.crypt/custody-seal", "A custody value does not seal"))?;
-    Ok([&nonce[..], &body].concat())
+    Ok([HOME_HEADER, &nonce, &body].concat())
 }
 
 fn open_value(key: &[u8; 32], group: [u8; 16], binding: [u8; 32], envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let envelope = envelope.strip_prefix(HOME_HEADER).ok_or_else(super::invalid_envelope)?;
     if envelope.len() < NONCE_LEN {
         return Err(Anomaly::fault("rtdb.crypt/invalid-envelope", "Invalid encrypted envelope"));
     }
@@ -192,6 +207,15 @@ mod tests {
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
+
+    #[test]
+    fn key_home_custody_measures_the_plaintext_and_refuses_an_unmarked_envelope() {
+        let payload = b"census counts the clear payload";
+        let envelope = seal_value(&[3; 32], [4; 16], [5; 32], payload).unwrap();
+        assert_eq!(custody_payload_bytes(&envelope).unwrap(), payload.len());
+        assert_eq!(open_value(&[3; 32], [4; 16], [5; 32], &envelope).unwrap().as_slice(), payload);
+        assert!(open_value(&[3; 32], [4; 16], [5; 32], &envelope[HOME_HEADER.len()..]).is_err());
+    }
 
     #[tokio::test]
     async fn a_fork_child_opens_an_inherited_group_under_its_ancestors_key_and_keys_its_own_groups_itself() {

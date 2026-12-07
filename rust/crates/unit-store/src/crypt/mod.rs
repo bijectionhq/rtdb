@@ -18,7 +18,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub use aead::random_key;
-pub use custody::{CustodyKeys, CustodyVault};
+pub use custody::{CustodyKeys, CustodyVault, custody_payload_bytes};
 pub use envelope::{
     ServicePlaintext, open_in_generation, open_with_service,
     seal_with_service, sealed_service_record_size_bound,

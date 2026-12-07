@@ -1,9 +1,16 @@
+mod fold;
 mod timeline;
 
+pub use fold::CensusFold;
 pub use timeline::RowTimeline;
 
-use rtdb_format::census::CensusRegister;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_format::{
+    CUSTODY_GROUP_COLUMN, census::CensusRegister,
+    protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN},
+    transit::encode_msgpack, transit_cell::document_to_transit,
+};
+use rtdb_keys::lineage::LineageKeys;
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,7 +35,7 @@ impl Totals {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowSize {
     pub key_bytes: u64,
     pub value_bytes: u64,
@@ -93,9 +100,12 @@ impl Aggregate {
     }
 
     pub fn replace(&mut self, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
+        self.replace_in(self.bucket(key), before, after)
+    }
+
+    fn replace_in(&mut self, bucket: usize, before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
         if before == after { return Ok(()); }
-        let bucket = self.bucket(key);
-        let mut total = self.totals[bucket];
+        let mut total = *self.totals.get(bucket).ok_or_else(register_mismatch)?;
         if let Some(before) = before { total = total.checked(before.into(), u64::checked_sub)?; }
         if let Some(after) = after { total = total.checked(after.into(), u64::checked_add)?; }
         self.totals[bucket] = total;
@@ -115,6 +125,48 @@ impl Aggregate {
 
 fn register_mismatch() -> Anomaly {
     Anomaly::fault("rtdb.census/register-mismatch", "The census counters do not match the register declaration")
+}
+
+pub fn includes(table: &TableRef) -> bool {
+    table.schema != rtdb_fold_core::temporal::time_map::SCHEMA
+        && !rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table)
+        && *table != crate::meta::store_rows::store_keys_table()
+        && *table != crate::store::sizes::store_sizes_table()
+        && *table != crate::meta::group_counts_table()
+}
+
+pub fn table_id(keys: &LineageKeys, table: &TableRef) -> Iid {
+    keys.table(table).of_handle(b'C', b"census")
+}
+
+pub fn measure(table: &TableRef, mut cells: StructFields<Value>) -> Result<(Vec<u8>, RowSize)> {
+    let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
+    let id = cells.remove("_id").ok_or_else(invalid)?.owned_entity_id()?;
+    let mut integer = [0; 8];
+    let (_, key) = id.handle_parts(&mut integer);
+    let store = *table == crate::meta::store_rows::store_table();
+    let key_bytes = key.len() as u64 + u64::from(!store);
+    let value_bytes = if store {
+        match cells.get("v") {
+            Some(Value::Binary(value)) => value.len() as u64,
+            _ => return Err(invalid()),
+        }
+    } else {
+        let protected = match cells.remove(CUSTODY_PAYLOAD_COLUMN) {
+            Some(Value::Binary(envelope) | Value::FixedSizeBinary(envelope)) =>
+                rtdb_unit_store::crypt::custody_payload_bytes(&envelope)?,
+            None | Some(Value::Undefined) => 0,
+            _ => return Err(invalid()),
+        };
+        for column in [WRITTEN_BASIS_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN] {
+            cells.remove(column);
+        }
+        cells.retain(|_, value| !matches!(value, Value::Undefined));
+        (encode_msgpack(&document_to_transit(&cells)?)?.len() as u64)
+            .checked_add(protected as u64).ok_or_else(invalid)?
+    };
+    let index_bytes = if store { key_bytes } else { 0 };
+    Ok((key.to_vec(), RowSize { key_bytes, value_bytes, index_bytes }))
 }
 
 #[cfg(test)]

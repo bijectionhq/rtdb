@@ -43,6 +43,46 @@ fn recount_fork_byte_rows<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, Vec<u8>)>
 }
 
 #[tokio::test]
+async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_parking() {
+    use rtdb_fold_persisted::{census::Totals, meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+
+    let cell = Cell::new();
+    let register = CensusRegister::new(1, vec![CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() }]).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register).unwrap();
+    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    async fn assert_recount(database: &MultiDatabase) {
+        let rows = fork_byte_rows(database).await;
+        let head = database.head();
+        let census = head.meta.census_aggregate();
+        assert_eq!(census.groups().collect::<Vec<_>>(), vec![
+            ("rows", recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(b"d/")))),
+        ]);
+        assert_eq!(census.ungrouped(), recount_fork_byte_rows(rows.iter().filter(|(key, _)| !key.starts_with(b"d/"))));
+    }
+    for (retry, actions) in [
+        (1, vec![put_value(b"d/one", b"first"), put_value(b"d/two", b"second"), put_value(b"other", b"ungrouped")]),
+        (2, vec![put_value(b"d/one", b"overwritten")]),
+        (3, vec![adapter::Op::Delete(key(b"d/two"))]),
+    ] {
+        let tx = submission(&cell, &writer, retry, vec![], actions);
+        submit(&mut writer, epoch, tx).await;
+        assert_recount(&writer).await;
+    }
+    let tx = request(4, Op::Erase {
+        table: bytes_table(), ids: vec![EntityId::Binary(b"d/one".to_vec())], permit_digest: None,
+    });
+    writer.apply_transaction(&tx).await.unwrap();
+    let head = writer.head();
+    assert_eq!(head.meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", Totals::default())]);
+    assert_recount(&writer).await;
+    writer.park().await.unwrap();
+    assert_recount(&cell.reader(DATABASE).await).await;
+}
+
+#[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
     use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
@@ -101,6 +141,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
         ("left", recount(b"left/a")), ("right", recount(b"right/")),
     ]);
     assert_eq!(census.aggregate.ungrouped(), recount(b"left/free"));
+    assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
     let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
     assert!(!child_files.is_empty());
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));

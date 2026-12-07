@@ -7,6 +7,7 @@
 //! [`super::Resolved::NeedReads`] for the writer to prefetch and re-run.
 
 use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
@@ -434,7 +435,24 @@ fn stage_over(
     }
     system.write(before, &meta, cut, &mut buffer)?;
     if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
-    let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed_tables(before, effects));
+    let renewed = renewed_tables(before, effects);
+    let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
+    let keys = base.snapshot.lineage_keys();
+    for table in &renewed {
+        meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
+    }
+    for (table, written) in write.tables() {
+        if !census::includes(table) { continue; }
+        let table_id = census::table_id(keys, table);
+        if meta.table(table).is_some_and(|definition| definition.dropped) {
+            meta.census_fold_mut().drop_table(table_id)?;
+        } else if let Some(batch) = written.batch() {
+            let census = meta.census_fold_mut();
+            for row in 0..batch.len() {
+                census.apply_event(table, table_id, cut.system_time, batch.view().read_event(row)?)?;
+            }
+        }
+    }
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta) })
 }
 
