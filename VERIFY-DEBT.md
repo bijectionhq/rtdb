@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): track census contributions across valid-time transitions` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted census_valid_time_and_erase_transitions_match_a_recount_of_committed_history`.
+
 - `refactor(fold): define checked census aggregate transitions` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted census::tests`.
 - `fix(cell,adapter): refuse retired and ended heads in logical census` (census-fence). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census` and `cargo test --locked -p rtdb-adapter-server logical_census`.
 

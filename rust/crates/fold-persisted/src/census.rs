@@ -1,3 +1,7 @@
+mod timeline;
+
+pub use timeline::RowTimeline;
+
 use rtdb_format::census::CensusRegister;
 use rtdb_value::error::{Anomaly, Result};
 

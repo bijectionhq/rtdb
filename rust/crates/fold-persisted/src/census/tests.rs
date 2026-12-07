@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::census::CensusGroup;
+use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 use super::*;
 
@@ -97,5 +98,51 @@ fn a_census_counter_refuses_overflow_and_underflow_without_changing_the_totals()
     shard.replace(b"s/key", None, Some(small))?;
     assert!(aggregate.merge(&shard).is_err());
     assert_eq!(aggregate, before);
+    Ok(())
+}
+
+#[test]
+fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history() -> Result<()> {
+    enum Event {
+        Write(Interval, Option<RowSize>),
+        Erase,
+    }
+
+    let key = b"d/key".as_slice();
+    let first = row(key, b"old value", 19);
+    let later = row(key, b"a replacement", 6);
+    let history = [
+        (1, Event::Write(Interval::ALL, Some(first))),
+        (2, Event::Write(Interval::from_micros(4, 10)?, Some(later))),
+        (3, Event::Write(Interval::from_micros(6, 8)?, None)),
+        (11, Event::Write(Interval::from_micros(15, 20)?, Some(later))),
+        (12, Event::Erase),
+        (16, Event::Write(Interval::from_micros(18, 19)?, Some(first))),
+    ];
+    let mut timeline = RowTimeline::empty(Timestamp::MIN);
+    let mut aggregate = Aggregate::empty(register(1));
+    for now in 0..=21 {
+        let before = timeline.current();
+        timeline.advance(Timestamp(now))?;
+        for (_, event) in history.iter().filter(|(at, _)| *at == now) {
+            match event {
+                Event::Write(valid, size) => timeline.write(Timestamp(now), *valid, *size)?,
+                Event::Erase => timeline.erase(Timestamp(now))?,
+            }
+        }
+        aggregate.replace(key, before, timeline.current())?;
+        let recount_at = |valid_at| history.iter().rev().filter(|(at, _)| *at <= now)
+            .find_map(|(_, event)| match event {
+                Event::Write(valid, size) if valid.contains(Timestamp(valid_at)) => Some(*size),
+                Event::Erase => Some(None),
+                _ => None,
+            }).flatten();
+        let visible = recount_at(now);
+        assert_eq!(timeline.current(), visible, "cut {now}");
+        assert_recount(&aggregate, &visible.into_iter().map(|size| (key, size)).collect());
+        let next_change = ((now + 1)..=22).find(|&at| recount_at(at) != visible).map(Timestamp);
+        assert_eq!(timeline.next_change(), next_change, "cut {now}");
+    }
+    assert!(timeline.advance(Timestamp(20)).is_err());
     Ok(())
 }
