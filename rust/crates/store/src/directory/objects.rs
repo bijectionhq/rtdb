@@ -12,6 +12,8 @@ pub struct RegisterObjects(Arc<dyn ObjectStore>);
 impl RegisterObjects {
     pub fn new(store: Arc<dyn ObjectStore>) -> Self { Self(store) }
 
+    pub fn store(&self) -> &Arc<dyn ObjectStore> { &self.0 }
+
     pub async fn get_tagged(&self, key: &str) -> Result<Option<(Bytes, Tag)>> {
         self.0.get_tagged(&register_key(key)?).await.map_err(read_error)
     }

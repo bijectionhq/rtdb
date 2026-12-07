@@ -8,24 +8,23 @@
 //! behind `JobService`. A worker never collects: its role cannot delete, so the domain's nodes collect
 //! (`agent::disposal`).
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use rtdb_store::directory::NodeId;
+use rtdb_cell::databases::JobService;
+use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
+use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
-use rtdb_identity::Clock as _;
-use rtdb_cell::registers::member::{MemberRecord, MemberRole};
 use rtdb_identity::NodeIdentity;
+use rtdb_store::directory::NodeId;
 use rtdb_value::error::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-
-use rtdb_cell::databases::JobService;
 
 pub struct WorkerSettings {
     pub clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub identity: NodeIdentity,
     pub registers: Registers,
-    pub jobs: std::sync::Arc<dyn JobService>,
+    pub jobs: Arc<dyn JobService>,
     pub listener: TcpListener,
     pub addr: String,
     pub zone: String,
@@ -36,37 +35,30 @@ pub struct WorkerSettings {
     pub peer_cache: Option<String>,
 }
 
-/// Runs a worker until cancelled, then withdraws its member record.
+/// Runs a worker until cancelled, delegating membership presence to [`MembershipAgent`] (Pass C §3.3, I05-37).
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
     let WorkerSettings { clock, identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
-    // A worker has no writer key: no head ever names it.
-    let record = move |draining| MemberRecord {
-        role: MemberRole::Worker,
-        zone: zone.clone(), addr: addr.clone(), key_digest: String::new(), peer_cache: peer_cache.clone(), cache: cache.clone(),
-        reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32, draining, utilization: 0.0,
-        expires_at: clock.unix_millis() + member_ttl.as_millis() as i64,
-    };
-    let refresh = {
-        let (registers, pool, node, cancellation, record) = (registers.clone(), pool.clone(), node.clone(), cancellation.clone(), record.clone());
-        async move {
-            let every = (member_ttl / 3).max(Duration::from_millis(100));
-            loop {
-                if let Err(error) = registers.members().advertise_member(&pool, &node, &record(false)).await {
-                    tracing::warn!(code = %error.code, "Could not refresh the worker's member record");
-                }
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = tokio::time::sleep(every) => {}
-                }
-            }
-        }
-    };
-    let (_, served) = tokio::join!(refresh, jobs.serve(listener, identity.clone(), cancellation.clone()));
-    match registers.members().advertise_member(&pool, &node, &record(true)).await {
-        Ok(key) => { let _ = registers.members().withdraw_member(&pool, &key).await; }
-        Err(error) => tracing::debug!(code = %error.code, "Could not mark the worker draining; its record expires on its own"),
-    }
+    let agent = Arc::new(MembershipAgent::new(
+        clock,
+        pool,
+        node,
+        zone,
+        MemberRole::Worker {
+            addr,
+            peer_cache,
+            cache,
+            reads_up_to: rtdb_fold_persisted::catalog::roots::FormatFloor::READ.v as u32,
+            draining: false,
+        },
+        MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
+        ControlRecords::new(Arc::clone(registers.shared().objects().store())),
+        Arc::new(StatelessDrain),
+    ));
+    let (_, served) = tokio::join!(
+        agent.run(|| false, cancellation.clone()),
+        jobs.serve(listener, identity, cancellation),
+    );
     served
 }

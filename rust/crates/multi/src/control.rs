@@ -1,14 +1,16 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_cell::control::{ACT_TIMEOUT, ControlHandler, ControlPlane};
+use rtdb_cell::membership::{
+    MembershipClient,
+    agent::{MembershipAgent, MembershipConfig, StatelessDrain},
+};
 use rtdb_cell::peer::{self, Dialer};
-use rtdb_identity::{Clock as _, NodeIdentity};
+use rtdb_cell::records::{ControlRecords, MemberRole};
+use rtdb_cell::registers::Registers;
+use rtdb_identity::NodeIdentity;
 use rtdb_native_api::grant_roots::GrantRootAdmin;
 use rtdb_store::directory::{Cell, NodeId, Pool};
-use rtdb_cell::{
-    membership::MembershipClient,
-    registers::{Registers, member::{MemberRecord, MemberRole}},
-};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -22,7 +24,7 @@ impl GrantRootAdmin for RootAdmin {
     }
 }
 
-/// Runs the operator API under the control pool's identity.
+/// Runs the operator API under the control pool's identity (Pass C §3.3, I05-36: wiring only).
 pub async fn run_control(
     identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, addr: String, clock: &'static dyn rtdb_budget::runtime::HostClock, cancellation: CancellationToken,
 ) -> Result<()> {
@@ -33,22 +35,25 @@ pub async fn run_control(
     let peer_clock = Arc::new(clock);
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, peer_clock.clone())?;
     let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, clock);
-    let registers = Registers::new(store);
+    let registers = Registers::new(store.clone());
     let membership = Arc::clone(plane.membership());
     let membership_registers = registers.clone();
     let membership_client = MembershipClient::new(cell.as_str(), identity.trust().clone())?;
     let member_cancel = cancellation.child_token();
+    let member_agent = Arc::new(MembershipAgent::new(
+        clock,
+        Pool::new(rtdb_identity::CONTROL_POOL),
+        NodeId::new(identity.node().to_string()),
+        "control".into(),
+        MemberRole::Control { addr },
+        MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5))?,
+        ControlRecords::new(store),
+        Arc::new(StatelessDrain),
+    ));
     let member = {
-        let registers = registers.clone();
         let cancellation = member_cancel.clone();
-        let advertisement = MemberRecord {
-            role: MemberRole::Node, zone: "control".into(), addr, key_digest: rtdb_cell::routing::writer_key_hex(identity.key().digest()),
-            cache: None, peer_cache: None, reads_up_to: rtdb_format::FORMAT_VERSION,
-            draining: false, utilization: 0.0, expires_at: 0,
-        };
-        let node = NodeId::new(identity.node().to_string());
         tokio::spawn(async move {
-            advertise_control(&registers, node, advertisement, clock, cancellation).await
+            let _ = member_agent.run(|| true, cancellation).await;
         })
     };
     let membership_cancel = cancellation.child_token();
@@ -63,42 +68,4 @@ pub async fn run_control(
     member_cancel.cancel();
     let _ = tokio::join!(refresh, member);
     served
-}
-
-async fn advertise_control(
-    registers: &Registers, node: NodeId,
-    mut record: MemberRecord, clock: &'static dyn rtdb_budget::runtime::HostClock, cancellation: CancellationToken,
-) {
-    const HEARTBEAT: Duration = Duration::from_secs(5);
-    let pool = Pool::new(rtdb_identity::CONTROL_POOL);
-    let mut tick = tokio::time::interval(HEARTBEAT);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let members = registers.members();
-    let mut cursor = rtdb_cell::registers::ring_position(node.as_str());
-    cancellation.run_until_cancelled(async {
-        loop {
-            tick.tick().await;
-            let now = clock.unix_millis();
-            record.expires_at = now.saturating_add(3 * HEARTBEAT.as_millis() as i64);
-            if let Err(error) = members.advertise_control(&node, &record).await {
-                tracing::warn!(code = %error.code, "Could not advertise the control replica");
-            }
-            match members.ring_from(&pool, &cursor, 8).await {
-                Ok(page) => for key in page {
-                    cursor = format!("{}/{}", key.ring, key.node.as_str());
-                    if let Err(error) = members.expire_control(&key, now).await {
-                        tracing::warn!(code = %error.code, "Could not retire an expired control advertisement");
-                    }
-                },
-                Err(error) => tracing::warn!(code = %error.code, "Could not read the control ring"),
-            }
-        }
-    }).await;
-    record.expires_at = clock.unix_millis();
-    let _ = tokio::time::timeout(HEARTBEAT, async {
-        if let Ok(key) = members.advertise_control(&node, &record).await {
-            members.expire_control(&key, record.expires_at).await?;
-        }
-        Ok::<(), Anomaly>(())
-    }).await;
 }
