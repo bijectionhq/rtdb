@@ -907,6 +907,14 @@ impl ResolvedTransact {
         Ok(Self { effects, receipt_elsewhere, ..self.clone() })
     }
 
+    /// Marks whether this transaction's receipt row lies outside the applying shard:
+    /// used when folding a cross-shard share whose effects its coordinator already split
+    /// for the participant, so only the shard owning the anchor writes the receipt row.
+    pub fn with_receipt_elsewhere(mut self, elsewhere: bool) -> Self {
+        self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;
+        self
+    }
+
     /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.
     pub fn receipt_elsewhere(&self) -> bool { self.receipt_elsewhere }
 

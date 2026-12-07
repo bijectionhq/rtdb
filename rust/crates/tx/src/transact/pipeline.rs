@@ -1445,6 +1445,52 @@ mod reclaim_tests {
         assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(5_000));
     }
 
+    #[tokio::test]
+    async fn a_participant_share_keeps_its_split_rows_and_counts_census_at_commit_ts() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        use rtdb_value::id::{Place, PlacementClass};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut coordinator = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        committed(&mut coordinator, &store, Frame::at(Version(1)),
+            &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class) }])).await;
+        let both = transact(&[2; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false },
+            Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: false },
+        ]);
+        let head = coordinator.read_head(&both).unwrap();
+        let Decision::Append { record, .. } = decide_at(
+            &mut coordinator, &store, Frame::at(Version(2)).with_commit_ts(Timestamp(50_000)), &both,
+        ).await.unwrap() else {
+            panic!("the transaction appends");
+        };
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("a resolved transaction") };
+        let share = tx.retaining_places(&head, |place: Place| !place.is_home()).unwrap();
+        let encoded = TransactionRecord::Tx(share).encode().unwrap().to_vec();
+
+        let mut participant = pipeline(&store).into_durable();
+        participant.fold_place(
+            rtdb_fold_persisted::meta::place_effect(&[PlaceRange::Prefixes { start: [0; 4], end: None }], ShardId(1), 1, 1),
+            ShardId(1),
+        ).unwrap();
+        let TransactionRecord::Tx(for_participant) = crate::log_entry::share_for(&encoded, participant.head(), ShardId(1)).unwrap() else {
+            panic!("a share decodes as a resolved transaction");
+        };
+        assert!(for_participant.receipt_elsewhere());
+        assert_eq!(for_participant.effects().iter().filter(|effect| matches!(effect, Effect::Put { .. })).count(), 1);
+        let TransactionRecord::Tx(for_home) = crate::log_entry::share_for(&encoded, participant.head(), ShardId::HOME).unwrap() else {
+            panic!("a share decodes as a resolved transaction");
+        };
+        assert!(!for_home.receipt_elsewhere());
+
+        participant.apply(2, TransactionRecord::Tx(for_participant)).unwrap();
+        let ungrouped = participant.head().meta.census_aggregate().ungrouped_moments();
+        assert_eq!(ungrouped.totals.live_keys, 1);
+        assert_eq!(participant.head().meta.census_fold().moment_time(), Timestamp(50_000));
+        assert_eq!(ungrouped.moments[0].value(), 50_000);
+    }
+
     #[test]
     fn decision_implements_debug() {
         let decision = Decision::NeedReads(BTreeSet::new());
