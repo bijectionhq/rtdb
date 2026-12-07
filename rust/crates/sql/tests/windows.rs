@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::SystemTime};
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, Statement};
@@ -66,7 +66,6 @@ impl TraceSpan for WindowSpan {
             }
         }
     }
-    fn end_at(&mut self, _: SystemTime) {}
 }
 
 #[tokio::test]

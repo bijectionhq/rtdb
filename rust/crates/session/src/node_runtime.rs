@@ -35,6 +35,7 @@ use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 #[derive(Clone)]
 pub struct NodeServices {
     pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn Clock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
@@ -135,7 +136,7 @@ impl Node {
         let write_event_origins = services.write_event_origins;
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
-            clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
+            clock: services.clock, cpu: services.cpu, decision_clock: services.decision_clock, write_event_origins,
             indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }), options });
         let (placement, catalog_driver) = LocalPlacement::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,

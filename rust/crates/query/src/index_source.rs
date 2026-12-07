@@ -11,7 +11,7 @@ use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
 use rtdb_unit_store::ReadPriority;
-use rtdb_observe::{CursorPull, storage_trace::{self, QueryStage}};
+use rtdb_observe::storage_trace::{self, QueryStage};
 
 use crate::point_trace::PointSample;
 use rtdb_store::key::ObjectKey;
@@ -224,7 +224,7 @@ async fn decode_point_page(
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
     let decode = point_trace.map(PointSample::start);
     let authority = trace.filter(|trace| trace.authority_enabled())
-        .map(|trace| (trace, CursorPull::start(file.storage().host_clock())));
+        .map(|trace| (trace, file.storage().host_clock().steady_now()));
     let bound = opened.layout.page_decode_bound(page, &wire, true)?;
     let decoded = match file.decode_admitted_page(page, wire, bound, memory)? {
         Ok((batch, charged)) => {
@@ -243,8 +243,9 @@ async fn decode_point_page(
         }
     };
     if let Some(decode) = decode { decode.finish(QueryStage::DecodePage); }
-    if let Some((trace, sample)) = authority {
-        trace.point_page_decode(sample.elapsed().as_nanos() as u64, trace.point_now_ns());
+    if let Some((trace, started)) = authority {
+        let elapsed = file.storage().host_clock().steady_now().saturating_duration_since(started);
+        trace.point_page_decode(elapsed.as_nanos() as u64, trace.point_now_ns());
     }
     decoded
 }

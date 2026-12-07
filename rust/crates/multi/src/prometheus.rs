@@ -138,3 +138,26 @@ fn labels(tags: &std::collections::BTreeMap<String, String>, extra: Option<(&str
 }
 fn number(value: f64) -> String { if value.is_nan() { "NaN".into() } else if value == f64::INFINITY { "+Inf".into() } else if value == f64::NEG_INFINITY { "-Inf".into() } else { value.to_string() } }
 fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/render-limit", "Metrics output exceeds its allocation bound").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_observe::CatalogMetrics;
+
+    #[test]
+    fn host_registers_keyhome_secondary_repair_counter_with_prometheus_help() {
+        let memory = MemoryBudget::new(1 << 22);
+        let registry = rtdb_metrics::Registry::new("node-1", Arc::clone(&memory)).unwrap();
+        let _registration = registry.register_observed_counters(
+            vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: BTreeMap::new() }],
+            Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
+        ).unwrap();
+        let rows = registry.metrics().unwrap();
+        let text = render(&rows, &memory).unwrap();
+        assert!(text.contains(keyhome::SECONDARY_REPAIR_STUCK_TOTAL));
+        assert!(text.contains("Repairs of a corrupt secondary key-home copy refused, each awaiting an operator"));
+    }
+}

@@ -13,10 +13,8 @@ pub mod histogram;
 mod trace;
 pub mod step;
 mod processor;
-mod thread_cpu;
 mod observed;
 pub use observed::{ObservedSeries, ObservedTotals};
-pub use thread_cpu::install_thread_cpu_clock;
 pub mod logging;
 pub use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
@@ -34,11 +32,10 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, M
 
 const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
     ExecutionTimer::SourceAppend, ExecutionTimer::ResolveSource, ExecutionTimer::ReplicaAppend, ExecutionTimer::ReadBackApply];
-struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter }
+struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3] }
 impl Counters {
     fn roll(&mut self, now: i64, closing: bool) {
         for counter in [&mut self.query_errors, &mut self.query_warnings, &mut self.transaction_errors, &mut self.durable_commit_clock_invalid, &mut self.staged_commit_clock_invalid].into_iter().chain(self.connections.iter_mut()) { counter.poll(now, closing); }
-        self.secondary_repair_stuck.poll(now, closing);
     }
 }
 const SAMPLE_SHARDS: usize = 16;
@@ -91,7 +88,7 @@ impl Registry {
         let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(TIMERS.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
         let now = wall_time_millis();
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory,
-            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now) }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
+            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
             shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), reclaim: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
         }))
     }
@@ -191,8 +188,8 @@ impl Registry {
     fn metric_rows(&self, provided: &[CatalogRows<CatalogMetric>], step: bool) -> Result<CatalogRows<CatalogMetric>> {
         let provided_count = provided.iter().try_fold(0usize, |count, rows| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
         let provided_bytes = provided.iter().flat_map(|rows| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
-        // Five execution counters, three connections, one key-home counter and six gauges.
-        let mut count = (TIMERS.len() + 15).checked_add(provided_count).ok_or_else(overflow)?;
+        // Five execution counters, three connections, and six gauges.
+        let mut count = (TIMERS.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
         let reclaim = self.reclaim.lock();
         let labels = reclaim.keys().try_fold(0usize, |bytes, database| bytes.checked_add(database.len())).ok_or_else(overflow)?;
         count = count.checked_add(reclaim.len()).ok_or_else(overflow)?;
@@ -215,8 +212,6 @@ impl Registry {
         rows.push(self.counter("tx.error", state.counters.transaction_errors.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.clock_invalid", state.counters.durable_commit_clock_invalid.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
-        state.counters.secondary_repair_stuck.observe(keyhome::secondary_repair_stuck());
-        rows.push(self.counter(keyhome::SECONDARY_REPAIR_STUCK_TOTAL, state.counters.secondary_repair_stuck.value(now, step)));
         for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
         drop(state);
         for (database, gauge) in reclaim.iter() {
@@ -330,11 +325,6 @@ mod tests {
     fn the_processor_count_is_a_gauge() {
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Gauge { name, value, .. } if name == "system.cpu.count" && *value >= 1.0)));
-    }
-    #[test]
-    fn stuck_secondary_key_repairs_are_a_counter() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
-        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == keyhome::SECONDARY_REPAIR_STUCK_TOTAL)));
     }
     #[test]
     fn processor_gauges_are_listed_with_micrometer_names() {

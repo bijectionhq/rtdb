@@ -4,34 +4,36 @@ use std::{
     pin::Pin,
     sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}},
     task::Poll,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use parking_lot::Mutex;
-use rtdb_observe::{ThreadCpuClock, thread_cpu_clock};
-use {rtdb_value::error::{Anomaly, AnomalyKind, Result}, rtdb_budget::runtime::HostClock};
+use rtdb_effects::{CpuMeter, Monotonic, Tick};
+use rtdb_value::error::{Anomaly, AnomalyKind, Result};
 
 #[derive(Default)]
 pub struct QueryCpu {
     enabled: AtomicBool,
     nanos: AtomicU64,
+    cpu: Option<Arc<dyn CpuMeter>>,
     limit: Option<Mutex<CpuWindow>>,
 }
 
 struct CpuWindow {
-    clock: &'static dyn HostClock,
-    began: Instant,
+    monotonic: Arc<dyn Monotonic>,
+    began: Tick,
     allowance: NonZeroU64,
     used: u64,
 }
 
 impl CpuWindow {
-    fn new(clock: &'static dyn HostClock, allowance: NonZeroU64) -> Self {
-        Self { clock, began: clock.steady_now(), allowance, used: 0 }
+    fn new(monotonic: Arc<dyn Monotonic>, allowance: NonZeroU64) -> Self {
+        let began = monotonic.now();
+        Self { monotonic, began, allowance, used: 0 }
     }
 
     fn refresh(&mut self) {
-        let now = self.clock.steady_now();
+        let now = self.monotonic.now();
         if now.saturating_duration_since(self.began) >= Duration::from_secs(1) {
             self.began = now;
             self.used = 0;
@@ -40,15 +42,30 @@ impl CpuWindow {
 }
 
 impl QueryCpu {
-    pub fn limited(millis_per_second: u64) -> Result<Arc<Self>> {
+    pub fn new(cpu: Option<Arc<dyn CpuMeter>>) -> Self {
+        Self {
+            enabled: AtomicBool::new(false),
+            nanos: AtomicU64::default(),
+            cpu,
+            limit: None,
+        }
+    }
+
+    pub fn limited(
+        millis_per_second: u64,
+        cpu: Arc<dyn CpuMeter>,
+        monotonic: Arc<dyn Monotonic>,
+    ) -> Result<Arc<Self>> {
         let allowance = millis_per_second.checked_mul(1_000_000).and_then(NonZeroU64::new)
             .ok_or_else(|| Anomaly::incorrect("rtdb/query-cpu-limit", "The query CPU allowance must be positive and representable"))?;
-        let clock = thread_cpu_clock().filter(|clock| clock.thread_cpu_nanos().is_some())
-            .ok_or_else(|| Anomaly::unsupported("rtdb/query-cpu-limit", "This worker cannot measure thread CPU time"))?;
+        if cpu.thread_cpu_nanos().is_none() {
+            return Err(Anomaly::unsupported("rtdb/query-cpu-limit", "This worker cannot measure thread CPU time"));
+        }
         Ok(Arc::new(Self {
             enabled: AtomicBool::new(true),
             nanos: AtomicU64::default(),
-            limit: Some(Mutex::new(CpuWindow::new(clock, allowance))),
+            cpu: Some(cpu),
+            limit: Some(Mutex::new(CpuWindow::new(monotonic, allowance))),
         }))
     }
 
@@ -61,8 +78,9 @@ impl QueryCpu {
     }
 
     pub fn observe(&self) -> Option<u64> {
+        let cpu = self.cpu.as_ref()?;
         if !self.is_observed() {
-            thread_cpu_clock()?.thread_cpu_nanos()?;
+            cpu.thread_cpu_nanos()?;
             self.enabled.store(true, Ordering::Relaxed);
         }
         Some(self.nanos.load(Ordering::Relaxed))
@@ -72,10 +90,12 @@ impl QueryCpu {
 
     fn measure_poll<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
         if self.exhausted() { return None; }
-        let clock = thread_cpu_clock();
-        let started = clock.and_then(ThreadCpuClock::thread_cpu_nanos);
+        let started = self.cpu.as_deref().and_then(CpuMeter::thread_cpu_nanos);
         let result = work();
-        if let Some(elapsed) = started.zip(clock.and_then(ThreadCpuClock::thread_cpu_nanos)).and_then(|(start, end)| end.checked_sub(start)) {
+        if let Some(elapsed) = started
+            .zip(self.cpu.as_deref().and_then(CpuMeter::thread_cpu_nanos))
+            .and_then(|(start, end)| end.checked_sub(start))
+        {
             self.charge(elapsed);
         }
         Some(result)
@@ -111,35 +131,65 @@ pub(crate) fn measure<T>(counter: Arc<QueryCpu>, mut work: Pin<&mut impl Future<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{sync::OnceLock, time::SystemTime};
+    use rtdb_effects::Pause;
 
-    struct Clock {
-        origin: OnceLock<Instant>,
-        millis: AtomicU64,
+    struct TestMonotonic {
+        nanos: AtomicU64,
     }
-    impl HostClock for Clock {
-        fn runtime_now(&self) -> Instant { panic!("CPU windows use steady time") }
-        fn steady_now(&self) -> Instant {
-            *self.origin.get_or_init(Instant::now) + Duration::from_millis(self.millis.load(Ordering::Relaxed))
+
+    impl Monotonic for TestMonotonic {
+        fn now(&self) -> Tick {
+            Tick::from_nanos(self.nanos.load(Ordering::Relaxed))
         }
-        fn wall_now(&self) -> SystemTime { panic!("CPU windows use steady time") }
+
+        fn sleep_until(&self, _deadline: Tick) -> Pause {
+            Box::pin(std::future::ready(()))
+        }
+    }
+
+    struct TestCpuMeter {
+        nanos: Option<AtomicU64>,
+    }
+
+    impl CpuMeter for TestCpuMeter {
+        fn thread_cpu_nanos(&self) -> Option<u64> {
+            self.nanos.as_ref().map(|nanos| nanos.load(Ordering::Relaxed))
+        }
     }
 
     #[test]
     fn protected_query_cpu_refuses_more_work_until_the_next_window() {
-        static CLOCK: Clock = Clock { origin: OnceLock::new(), millis: AtomicU64::new(0) };
-        let meter = || QueryCpu {
-            limit: Some(Mutex::new(CpuWindow::new(&CLOCK, NonZeroU64::new(10_000_000).unwrap()))),
-            ..QueryCpu::default()
-        };
-        let hot = meter();
-        let healthy = meter();
+        let monotonic = Arc::new(TestMonotonic { nanos: AtomicU64::new(0) });
+        let cpu = Arc::new(TestCpuMeter { nanos: Some(AtomicU64::new(0)) });
+        let hot = QueryCpu::limited(10, Arc::clone(&cpu) as Arc<dyn CpuMeter>, Arc::clone(&monotonic) as Arc<dyn Monotonic>).unwrap();
+        let healthy = QueryCpu::limited(10, Arc::clone(&cpu) as Arc<dyn CpuMeter>, Arc::clone(&monotonic) as Arc<dyn Monotonic>).unwrap();
         hot.charge(10_000_000);
         assert!(hot.measure_poll::<()>(|| panic!("exhausted work must not run")).is_none());
         assert_eq!(healthy.measure_poll(|| 7), Some(7));
         assert_eq!(hot.recent_millis(), 10);
-        CLOCK.millis.store(1000, Ordering::Relaxed);
+        monotonic.nanos.store(1_000_000_000, Ordering::Relaxed);
         assert_eq!(hot.recent_millis(), 0);
         assert_eq!(hot.measure_poll(|| 7), Some(7));
+    }
+
+    #[test]
+    fn limited_refuses_absent_cpu_meter_and_unbounded_observes_supplied_meter() {
+        let monotonic = Arc::new(TestMonotonic { nanos: AtomicU64::new(0) });
+        let missing = Arc::new(TestCpuMeter { nanos: None });
+        assert!(QueryCpu::limited(10, missing, Arc::clone(&monotonic) as Arc<dyn Monotonic>).is_err());
+
+        let cpu = Arc::new(TestCpuMeter { nanos: Some(AtomicU64::new(1_000)) });
+        let tracker = QueryCpu::new(Some(Arc::clone(&cpu) as Arc<dyn CpuMeter>));
+        assert!(!tracker.is_observed());
+        assert_eq!(tracker.observe(), Some(0));
+        assert!(tracker.is_observed());
+        tracker.measure_poll(|| {
+            cpu.nanos.as_ref().unwrap().fetch_add(2_500, Ordering::Relaxed);
+        });
+        assert_eq!(tracker.observe(), Some(2_500));
+
+        let inert = QueryCpu::new(None);
+        assert_eq!(inert.observe(), None);
+        assert!(!inert.is_observed());
     }
 }

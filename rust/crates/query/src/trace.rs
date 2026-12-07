@@ -1,12 +1,12 @@
 mod cursor_metrics;
 
-use self::cursor_metrics::CursorTiming;
+use self::cursor_metrics::{CursorPull, CursorTiming};
 use rtdb_query_operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{JoinPlanEvidence, PhysicalNode, PhysicalOperator};
-use rtdb_observe::{CursorPull, SpanContext, TraceSpan, TraceValue, Tracer};
+use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_value::error::Result;
 use crate::{QueryContext};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
@@ -65,7 +65,6 @@ impl CursorTrace {
                     span.attribute("cursor.join.estimated_probe_rows", TraceValue::Unsigned(rows));
                 }
             }
-            self.timing.mark_end();
         }
     }
     pub fn pull(&self) -> CursorPull {
@@ -83,7 +82,6 @@ impl Drop for CursorTrace {
             if let Some(memory) = &self.operator_memory {
                 OperatorCounter::PeakMemoryBytes.record(span.as_mut(), memory.peak_bytes() as u64);
             }
-            span.end_at(self.timing.ended_at());
         }
     }
 }

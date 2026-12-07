@@ -26,6 +26,7 @@ pub fn local_services(
     ];
     NodeServices {
         runtime_clock: &TestHostClock,
+        cpu: None,
         clock: Arc::new(&TestHostClock as &'static dyn rtdb_budget::runtime::HostClock),
         transaction_authorization,
         catalog_users,
@@ -42,7 +43,6 @@ pub fn local_services(
 pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {
     let memory = MemoryBudget::new(options.execution_memory_bytes);
     rtdb_metrics::storage_trace::install();
-    rtdb_metrics::install_thread_cpu_clock();
     let assembly = RuntimeAssembly {
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
             footprint_grants: input.footprint_grants,

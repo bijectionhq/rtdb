@@ -1,7 +1,22 @@
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant};
 
-use rtdb_observe::{CursorPull, TraceSpan, TraceValue};
+use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_budget::runtime::HostClock;
+
+pub(crate) struct CursorPull {
+    clock: &'static dyn HostClock,
+    started: Instant,
+}
+
+impl CursorPull {
+    pub(crate) fn start(clock: &'static dyn HostClock) -> Self {
+        Self { clock, started: clock.steady_now() }
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.clock.steady_now().saturating_duration_since(self.started)
+    }
+}
 
 pub(super) struct CursorTiming {
     clock: &'static dyn HostClock,
@@ -9,17 +24,14 @@ pub(super) struct CursorTiming {
     first: Option<Duration>,
     rows: u64,
     pulls: u64,
-    ended_at: SystemTime,
 }
 
 impl CursorTiming {
     pub(super) fn new(clock: &'static dyn HostClock) -> Self {
-        Self { clock, total: Duration::ZERO, first: None, rows: 0, pulls: 0, ended_at: clock.wall_now() }
+        Self { clock, total: Duration::ZERO, first: None, rows: 0, pulls: 0 }
     }
 
     pub(super) fn pull(&self) -> CursorPull { CursorPull::start(self.clock) }
-
-    pub(super) fn mark_end(&mut self) { self.ended_at = self.clock.wall_now(); }
 
     pub(super) fn completed(&mut self, pull: CursorPull, rows: Option<usize>) {
         self.record_duration(pull.elapsed(), rows);
@@ -27,7 +39,6 @@ impl CursorTiming {
 
     pub(super) fn record_duration(&mut self, elapsed: Duration, rows: Option<usize>) {
         self.total = self.total.saturating_add(elapsed);
-        self.mark_end();
         if let Some(rows) = rows {
             self.first.get_or_insert(elapsed);
             self.rows = self.rows.saturating_add(rows as u64);
@@ -45,6 +56,4 @@ impl CursorTiming {
         span.attribute(if pages { "cursor.page_count" } else { "cursor.pull_count" }, TraceValue::Unsigned(self.pulls));
         span.attribute("cursor.row_count", TraceValue::Unsigned(self.rows));
     }
-
-    pub(super) fn ended_at(&self) -> SystemTime { self.ended_at }
 }

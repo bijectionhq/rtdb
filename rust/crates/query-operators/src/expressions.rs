@@ -24,7 +24,6 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, PredicateSelection, SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform, finish_expression_page, owned_projection_bytes, pack_evaluated_column, poll_nested_batch, projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result, observed_scalar_column, size_error};
 
-use rtdb_observe::CursorPull;
 use rtdb_plan::{Expr, NamedExpr, Schema};
 #[cfg(test)]
 use rtdb_plan::Field;
@@ -114,10 +113,11 @@ impl BatchFilter {
         self
     }
     /// A fused stage's time covers its input and the stages below it, as its own operator's would.
-    fn observe_stages(&self, from: usize, to: usize, started: Option<&CursorPull>, rows: Option<usize>) -> Result<()> {
+    fn observe_stages(&self, from: usize, to: usize, started: Option<std::time::Instant>, rows: Option<usize>) -> Result<()> {
         let (Some(analysis), Some(started)) = (&self.stage_analysis, started) else { return Ok(()) };
         let Some(nodes) = analysis.stages.get(from..to.min(analysis.stages.len())) else { return Ok(()) };
-        for node in nodes.iter().flatten() { node.observe_stage(started.elapsed(), rows)?; }
+        let elapsed = analysis.clock.steady_now().saturating_duration_since(started);
+        for node in nodes.iter().flatten() { node.observe_stage(elapsed, rows)?; }
         Ok(())
     }
     fn prepare_unreached(&self, from: usize) -> Result<()> {
@@ -136,9 +136,9 @@ impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let stages = self.stages.len();
         'batches: loop {
-            let started = self.stage_analysis.as_ref().map(|analysis| CursorPull::start(analysis.clock));
+            let started = self.stage_analysis.as_ref().map(|analysis| analysis.clock.steady_now());
             let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
-                self.observe_stages(0, stages, started.as_ref(), None)?;
+                self.observe_stages(0, stages, started, None)?;
                 return Ok(None);
             };
             for (index, predicate) in self.stages.iter().enumerate() {
@@ -149,11 +149,11 @@ impl BatchCursor for BatchFilter {
                 ).await?;
                 if selection.count() == 0 {
                     if self.conjunction { self.prepare_unreached(index + 1)?; }
-                    self.observe_stages(index, stages, started.as_ref(), None)?;
+                    self.observe_stages(index, stages, started, None)?;
                     continue 'batches;
                 }
                 batch = batch.select_predicate(&selection, self.execution.context.memory())?;
-                self.observe_stages(index, index + 1, started.as_ref(), Some(batch.len))?;
+                self.observe_stages(index, index + 1, started, Some(batch.len))?;
             }
             return Ok(Some(batch));
         }

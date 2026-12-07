@@ -21,8 +21,12 @@ pub struct StatementRead(pub(crate) Arc<QueryContext>);
 pub struct ReadCpuAllowance(Arc<QueryCpu>);
 
 impl ReadCpuAllowance {
-    pub fn limited(millis_per_second: u64) -> Result<Self> {
-        QueryCpu::limited(millis_per_second).map(Self)
+    pub fn limited(
+        millis_per_second: u64,
+        cpu: Arc<dyn rtdb_effects::CpuMeter>,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    ) -> Result<Self> {
+        QueryCpu::limited(millis_per_second, cpu, monotonic).map(Self)
     }
 }
 

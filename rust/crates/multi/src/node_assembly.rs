@@ -61,7 +61,7 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
     ]).collect();
-    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
         write_event_origins: artefact_kinds.iter().any(|kind| kind.enables_event_history()),
         indexes: search.indexes.into_iter()
@@ -81,7 +81,6 @@ pub async fn open_with_memory(
     options: NodeOptions, services: NodeServices, memory: Arc<MemoryBudget>,
 ) -> Result<(Node, NodeDriver)> {
     rtdb_metrics::storage_trace::install();
-    rtdb_metrics::install_thread_cpu_clock();
     let assembly = RuntimeAssembly {
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
             footprint_grants: input.footprint_grants,

@@ -144,6 +144,10 @@ impl ServerDriver {
         registrations.push(metrics.register_provider(node.metrics_provider()?)?);
         registrations.push(crate::sealing_metrics::register_refused_retries(&metrics)?);
         registrations.push(crate::timer_metrics::register(&metrics)?);
+        registrations.push(metrics.register_observed_counters(
+            vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: std::collections::BTreeMap::new() }],
+            Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
+        )?);
         let mut addresses = ListenerAddresses::default();
         let mut pgwire = Vec::new();
         if let Some(settings) = &config.server {

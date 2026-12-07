@@ -12,6 +12,7 @@ checkpoint-bench = ["rtdb-format/checkpoint-bench"]
 [dependencies]
 rtdb-store.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

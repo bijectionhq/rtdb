@@ -3,7 +3,6 @@ use rtdb_value::ordered::StructFields;
 use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_observe::CursorPull;
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
 use {rtdb_budget::runtime::HostClock, rtdb_value::{id::Keyword, error::Result, logical::TimeUnit, value::Value}};
 use crate::{QueryContext, invalid};
@@ -140,9 +139,9 @@ struct Measured { input: BoxPageCursor, node: Arc<AnalysisNode>, memory: Arc<rtd
 #[async_trait]
 impl PageCursor for Measured {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        let started = CursorPull::start(self.clock);
+        let started = self.clock.steady_now();
         let result = self.input.next_page().await;
-        self.node.observe(started.elapsed(), result.as_ref().ok().and_then(|page| page.as_ref()).map(OwnedPage::len), self.input.scan_counts(), self.memory.peak_bytes())?;
+        self.node.observe(self.clock.steady_now().saturating_duration_since(started), result.as_ref().ok().and_then(|page| page.as_ref()).map(OwnedPage::len), self.input.scan_counts(), self.memory.peak_bytes())?;
         result
     }
     fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
@@ -158,9 +157,9 @@ struct MeasuredBatches { input: rtdb_query_columnar::BoxBatchCursor, node: Arc<A
 #[async_trait]
 impl rtdb_query_columnar::BatchCursor for MeasuredBatches {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        let started = CursorPull::start(self.clock);
+        let started = self.clock.steady_now();
         let result = self.input.next_batch().await;
-        self.node.observe(started.elapsed(), result.as_ref().ok().and_then(|batch| batch.as_ref()).map(|batch| batch.len), self.input.scan_counts(), self.memory.peak_bytes())?;
+        self.node.observe(self.clock.steady_now().saturating_duration_since(started), result.as_ref().ok().and_then(|batch| batch.as_ref()).map(|batch| batch.len), self.input.scan_counts(), self.memory.peak_bytes())?;
         result
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {

@@ -1595,7 +1595,6 @@ impl rtdb_observe::TraceSpan for BatchSortTrace {
         let mut trace = self.0.lock().unwrap();
         trace.entry(name.into()).and_modify(|old| *old = (*old).max(value)).or_insert(value);
     }
-    fn end_at(&mut self, _: std::time::SystemTime) {}
 }
 
 #[tokio::test]

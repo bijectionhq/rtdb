@@ -1042,7 +1042,6 @@ mod shared_plan_tests {
         fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
             if name == "rebind.path" && let TraceValue::Text(path) = value { self.path = Some(path.into()); }
         }
-        fn end_at(&mut self, _: std::time::SystemTime) {}
     }
 
     impl Drop for PreparationSpan {

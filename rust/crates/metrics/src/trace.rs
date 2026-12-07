@@ -246,12 +246,12 @@ impl Tracer for TraceRecorder {
         let trace_id = parent.map_or_else(|| *uuid::Uuid::new_v4().as_bytes(), |parent| parent.trace_id);
         let mut span_id = [0; 8]; span_id.copy_from_slice(&uuid::Uuid::new_v4().as_bytes()[..8]);
         let now = SystemTime::now();
-        let mut span = RecordedSpan { shared: Arc::clone(&self.shared), record: Some(TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started: now, ended: now, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation }), explicit_end: false };
+        let mut span = RecordedSpan { shared: Arc::clone(&self.shared), record: Some(TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started: now, ended: now, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation }) };
         for (name, value) in attributes { span.attribute(name, *value); }
         Some(Box::new(span))
     }
 }
-struct RecordedSpan { shared: Arc<Shared>, record: Option<TraceRecord>, explicit_end: bool }
+struct RecordedSpan { shared: Arc<Shared>, record: Option<TraceRecord> }
 impl TraceSpan for RecordedSpan {
     fn context(&self) -> SpanContext { self.record.as_ref().expect("live span owns its record").context }
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
@@ -273,12 +273,11 @@ impl TraceSpan for RecordedSpan {
         let attribute = Attribute { name: name.into(), value, _reservation: reservation };
         if let Some(index) = existing { record.attributes[index] = attribute; } else { record.attributes.push(attribute); }
     }
-    fn end_at(&mut self, end: SystemTime) { self.record.as_mut().expect("live span owns its record").ended = end; self.explicit_end = true; }
 }
 impl Drop for RecordedSpan {
     fn drop(&mut self) {
         let Some(mut record) = self.record.take() else { return; };
-        if !self.explicit_end { record.ended = SystemTime::now(); }
+        record.ended = SystemTime::now();
         let mut queue = self.shared.queue.lock();
         if queue.closed || queue.records.len() == self.shared.capacity { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return; }
         queue.records.push_back(record); drop(queue); self.shared.ready.notify_one();

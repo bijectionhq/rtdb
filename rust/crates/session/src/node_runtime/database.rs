@@ -191,6 +191,7 @@ pub(crate) struct DatabaseFactory {
     /// The execution budget's child that every query on this node reserves from.
     pub query_memory: Arc<MemoryBudget>,
     pub clock: Arc<dyn Clock>,
+    pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
@@ -206,7 +207,7 @@ impl DatabaseFactory {
         let PlacedServingAttachment { driver, token } = placed;
         let storage = driver.files().clone();
         let memory = Arc::clone(&self.memory);
-        let query_cpu = Arc::new(rtdb_query::QueryCpu::default());
+        let query_cpu = Arc::new(rtdb_query::QueryCpu::new(self.cpu.clone()));
         let cancellation = parent.child_token();
         let resolve = (self.write_resolver)(WriteResolverContext {
             footprint_grants: self.options.footprint_grants,

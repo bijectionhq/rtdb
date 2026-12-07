@@ -1,4 +1,4 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,22 +35,8 @@ pub trait ExecutionObserver: Send + Sync {
     }
 }
 
-pub trait ThreadCpuClock: rtdb_budget::runtime::HostClock {
-    fn thread_cpu_nanos(&self) -> Option<u64>;
-}
-
 pub trait ReclaimObserver: Send + Sync {
     fn record_bytes_held_unknown(&self, database: &str, bytes: u64);
-}
-
-static THREAD_CPU_CLOCK: OnceLock<&'static dyn ThreadCpuClock> = OnceLock::new();
-
-pub fn install_thread_cpu_clock(clock: &'static dyn ThreadCpuClock) {
-    let _ = THREAD_CPU_CLOCK.set(clock);
-}
-
-pub fn thread_cpu_clock() -> Option<&'static dyn ThreadCpuClock> {
-    THREAD_CPU_CLOCK.get().copied()
 }
 
 pub struct ExecutionSample {
