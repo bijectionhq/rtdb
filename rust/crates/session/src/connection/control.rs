@@ -824,7 +824,7 @@ async fn execute_arguments(expressions: &[Expr], eval: &EvalContext<'_>, memory:
 fn execute_scalar_cell(
     name: &str, cell: rtdb_columnar::ArrowCell<'_>, output: &mut BatchBuilder,
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
-    use arrow_array::{NullArray, UInt64Array};
+    use arrow_array::NullArray;
     use arrow_schema::{DataType, Field};
     use rtdb_value::logical::ScalarType;
 
@@ -849,16 +849,15 @@ fn execute_scalar_cell(
         let array = output.column(512, || Ok(Arc::new(NullArray::new(1))))?;
         return Ok(Some((field, array)));
     }
-    let bound = size(512, cell.payload_bytes()?)?;
+    let arrays = [cell.array];
+    let picks = [(0, cell.row)];
+    let bound = rtdb_columnar::kernel::interleave_arrays_bound(&arrays, &picks)?;
     let field = if let Some(extension) = extension {
         rtdb_columnar::to_field(name, &LogicalType::Scalar(extension))?
     } else {
         Field::new(name, data_type.clone(), false)
     };
-    let array = output.column(bound, || {
-        let index = UInt64Array::from(vec![cell.row as u64]);
-        arrow_select::take::take(cell.array, &index, None).map_err(rtdb_columnar::arrow_error)
-    })?;
+    let array = output.column(bound, || rtdb_columnar::copy_selected_cells(&arrays, &picks))?;
     Ok(Some((field, array)))
 }
 
@@ -1035,6 +1034,20 @@ mod tests {
             assert!(parameters.evaluator().known(0).is_none());
             assert!(parameters.evaluator().known(1).is_none());
         }
+    }
+
+    #[test]
+    fn execute_scalar_cell_compacts_a_sliced_text_parameter() {
+        let field = Field::new("source", DataType::Utf8, false);
+        let source = StringArray::from(vec!["unselected".repeat(4096), String::from("chosen"), "discarded".repeat(4096)]);
+        let source = source.slice(1, 2);
+        let memory = MemoryBudget::new(4096);
+        let mut output = BatchBuilder::new(0, &memory).unwrap();
+        let (_, selected) = execute_scalar_cell("parameter", rtdb_columnar::ArrowCell {
+            field: &field, array: &source, row: 0,
+        }, &mut output).unwrap().unwrap();
+        assert_eq!(selected.as_string::<i32>().value(0), "chosen");
+        assert!(memory.used_bytes() < 4096);
     }
 
     #[tokio::test]

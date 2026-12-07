@@ -2581,3 +2581,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `fix(crypto): return Serde errors from public key codecs` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-crypto --lib public_key_deserialization_reports_the_deserializers_error`.
 - Per commit: `refactor(erasure): fund surviving operation children in page redaction` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-erasure --lib page_redaction`.
 - Per commit: `fix(log): bind SealedRestore::decode slice borrows to the input lifetime` (sealed-frame-lifetime). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib sealed_frame::tests` and `cargo test --locked -p rtdb-log --lib restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes`.
+
+- Per commit: `refactor(session): reserve direct EXECUTE scalar selection` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session --lib execute_`.

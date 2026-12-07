@@ -69,6 +69,7 @@
 -- SET can render bound text and selected floating-point lists from their Arrow cells, preserving the width of each component.
 -- A direct floating-point list argument in pgwire EXECUTE is rebound from its selected Arrow cell.
 -- A direct unannotated Boolean, signed integer, float, text or binary argument in pgwire EXECUTE is selected in Arrow.
+-- Copying a direct scalar EXECUTE argument reserves the selection bound before allocating the projected cell.
 -- A direct date, time, timestamp, duration or UUID argument with compatible storage is selected with its observed type and canonical field.
 -- A direct keyword or Transit EXECUTE argument retains its selected bytes and canonical extension field, with nulls bound as SQL null.
 -- A computed EXECUTE expression can bind a selected floating-point list from Arrow or use the packed child of a compatible expression result.
