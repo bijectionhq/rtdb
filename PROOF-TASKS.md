@@ -1112,7 +1112,7 @@ No prover runs until the final pass: a written task names its checker command in
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
 - status (proof rebindings and mutation runs, drop arm): written 0cabf49b36
-- status (loss-path disposal order): claimed RT-A 2026-12-07T22:05Z (source landed c7a5529fce: loss disposal authorized before resolution, retirement and tombstone, with explicit coverage)
+- status (loss-path disposal order): moot after 300d2f8016 pending coordinator re-rule (Pass D N9 deleted `placed_reclaim`, `authorize_disposal` and `certify_loss_disposal`; `release_lost` now resolves and releases with no placed disposal record, and the lost-roots rule is GONE BY DESIGN)
 - ruling: (coordinator 2026-12-07, on RT-A's question) the obligation is universal, not only for drops.
   A source fix is routed so the loss path records an uncertified, Unknown-coverage placed disposal before predicate resolution, final retirement and the tombstone.
   The drop arm written in 0cabf49b36 stands; the loss arm waits for that source fix.
