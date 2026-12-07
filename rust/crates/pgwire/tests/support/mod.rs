@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
-use rtdb_auth::Clock;
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -34,7 +34,7 @@ struct TickClock(Arc<AtomicI64>);
 impl TickClock {
     fn tick(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) }
 }
-impl Clock for TickClock { fn now(&self) -> Timestamp { self.tick() } }
+impl WallClock for TickClock { fn now(&self) -> WallTime { WallTime::from_micros(self.tick().0) } }
 
 pub struct Running {
     pub node: Node,
@@ -60,7 +60,7 @@ impl Running {
         cell.create(DATABASE).await;
         let multi = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
 
-        let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
+        let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
         let mut services = NodeServices { clock: node_clock, ..rtdb_testkit::node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);

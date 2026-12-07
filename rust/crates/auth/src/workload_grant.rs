@@ -11,7 +11,8 @@ use rtdb_tx::transaction_api::workload::{Authority, FundedAppointmentScope, Poin
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::{Clock, Method, MethodRule, Principal, forbidden};
+use rtdb_effects::{WallClock, WallTime};
+use crate::{Method, MethodRule, Principal, forbidden};
 
 pub(super) const CLAIM: &str = "rtdb_workload_grant";
 pub(super) const MAX_LIFETIME_MICROS: i64 = 300_000_000;
@@ -247,8 +248,8 @@ impl ServingAdmission {
     pub fn writer_epoch(&self) -> u64 { self.writer_epoch }
     pub fn expires_at(&self) -> Timestamp { self.expires_at }
 
-    pub fn check(&self, database_id: [u8; 16], now: Timestamp) -> Result<()> {
-        if self.database_id != database_id || now >= self.expires_at {
+    pub fn check(&self, database_id: [u8; 16], now: WallTime) -> Result<()> {
+        if self.database_id != database_id || Timestamp(now.as_micros()) >= self.expires_at {
             return Err(invalid_grant());
         }
         self.capability.check(now)
@@ -467,13 +468,13 @@ impl VerifiedWorkloadGrant {
     pub fn client_certificate(&self) -> Option<[u8; 32]> { self.client_certificate }
 
     pub async fn admit_capability(
-        &self, lookup: &dyn WorkloadScopeLookup, pool: &str, target: Target<'_>, clock: &dyn Clock,
+        &self, lookup: &dyn WorkloadScopeLookup, pool: &str, target: Target<'_>, wall: &dyn WallClock,
     ) -> Result<CapabilityAdmission> {
         let chain = self.capability_chain.as_ref().filter(|chain| chain.pool == pool).ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
         let roots = lookup.capability_roots(&chain.cell, pool, chain.root_version).await?;
-        let now = clock.now();
-        self.revalidate(now)?;
+        let now = wall.now();
+        self.revalidate(Timestamp(now.as_micros()))?;
         roots.admit(chain, target, certificate, now)
     }
 
@@ -484,23 +485,23 @@ impl VerifiedWorkloadGrant {
     }
 
     pub fn admit_footprint(
-        &self, roots: &Arc<TrustRootFreshness>, cell: &str, pool: &str, target: Target<'_>, now: Timestamp,
+        &self, roots: &Arc<TrustRootFreshness>, cell: &str, pool: &str, target: Target<'_>, now: WallTime,
     ) -> Result<CapabilityAdmission> {
         if !matches!(target, Target::Footprint(..)) || self.footprint_root(cell).is_none_or(|(own, _, _)| own != pool) {
             return Err(invalid_grant());
         }
         let chain = self.capability_chain.as_ref().ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
-        self.revalidate(now)?;
+        self.revalidate(Timestamp(now.as_micros()))?;
         roots.admit(chain, target, certificate, now)
     }
 
-    pub(super) fn read_grant_roots(
-        &self, cache: &Arc<TrustRootFreshness>, cell: &str, pool: &str, now: Timestamp,
+    pub fn read_grant_roots(
+        &self, cache: &Arc<TrustRootFreshness>, cell: &str, pool: &str, now: WallTime,
     ) -> Result<Arc<RootSet>> {
         let chain = self.capability_chain.as_ref().filter(|chain| chain.cell == cell && chain.pool == pool).ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
-        self.revalidate(now)?;
+        self.revalidate(Timestamp(now.as_micros()))?;
         cache.admit(chain, Target::GrantRoots, certificate, now)?.observed_roots(now)
     }
 
@@ -563,11 +564,11 @@ impl VerifiedWorkloadGrant {
 
     pub async fn admit_serving(
         principal: &Principal, lookup: Option<&dyn WorkloadScopeLookup>,
-        database: &str, writer_epoch: u64, route: ServingGrantRoute, clock: &dyn Clock,
+        database: &str, writer_epoch: u64, route: ServingGrantRoute, wall: &dyn WallClock,
     ) -> Result<ServingAdmission> {
         let grant = principal.workload_grant().ok_or_else(invalid_grant)?;
         let lookup = lookup.ok_or_else(invalid_grant)?;
-        grant.revalidate(clock.now())?;
+        grant.revalidate(Timestamp(wall.now().as_micros()))?;
         let current = match &grant.permission {
             Permission::Serving(scope) if grant.database == database && writer_epoch == scope.writer_epoch
                 && scope.ops.contains(&route.operation()) => {
@@ -581,12 +582,12 @@ impl VerifiedWorkloadGrant {
         if writer_epoch == 0 || current.writer_epoch != writer_epoch {
             return Err(invalid_grant());
         }
-        let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), clock).await?;
+        let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), wall).await?;
         let admitted = ServingAdmission {
             pool: current.pool.into(), database_id: current.database_id, writer_epoch,
-            expires_at: grant.expires_at.min(capability.expires_at()), capability,
+            expires_at: grant.expires_at.min(Timestamp(capability.expires_at().as_micros())), capability,
         };
-        admitted.check(current.database_id, clock.now())?;
+        admitted.check(current.database_id, wall.now())?;
         Ok(admitted)
     }
 
@@ -896,11 +897,14 @@ mod tests {
     #[derive(Debug)]
     struct ObservedScope(CurrentWorkloadScope);
 
-    struct HostTime;
-    impl rtdb_budget::runtime::HostClock for HostTime {
-        fn runtime_now(&self) -> std::time::Instant { self.steady_now() }
-        fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
-        fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
+    struct TestMonotonic;
+    impl rtdb_effects::Monotonic for TestMonotonic {
+        fn now(&self) -> rtdb_effects::Tick { rtdb_effects::Tick::from_tokio(tokio::time::Instant::now()) }
+        fn sleep_until(&self, deadline: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> {
+            Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+        }
+        fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+        fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
     }
 
     #[async_trait::async_trait]
@@ -918,20 +922,20 @@ mod tests {
         }
 
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>> {
-            let clock = &HostTime;
+            let monotonic: Arc<dyn rtdb_effects::Monotonic> = Arc::new(TestMonotonic);
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
             let signer = rtdb_trust::capability::PoolSigner::new(1, &[5; 32]);
-            let roots = TrustRootFreshness::new(clock);
+            let roots = TrustRootFreshness::new(Arc::clone(&monotonic));
             roots.install(rtdb_trust::capability::RootSet {
                 version: 1, roots: [(rtdb_trust::capability::DUE_ROOT_ID.into(), signer.root())].into(),
-            }, std::time::Instant::now());
+            }, monotonic.now());
             Ok(Arc::new(roots))
         }
     }
 
-    struct Now(Timestamp);
-    impl Clock for Now {
-        fn now(&self) -> Timestamp { self.0 }
+    struct Now(WallTime);
+    impl WallClock for Now {
+        fn now(&self) -> WallTime { self.0 }
     }
 
     fn serving_principal(ops: &[&str]) -> Arc<Principal> {
@@ -954,13 +958,13 @@ mod tests {
         let current = ObservedScope(CurrentWorkloadScope {
             pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1],
         });
-        let now = Now(Timestamp(59));
+        let now = Now(WallTime::from_micros(59));
         let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
         let authenticator = crate::Authenticator {
             authentication: crate::Authentication::SingleRootUser { password: None },
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20),
         };
-        let authenticate = |raw: &[u8], certificate| authenticator.authenticate_capability_chain(raw, certificate, now.now());
+        let authenticate = |raw: &[u8], certificate| authenticator.authenticate_capability_chain(raw, certificate, Timestamp(now.now().as_micros()));
         let direct = authenticate(&raw, Some([7; 32])).unwrap();
         let subject = format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode([7; 32]));
         assert_eq!(direct.user_id(), Some(subject.as_str()));
@@ -996,8 +1000,8 @@ mod tests {
         let roots = current.capability_roots("cell", "pool", 1).await.unwrap();
         let principal = serving_principal(&["submit"]);
         let grant = principal.workload_grant().unwrap();
-        assert_eq!(grant.read_grant_roots(&roots, "cell", "pool", Timestamp(1)).unwrap().version, 1);
-        assert!(grant.read_grant_roots(&roots, "cell", "elsewhere", Timestamp(1)).is_err());
+        assert_eq!(grant.read_grant_roots(&roots, "cell", "pool", WallTime::from_micros(1)).unwrap().version, 1);
+        assert!(grant.read_grant_roots(&roots, "cell", "elsewhere", WallTime::from_micros(1)).is_err());
     }
 
     #[tokio::test]
@@ -1011,17 +1015,17 @@ mod tests {
         ] {
             let principal = serving_principal(ops);
             let mut current = ObservedScope(CurrentWorkloadScope { pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1] });
-            let now = Now(Timestamp(59));
+            let now = Now(WallTime::from_micros(59));
             let original = VerifiedWorkloadGrant::admit_serving(&principal, Some(&current), "exact", 9, allowed, &now).await.unwrap();
             assert!(original.check(DATABASE_ID, now.now()).is_ok());
             assert!(original.check([7; 16], now.now()).is_err());
-            assert!(original.check(DATABASE_ID, Timestamp(60)).is_err());
+            assert!(original.check(DATABASE_ID, WallTime::from_micros(60)).is_err());
             for (name, epoch, route, time) in [
                 ("other", 9, allowed, 59), ("exact", 10, allowed, 59),
                 ("exact", 9, denied, 59), ("exact", 9, allowed, 60),
             ] {
                 assert!(VerifiedWorkloadGrant::admit_serving(
-                    &principal, Some(&current), name, epoch, route, &Now(Timestamp(time)),
+                    &principal, Some(&current), name, epoch, route, &Now(WallTime::from_micros(time)),
                 ).await.is_err());
             }
             assert!(VerifiedWorkloadGrant::admit_serving(&principal, None, "exact", 9, allowed, &now).await.is_err());

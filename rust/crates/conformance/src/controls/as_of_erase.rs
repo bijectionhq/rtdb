@@ -1,9 +1,10 @@
 use super::Error;
 use async_trait::async_trait;
-use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_cell::PlacementAt;
 use rtdb_columnar::read_value;
 use rtdb_conformance::{ObservationReceipt, Outcome};
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_session::connection::{AutonomousTxOptions, NativeSession, NativeSessionService};
@@ -57,10 +58,10 @@ struct Running {
 }
 
 impl Running {
-    async fn open_with_clock(clock: Arc<dyn Clock>, timezone: &str) -> Result<Self, Error> {
+    async fn open_with_clock(clock: Arc<dyn WallClock>, timezone: &str) -> Result<Self, Error> {
         let cell = TestCell::new({
             let clock = Arc::clone(&clock);
-            Arc::new(move || clock.now())
+            Arc::new(move || Timestamp(clock.now().as_micros()))
         });
         cell.create(DATABASE).await;
         let serving = Arc::new(
@@ -132,8 +133,8 @@ struct Query {
 
 struct FixtureClock(AtomicI64);
 
-impl Clock for FixtureClock {
-    fn now(&self) -> Timestamp { Timestamp(self.0.load(Ordering::SeqCst)) }
+impl WallClock for FixtureClock {
+    fn now(&self) -> WallTime { WallTime::from_micros(self.0.load(Ordering::SeqCst)) }
 }
 
 async fn flush(running: &Running) -> Result<(), Error> {

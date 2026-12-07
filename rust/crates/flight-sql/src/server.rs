@@ -7,7 +7,7 @@ use rtdb_cell::peer::Transport;
 use sha2::{Digest, Sha256};
 use rtdb_auth::Authenticator;
 use rtdb_session::node_runtime::Node;
-use rtdb_auth::Clock;
+use rtdb_effects::WallClock;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
@@ -96,7 +96,7 @@ impl ServerDriver {
         let clock = node.clock().clone();
         Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
     }
-    pub async fn bind_with_clock(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>) -> Result<(ServerHandle, Self)> {
+    pub async fn bind_with_clock(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
         config.validate()?;
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         Self::bind_listener(config, node, authenticator, clock, None, listener, Binding::Ordinary)
@@ -121,12 +121,12 @@ impl ServerDriver {
         let clock = node.clock().clone();
         Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, Binding::Follower(route))
     }
-    fn bind_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
+    fn bind_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
         let address = listener.local_addr().map_err(network)?;
         Self::with_incoming(config, node, authenticator, clock, address, Some(listener), tls, binding)
     }
 
-    fn with_incoming(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>, address: SocketAddr, listener: Option<TcpListener>, tls: Option<TlsAcceptor>, binding: Binding) -> Result<(ServerHandle, Self)> {
+    fn with_incoming(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, address: SocketAddr, listener: Option<TcpListener>, tls: Option<TlsAcceptor>, binding: Binding) -> Result<(ServerHandle, Self)> {
         let cancellation = node.cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
         let service = Service::new(node, authenticator, config, clock, cancellation.clone(), sender, binding)?;
@@ -135,7 +135,7 @@ impl ServerDriver {
     }
 
     #[cfg(all(test, feature = "multi"))]
-    pub(crate) fn for_dst(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>) -> Result<(ServerHandle, Self)> {
+    pub(crate) fn for_dst(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
         config.validate()?;
         let address = config.address;
         Self::with_incoming(config, node, authenticator, clock, address, None, None, Binding::Ordinary)

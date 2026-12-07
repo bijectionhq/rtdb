@@ -17,6 +17,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::WallClock;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use rtdb_trust::rights::{Right, RightSet};
@@ -30,7 +31,7 @@ pub use http::{HttpRequest, HttpResponse, HttpTransport, NativeHttp};
 pub use managed_workload_oidc::{ManagedWorkloadOidcConfig, ScopedAudienceIssuerConfig, WorkloadIssuerConfig};
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
-pub use identity::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
+pub use identity::{DatabaseAccess, SessionIdentity};
 pub use visibility_scope::VerifiedLabelScope;
 pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, OriginalCustodyOperation, PlacementFence, CurrentWorkloadScope, FundedAppointment, GrantKind, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 
@@ -179,12 +180,12 @@ enum Authentication {
 
 pub struct Authenticator { authentication: Authentication, memory: Arc<MemoryBudget> }
 impl Authenticator {
-    pub async fn open_native(config: AuthConfig, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>,
+    pub async fn open_native(config: AuthConfig, memory: Arc<MemoryBudget>, wall: Arc<dyn WallClock>,
         timeout: Duration, maximum_response_bytes: usize) -> Result<Arc<Self>> {
         let config = match config {
             AuthConfig::ManagedWorkloadOidc(config) => {
                 let providers = managed_workload_oidc::ManagedWorkloadOidc::open(
-                    *config, Arc::clone(&memory), clock, timeout, maximum_response_bytes,
+                    *config, Arc::clone(&memory), wall, timeout, maximum_response_bytes,
                 ).await?;
                 return Ok(Arc::new(Self { authentication: Authentication::ManagedWorkloadOidc(providers), memory }));
             }
@@ -195,18 +196,18 @@ impl Authenticator {
             _ => None,
         };
         let http = Arc::new(NativeHttp::with_issuer_ca(Arc::clone(&memory), timeout, maximum_response_bytes, issuer_ca_pem)?);
-        Self::open(config, memory, clock, http).await
+        Self::open(config, memory, wall, http).await
     }
 
     /// Discovery completes before returning; no task or runtime is started by this factory.
-    pub async fn open(config: AuthConfig, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
+    pub async fn open(config: AuthConfig, memory: Arc<MemoryBudget>, wall: Arc<dyn WallClock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
         let authentication = match config {
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
             AuthConfig::UserList { users, rules, grants } => {
                 let passwords = password::PasswordAdmission::new(users.values())?;
                 Authentication::UserList { users, rules, grants, passwords }
             }
-            AuthConfig::OpenIdConnect(config) => Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), clock, http).await?),
+            AuthConfig::OpenIdConnect(config) => Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), wall, http).await?),
             AuthConfig::ManagedWorkloadOidc(_) => return Err(Anomaly::incorrect(
                 "rtdb.auth/managed-workload-oidc-config", "Managed workload issuers require separate native HTTPS transports",
             )),

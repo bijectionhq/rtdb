@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::Clock;
+use rtdb_effects::WallClock;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -31,7 +31,7 @@ pub(crate) struct Provider {
     service_client: Option<(String, Secret)>,
     pub rules: Vec<MethodRule>,
     enrollment: Option<Enrollment>,
-    clock: Arc<dyn Clock>,
+    wall: Arc<dyn WallClock>,
     http: Arc<dyn HttpTransport>,
     memory: Arc<MemoryBudget>,
 }
@@ -81,7 +81,7 @@ impl Credentials {
         let response = self.provider.token(fields).await.map_err(|_| refresh_failed(None))?;
         if response.status != 200 { return Err(refresh_failed(Some(response.status))); }
         let old_refresh = match &self.grant { RefreshGrant::Password => token.refresh.as_ref(), _ => None };
-        let next = Token::parse(&response.body, self.provider.clock.now(), old_refresh, &self.provider.memory).map_err(|_| refresh_failed(Some(response.status)))?;
+        let next = Token::parse(&response.body, self.provider.wall_timestamp(), old_refresh, &self.provider.memory).map_err(|_| refresh_failed(Some(response.status)))?;
         let userinfo = self.provider.userinfo(&next).await.map_err(|_| refresh_failed(None))?;
         if userinfo.status != 200 || string(&userinfo.body, "sub").ok() != Some(subject)
             || userinfo.body.get(visibility_scope::CLAIM).is_some()
@@ -95,23 +95,27 @@ impl Credentials {
 }
 
 impl Provider {
-    pub async fn open(config: OidcConfig, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
+    fn wall_timestamp(&self) -> Timestamp {
+        Timestamp(self.wall.now().as_micros())
+    }
+
+    pub async fn open(config: OidcConfig, memory: Arc<MemoryBudget>, wall: Arc<dyn WallClock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
         Self::discover(config.issuer_url, Some((config.client_id, config.client_secret)), config.rules,
-            config.workload_grants.map(Enrollment::Workload), memory, clock, http).await
+            config.workload_grants.map(Enrollment::Workload), memory, wall, http).await
     }
 
-    pub(crate) async fn open_workload(issuer: Url, grants: WorkloadGrantConfig, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
+    pub(crate) async fn open_workload(issuer: Url, grants: WorkloadGrantConfig, memory: Arc<MemoryBudget>, wall: Arc<dyn WallClock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
         Self::discover(issuer, None, vec![MethodRule::any(crate::Method::ClientCredentials)],
-            Some(Enrollment::Workload(grants)), memory, clock, http).await
+            Some(Enrollment::Workload(grants)), memory, wall, http).await
     }
 
-    pub(crate) async fn open_scoped_audience(issuer: Url, prefix: String, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
+    pub(crate) async fn open_scoped_audience(issuer: Url, prefix: String, memory: Arc<MemoryBudget>, wall: Arc<dyn WallClock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
         Self::discover(issuer, None, vec![MethodRule::any(crate::Method::ClientCredentials)],
-            Some(Enrollment::ScopedAudience(prefix)), memory, clock, http).await
+            Some(Enrollment::ScopedAudience(prefix)), memory, wall, http).await
     }
 
     async fn discover(issuer: Url, service_client: Option<(String, Secret)>, rules: Vec<MethodRule>,
-        enrollment: Option<Enrollment>, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>,
+        enrollment: Option<Enrollment>, memory: Arc<MemoryBudget>, wall: Arc<dyn WallClock>,
         http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
         if let Some(Enrollment::Workload(grants)) = &enrollment {
             grants.validate_rules(&rules)?;
@@ -142,7 +146,7 @@ impl Provider {
             }
         }
         Ok(Arc::new(Self { issuer, token_endpoint, userinfo_endpoint, device_endpoint,
-            service_client, rules, enrollment, clock, http, memory }))
+            service_client, rules, enrollment, wall, http, memory }))
     }
     fn base_fields(&self) -> BTreeMap<String, Secret> {
         self.service_client.as_ref().map_or_else(BTreeMap::new, |(id, secret)| {
@@ -193,7 +197,7 @@ impl Provider {
                     &confirmed
                 } else { claim };
                 let grant = VerifiedWorkloadGrant::from_userinfo(
-                    claim, self.issuer.as_str(), config, user, expiry, self.clock.now(),
+                    claim, self.issuer.as_str(), config, user, expiry, self.wall_timestamp(),
                 )?;
                 if config.funded_appointment_client(id) != matches!(grant.kind(), GrantKind::FundedAppointment) || config.feed_client(id) != matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct) {
                     return Err(workload_grant::invalid_grant());
@@ -202,7 +206,7 @@ impl Provider {
             }
             (Some(_), _, _) | (None, Some(_), _) => return Err(workload_grant::invalid_grant()),
             (None, None, Some(claim)) => {
-                let scope = VerifiedLabelScope::from_userinfo(claim, self.issuer.as_str(), user, token.expires_at, self.clock.now())?;
+                let scope = VerifiedLabelScope::from_userinfo(claim, self.issuer.as_str(), user, token.expires_at, self.wall_timestamp())?;
                 if matches!(self.enrollment, Some(Enrollment::ScopedAudience(_))) && !scope.labels().write.is_empty() {
                     return Err(visibility_scope::invalid_scope());
                 }
@@ -231,11 +235,11 @@ impl Provider {
         }
         let response = self.token(fields([("grant_type", "password"), ("scope", "openid"), ("username", user), ("password", password)])).await?;
         if response.status != 200 { return Err(forbidden("xtdb.authn/failed", format!("Password authentication failed for user: {user}")).with_context("status", response.status.into())); }
-        self.principal(Token::parse(&response.body, self.clock.now(), None, &self.memory)?, RefreshGrant::Password).await
+        self.principal(Token::parse(&response.body, self.wall_timestamp(), None, &self.memory)?, RefreshGrant::Password).await
     }
     pub async fn client_credentials(self: &Arc<Self>, id: &str, secret: &str) -> Result<Arc<Principal>> {
-        let workload_started = self.workload_config(id).map(|_| self.clock.now());
-        let scoped_started = self.accepts_scoped_audience(id).then(|| self.clock.now());
+        let workload_started = self.workload_config(id).map(|_| self.wall_timestamp());
+        let scoped_started = self.accepts_scoped_audience(id).then(|| self.wall_timestamp());
         if workload_started.is_none() && scoped_started.is_none() && (self.service_client.is_none()
             || self.workload_grants().is_some_and(|config| config.assignment().is_some()))
         {
@@ -251,7 +255,7 @@ impl Provider {
             }
             started
         } else {
-            scoped_started.unwrap_or_else(|| self.clock.now())
+            scoped_started.unwrap_or_else(|| self.wall_timestamp())
         };
         let reservation = self.memory.reserve(id.len().checked_add(secret.len()).and_then(|bytes| bytes.checked_add(std::mem::size_of::<RefreshGrant>())).ok_or_else(|| invalid("Client credentials are too large"))?)?;
         self.principal(Token::parse(&response.body, token_time, None, &self.memory)?, RefreshGrant::ClientCredentials { id: id.into(), secret: Secret::new(secret), _reservation: reservation }).await
@@ -270,7 +274,7 @@ impl Provider {
         let reservation = self.memory.reserve(url.len().checked_mul(8).and_then(|bytes| bytes.checked_add(code.len())).and_then(|bytes| bytes.checked_add(512 + std::mem::size_of::<DeviceAuthorization>())).ok_or_else(|| invalid("Device authorization is too large"))?)?;
         Ok(DeviceAuthorization { provider: Arc::clone(self), url: Url::parse(url).map_err(|_| invalid("OIDC verification URL is invalid"))?,
             code: Secret::new(code), interval: Duration::from_secs(interval), _reservation: reservation,
-            expires_at: expires_at(&response.body, self.clock.now())?.ok_or_else(|| invalid("OIDC device response has no expiry"))? })
+            expires_at: expires_at(&response.body, self.wall_timestamp())?.ok_or_else(|| invalid("OIDC device response has no expiry"))? })
     }
 }
 
@@ -288,10 +292,10 @@ impl DeviceAuthorization {
     pub async fn await_principal(self, cancellation: &CancellationToken) -> Result<Arc<Principal>> {
         cancellation.run_until_cancelled(async {
             loop {
-                if self.provider.clock.now() > self.expires_at { return Err(forbidden("xtdb.authn/failed", "Device authorization has expired")); }
+                if self.provider.wall_timestamp() > self.expires_at { return Err(forbidden("xtdb.authn/failed", "Device authorization has expired")); }
                 let response = self.provider.token(fields([("grant_type", "urn:ietf:params:oauth:grant-type:device_code"), ("device_code", self.code.expose())])).await?;
                 match response.status {
-                    200 => return self.provider.principal(Token::parse(&response.body, self.provider.clock.now(), None, &self.provider.memory)?, RefreshGrant::Password).await,
+                    200 => return self.provider.principal(Token::parse(&response.body, self.provider.wall_timestamp(), None, &self.provider.memory)?, RefreshGrant::Password).await,
                     400 if response.body.get("error").and_then(Value::as_str) == Some("authorization_pending") => tokio::time::sleep(self.interval).await,
                     status => return Err(forbidden("xtdb.authn/failed", format!("Device authentication failed with status {status}")).with_context("status", status.into())),
                 }

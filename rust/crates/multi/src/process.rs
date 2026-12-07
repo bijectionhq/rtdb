@@ -75,7 +75,7 @@ pub async fn domain_storage(
     let keys = crate::resources::domain_key_service(settings).await?;
     let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
-    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_auth::Clock::now(&runtime_clock));
+    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(rtdb_effects::WallTime::from_system_time(runtime_clock.wall_now()).as_micros()));
     let options = DomainOptions::placed(PlacedDomainInputs {
         runtime_clock,
         memory: memory.scope(),
@@ -306,10 +306,11 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let due_keys = crate::resources::domain_due_signing_keys(
             domain, settings.identity.scope().cell.as_str(), pool.as_str(),
         ).await?;
+        let effects = crate::host_effects::os_effects();
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
-        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(settings.runtime_clock, grants, due_keys);
+        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.logs.head_feed.clone(), own_log.scope.pool.clone());
-        settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, roots.freshness());
+        settings.heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
         let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::clone(crate::host_effects::os_effects().wall()))?;
         settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
             settings.registers.clone(), control_dialer, settings.runtime_clock,

@@ -15,6 +15,7 @@ fts-experiments = ["search", "rtdb-search/experiments"]
 [dev-dependencies]
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-query-scan.workspace = true
 rtdb-sql.workspace = true

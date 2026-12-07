@@ -17,7 +17,7 @@ use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
-use rtdb_auth::Clock;
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::lineage::TableIids};
@@ -33,9 +33,9 @@ impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Resul
 pub struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 pub struct TickClock(pub AtomicI64);
-impl Clock for TickClock { fn now(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) } }
+impl WallClock for TickClock { fn now(&self) -> WallTime { WallTime::from_micros(self.0.fetch_add(1000, Ordering::Relaxed)) } }
 pub struct ManualClock(pub AtomicI64);
-impl Clock for ManualClock { fn now(&self) -> Timestamp { Timestamp(self.0.load(Ordering::Relaxed)) } }
+impl WallClock for ManualClock { fn now(&self) -> WallTime { WallTime::from_micros(self.0.load(Ordering::Relaxed)) } }
 
 /// The id the `generation`th database attached under `name` is created with, the same in every cell.
 pub fn database_uuid(name: &str, generation: u64) -> Uuid {
@@ -91,7 +91,7 @@ impl Running {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
             let cell = Arc::new(TestCell::new(Arc::new({
                 let clock = Arc::clone(&node_clock);
-                move || clock.now()
+                move || Timestamp(clock.now().as_micros())
             })));
             let running = Self::open(setup, cell, node_clock, Names::default()).await;
             for name in std::iter::once(DEFAULT_DATABASE).chain(placements.iter().copied().filter(|name| *name != DEFAULT_DATABASE)) {
@@ -102,7 +102,7 @@ impl Running {
     }
 
     async fn open(setup: Setup, cell: Arc<TestCell>, ticks: Arc<TickClock>, names: Names) -> Self {
-        let node_clock: Arc<dyn Clock> = ticks.clone();
+        let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..rtdb_testkit::node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics)) };

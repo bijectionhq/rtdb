@@ -59,7 +59,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
 
 #[tokio::test]
 async fn request_admission_expires_when_its_attachment_reopens() {
-    use rtdb_auth::{AuthConfig, Authenticator, SystemClock, Verb};
+    use rtdb_auth::{AuthConfig, Authenticator, Verb};
     use rtdb_session::{connection::{Caller, CallerOwner}, admit};
     use tokio_util::sync::CancellationToken;
 
@@ -70,7 +70,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let id = Uuid::from_u128(7);
     cell.create(id).await;
     let database = attach(&node, &cell, "tenant", id, 2, 1).await;
-    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), Arc::new(SystemClock),
+    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), Arc::new(rtdb_testkit::TestHostClock),
         std::time::Duration::from_secs(1), 1024).await.unwrap();
     let caller = Caller {
         owner: CallerOwner::Anonymous, principal: auth.authenticate_default_trust().unwrap(), mac: None,

@@ -8,7 +8,8 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_auth::{Clock, DatabaseAccess, GrantKind, SessionIdentity, Verb};
+use rtdb_auth::{DatabaseAccess, GrantKind, SessionIdentity, Verb};
+use rtdb_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -254,9 +255,9 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
 }
 
 impl Service {
-    pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
+    pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
         let memory = Arc::clone(node.memory());
-        let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || clock.now());
+        let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let runtime_clock = node.runtime_clock();
         let exact_reads = Registry::new(clock.clone(), memory.clone(), runtime_clock);
         #[cfg(feature = "multi")]

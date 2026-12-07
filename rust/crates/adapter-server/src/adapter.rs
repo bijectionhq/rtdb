@@ -23,7 +23,8 @@ use crate::protocol::{
 };
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
-use rtdb_auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_auth::{Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
@@ -1017,7 +1018,7 @@ impl AdapterCall<()> {
     {
         let Self { clock, database: (), principal, cancellation, serving_admission, writer_epoch } = self;
         if let Some(admission) = &serving_admission {
-            admission.check(database.database_id(), clock.now())?;
+            admission.check(database.database_id(), WallTime::from_system_time(clock.wall_now()))?;
         }
         Ok(AdapterCall { clock, database, principal, cancellation, serving_admission, writer_epoch })
     }
@@ -1038,7 +1039,7 @@ where
         self.adapter()
             .adapter_scope(epoch, self.serving_admission.as_ref().map(ServingAdmission::pool)).await.map_err(|error| refusal_of(&error))?;
         if let Some(admission) = &self.serving_admission {
-            admission.check(self.database.database_id(), self.clock.now()).map_err(|error| refusal_of(&error))?;
+            admission.check(self.database.database_id(), WallTime::from_system_time(self.clock.wall_now())).map_err(|error| refusal_of(&error))?;
         }
         Ok(())
     }
@@ -1104,8 +1105,12 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     _ => ServingGrantRoute::AdapterSubmit,
                 };
                 let epoch = wire::require_writer_epoch(writer_epoch).map_err(|error| call.error(pre(error)))?;
+                struct HostWall(&'static dyn rtdb_budget::runtime::HostClock);
+                impl WallClock for HostWall {
+                    fn now(&self) -> WallTime { WallTime::from_system_time(self.0.wall_now()) }
+                }
                 Some(VerifiedWorkloadGrant::admit_serving(
-                    &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
+                    &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &HostWall(call.runtime_clock()),
                 ).await.map_err(|error| call.error(pre_anomaly(error)))?)
             }
             Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
@@ -1817,7 +1822,7 @@ mod tests {
 
     #[tokio::test]
     async fn node_read_page_carries_the_observed_census_register_version_and_digest() {
-        use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, SystemClock};
+        use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport};
         use rtdb_format::census::{CensusGroup, CensusRegister};
         use rtdb_value::coord::TimedCut as Cut;
         use rtdb_session::feeds::{
@@ -1906,7 +1911,7 @@ mod tests {
             CensusGroup { name: "beta".into(), prefix: b"b/".to_vec() },
         ]).unwrap();
         let auth = Authenticator::open(
-            AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+            AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
         ).await.unwrap();
         let call = AdapterCall {
             clock: &rtdb_testkit::TestHostClock,

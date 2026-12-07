@@ -26,7 +26,7 @@ use rtdb_simulation::scheduler::{Effect, Io, Owner};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
-use rtdb_auth::Clock;
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -364,13 +364,14 @@ impl Drop for Mount {
 }
 
 struct VirtualClock(Instant);
-impl Clock for VirtualClock {
-    fn now(&self) -> Timestamp {
-        Timestamp(UTC_ORIGIN_MICROS.saturating_add(self.monotonic_micros()))
-    }
-
+impl VirtualClock {
     fn monotonic_micros(&self) -> i64 {
         i64::try_from(self.0.elapsed().as_micros()).unwrap_or(i64::MAX)
+    }
+}
+impl WallClock for VirtualClock {
+    fn now(&self) -> WallTime {
+        WallTime::from_micros(UTC_ORIGIN_MICROS.saturating_add(self.monotonic_micros()))
     }
 }
 
@@ -383,7 +384,7 @@ struct VirtualWitnesses {
 #[async_trait]
 impl WitnessSource for VirtualWitnesses {
     async fn time_witness(&self, challenge: [u8; 32]) -> rtdb_value::error::Result<SignedTime> {
-        let now = self.clock.now().0;
+        let now = self.clock.now().as_micros();
         Ok(SignedTime {
             challenge,
             lower: Timestamp(now.saturating_sub(self.drift_micros)),

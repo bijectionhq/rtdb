@@ -1,7 +1,7 @@
 use rtdb_auth::GrantKind;
 use logkeeper_contract::{Lsn, SegmentId};
 use rtdb_cell::seal_history::{HistoryError, HistoryStart, SealHistory};
-use rtdb_auth::{Clock, ServingGrantRoute, VerifiedWorkloadGrant};
+use rtdb_auth::{ServingGrantRoute, VerifiedWorkloadGrant};
 use rtdb_log::{feed_key, writer_seal::WriterSeal};
 
 use super::*;
@@ -31,8 +31,8 @@ impl BoundHeads {
                 if !grant.admits_scope_confirmation(&request.database_id, pool.as_str()) { return Err(Reason::Forbidden(Empty {})); }
                 let epoch = self.writer_epoch.ok_or(Reason::Forbidden(Empty {}))?;
                 let admitted = VerifiedWorkloadGrant::admit_serving(&self.principal, Some(self.heads.as_ref()), grant.database(), epoch,
-                    ServingGrantRoute::AdapterRead, &watch.clock).await.map_err(|error| refusal(&error))?;
-                (pool, feed_key::at_birth(&key, db), Some((admitted, watch.clock)))
+                    ServingGrantRoute::AdapterRead, watch.wall.as_ref()).await.map_err(|error| refusal(&error))?;
+                (pool, feed_key::at_birth(&key, db), Some((admitted, Arc::clone(&watch.wall))))
             }
             Some(_) => return Err(Reason::Forbidden(Empty {})),
             None => {
@@ -61,8 +61,8 @@ impl BoundHeads {
         };
         let result = log.page(history, start, Lsn(through.position), PAGE_SEALS).await;
 
-        if let Some((admission, clock)) = serving {
-            admission.check(*id.as_bytes(), (&clock).now()).map_err(|error| refusal(&error))?;
+        if let Some((admission, wall)) = serving {
+            admission.check(*id.as_bytes(), wall.now()).map_err(|error| refusal(&error))?;
         }
         if self.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;

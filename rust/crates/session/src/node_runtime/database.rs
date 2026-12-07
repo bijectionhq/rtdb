@@ -16,7 +16,7 @@ use super::NodeOptions;
 use crate::serving::{
     Attachment, ServingAttachment,
 };
-use rtdb_auth::Clock;
+use rtdb_effects::WallClock;
 
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<Attachment>,
@@ -171,7 +171,7 @@ pub(crate) struct DatabaseFactory {
     pub memory: Arc<MemoryBudget>,
     /// The execution budget's child that every query on this node reserves from.
     pub query_memory: Arc<MemoryBudget>,
-    pub clock: Arc<dyn Clock>,
+    pub clock: Arc<dyn WallClock>,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,

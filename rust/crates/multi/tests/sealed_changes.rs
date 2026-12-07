@@ -20,7 +20,7 @@ use rtdb_adapter_server::{
 };
 use rtdb_auth::{
     AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash,
-    Principal, SystemClock,
+    Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{
@@ -87,7 +87,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
             .into(),
         },
         MemoryBudget::new(1 << 20),
-        Arc::new(SystemClock),
+        Arc::new(rtdb_testkit::TestHostClock),
         Arc::new(NoHttp),
     )
     .await
@@ -565,7 +565,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     }
 
     let source = GrantSource::new(registers.shared().clone(), pool.clone());
-    let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&TestHostClock, source, due_keys());
+    let host = Arc::new(TestHostClock);
+    let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(&host) as Arc<dyn rtdb_effects::Monotonic>, source, due_keys());
     let roots = follower.freshness();
     let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -580,7 +581,12 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
 
     let route = || {
         let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
-        heads.attach_pool_watch(pool.to_string(), &TestHostClock, Arc::clone(&roots));
+        heads.attach_pool_watch(
+            pool.to_string(),
+            Arc::clone(&host) as Arc<dyn rtdb_effects::Monotonic>,
+            Arc::clone(&host) as Arc<dyn rtdb_effects::WallClock>,
+            Arc::clone(&roots),
+        );
         heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
         HeadsRoute(heads)
     };

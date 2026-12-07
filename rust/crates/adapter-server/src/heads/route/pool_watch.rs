@@ -10,7 +10,8 @@ use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
-use rtdb_auth::{Clock, VerifiedWorkloadGrant};
+use rtdb_auth::VerifiedWorkloadGrant;
+use rtdb_effects::{Monotonic, WallClock};
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use {rtdb_trust::capability::Target, rtdb_log::feed_key::FeedInterval};
 
@@ -90,22 +91,26 @@ struct ReadPage {
 
 pub(super) struct PoolWatch {
     pub(super) pool: String,
-    pub(super) clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub(super) monotonic: Arc<dyn Monotonic>,
+    pub(super) wall: Arc<dyn WallClock>,
     pub(super) roots: Arc<TrustRootFreshness>,
 }
 
 impl NodeHeads {
     pub fn attach_pool_watch(
-        &self, pool: String, clock: &'static dyn rtdb_budget::runtime::HostClock,
+        &self,
+        pool: String,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
         roots: Arc<TrustRootFreshness>,
     ) {
-        let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
+        let _ = self.pool_watch.set(PoolWatch { pool, monotonic, wall, roots });
     }
 }
 
 impl PoolWatch {
     pub(super) fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
-        let ticket = self.roots.attest(statement, (&self.clock).now()).map_err(|error| refusal(&error))?;
+        let ticket = self.roots.attest(statement, self.wall.now()).map_err(|error| refusal(&error))?;
         Ok(Bytes::from(ticket.into_bytes()))
     }
 
@@ -126,7 +131,7 @@ impl PoolWatch {
         let position = self
             .sample_row_baseline(node, &log, &ranges, wire_intervals, request.row_selections, request.database_id)
             .await?;
-        capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         Ok(position)
     }
 
@@ -136,9 +141,9 @@ impl PoolWatch {
         if pool != self.pool.as_str() {
             return Err(Reason::InvalidRequest(Empty {}));
         }
-        grant.admit_feed(node.access.cell(), self.pool.as_str(), ranges, (&self.clock).now())
+        grant.admit_feed(node.access.cell(), self.pool.as_str(), ranges, rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))
             .map_err(|_| Reason::Forbidden(Empty {}))?;
-        grant.admit_capability(node, self.pool.as_str(), target, &self.clock).await.map_err(|error| refusal(&error))
+        grant.admit_capability(node, self.pool.as_str(), target, self.wall.as_ref()).await.map_err(|error| refusal(&error))
     }
 
 
@@ -233,7 +238,7 @@ impl PoolWatch {
             position.cell = node.access.cell().into();
             position.pool = self.pool.as_str().into();
             position.intervals = request.intervals;
-            capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+            capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
             let version = self.roots.version();
             let pool_lifecycle = (database.is_none() && version > prior_root_version).then(|| proto::PoolWatchLifecycle {
                 kind: ChangeKind::RootsRotated as i32, head: None, previous_scope: None,
@@ -315,8 +320,8 @@ impl PoolWatch {
         cursors: &DatabaseCursors, changes: &mut PageChanges,
     ) -> Reply<Applied> {
         if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(Applied::Consumed); }
-        let now = (&self.clock).now();
-        grant.admit_feed_change(entry.key(), now).map_err(|_| Reason::Forbidden(Empty {}))?;
+        let now = self.wall.now();
+        grant.admit_feed_change(entry.key(), rtdb_value::timestamp::Timestamp(now.as_micros())).map_err(|_| Reason::Forbidden(Empty {}))?;
         capability.check(now).map_err(|error| refusal(&error))?;
         let id = Bytes::copy_from_slice(&entry.address().db.0.to_be_bytes());
         let mut state = changes.cursor(cursors, &id).cloned()

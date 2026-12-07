@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_trust::trust_roots::CapabilityAdmission;
-use rtdb_auth::{Clock as _, VerifiedWorkloadGrant};
+use rtdb_auth::VerifiedWorkloadGrant;
 use rtdb_cell::pool_watch::{
     ChangeKind, PoolWatchLog,
     page::{self, Applied, Drain, Entry, PageSource, Position},
@@ -235,8 +235,8 @@ impl PoolWatch {
             {
                 continue;
             }
-            let now = (&self.clock).now();
-            grant.admit_feed_change(&feed_key, now).map_err(|_| Reason::Forbidden(Empty {}))?;
+            let now = self.wall.now();
+            grant.admit_feed_change(&feed_key, rtdb_value::timestamp::Timestamp(now.as_micros())).map_err(|_| Reason::Forbidden(Empty {}))?;
             capability.check(now).map_err(|error| refusal(&error))?;
             let db_after = resume.as_ref().filter(|(resume_db, _)| *resume_db == db).map(|(_, cursor)| cursor);
             let remaining = CHANGE_BYTES.saturating_sub(used_bytes);
@@ -287,7 +287,7 @@ impl PoolWatch {
 
         position.row_databases = encode_row_databases(&row_databases);
         position.row_snapshot = next_resume;
-        capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         let snapshot_complete = position.row_snapshot.is_none();
         let page = proto::PoolWatchPage {
             changes: Vec::new(),
@@ -391,8 +391,8 @@ impl PoolWatch {
                     if database.is_some_and(|target| target != db) {
                         return Ok(Applied::Consumed);
                     }
-                    let now = (&watch.clock).now();
-                    grant.admit_feed_change(entry.key(), now).map_err(|_| Reason::Forbidden(Empty {}))?;
+                    let now = watch.wall.now();
+                    grant.admit_feed_change(entry.key(), rtdb_value::timestamp::Timestamp(now.as_micros())).map_err(|_| Reason::Forbidden(Empty {}))?;
                     capability.check(now).map_err(|error| refusal(&error))?;
                     match entry {
                         Entry::Head(change) => {
@@ -553,7 +553,7 @@ impl PoolWatch {
         position.database_id = request.database_id;
         position.row_databases = encode_row_databases(&row_databases);
         position.row_snapshot = None;
-        capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         let version = self.roots.version();
         let pool_lifecycle = (database.is_none() && version > prior_root_version)
             .then(|| proto::PoolWatchLifecycle {

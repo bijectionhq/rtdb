@@ -25,7 +25,7 @@ use rtdb_host::node_assembly::{SearchFileFormat, default_artefact_kinds};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
-use rtdb_auth::Clock;
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
@@ -64,10 +64,10 @@ impl TestClock {
     }
 }
 
-impl Clock for TestClock {
-    fn now(&self) -> Timestamp {
+impl WallClock for TestClock {
+    fn now(&self) -> WallTime {
         let step = if self.held.load(Ordering::Relaxed) { 0 } else { 1000 };
-        Timestamp(self.micros.fetch_add(step, Ordering::Relaxed))
+        WallTime::from_micros(self.micros.fetch_add(step, Ordering::Relaxed))
     }
 }
 
@@ -152,7 +152,7 @@ impl Placed {
             Arc::new(MemoryStore::default()),
             Arc::new({
                 let clock = clock.clone();
-                move || clock.now()
+                move || Timestamp(clock.now().as_micros())
             }),
             Arc::new(ClockWitnesses(clock.clone())),
             artefact_kinds,

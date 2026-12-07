@@ -13,6 +13,7 @@ minicbor = { version = "=2.3.1", features = ["alloc"] }
 rtdb-adapter-api.workspace = true
 rtdb-store.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-trust.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true

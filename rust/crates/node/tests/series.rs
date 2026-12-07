@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::connection::NativeSessionService;
-use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_effects::WallClock;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::connection::AutonomousTxOptions;
@@ -54,7 +55,7 @@ impl Fixture {
     }
     /// Moves the clock on to `micros`, which is ahead of it.
     fn set_clock(&self, micros: i64) {
-        let now = self.placed.clock.now().0;
+        let now = self.placed.clock.now().as_micros();
         self.placed.clock.advance(Duration::from_micros(u64::try_from(micros - now).unwrap()));
     }
     async fn commit(&mut self, sql: &str, rows: Vec<Vec<Value>>) -> Result<()> {

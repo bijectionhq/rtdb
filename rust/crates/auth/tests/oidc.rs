@@ -4,14 +4,15 @@ use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_auth::{Clock, SessionIdentity};
+use rtdb_auth::SessionIdentity;
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 struct TestClock(AtomicI64);
-impl Clock for TestClock { fn now(&self) -> Timestamp { Timestamp(self.0.load(Ordering::SeqCst)) } }
+impl WallClock for TestClock { fn now(&self) -> WallTime { WallTime::from_micros(self.0.load(Ordering::SeqCst)) } }
 
 struct Script {
     memory: Arc<MemoryBudget>,

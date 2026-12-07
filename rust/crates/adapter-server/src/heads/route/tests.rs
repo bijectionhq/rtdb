@@ -13,7 +13,7 @@ use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySe
 use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
 use rtdb_log::writer_seal::VerifiedSeal;
-use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
+use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_store::directory::registers::{named::NamedRecord};
 use rtdb_cell::records::NameRecord;
@@ -181,7 +181,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect())].into(),
-    }, MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp)).await.unwrap();
+    }, MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp)).await.unwrap();
     auth.authenticate_trusted("reader").unwrap()
 }
 
@@ -258,8 +258,9 @@ impl Fixture {
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
-        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&rtdb_testkit::TestHostClock, source, due_keys);
-        heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, follower.freshness());
+        let clock = Arc::new(rtdb_testkit::TestHostClock);
+        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(&clock), source, due_keys);
+        heads.attach_pool_watch("pool".into(), Arc::clone(&clock), clock, follower.freshness());
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, pool_id());
         drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
         Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
@@ -414,7 +415,6 @@ impl SignerCustody for SeedCustody {
 #[tokio::test]
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_auth::Clock as _;
     use rtdb_trust::capability::{DUE_ROOT_ID, PoolSigner, RootRule, Scope};
 
     let store = Arc::new(MemoryStore::default());
@@ -424,11 +424,11 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     let first = PoolSigner::new(1, &[1; 32]);
     let second = PoolSigner::new(2, &[2; 32]);
     let watch = fixture.heads.pool_watch.get().unwrap();
-    let now = (&watch.clock).now();
+    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(1).await.unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = |signer: &PoolSigner, pool| {
         let ticket = signer.issue("cell", pool, [1; 16], [7; 32], now).unwrap();
@@ -536,14 +536,14 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         maximum_scope: scoped.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     }}).await.unwrap();
-    let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
+    let now = rtdb_value::timestamp::Timestamp(fixture.heads.pool_watch.get().unwrap().wall.now().as_micros());
     let mut chain = PoolSigner::new(1, &[1; 32]).issue("cell", "pool", *allowed.0.as_bytes(), [7; 32], now).unwrap();
     chain.root_id = "billing".into();
     chain.links[0].scope = scoped;
     let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
     chain.links[0].signatures = vec![Signature { key_id: None, signature }];
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let raw = serde_json::to_vec(&chain).unwrap();
     assert!(auth.authenticate_capability_chain(&raw, Some([8; 32]), now).is_err());
@@ -929,7 +929,6 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 #[tokio::test(start_paused = true)]
 async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use std::sync::atomic::Ordering;
-    use rtdb_auth::Clock as _;
     use rtdb_trust::capability::PoolSigner;
 
     let store = Arc::new(MemoryStore::default());
@@ -940,10 +939,10 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     rtdb_cell::grant_roots::GrantRoots::new(store, &rtdb_testkit::TestHostClock).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     watch.roots.for_version(1).await.unwrap();
-    let now = (&watch.clock).now();
+    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let chain = signer.issue("cell", "pool", *db.0.as_bytes(), [7; 32], now).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
@@ -1003,7 +1002,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     };
     roots.edit(&Cell::new("cell"), &pool, 1, RootEdit::Register { root_id: "range-reader".into(), definition }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
-    let now = (&watch.clock).now();
+    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let due = PoolSigner::new(2, &[1; 32]);
     let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
     chain.root_id = "range-reader".into();
@@ -1012,7 +1011,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
     chain.links[0].signatures = vec![Signature { key_id: None, signature }];
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
@@ -1204,7 +1203,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     };
     roots.edit(&Cell::new("cell"), &pool, 1, RootEdit::Register { root_id: "range-reader".into(), definition }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
-    let now = (&watch.clock).now();
+    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let due = PoolSigner::new(2, &[1; 32]);
     let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
     chain.root_id = "range-reader".into();
@@ -1213,7 +1212,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
     chain.links[0].signatures = vec![Signature { key_id: None, signature }];
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
@@ -1959,7 +1958,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     };
     roots.edit(&Cell::new("cell"), &pool, 1, RootEdit::Register { root_id: "range-reader".into(), definition }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
-    let now = (&watch.clock).now();
+    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let due = PoolSigner::new(2, &[1; 32]);
     let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
     chain.root_id = "range-reader".into();
@@ -1968,7 +1967,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
     chain.links[0].signatures = vec![Signature { key_id: None, signature }];
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
 
@@ -2304,9 +2303,9 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         maximum_scope: pool_scope.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     }}).await.unwrap();
-    let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
+    let now = rtdb_value::timestamp::Timestamp(fixture.heads.pool_watch.get().unwrap().wall.now().as_micros());
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
     ).await.unwrap();
     let issue = |scope: Scope| {
         let mut chain = PoolSigner::new(1, &[1; 32]).issue("cell", "pool", *moved.0.as_bytes(), [7; 32], now).unwrap();

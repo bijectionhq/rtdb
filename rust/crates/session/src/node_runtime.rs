@@ -27,7 +27,8 @@ mod runtime;
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, PlacedServingAttachment};
-use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_effects::WallClock;
 
 
 #[derive(Clone)]
@@ -37,7 +38,7 @@ pub struct NodeServices {
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
-    pub clock: Arc<dyn Clock>,
+    pub clock: Arc<dyn WallClock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
     pub catalog_users: Arc<dyn CatalogUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
@@ -163,12 +164,12 @@ impl Node {
         }
     }
 
-    pub fn now(&self) -> Timestamp { self.factory.clock.now() }
-    pub fn clock(&self) -> &Arc<dyn Clock> { &self.factory.clock }
+    pub fn now(&self) -> Timestamp { Timestamp(self.factory.clock.now().as_micros()) }
+    pub fn clock(&self) -> &Arc<dyn WallClock> { &self.factory.clock }
     pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.runtime_clock }
     pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
-    pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.query_instant() }
+    pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.now().to_query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }

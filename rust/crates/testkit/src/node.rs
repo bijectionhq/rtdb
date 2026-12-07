@@ -27,7 +27,7 @@ pub fn local_services(
         cpu: None,
         entropy: Some(Arc::new(TestHostClock)),
         monotonic: Some(Arc::new(TestHostClock)),
-        clock: Arc::new(&TestHostClock as &'static dyn rtdb_budget::runtime::HostClock),
+        clock: Arc::new(TestHostClock),
         transaction_authorization,
         catalog_users,
         catalog_metrics,

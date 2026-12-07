@@ -10,8 +10,8 @@ publish.workspace = true
 aws-lc-rs = "=1.19.0"
 base64.workspace = true
 minicbor = { version = "=2.3.1", features = ["alloc"] }
-rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
+rtdb-effects.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-value.workspace = true

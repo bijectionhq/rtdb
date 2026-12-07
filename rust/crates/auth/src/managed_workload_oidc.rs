@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
-use crate::Clock;
+use rtdb_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 use url::Url;
 
@@ -142,7 +142,7 @@ impl ManagedWorkloadOidc {
     pub async fn open(
         config: ManagedWorkloadOidcConfig,
         memory: Arc<MemoryBudget>,
-        clock: Arc<dyn Clock>,
+        clock: Arc<dyn WallClock>,
         timeout: Duration,
         maximum_response_bytes: usize,
     ) -> Result<Self> {
@@ -160,7 +160,7 @@ impl ManagedWorkloadOidc {
     async fn discover(
         config: ManagedWorkloadOidcConfig,
         memory: &Arc<MemoryBudget>,
-        clock: Arc<dyn Clock>,
+        clock: Arc<dyn WallClock>,
         transport: impl Fn(&Url, &str) -> Result<Arc<dyn HttpTransport>>,
     ) -> Result<Self> {
         let create_http = transport(&config.create.issuer_url, &config.create.issuer_ca_pem)?;
@@ -269,9 +269,9 @@ mod tests {
     const AUDIENCE: &str = "https://audience.example.invalid/";
 
     struct FixedClock;
-    impl Clock for FixedClock {
-        fn now(&self) -> Timestamp {
-            Timestamp(0)
+    impl WallClock for FixedClock {
+        fn now(&self) -> rtdb_effects::WallTime {
+            rtdb_effects::WallTime::from_micros(0)
         }
     }
 

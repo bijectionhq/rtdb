@@ -83,7 +83,7 @@ Plain SQL snapshot tokens are stateless XTDB `TimeBasis` tokens (base64 protobuf
 Redeeming a token caps each named database's current catalog at its recorded times using the redeeming session's clock and time zone (omitted databases or partitions read through their head, times ahead of the head fail with `xtdb/unindexed-tx`, malformed tokens fail with `xtdb.basis/invalid-basis`, and erased rows stay erased).
 On a placed database with a receipt codec, tokens use the sealed `rtdb-sealed-snapshot-v4:` form bound to the issuing principal, log history and storage generation, which XTDB refuses as `xtdb.basis/invalid-basis`.
 The pinned query clock retains nanoseconds through later commands and frontend tickets.
-`Clock::query_instant` supplies the exact reading; injected clocks that implement only `now` retain their explicit microsecond precision.
+`WallClock::now` supplies the wall reading in microsecond precision.
 Typed SQL `CLOCK_TIME` literals resolve after the same statement's timezone option, before Arrow value admission.
 Durable transaction system times and SHOW clock output retain their microsecond representation.
 A later query in that transaction keeps the same basis.

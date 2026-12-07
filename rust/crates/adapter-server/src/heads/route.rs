@@ -10,7 +10,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_auth::{CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_cell::head_access::{Binding, DomainRowFeed, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch, keeper_refusal};
 use rtdb_cell::pool_watch::row_feed::RowFeedReader;
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
@@ -128,7 +128,7 @@ impl BoundHeads {
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 let epoch = self.writer_epoch.ok_or(Reason::Forbidden(Empty {}))?;
                 VerifiedWorkloadGrant::admit_serving(
-                    &self.principal, Some(self.heads.as_ref()), grant.database(), epoch, ServingGrantRoute::AdapterRead, &watch.clock,
+                    &self.principal, Some(self.heads.as_ref()), grant.database(), epoch, ServingGrantRoute::AdapterRead, watch.wall.as_ref(),
                 ).await.map_err(|error| refusal(&error))?;
                 Ok(pool)
             }
@@ -191,7 +191,7 @@ impl HeadsBackend for BoundHeads {
         let grant = self.principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         if request.pool != watch.pool { return Err(Reason::Forbidden(Empty {})); }
-        let held = grant.read_grant_roots(&watch.roots, self.heads.access.cell(), &request.pool, (&watch.clock).now())
+        let held = grant.read_grant_roots(&watch.roots, self.heads.access.cell(), &request.pool, watch.wall.now())
             .map_err(|error| refusal(&error))?;
         let roots = held.roots.iter().map(|(root_id, root)| {
             Ok(proto::GrantRoot {
@@ -266,7 +266,7 @@ impl HeadsBackend for BoundHeads {
                     {
                         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                         if grant.admit_capability(self.heads.as_ref(), source_pool,
-                            rtdb_trust::capability::Target::Database(*db.as_bytes(), &birth_key), &watch.clock).await.is_ok()
+                            rtdb_trust::capability::Target::Database(*db.as_bytes(), &birth_key), watch.wall.as_ref()).await.is_ok()
                         {
                             return Err(super::name_gone(NameGone::Moved(pool)));
                         }
@@ -275,7 +275,7 @@ impl HeadsBackend for BoundHeads {
                 }
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 grant.admit_capability(self.heads.as_ref(), pool.as_str(),
-                    rtdb_trust::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
+                    rtdb_trust::capability::Target::Database(*db.as_bytes(), &feed_key), watch.wall.as_ref())
                     .await.map_err(|error| refusal(&error))?;
             }
             (db, pool)

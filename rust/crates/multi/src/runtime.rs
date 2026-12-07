@@ -97,7 +97,7 @@ impl ServerDriver {
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
         let auth = Authenticator::open_native(
-            config.auth.clone(), Arc::clone(&memory), Arc::new(clock), Duration::from_secs(30), 4 * 1024 * 1024,
+            config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.wall()), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, clock)?;

@@ -136,8 +136,9 @@ mod grant_rotation_tests {
         let registers = Registers::new(store);
         let cancellation = tokio_util::sync::CancellationToken::new();
         let _cancel_tasks = cancellation.clone().drop_guard();
+        let monotonic: Arc<dyn rtdb_effects::Monotonic> = Arc::new(crate::host_effects::OsHost);
         let node = || async {
-            let follower = TrustRootFollower::new(clock, GrantSource::new(registers.shared().clone(), pool.clone()), home());
+            let follower = TrustRootFollower::new(Arc::clone(&monotonic), GrantSource::new(registers.shared().clone(), pool.clone()), home());
             let monitor = follower.freshness();
             let rotations = GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
             drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
@@ -150,17 +151,18 @@ mod grant_rotation_tests {
             monitor
         };
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
+        let now_wall = rtdb_effects::WallTime::from_micros(now.0);
         let target = Target::Database(db, &[0]);
         let old_tls = pool_tls_key().serialize_der();
         let before = node().await;
-        let ticket = before.issue_due("cell", "pool", db, cert, now).unwrap();
+        let ticket = before.issue_due("cell", "pool", db, cert, now_wall).unwrap();
 
         let new_tls = pool_tls_key().serialize_der();
         assert_ne!(old_tls, new_tls);
         let after = node().await;
         let current = after.due_root().unwrap().unwrap();
         assert!(ticket.admit(&current, target, cert, now).is_some());
-        assert_eq!(after.issue_due("cell", "pool", db, cert, now).unwrap(), ticket);
+        assert_eq!(after.issue_due("cell", "pool", db, cert, now_wall).unwrap(), ticket);
 
         let prk = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"rtdb/due-ticket-key/v1").extract(&old_tls);
         let mut seed = zeroize::Zeroizing::new([0; 32]);
