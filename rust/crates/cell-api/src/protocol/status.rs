@@ -136,6 +136,8 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::ForkDiscardSelected(_)
         | Reason::PoolHeadReplayHistoryLoss(_)
         | Reason::LimitExceeded(_)
+        | Reason::InvalidMutation(_)
+        | Reason::IncompatibleDefinition(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -199,6 +201,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::ForkDiscardSelected(_)
         | Reason::PoolHeadReplayHistoryLoss(_)
         | Reason::Undone(_)
+        | Reason::InvalidMutation(_)
+        | Reason::IncompatibleDefinition(_)
         | Reason::OutsideWindow(_) => Code::FailedPrecondition,
     }
 }

@@ -61,12 +61,12 @@ pub fn admit_read_floor(
     floors: Option<&BTreeMap<TableRef, HistoryFloor>>,
 ) -> Outcome<()> {
     let tables = request
-        .ranges
+        .queries
         .iter()
-        .map(|read| {
-            read.range
+        .map(|query| {
+            query.predicate
                 .as_ref()
-                .and_then(|range| range.table.as_ref())
+                .and_then(|predicate| predicate.table.as_ref())
                 .map(|table| TableRef::new(&table.schema, &table.name))
                 .ok_or_else(incomplete_history)
         })
@@ -94,16 +94,17 @@ fn incomplete_history() -> refusal::Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::proto::{KeyRange, ReadRange, Table};
+    use crate::protocol::proto::{Predicate, Query, Table};
 
     fn request(table: &str) -> ReadRequest {
         ReadRequest {
-            ranges: vec![ReadRange {
-                range: Some(KeyRange {
+            queries: vec![Query {
+                predicate: Some(Predicate {
                     table: Some(Table {
                         schema: "public".into(),
                         name: table.into(),
                     }),
+                    places: vec![bytes::Bytes::from_static(b"public")],
                     ..Default::default()
                 }),
                 ..Default::default()

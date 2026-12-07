@@ -62,24 +62,6 @@ fn frame(request: impl Message, rows: Rows) -> Result<FlightData, Status> {
     encode_frame(request, rows, &IpcWriteOptions::default())
 }
 
-fn opaque_rows() -> Rows {
-    Rows::new(
-        RecordBatch::try_new(
-            Rows::schema(),
-            vec![
-                Arc::new(BinaryArray::from_vec(vec![b"\x00\xfe", b"key"])),
-                Arc::new(BinaryArray::from_opt_vec(vec![
-                    Some(b"\xff\x00\x80"),
-                    Some(b""),
-                ])),
-                Arc::new(Int64Array::new_null(2)),
-            ],
-        )
-        .unwrap(),
-    )
-    .unwrap()
-}
-
 fn submit(tag: i64) -> proto::SubmitRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&tag.to_le_bytes());
@@ -111,7 +93,7 @@ struct TestBackend {
     changed_read_cut: bool,
     change_ready: Option<Arc<AtomicBool>>,
     restored: Option<(u64, u64)>,
-    erased: Arc<Mutex<Vec<proto::EraseRequest>>>,
+    erase_status: Option<EraseStatus>,
     recorded_hold: proto::Cut,
     handed_off: proto::Handoff,
     writer_epoch: Arc<AtomicU64>,
@@ -127,7 +109,7 @@ impl TestBackend {
             changed_read_cut: false,
             change_ready: None,
             restored: None,
-            erased: Default::default(),
+            erase_status: None,
             recorded_hold: cut(2),
             handed_off: proto::Handoff {
                 cut: Some(cut(2)),
@@ -162,7 +144,7 @@ impl SubmitBackend for TestBackend {
         &self,
         writer: WriterBinding,
         request: proto::SubmitRequest,
-        _: Rows,
+        _: usize,
     ) -> Outcome<SubmitResult> {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
         if writer.epoch != WriterEpoch(epoch) {
@@ -194,49 +176,21 @@ impl SubmitBackend for TestBackend {
 #[async_trait::async_trait]
 impl Backend for TestBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream> {
-        let chunks = if request.stream_all {
-            let rows = opaque_rows();
-            [false, true]
-                .into_iter()
-                .enumerate()
-                .map(|(index, complete)| {
-                    let position = if complete && self.changed_read_cut {
-                        2
-                    } else {
-                        1
-                    };
-                    let (register_version, register_digest) = ungrouped_register();
-                    Ok((
-                        proto::ReadPage {
-                            cut: Some(cut(position)),
-                            pages: vec![proto::RangePage {
-                                rows: 1,
-                                resume: None,
-                            }],
-                            complete,
-                            register_version,
-                            register_digest,
-                            ..Default::default()
-                        },
-                        Rows(rows.0.slice(index, 1)),
-                    ))
-                })
-                .collect()
-        } else {
-            let (register_version, register_digest) = ungrouped_register();
-            vec![Ok((
-                proto::ReadPage {
-                    cut: Some(cut(1)),
-                    pages: vec![],
-                    complete: true,
-                    register_version,
-                    register_digest,
-                    ..Default::default()
-                },
-                Rows::empty(),
-            ))]
+        let (register_version, register_digest) = ungrouped_register();
+        let page = |position, complete| proto::ReadPage {
+            cut: Some(cut(position)),
+            answers: request.queries.iter().map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)) }).collect(),
+            complete,
+            register_version,
+            register_digest: register_digest.clone(),
+            ..Default::default()
         };
-        Ok(stream::iter(chunks).boxed())
+        let pages = if request.queries.is_empty() {
+            vec![Ok(page(1, true))]
+        } else {
+            vec![Ok(page(1, false)), Ok(page(if self.changed_read_cut { 2 } else { 1 }, true))]
+        };
+        Ok(stream::iter(pages).boxed())
     }
 }
 
@@ -250,7 +204,7 @@ impl ChangesBackend for TestBackend {
         wait: Wait,
     ) -> Outcome<ChangePoll> {
         if let Some((cap, at)) = self.restored {
-            return Ok(Poll::Ready(ChangeResponse::Restored {
+            return Ok(Poll::Ready(RowChangeResponse::Restored {
                 cap,
                 at,
                 cap_time_micros: Some(5),
@@ -265,17 +219,12 @@ impl ChangesBackend for TestBackend {
             assert_eq!(wait, Wait::BeforeDeadline);
             return Ok(Poll::Pending { observed: 4 });
         }
-        Ok(Poll::Ready(ChangeResponse::Page(
-            proto::ChangePage {
-                after: request.after,
-                through: Some(cut(7)),
-                seen: 7,
-                admitted_through: 7,
-                groups: vec![],
-                sealed: None,
-            },
-            Rows::empty(),
-        )))
+        Ok(Poll::Ready(RowChangeResponse::Page(proto::RowChangePage {
+            after: request.after,
+            through: Some(cut(7)),
+            groups: vec![],
+            sealed: None,
+        })))
     }
 
     async fn wait_for_changes(&self, _: &proto::ChangesRequest, observed: u64) -> Outcome<()> {
@@ -331,42 +280,9 @@ impl HoldBackend for TestBackend {
 
 #[async_trait::async_trait]
 impl EraseBackend for TestBackend {
-    async fn erase(&self, request: proto::EraseRequest) -> Outcome<proto::EraseRecorded> {
-        let mut erased = self.erased.lock().unwrap();
-        let original = erased
-            .iter()
-            .position(|earlier| earlier.retry_key == request.retry_key)
-            .unwrap_or_else(|| {
-                erased.push(request.clone());
-                erased.len() - 1
-            });
-        if erased[original] != request {
-            return Err(proto::refusal::Reason::KeyConflict(proto::Empty {}));
-        }
-        let position = 10 + original as u64;
-        Ok(proto::EraseRecorded {
-            cut: Some(cut(position)),
-            erase_by_micros: 51 + 1_000,
-            resolved: 1,
-            unmatched: Vec::new(),
-            evidence: Some(held_evidence(position as u8)),
-            inflight_micros: 3_600_000_000,
-        })
-    }
-}
-
-#[test]
-fn adapter_contract_opaque_values_share_the_received_ipc_buffer() {
-    let encoded = frame(submit(51), opaque_rows()).unwrap();
-    let flight_body = encoded.data_body.clone();
-    let (_, rows) = decode_frame::<proto::SubmitRequest>(encoded).unwrap();
-    let row = rows.get(0).unwrap();
-    assert_eq!(row.key, b"\x00\xfe");
-    assert_eq!(row.value, Some(&b"\xff\x00\x80"[..]));
-    assert_eq!(rows.get(1).unwrap().value, Some(&b""[..]));
-    for bytes in [row.key, row.value.unwrap()] {
-        let offset = bytes.as_ptr() as usize - flight_body.as_ptr() as usize;
-        assert_eq!(&flight_body[offset..offset + bytes.len()], bytes);
+    async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
+        assert_eq!(request.database_id.as_ref(), &DATABASE);
+        self.erase_status.clone().ok_or(proto::refusal::Reason::NoDecision(proto::Empty {}))
     }
 }
 
@@ -419,9 +335,9 @@ impl SubmitBackend for SubmitOnly {
         &self,
         writer: WriterBinding,
         request: proto::SubmitRequest,
-        rows: Rows,
+        wire_bytes: usize,
     ) -> Outcome<SubmitResult> {
-        self.backend.submit(writer, request, rows).await
+        self.backend.submit(writer, request, wire_bytes).await
     }
 }
 
@@ -449,7 +365,7 @@ impl SubmitBackend for SealedSubmits {
         TestBackend::new().bind_writer()
     }
 
-    async fn submit(&self, _: WriterBinding, request: proto::SubmitRequest, _: Rows) -> Outcome<SubmitResult> {
+    async fn submit(&self, _: WriterBinding, request: proto::SubmitRequest, _: usize) -> Outcome<SubmitResult> {
         let time = submit_tag(&request);
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
@@ -460,8 +376,9 @@ impl SubmitBackend for SealedSubmits {
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
             sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), self.kind.unwrap_or(request.seal_evidence()))),
-            saturating_adds: vec![],
+            adds: vec![],
             row_deadlines: vec![],
+            erasures: vec![],
         }))
     }
 }
@@ -534,8 +451,9 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
-        saturating_adds: vec![],
+        adds: vec![],
         row_deadlines: vec![],
+        erasures: vec![],
     };
     assert!(validate::applied(&applied(3), &DATABASE).is_ok());
     assert!(validate::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
@@ -756,15 +674,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
 async fn adapter_contract_invalid_operation_never_reaches_resolver() {
     let backend = TestBackend::new();
     let mut request = submit(51);
-    request.mutations.push(proto::Mutation {
-        op: Some(proto::mutation::Op::Put(proto::Key {
-            table: Some(proto::Table {
-                schema: "public".into(),
-                name: "items".into(),
-            }),
-            row: 1,
-        })),
-    });
+    request.mutations.push(proto::Mutation { op: None });
     let mut output = exchange(
         BOUND,
         backend.clone(),
@@ -804,11 +714,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         "rtdb.data.v1.changes",
         proto::ChangesRequest {
             database_id: Bytes::from_static(&DATABASE),
-            projection: proto::ChangeProjection::FirstTouch.into(),
-            table: Some(proto::Table {
-                schema: "public".into(),
-                name: "items".into(),
-            }),
+            selections: vec![items_selection()],
             ..Default::default()
         },
     )
@@ -1023,41 +929,56 @@ async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch()
     );
 }
 
+fn items() -> proto::Table {
+    proto::Table {
+        schema: "public".into(),
+        name: "items".into(),
+    }
+}
+
+fn items_selection() -> proto::Selection {
+    proto::Selection { table: Some(items()), ..Default::default() }
+}
+
+fn items_predicate(places: &[&'static [u8]]) -> proto::Predicate {
+    proto::Predicate {
+        table: Some(items()),
+        places: places.iter().map(|place| Bytes::from_static(place)).collect(),
+        ..Default::default()
+    }
+}
+
+fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
+    proto::Guard {
+        guard: Some(proto::guard::Guard::Unchanged(proto::Unchanged {
+            predicate: Some(items_predicate(&[place])),
+            since,
+        })),
+    }
+}
+
+fn items_put(row: u32) -> proto::Mutation {
+    proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row, terms: vec![] })),
+    }
+}
+
 #[tokio::test]
 async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
     let backend = TestBackend::new();
     let mut request = submit(52);
-    let table = Some(proto::Table {
-        schema: "public".into(),
-        name: "items".into(),
-    });
-    let key = proto::Key {
-        table: table.clone(),
-        row: 0,
-    };
-    let guard = proto::Guard {
-        predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
-            range: Some(proto::KeyRange {
-                table,
-                start: Bytes::new(),
-                end: None,
-            }),
-            since: 27,
-        })),
-    };
+    let guard = unchanged(b"public", 27);
     request.guards = vec![guard.clone()];
-    request.mutations = vec![proto::Mutation {
-        op: Some(proto::mutation::Op::Put(key)),
-    }];
+    request.mutations = vec![items_put(0)];
     request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Assert(guard)),
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![guard] })),
         on_false: vec![],
     });
     let mut output = exchange(
         BOUND,
         backend.clone(),
         schema("rtdb.data.v1.submit"),
-        stream::iter([frame(request.clone(), opaque_rows())]),
+        stream::iter([frame(request.clone(), Rows::empty())]),
     )
     .unwrap();
     assert!(output.next().await.unwrap().is_ok());
@@ -1066,39 +987,21 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
     assert_eq!(*backend.started.lock().unwrap(), vec![request]);
 }
 
-#[test]
-fn adapter_contract_keys_only_pages_refuse_payload_buffers() {
-    let (register_version, register_digest) = ungrouped_register();
-    let page = proto::ReadPage {
-        cut: Some(cut(1)),
-        pages: vec![proto::RangePage {
-            rows: 2,
-            resume: None,
-        }],
-        complete: true,
-        register_version,
-        register_digest,
-        ..Default::default()
-    };
-    assert!(validate::read_page(&page, &opaque_rows(), 1, false).is_ok());
-    assert!(validate::read_page(&page, &opaque_rows(), 1, true).is_err());
-}
-
 #[tokio::test]
 async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_it_across_chunks() {
     let (register_version, register_digest) = ungrouped_register();
     let valid = proto::ReadPage {
         cut: Some(cut(1)),
-        pages: vec![],
         complete: true,
         register_version,
         register_digest: register_digest.clone(),
         ..Default::default()
     };
-    assert!(validate::read_page(&valid, &Rows::empty(), 0, false).is_ok());
-    assert!(validate::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, &Rows::empty(), 0, false).is_err());
-    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, &Rows::empty(), 0, false).is_err());
-    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, &Rows::empty(), 0, false).is_err());
+    assert!(validate::read_page(&valid, 0).is_ok());
+    assert!(validate::read_page(&valid, 1).is_err(), "a page answers every query");
+    assert!(validate::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, 0).is_err());
+    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0).is_err());
+    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0).is_err());
 
     let edited = rtdb_format::census::CensusRegister::new(2, vec![
         rtdb_format::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
@@ -1108,26 +1011,20 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
     let first_digest = register_digest.clone();
     let reader = move |_: proto::ReadRequest| async move {
         let chunks = [
-            Ok((
-                proto::ReadPage {
-                    cut: Some(cut(8)),
-                    complete: false,
-                    register_version,
-                    register_digest: first_digest,
-                    ..Default::default()
-                },
-                Rows::empty(),
-            )),
-            Ok((
-                proto::ReadPage {
-                    cut: Some(cut(8)),
-                    complete: true,
-                    register_version: second_version,
-                    register_digest: second_digest,
-                    ..Default::default()
-                },
-                Rows::empty(),
-            )),
+            Ok(proto::ReadPage {
+                cut: Some(cut(8)),
+                complete: false,
+                register_version,
+                register_digest: first_digest,
+                ..Default::default()
+            }),
+            Ok(proto::ReadPage {
+                cut: Some(cut(8)),
+                complete: true,
+                register_version: second_version,
+                register_digest: second_digest,
+                ..Default::default()
+            }),
         ];
         Ok(stream::iter(chunks).boxed() as ReadStream)
     };
@@ -1135,7 +1032,7 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
         BOUND,
         reader,
         schema("rtdb.data.v1.read"),
-        stream::iter([frame(proto::ReadRequest { stream_all: true, ..Default::default() }, Rows::empty())]),
+        stream::iter([frame(proto::ReadRequest::default(), Rows::empty())]),
     )
     .unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -1153,16 +1050,9 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
 
 fn streamed_read() -> proto::ReadRequest {
     proto::ReadRequest {
-        stream_all: true,
-        ranges: vec![proto::ReadRange {
-            range: Some(proto::KeyRange {
-                table: Some(proto::Table {
-                    schema: "public".into(),
-                    name: "items".into(),
-                }),
-                ..Default::default()
-            }),
-            ..Default::default()
+        queries: vec![proto::Query {
+            predicate: Some(items_predicate(&[b"public"])),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
         }],
         ..Default::default()
     }
@@ -1228,7 +1118,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
 }
 
 #[tokio::test]
-async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
+async fn adapter_contract_read_streams_multiple_pages_at_one_cut() {
     let mut output = exchange(
         BOUND,
         TestBackend::new(),
@@ -1238,16 +1128,13 @@ async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
     .unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
 
-    for (key, complete) in [(&b"\x00\xfe"[..], false), (&b"key"[..], true)] {
-        let (reply, rows) =
-            decode_frame::<proto::ReadReply>(output.next().await.unwrap().unwrap()).unwrap();
+    for complete in [false, true] {
+        let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
         assert!(matches!(
             reply.outcome,
             Some(proto::read_reply::Outcome::Page(page))
-                if page.cut == Some(cut(1)) && page.complete == complete
+                if page.cut == Some(cut(1)) && page.complete == complete && page.answers.len() == 1
         ));
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows.get(0).unwrap().key, key);
     }
     assert!(output.next().await.is_none());
 }
@@ -1302,8 +1189,9 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: None,
-        saturating_adds: vec![],
+        adds: vec![],
         row_deadlines: vec![],
+        erasures: vec![],
     };
     assert!(validate::applied(&applied, &DATABASE).is_ok());
     let mut untimed = applied.clone();
@@ -1320,11 +1208,7 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
     let request = proto::ChangesRequest {
         database_id: Bytes::from_static(&DATABASE),
         after: 2,
-        projection: proto::ChangeProjection::FirstTouch.into(),
-        table: Some(proto::Table {
-            schema: "public".into(),
-            name: "items".into(),
-        }),
+        selections: vec![items_selection()],
         wait_millis: 1000,
         ..Default::default()
     };
@@ -1349,11 +1233,7 @@ fn changes_request(after: u64, through: Option<u64>) -> proto::ChangesRequest {
         database_id: Bytes::from_static(&DATABASE),
         after,
         through,
-        projection: proto::ChangeProjection::Full.into(),
-        table: Some(proto::Table {
-            schema: "public".into(),
-            name: "items".into(),
-        }),
+        selections: vec![items_selection()],
         ..Default::default()
     }
 }
@@ -1475,140 +1355,91 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         database_id: Bytes::from_static(&DATABASE),
         after: 4,
         through: Some(8),
-        projection: proto::ChangeProjection::Full.into(),
-        table: Some(proto::Table {
-            schema: "public".into(),
-            name: "items".into(),
-        }),
+        selections: vec![proto::Selection { ids_only: true, ..items_selection() }],
         ..Default::default()
     };
-    let mut page = proto::ChangePage {
+    let mut page = proto::RowChangePage {
         after: 4,
         through: Some(cut(7)),
-        seen: 10,
-        admitted_through: 8,
         groups: vec![],
         sealed: None,
     };
-    let rows = Rows::empty();
-    assert!(validate::change_page(&page, &rows, &request).is_ok());
+    assert!(validate::change_page(&page, &request).is_ok());
 
     page.after = 5;
-    assert!(validate::change_page(&page, &rows, &request).is_err());
+    assert!(validate::change_page(&page, &request).is_err());
     page.after = 4;
     page.through.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]);
-    assert!(validate::change_page(&page, &rows, &request).is_err());
+    assert!(validate::change_page(&page, &request).is_err());
+    page.through = Some(cut(9));
+    assert!(validate::change_page(&page, &request).is_err(), "a page never passes the requested through");
     page.through = Some(cut(7));
-    page.admitted_through = 9;
-    assert!(validate::change_page(&page, &rows, &request).is_err());
-    page.admitted_through = 8;
-    page.groups.push(proto::ChangeGroup {
-        at: 7,
-        touches: vec![proto::Touch {
-            target: Some(proto::touch::Target::Erase(proto::EraseScope {
-                table: Some(proto::Table {
-                    schema: "public".into(),
-                    name: "foreign".into(),
-                }),
-                ranges: vec![proto::ByteRange::default()],
-            })),
-        }],
-        matched_ranges: vec![],
-    });
-    assert!(validate::change_page(&page, &rows, &request).is_err());
+    let event = |selection, table: &str, event| proto::RowEvent {
+        selection,
+        table: Some(proto::Table { schema: "public".into(), name: table.into() }),
+        place: Bytes::from_static(b"public"),
+        id: Bytes::from_static(b"a"),
+        event: Some(event),
+    };
+    let group = |events| proto::RowChangeGroup { at: 7, events, rows: vec![] };
+    page.groups = vec![group(vec![event(0, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
+    assert!(validate::change_page(&page, &request).is_ok());
+    for invalid in [
+        group(vec![]),
+        group(vec![event(1, "items", proto::row_event::Event::Touched(proto::Empty {}))]),
+        group(vec![event(0, "foreign", proto::row_event::Event::Touched(proto::Empty {}))]),
+        group(vec![event(0, "items", proto::row_event::Event::Put(0))]),
+    ] {
+        page.groups = vec![invalid];
+        assert!(validate::change_page(&page, &request).is_err(), "{:?}", page.groups);
+    }
 }
 
 #[test]
 fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
-    let rows = Rows::new(
-        RecordBatch::try_new(
-            Rows::schema(),
-            vec![
-                Arc::new(BinaryArray::from_vec(vec![b"same", b"same", b"else"])),
-                Arc::new(BinaryArray::from_opt_vec(vec![None, None, None])),
-                Arc::new(Int64Array::new_null(3)),
-            ],
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let add = |row| proto::BoundedAdd {
-        key: Some(proto::Key {
-            table: Some(proto::Table {
-                schema: "public".into(),
-                name: "items".into(),
-            }),
-            row,
-        }),
+    let add = |id: &'static [u8]| proto::BoundedAdd {
+        table: Some(items()),
+        place: Bytes::from_static(b"public"),
+        id: Bytes::from_static(id),
+        column: "count".into(),
         delta: 1,
         min: 0,
         max: 10,
+        overflow: proto::Overflow::Refuse.into(),
     };
     let valid = |adds| {
         let mut request = submit(52);
         request.alternative = Some(proto::Alternative {
-            condition: Some(proto::alternative::Condition::AddGroup(
+            condition: Some(proto::alternative::Condition::Adds(
                 proto::BoundedAddGroup { adds },
             )),
             on_false: vec![],
         });
-        validate::submit(&request, &rows, 0).is_ok()
+        validate::submit(&request, 0).is_ok()
     };
-    assert!(valid(vec![add(0), add(2)]));
-    assert!(!valid(vec![add(0), add(1)]));
+    assert!(valid(vec![add(b"same"), add(b"else")]));
+    assert!(!valid(vec![add(b"same"), add(b"same")]));
     assert!(!valid(vec![]));
 }
 
 #[tokio::test]
 async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
-    fn guard(start: &'static [u8], since: u64) -> proto::Guard {
-        proto::Guard {
-            predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
-                range: Some(proto::KeyRange {
-                    table: Some(proto::Table {
-                        schema: "public".into(),
-                        name: "items".into(),
-                    }),
-                    start: Bytes::from_static(start),
-                    end: None,
-                }),
-                since,
-            })),
-        }
-    }
     let backend = TestBackend::new();
     let mut request = submit(52);
-    let alternative = proto::Alternative {
-        condition: Some(proto::alternative::Condition::AssertAll(
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Guards(
             proto::AssertionGroup {
-                guards: vec![guard(b"a", 27), guard(b"c", 30)],
+                guards: vec![unchanged(b"a", 27), unchanged(b"c", 30)],
             },
         )),
-        on_false: vec![proto::Mutation {
-            op: Some(proto::mutation::Op::Put(proto::Key {
-                table: Some(proto::Table {
-                    schema: "public".into(),
-                    name: "items".into(),
-                }),
-                row: 0,
-            })),
-        }],
-    };
-    request.alternative = Some(alternative);
-    request.mutations = vec![proto::Mutation {
-        op: Some(proto::mutation::Op::Put(proto::Key {
-            table: Some(proto::Table {
-                schema: "public".into(),
-                name: "items".into(),
-            }),
-            row: 1,
-        })),
-    }];
+        on_false: vec![items_put(0)],
+    });
+    request.mutations = vec![items_put(1)];
     let mut output = exchange(
         BOUND,
         backend.clone(),
         schema("rtdb.data.v1.submit"),
-        stream::iter([frame(request.clone(), opaque_rows())]),
+        stream::iter([frame(request.clone(), Rows::empty())]),
     )
     .unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -1621,34 +1452,21 @@ async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
 fn adapter_grouped_fallback_rejects_empty_assertions() {
     let mut request = submit(52);
     request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::AssertAll(
+        condition: Some(proto::alternative::Condition::Guards(
             proto::AssertionGroup { guards: vec![] },
         )),
         on_false: vec![],
     });
-    let error = validate::submit(&request, &Rows::empty(), 0).unwrap_err();
+    let error = validate::submit(&request, 0).unwrap_err();
     assert!(matches!(error, validate::SubmitError::Malformed(status) if status.code() == tonic::Code::InvalidArgument));
 }
 
 fn append_envelope_guard() -> proto::Guard {
-    proto::Guard {
-        predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
-            range: Some(proto::KeyRange {
-                table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
-                ..Default::default()
-            }),
-            since: 0,
-        })),
-    }
+    unchanged(b"public", 0)
 }
 
 fn append_envelope_put() -> proto::Mutation {
-    proto::Mutation {
-        op: Some(proto::mutation::Op::Put(proto::Key {
-            table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
-            row: 0,
-        })),
-    }
+    items_put(0)
 }
 
 #[test]
@@ -1662,56 +1480,49 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
     request.guards = vec![append_envelope_guard(); guards - 1];
     request.mutations = vec![append_envelope_put(); mutations - 1];
     request.alternative = Some(proto::Alternative {
-        condition: Some(Condition::AssertAll(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
+        condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
         on_false: vec![append_envelope_put()],
     });
-    let rows = opaque_rows();
-    assert!(validate::submit(&request, &rows, 0).is_ok());
+    assert!(validate::submit(&request, 0).is_ok());
 
     request.guards.push(append_envelope_guard());
-    assert!(matches!(validate::submit(&request, &rows, 0), Err(EnvelopeExceeded)));
+    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
     request.guards.pop();
     request.mutations.push(append_envelope_put());
-    assert!(matches!(validate::submit(&request, &rows, 0), Err(EnvelopeExceeded)));
+    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
     request.mutations.pop();
+    let add = proto::BoundedAdd { table: Some(items()), overflow: proto::Overflow::Refuse.into(), ..Default::default() };
     request.alternative.as_mut().unwrap().condition =
-        Some(Condition::AddGroup(proto::BoundedAddGroup { adds: vec![proto::BoundedAdd::default()] }));
-    assert!(matches!(validate::submit(&request, &rows, 0), Err(EnvelopeExceeded)));
+        Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
+    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
 }
 
 #[test]
-fn append_envelope_charges_reused_row_bytes_per_operation() {
+fn append_envelope_charges_each_guard_against_the_per_operation_limit() {
     use validate::SubmitError::EnvelopeExceeded;
 
-    let mutation = append_envelope_put();
-    let rows = |value_bytes| {
-        let value = vec![0; value_bytes];
-        Rows::new(RecordBatch::try_new(Rows::schema(), vec![
-            Arc::new(BinaryArray::from_vec(vec![b"k"])),
-            Arc::new(BinaryArray::from_vec(vec![value.as_slice()])),
-            Arc::new(Int64Array::new_null(1)),
-        ]).unwrap()).unwrap()
+    let guard = |place_bytes| proto::Guard {
+        guard: Some(proto::guard::Guard::Absent(proto::Predicate {
+            table: Some(items()),
+            places: vec![Bytes::from(vec![b'p'; place_bytes])],
+            ..Default::default()
+        })),
     };
-    let value_limit = APPEND_ENVELOPE.max_bytes_per_operation as usize - mutation.encoded_len() - 1;
+    let limit = APPEND_ENVELOPE.max_bytes_per_operation as usize;
+    let fits = (1..limit).rev().find(|bytes| guard(*bytes).encoded_len() <= limit).unwrap();
     let mut request = submit(52);
-    request.mutations.push(mutation.clone());
-    assert!(validate::submit(&request, &rows(value_limit), 0).is_ok());
-    assert!(matches!(validate::submit(&request, &rows(value_limit + 1), 0), Err(EnvelopeExceeded)));
-
-    let shared = rows(value_limit * 3 / 4);
-    request.mutations.push(mutation.clone());
-    assert!(validate::submit(&request, &shared, 0).is_ok());
-    request.mutations.push(mutation);
-    assert!(matches!(validate::submit(&request, &shared, 0), Err(EnvelopeExceeded)));
+    request.guards = vec![guard(fits)];
+    assert!(validate::submit(&request, 0).is_ok());
+    request.guards = vec![guard(fits + 1)];
+    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
 }
 
 #[test]
 fn append_envelope_caps_flight_bytes() {
     let request = submit(52);
-    let rows = Rows::empty();
     let limit = APPEND_ENVELOPE.max_bytes as usize;
-    assert!(validate::submit(&request, &rows, limit).is_ok());
-    assert!(matches!(validate::submit(&request, &rows, limit + 1), Err(validate::SubmitError::EnvelopeExceeded)));
+    assert!(validate::submit(&request, limit).is_ok());
+    assert!(matches!(validate::submit(&request, limit + 1), Err(validate::SubmitError::EnvelopeExceeded)));
 }
 
 #[tokio::test]
@@ -1817,27 +1628,14 @@ fn adapter_held_read_checks_the_surviving_log_identity() {
 }
 
 #[test]
-fn adapter_held_read_checks_evidence_and_original_row_positions() {
+fn adapter_held_read_checks_its_cut_evidence() {
     let cut = cut(8);
     let anchor = held_evidence(7);
-    let origins = [
-        proto::RowOrigin {
-            database_id: None,
-            position: 4,
-        },
-        proto::RowOrigin {
-            database_id: Some(Bytes::from_static(&[9; 16])),
-            position: 10,
-        },
-    ];
-    assert!(validate::read_provenance(&cut, Some(&anchor), &origins, 2, true, true).is_ok());
-    assert!(validate::read_provenance(&cut, None, &origins, 2, true, true).is_err());
-    assert!(validate::read_provenance(&cut, Some(&anchor), &origins, 3, true, true).is_err());
-    let future = [proto::RowOrigin {
-        database_id: None,
-        position: 9,
-    }];
-    assert!(validate::read_provenance(&cut, Some(&anchor), &future, 1, true, true).is_err());
+    assert!(validate::read_provenance(&cut, Some(&anchor), true).is_ok());
+    assert!(validate::read_provenance(&cut, None, true).is_err(), "asked for, the evidence is present");
+    assert!(validate::read_provenance(&cut, None, false).is_ok());
+    let genesis = proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None };
+    assert!(validate::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
 }
 
 #[tokio::test]
@@ -1845,7 +1643,6 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let request = proto::ReadRequest {
         database_id: Some(Bytes::from_static(&DATABASE)),
         at: Some(8),
-        stream_all: true,
         require_cut_evidence: true,
         ..Default::default()
     };
@@ -1863,17 +1660,14 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
             .into_iter()
             .map(|(complete, evidence)| {
                 let (register_version, register_digest) = ungrouped_register();
-                Ok((
-                    proto::ReadPage {
-                        cut: Some(cut(8)),
-                        complete,
-                        evidence: Some(evidence),
-                        register_version,
-                        register_digest,
-                        ..Default::default()
-                    },
-                    Rows::empty(),
-                ))
+                Ok(proto::ReadPage {
+                    cut: Some(cut(8)),
+                    complete,
+                    evidence: Some(evidence),
+                    register_version,
+                    register_digest,
+                    ..Default::default()
+                })
             });
         Ok(stream::iter(chunks).boxed() as ReadStream)
     };
@@ -1905,22 +1699,16 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
     use proto::refusal::{LogRegressed, Reason};
 
     for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
-        let request = proto::ReadRequest {
-            stream_all: true,
-            ..Default::default()
-        };
+        let request = proto::ReadRequest::default();
         let reader = move |_: proto::ReadRequest| async move {
             let (register_version, register_digest) = ungrouped_register();
             let chunks = [
-                Ok((
-                    proto::ReadPage {
-                        cut: Some(cut(8)),
-                        register_version,
-                        register_digest,
-                        ..Default::default()
-                    },
-                    Rows::empty(),
-                )),
+                Ok(proto::ReadPage {
+                    cut: Some(cut(8)),
+                    register_version,
+                    register_digest,
+                    ..Default::default()
+                }),
                 Err(Reason::LogRegressed(LogRegressed {
                     head: Some(proto::Cut {
                         database_id: Bytes::copy_from_slice(&database),
@@ -1963,132 +1751,82 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
     }
 }
 
-fn erase_request(retry_key: &'static [u8]) -> proto::EraseRequest {
-    proto::EraseRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        table: Some(proto::Table {
-            schema: "public".into(),
-            name: "items".into(),
-        }),
-        retry_key: Bytes::from_static(retry_key),
-        permit_digest: Bytes::from_static(&[7; 32]),
-        selector: Some(proto::erase_request::Selector::Keys(proto::EraseKeys {
-            keys: vec![Bytes::from_static(b"subject")],
-            ids: Vec::new(),
-        })),
-        scope: proto::EraseReach::IssuerAndDescendants.into(),
-        expected_head: None,
-    }
+fn erase_status_request(erasure: &'static [u8]) -> proto::EraseStatusRequest {
+    proto::EraseStatusRequest { database_id: Bytes::from_static(&DATABASE), erasure: Bytes::from_static(erasure) }
 }
 
-async fn erase_reply(backend: TestBackend, request: proto::EraseRequest) -> proto::EraseReply {
-    let mut output = erase_exchange(
+async fn erase_status_reply(backend: TestBackend, request: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply, Status> {
+    let mut output = erase_status_exchange(
         BOUND,
         backend,
-        schema("rtdb.data.v1.erase"),
+        schema("rtdb.data.v1.erase_status"),
         stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    )?;
+    check_schema(&output.next().await.unwrap()?)?;
+    let reply = decode_control(output.next().await.unwrap()?)?;
     assert!(output.next().await.is_none());
-    reply
+    Ok(reply)
 }
 
 #[tokio::test]
-async fn adapter_erase_retry_returns_the_original_cut_and_erase_by() {
-    use proto::erase_reply::Outcome;
+async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_its_receipt() {
+    use proto::erase_status_reply::Outcome;
 
-    let backend = TestBackend::new();
-    let first = erase_reply(backend.clone(), erase_request(b"erase-retry-key-1")).await;
-    let other = erase_reply(backend.clone(), erase_request(b"erase-retry-key-2")).await;
-    let retried = erase_reply(backend.clone(), erase_request(b"erase-retry-key-1")).await;
-    let Some(Outcome::Recorded(recorded)) = first.outcome else {
-        panic!("expected a recorded erase");
+    const ERASURE: &[u8] = &[0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut backend = TestBackend::new();
+    backend.erase_status = Some(EraseStatus::Pending { erased: cut(10), erase_by_micros: 1_051 });
+    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!(reply.database_id, BOUND.to_wire());
+    assert_eq!(reply.outcome, Some(Outcome::Pending(proto::ErasePending { erased: Some(cut(10)), erase_by_micros: 1_051 })));
+
+    let receipt = proto::PurgeReceipt {
+        erasure: Bytes::from_static(ERASURE),
+        erased: Some(cut(10)),
+        purged_micros: 900,
+        objects_reaped: 2,
+        segments_trimmed: 1,
     };
-    assert_eq!(retried.outcome, Some(Outcome::Recorded(recorded.clone())));
-    assert_ne!(other.outcome, Some(Outcome::Recorded(recorded)));
-    assert_eq!(backend.erased.lock().unwrap().len(), 2);
-}
+    backend.erase_status = Some(EraseStatus::Purged(receipt.clone()));
+    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!(reply.outcome, Some(Outcome::Purged(receipt)));
 
-#[test]
-fn adapter_erase_reply_names_its_cut_frame_and_genesis_only_for_nothing_resolved_at_position_zero() {
-    use proto::read_cut_evidence::{Anchor, Record};
-
-    let recorded = |position, time_micros, resolved, evidence| proto::EraseRecorded {
-        cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position, time_micros }),
-        erase_by_micros: 1_051,
-        resolved,
-        unmatched: Vec::new(),
-        evidence,
-        inflight_micros: 3_600_000_000,
-    };
-    let genesis = Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(proto::Empty {})), sealed: None });
-    let short = Some(proto::ReadCutEvidence {
-        anchor: Some(Anchor::Record(Record { frame_digest: Bytes::from(vec![1; 31]) })),
-        sealed: None,
-    });
-    assert!(validate::erase_recorded(&recorded(10, Some(51), 1, Some(held_evidence(1))), &DATABASE).is_ok());
-    assert!(validate::erase_recorded(&recorded(0, None, 0, genesis.clone()), &DATABASE).is_ok());
-    for invalid in [
-        recorded(10, Some(51), 1, None),
-        recorded(10, Some(51), 1, genesis.clone()),
-        recorded(10, Some(51), 1, short),
-        recorded(0, None, 0, Some(held_evidence(1))),
-        recorded(0, None, 1, genesis),
-        proto::EraseRecorded { inflight_micros: 0, ..recorded(10, Some(51), 1, Some(held_evidence(1))) },
-    ] {
-        assert!(validate::erase_recorded(&invalid, &DATABASE).is_err(), "{invalid:?}");
-    }
+    backend.erase_status = None;
+    let reply = erase_status_reply(backend, erase_status_request(ERASURE)).await.unwrap();
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
+        reason: Some(proto::refusal::Reason::NoDecision(_)), ..
+    }))));
 }
 
 #[tokio::test]
-async fn adapter_erase_refuses_an_invalid_predicate_before_the_backend() {
-    let backend = TestBackend::new();
-    for ranges in [
-        vec![],
-        vec![proto::ByteRange {
-            start: Bytes::from_static(b"b"),
-            end: Some(Bytes::from_static(b"a")),
-        }],
-    ] {
-        let mut request = erase_request(b"erase-predicate-1");
-        request.selector = Some(proto::erase_request::Selector::Predicate(
-            proto::ErasePredicate { ranges },
-        ));
-        let reply = erase_reply(backend.clone(), request).await;
-        assert!(matches!(
-            reply.outcome,
-            Some(proto::erase_reply::Outcome::Refusal(proto::Refusal {
-                reason: Some(proto::refusal::Reason::InvalidPredicate(_)),
-                ..
-            }))
-        ));
-    }
-    assert!(backend.erased.lock().unwrap().is_empty());
+async fn adapter_erase_status_refuses_a_malformed_erasure_id_before_the_backend() {
+    let error = erase_status_reply(TestBackend::new(), erase_status_request(&[1; 15])).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
 }
 
 #[tokio::test]
-async fn adapter_erase_for_a_database_whose_name_was_rebound_is_gone() {
-    let backend = TestBackend::new();
-    let mut request = erase_request(b"erase-rebound-key");
+async fn adapter_erase_status_for_a_database_whose_name_was_rebound_is_gone() {
+    let mut request = erase_status_request(&[1; 16]);
     request.database_id = Bytes::from_static(&[19; 16]);
-    let reply = erase_reply(backend.clone(), request).await;
+    let reply = erase_status_reply(TestBackend::new(), request).await.unwrap();
     assert!(matches!(
         reply.outcome,
-        Some(proto::erase_reply::Outcome::Refusal(proto::Refusal {
+        Some(proto::erase_status_reply::Outcome::Refusal(proto::Refusal {
             reason: Some(proto::refusal::Reason::Gone(_)),
             ..
         }))
     ));
-    assert!(backend.erased.lock().unwrap().is_empty());
 }
 
 #[test]
-fn adapter_erase_is_its_own_command_and_lifecycle_belongs_to_the_control_plane() {
+fn adapter_erase_status_is_its_own_command_and_lifecycle_belongs_to_the_control_plane() {
     assert_eq!(
-        verb_from_frame(&schema("rtdb.data.v1.erase")).unwrap(),
-        Verb::Erase
+        verb_from_frame(&schema("rtdb.data.v1.erase_status")).unwrap(),
+        Verb::EraseStatus
+    );
+    assert_eq!(
+        verb_from_frame(&schema("rtdb.data.v1.erase")).unwrap_err().code(),
+        tonic::Code::Unimplemented,
+        "the erase verb is gone: a typed submit erases by unit"
     );
     let rows_schema = Rows::schema();
     for verb in ["create", "drop", "fork", "restore", "seal_terminal", "bind_source", "unbind_source", "suspend", "read_suspension", "resume"] {
@@ -3302,42 +3040,6 @@ fn changes_many_entry(tag: u8, after: u64) -> proto::ChangesManyEntry {
     }
 }
 
-fn changes_many_page_with_rows(tag: u8, after: u64, at: u64, pairs: &[(&[u8], &[u8])]) -> (proto::ChangePage, Rows) {
-    let table = changes_many_table();
-    let touches = pairs
-        .iter()
-        .enumerate()
-        .map(|(row, _)| proto::Touch {
-            target: Some(proto::touch::Target::Put(proto::Key {
-                table: Some(table.clone()),
-                row: row as u32,
-            })),
-        })
-        .collect();
-    let rows = Rows::from_rows(pairs.iter().map(|(key, value)| Row {
-        key,
-        value: Some(value),
-        counter: None,
-    }));
-    let page = proto::ChangePage {
-        after,
-        through: Some(proto::Cut {
-            database_id: changes_many_db(tag),
-            position: at,
-            time_micros: Some(at as i64 * 10),
-        }),
-        seen: at,
-        groups: vec![proto::ChangeGroup {
-            at,
-            touches,
-            matched_ranges: Vec::new(),
-        }],
-        admitted_through: at,
-        sealed: None,
-    };
-    (page, rows)
-}
-
 fn wall_micros_after(delta: Duration) -> i64 {
     let target = std::time::SystemTime::now() + delta;
     let micros = target
@@ -3345,287 +3047,6 @@ fn wall_micros_after(delta: Duration) -> i64 {
         .expect("system time after unix epoch")
         .as_micros();
     i64::try_from(micros).expect("microseconds fit i64")
-}
-
-#[tokio::test]
-async fn changes_many_waits_over_many_idle_databases_and_returns_on_first_match() {
-    use std::collections::BTreeMap;
-
-    struct IdlePoolBackend {
-        heads: BTreeMap<Bytes, tokio::sync::watch::Sender<u64>>,
-        pages: Arc<Mutex<BTreeMap<Bytes, (proto::ChangePage, Rows)>>>,
-    }
-
-    #[async_trait::async_trait]
-    impl ChangesManyBackend for IdlePoolBackend {
-        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
-    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
-
-        async fn poll_entry(&self, entry: &proto::ChangesManyEntry, _: u32, wait: Wait) -> Outcome<ChangePoll> {
-            if let Some((page, rows)) = self.pages.lock().unwrap().get(&entry.database_id).cloned() {
-                return Ok(Poll::Ready(ChangeResponse::Page(page, rows)));
-            }
-            let seen = *self.heads.get(&entry.database_id).unwrap().borrow();
-            if wait == Wait::BeforeDeadline {
-                Ok(Poll::Pending { observed: seen })
-            } else {
-                Ok(Poll::Ready(ChangeResponse::Page(
-                    proto::ChangePage {
-                        after: entry.after,
-                        through: Some(proto::Cut {
-                            database_id: entry.database_id.clone(),
-                            position: seen,
-                            time_micros: Some(50),
-                        }),
-                        seen,
-                        groups: Vec::new(),
-                        admitted_through: seen,
-                        sealed: None,
-                    },
-                    Rows::empty(),
-                )))
-            }
-        }
-
-        async fn wait_entry(&self, entry: &proto::ChangesManyEntry, observed: u64) -> Outcome<()> {
-            let mut rx = self.heads.get(&entry.database_id).unwrap().subscribe();
-            while *rx.borrow_and_update() <= observed {
-                if rx.changed().await.is_err() {
-                    return Err(proto::refusal::Reason::Unavailable(proto::Empty {}));
-                }
-            }
-            Ok(())
-        }
-    }
-
-    let mut heads = BTreeMap::new();
-    let mut entries = Vec::new();
-    for tag in 1u8..=8 {
-        let (tx, _) = tokio::sync::watch::channel(5u64);
-        heads.insert(changes_many_db(tag), tx);
-        entries.push(changes_many_entry(tag, 5));
-    }
-    let pages = Arc::new(Mutex::new(BTreeMap::new()));
-    let wake_tx = heads.get(&changes_many_db(6)).unwrap().clone();
-    let wake_pages = Arc::clone(&pages);
-
-    let backend = IdlePoolBackend { heads, pages };
-    let request = proto::ChangesManyRequest {
-        entries,
-        limit: 16,
-        wait_until_micros: Some(wall_micros_after(Duration::from_secs(5))),
-    };
-    let mut output = changes_many_exchange(
-        backend,
-        schema("rtdb.data.v1.changes_many"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-
-    let writer = tokio::spawn(async move {
-        tokio::task::yield_now().await;
-        wake_pages
-            .lock()
-            .unwrap()
-            .insert(changes_many_db(6), changes_many_page_with_rows(6, 5, 6, &[(b"hit", b"val")]));
-        let _ = wake_tx.send(6);
-    });
-
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let (reply, rows) = decode_frame::<proto::ChangesManyReply>(output.next().await.unwrap().unwrap()).unwrap();
-    assert!(output.next().await.is_none());
-    writer.await.unwrap();
-
-    assert_eq!(reply.entries.len(), 1);
-    let entry = &reply.entries[0];
-    assert_eq!(entry.entry_index, 5);
-    assert_eq!(entry.database_id, changes_many_db(6));
-    assert_eq!(entry.row_offset, 0);
-    assert_eq!(entry.row_count, 1);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows.get(0), Some(Row { key: b"hit", value: Some(b"val"), counter: None }));
-    let Some(proto::changes_many_entry_reply::Outcome::Page(page)) = &entry.outcome else {
-        panic!("expected a matching change page");
-    };
-    assert_eq!(page.through.as_ref().unwrap().position, 6);
-}
-
-#[tokio::test]
-async fn changes_many_refused_entry_does_not_block_other_entries() {
-    use proto::{
-        changes_many_entry_reply::Outcome as EntryOutcome,
-        refusal::{self, Gone, GoneCause, NotResident, Reason, Redirect, Rescope},
-    };
-
-    struct MixedBackend;
-
-    #[async_trait::async_trait]
-    impl ChangesManyBackend for MixedBackend {
-        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
-    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
-
-        async fn poll_entry(&self, entry: &proto::ChangesManyEntry, _: u32, _: Wait) -> Outcome<ChangePoll> {
-            match entry.database_id[0] {
-                1 => Err(Reason::NotResident(NotResident {
-                    hint: Some(Redirect {
-                        node: Some("node-b".into()),
-                        addr: Some("10.0.0.2:443".into()),
-                    }),
-                })),
-                2 => {
-                    let (page, rows) = changes_many_page_with_rows(2, 5, 6, &[(b"k2", b"v2")]);
-                    Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
-                }
-                3 => Err(Reason::CursorExpired(refusal::CursorExpired {
-                    floor: Some(proto::Cut {
-                        database_id: entry.database_id.clone(),
-                        position: 10,
-                        time_micros: Some(100),
-                    }),
-                    restores: None,
-                })),
-                4 => Err(Reason::Gone(Gone {
-                    cause: GoneCause::Moved.into(),
-                    rescope: Some(Rescope {
-                        pool: Some("pool-east".into()),
-                        database_id: None,
-                        surviving_prefix: None,
-                    }),
-                    current_scope: None,
-                })),
-                5 => Ok(Poll::Ready(ChangeResponse::Restored {
-                    cap: 2,
-                    at: 7,
-                    cap_time_micros: Some(42),
-                })),
-                6 => {
-                    let (page, rows) = changes_many_page_with_rows(6, 5, 6, &[(b"k6a", b"v6a"), (b"k6b", b"v6b")]);
-                    Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
-                }
-                7 => Ok(Poll::Pending { observed: 5 }),
-                _ => unreachable!(),
-            }
-        }
-
-        async fn wait_entry(&self, _: &proto::ChangesManyEntry, _: u64) -> Outcome<()> {
-            unreachable!("ready and refused entries return immediately without waiting")
-        }
-    }
-
-    let request = proto::ChangesManyRequest {
-        entries: vec![
-            changes_many_entry(1, 5),
-            changes_many_entry(2, 5),
-            changes_many_entry(3, 5),
-            changes_many_entry(4, 5),
-            changes_many_entry(5, 4),
-            changes_many_entry(6, 5),
-            changes_many_entry(7, 5),
-        ],
-        limit: 16,
-        wait_until_micros: Some(wall_micros_after(Duration::from_secs(5))),
-    };
-    let mut output = changes_many_exchange(
-        MixedBackend,
-        schema("rtdb.data.v1.changes_many"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-
-    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let (reply, rows) = decode_frame::<proto::ChangesManyReply>(output.next().await.unwrap().unwrap()).unwrap();
-    assert!(output.next().await.is_none());
-
-    // Idle entry 6 (tag 7) is omitted; all 6 refused/non-empty entries appear in order.
-    assert_eq!(reply.entries.iter().map(|entry| entry.entry_index).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
-    assert_eq!(rows.len(), 3);
-    assert_eq!(rows.get(0), Some(Row { key: b"k2", value: Some(b"v2"), counter: None }));
-    assert_eq!(rows.get(1), Some(Row { key: b"k6a", value: Some(b"v6a"), counter: None }));
-    assert_eq!(rows.get(2), Some(Row { key: b"k6b", value: Some(b"v6b"), counter: None }));
-
-    assert!(matches!(
-        &reply.entries[0].outcome,
-        Some(EntryOutcome::Refusal(proto::Refusal {
-            reason: Some(Reason::NotResident(NotResident {
-                hint: Some(Redirect { node: Some(node), .. }),
-            })),
-            ..
-        })) if node == "node-b"
-    ));
-    assert_eq!((reply.entries[1].row_offset, reply.entries[1].row_count), (0, 1));
-    assert!(matches!(
-        &reply.entries[2].outcome,
-        Some(EntryOutcome::Refusal(proto::Refusal { reason: Some(Reason::CursorExpired(_)), .. }))
-    ));
-    assert!(matches!(
-        &reply.entries[3].outcome,
-        Some(EntryOutcome::Refusal(proto::Refusal { reason: Some(Reason::Gone(gone)), .. }))
-            if gone.cause() == GoneCause::Moved
-    ));
-    assert!(matches!(
-        &reply.entries[4].outcome,
-        Some(EntryOutcome::Refusal(proto::Refusal { reason: Some(Reason::Undone(undone)), .. }))
-            if undone.cap.as_ref().unwrap().position == 2
-                && undone.restored_marker.as_ref().unwrap().position == 7
-    ));
-    assert_eq!((reply.entries[5].row_offset, reply.entries[5].row_count), (1, 2));
-    let Some(EntryOutcome::Page(page_5)) = &reply.entries[5].outcome else {
-        panic!("expected page for entry 5");
-    };
-    let shifted_rows: Vec<u32> = page_5.groups[0]
-        .touches
-        .iter()
-        .map(|touch| match touch.target.as_ref().unwrap() {
-            proto::touch::Target::Put(key) => key.row,
-            _ => panic!("expected Put touch"),
-        })
-        .collect();
-    assert_eq!(shifted_rows, vec![1, 2]);
-}
-
-#[tokio::test]
-async fn changes_many_refuses_1025th_entry_at_decode() {
-    struct CountingBackend(Arc<AtomicU64>);
-
-    #[async_trait::async_trait]
-    impl ChangesManyBackend for CountingBackend {
-        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
-    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
-
-        async fn poll_entry(&self, _: &proto::ChangesManyEntry, _: u32, _: Wait) -> Outcome<ChangePoll> {
-            self.0.fetch_add(1, Ordering::Relaxed);
-            unreachable!("1025th entry must fail at decode before polling")
-        }
-
-        async fn wait_entry(&self, _: &proto::ChangesManyEntry, _: u64) -> Outcome<()> {
-            unreachable!()
-        }
-    }
-
-    let polls = Arc::new(AtomicU64::new(0));
-    let request = proto::ChangesManyRequest {
-        entries: (0..1025).map(|index| changes_many_entry((index % 250 + 1) as u8, 0)).collect(),
-        limit: 16,
-        wait_until_micros: None,
-    };
-    let mut output = changes_many_exchange(
-        CountingBackend(Arc::clone(&polls)),
-        schema("rtdb.data.v1.changes_many"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-
-    let status = output.next().await.unwrap().unwrap_err();
-    assert_eq!(status.code(), tonic::Code::InvalidArgument);
-    let refusal = crate::protocol::decode_status_refusal(&status).expect("typed LimitExceeded refusal");
-    assert_eq!(
-        refusal.reason,
-        Some(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
-            kind: proto::refusal::LimitKind::BatchSize.into(),
-            limit: Some(1024),
-        }))
-    );
-    assert_eq!(polls.load(Ordering::Relaxed), 0);
 }
 
 #[tokio::test]
