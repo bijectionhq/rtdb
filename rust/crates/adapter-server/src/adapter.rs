@@ -22,7 +22,7 @@ use crate::protocol::{
 };
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
-use rtdb_auth::{Coverage, Principal, Right, TrustRootLookup};
+use rtdb_auth::{Coverage, Principal, Right, SessionIdentity, TrustRootLookup};
 use rtdb_effects::WallTime;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
@@ -1196,13 +1196,21 @@ where
 
     fn adapter(&self) -> &dyn Adapter { self.database.adapter() }
 
-    /// Checks the current scope for a call that names a writer epoch.
+    /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     async fn bound_scope(&self) -> Outcome<()> {
-        let Some(epoch) = self.writer_epoch else { return Ok(()) };
-        self.adapter()
-            .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str())).await.map_err(|error| refusal_of(&error))?;
+        if let Some(epoch) = self.writer_epoch {
+            self.adapter()
+                .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
+                .await
+                .map_err(|error| refusal_of(&error))?;
+        }
+        let now = self.wall.now();
+        self.principal
+            .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))
+            .await
+            .map_err(|error| refusal_of(&error))?;
         if let Some(capability) = self.principal.capability() {
-            capability.check(self.wall.now()).map_err(|error| refusal_of(&error))?;
+            capability.check(now).map_err(|error| refusal_of(&error))?;
         }
         Ok(())
     }

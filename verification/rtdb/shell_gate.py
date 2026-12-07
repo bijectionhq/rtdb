@@ -2549,6 +2549,60 @@ class ShellTests(unittest.TestCase):
             used, (used.replace("context.0.reading", "other_context.0.reading"),),
         )
 
+    def test_change_feed_cannot_drop_post_read_authority_and_attachment_check(self):
+        law = "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery"
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "self.check_delivery_after_read(snapshot).await?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "ports.principal.revalidate(ports.node.now()).await?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "ports.principal.revalidate(ports.node.now()).await?;\n        self.check_still_attached()",
+            ("ports.principal.revalidate(ports.node.now()).await?;\n        Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "capability.check(WallTime::from_micros(node.now().0))?;",
+            ("",),
+        )
+
+    def test_flight_change_feed_cannot_drop_post_read_attachment_and_delivery_check(self):
+        law = "Flight re-checks attachment and delivery before emitting change-feed frames"
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;\n            self.check_attachment(&call, &database)?;",
+            ("let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff).map_err(error::map_status)?;\n            yield schema_frame;",
+            ("call.handoff(initial, cutoff).map_err(error::map_status)?;\n            yield schema_frame;",),
+        )
+
+    def test_adapter_change_feed_cannot_drop_post_snapshot_authority_check(self):
+        law = "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery"
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "self.call.bound_scope_after_snapshot(snapshot).await?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "capability.check(now).map_err(|error| refusal_of(&error))?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "self.principal\n            .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))\n            .await\n            .map_err(|error| refusal_of(&error))?;",
+            ("",),
+        )
+
     def test_writable_attachment_cannot_omit_its_writer_role(self):
         accessor = "pub fn write(&self) -> WritePort<'_> { WritePort(self) }"
         self.check_rejected_replacements(

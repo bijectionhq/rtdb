@@ -47,7 +47,8 @@
         "rust/crates/flight-sql/src/v1/changes.rs"
       ],
       "require": {
-        "Flight asks the admitted route for one page and its delivery context": "let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;"
+        "Flight asks the admitted route for one page and its delivery context": "let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;",
+        "Flight re-checks attachment and delivery before emitting change-feed frames": "(?s)let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*self\\.check_attachment\\(&call, &database\\)\\?;.*?service\\.check_query_delivery\\(&call, &database, page\\.through, page\\.key_generation\\)\\.await\\?;\\s*service\\.check_attachment\\(&call, &database\\)\\?;\\s*call\\.handoff\\(initial, cutoff\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield schema_frame;"
       }
     },
     {
@@ -63,7 +64,16 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await"
+        "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await",
+        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?database\\.serving\\(\\)\\.authorize_provisioned\\(principal\\.user_id\\(\\)\\)\\?;\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, read\\) = match self \\{.*?feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, read\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = self\\.ports\\(\\);\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/adapter.rs"
+      ],
+      "require": {
+        "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery": "(?s)self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let page = self\\.route\\.changes\\(&self\\.call, request, wait\\)\\.await;\\s*let snapshot = self\\.call\\.monotonic\\.now\\(\\);\\s*self\\.call\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page.*?async fn bound_scope\\(&self\\) -> Outcome<\\(\\)> \\{.*?let now = self\\.wall\\.now\\(\\);\\s*self\\.principal\\s*\\.revalidate\\(rtdb_value::timestamp::Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\s*\\.await\\s*\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*if let Some\\(capability\\) = self\\.principal\\.capability\\(\\) \\{\\s*capability\\.check\\(now\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*\\}.*?async fn bound_scope_after_snapshot\\(&self, snapshot: rtdb_effects::Tick\\) -> Outcome<\\(\\)> \\{.*?assert!\\(snapshot <= self\\.monotonic\\.now\\(\\), .*?\\);\\s*self\\.bound_scope\\(\\)\\.await\\s*\\}"
       }
     }
   ]

@@ -1900,3 +1900,269 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     assert_eq!(v1::Receipt::decode(shared_status[0].body.clone()).unwrap(), replayed);
     running.stop().await;
 }
+
+#[tokio::test]
+async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_nothing() {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    use rtdb_auth::{LabelCoverage, Principal};
+    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
+    use rtdb_effects::WallTime;
+    use rtdb_session::{
+        admit,
+        connection::{Caller, CallerOwner},
+        feeds::{ChangeImages, ChangeOrder, Changes},
+    };
+    use rtdb_trust::{
+        admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
+        capability::{
+            Chain, Coverage, DUE_TICKET_MICROS, Leaf, PoolSigner, RootCeiling, RootRef, RootRule,
+            RootSet, RootTransition,
+        },
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::{
+        labels::LabelScope,
+        names::{CellName, PoolName, RootId},
+        timestamp::Timestamp,
+    };
+
+    struct MemRegister(Arc<Mutex<RootSet>>);
+    impl RootRegisterWrite for MemRegister {
+        type Tag = ();
+        async fn current(&self) -> Result<Held<()>> {
+            Ok(Held::new(self.0.lock().unwrap().clone(), ()))
+        }
+        async fn publish(&self, successor: Successor<()>) -> Result<()> {
+            let (next, ()) = successor.into_parts();
+            *self.0.lock().unwrap() = next;
+            Ok(())
+        }
+    }
+
+    let running = Running::start(None, FlightConfig::default()).await;
+    let database = running.node.catalog().database("xtdb").unwrap();
+    let monotonic = running.node.monotonic();
+    let shared = Arc::new(Mutex::new(RootSet::genesis()));
+    let admin = TrustRootAdmin::new(MemRegister(Arc::clone(&shared)));
+    let op_signer = PoolSigner::new(1, &[1; 32]);
+    let op_id = RootId::try_from("feed-reader".to_owned()).unwrap();
+    let coverage = Coverage::Database {
+        id: database.database_id(),
+        birth_key: Vec::new(),
+        labels: LabelCoverage::Only(LabelScope {
+            read: BTreeSet::from(["public".to_owned()]),
+            write: BTreeSet::new(),
+        }),
+    };
+    admin
+        .apply(
+            1,
+            RootTransition::Register {
+                id: op_id.clone(),
+                ceiling: RootCeiling { coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
+                rule: RootRule::Single { key: PublicKey::from_spki(op_signer.slot().key().spki()).unwrap() },
+            },
+        )
+        .await
+        .unwrap();
+    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    roots.install(shared.lock().unwrap().clone(), monotonic.now());
+
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let pool = PoolName::try_from("pool".to_owned()).unwrap();
+    let key: KeyDigest = [9u8; 32];
+    let now = running.node.now();
+    let leaf = Leaf {
+        cell: cell.clone(),
+        pool: pool.clone(),
+        root: RootRef::Operator(op_id),
+        root_version: 1,
+        parent_digest: [0; 32],
+        subject_key: key,
+        coverage,
+        rights: RightSet::only(Right::Read),
+        expires_at: Timestamp(now.0 + DUE_TICKET_MICROS),
+    };
+    let signed = Signed::sign(&leaf, &op_signer).unwrap();
+    let chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 1, vec![signed]).unwrap();
+    let admitted_cap = roots.admit(&chain, key, WallTime::from_micros(now.0)).unwrap();
+    let principal = Principal::keyed(admitted_cap, running.node.memory()).unwrap();
+    let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let admitted = admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
+    let head = database
+        .serving()
+        .query()
+        .head(rtdb_fold_persisted::read::ReadSelector::latest(), running.node.now(), &cancellation)
+        .await
+        .unwrap()
+        .cut
+        .basis;
+    let change = Changes {
+        tables: BTreeSet::new(),
+        after: Some(head),
+        until: None,
+        order: ChangeOrder::Ascending,
+        images: ChangeImages::After,
+        limit: 16,
+        wait: std::time::Duration::from_secs(5),
+    };
+
+    let (delivered, ()) = tokio::join!(
+        admitted.changes(change, running.node.memory()),
+        async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            roots.roots_rotated(2);
+            let mut client = Client::connect(&running.server, None).await;
+            client.update("INSERT INTO items (_id, label) VALUES (1, 'public')", None).await;
+        },
+    );
+    let error = delivered.err().expect("capability revoked before delivery must deliver nothing");
+    assert_eq!(error.category, AnomalyCategory::Forbidden);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_delivers_nothing() {
+    use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use rtdb_auth::{
+        AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule,
+        OidcConfig, Secret,
+    };
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_effects::{WallClock, WallTime};
+    use rtdb_session::{
+        admit,
+        connection::{Caller, CallerOwner},
+        feeds::{ChangeImages, ChangeOrder, Changes},
+    };
+
+    struct ZeroWall;
+    impl WallClock for ZeroWall {
+        fn now(&self) -> WallTime {
+            WallTime::from_micros(0)
+        }
+    }
+
+    struct RevocableOidc {
+        memory: Arc<MemoryBudget>,
+        revoked: Arc<AtomicBool>,
+        refresh_calls: Arc<AtomicUsize>,
+        pre_read_done: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpTransport for RevocableOidc {
+        async fn request(&self, request: HttpRequest) -> Result<HttpResponse> {
+            match request {
+                HttpRequest::Get { bearer: None, .. } => HttpResponse::new(
+                    200,
+                    serde_json::json!({
+                        "token_endpoint": "https://issuer.example/token",
+                        "userinfo_endpoint": "https://issuer.example/userinfo",
+                    }),
+                    &self.memory,
+                ),
+                HttpRequest::Form { fields, .. }
+                    if fields.get("grant_type").map(Secret::expose) == Some("refresh_token") =>
+                {
+                    self.refresh_calls.fetch_add(1, Ordering::AcqRel);
+                    if self.revoked.load(Ordering::Acquire) {
+                        return HttpResponse::new(
+                            401,
+                            serde_json::json!({"error": "invalid_grant"}),
+                            &self.memory,
+                        );
+                    }
+                    self.pre_read_done.notify_one();
+                    HttpResponse::new(
+                        200,
+                        serde_json::json!({
+                            "access_token": "tok-refreshed",
+                            "refresh_token": "ref",
+                            "expires_in": 0,
+                        }),
+                        &self.memory,
+                    )
+                }
+                HttpRequest::Form { .. } => HttpResponse::new(
+                    200,
+                    serde_json::json!({
+                        "access_token": "tok",
+                        "refresh_token": "ref",
+                        "expires_in": 0,
+                    }),
+                    &self.memory,
+                ),
+                HttpRequest::Get { bearer: Some(_), .. } => {
+                    HttpResponse::new(200, serde_json::json!({"sub": "alice"}), &self.memory)
+                }
+            }
+        }
+    }
+
+    let running = Running::start(None, FlightConfig::default()).await;
+    let database = running.node.catalog().database("xtdb").unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let revoked = Arc::new(AtomicBool::new(false));
+    let refresh_calls = Arc::new(AtomicUsize::new(0));
+    let pre_read_done = Arc::new(tokio::sync::Notify::new());
+    let auth = Authenticator::open(
+        AuthConfig::OpenIdConnect(OidcConfig {
+            issuer_url: "https://issuer.example".parse().unwrap(),
+            issuer_ca_pem: None,
+            audience: None,
+            client_id: "rtdb".into(),
+            client_secret: Secret::new("secret"),
+            rules: vec![MethodRule::any(Method::Password)],
+        }),
+        Arc::clone(&memory),
+        Arc::new(ZeroWall),
+        Arc::new(RevocableOidc {
+            memory,
+            revoked: Arc::clone(&revoked),
+            refresh_calls: Arc::clone(&refresh_calls),
+            pre_read_done: Arc::clone(&pre_read_done),
+        }),
+    )
+    .await
+    .unwrap();
+    let principal = auth.verify_password("alice", "pw").await.unwrap();
+    let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let admitted = admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
+    let head = database
+        .serving()
+        .query()
+        .head(rtdb_fold_persisted::read::ReadSelector::latest(), running.node.now(), &cancellation)
+        .await
+        .unwrap()
+        .cut
+        .basis;
+    let change = Changes {
+        tables: BTreeSet::new(),
+        after: Some(head),
+        until: None,
+        order: ChangeOrder::Ascending,
+        images: ChangeImages::After,
+        limit: 16,
+        wait: std::time::Duration::from_secs(5),
+    };
+
+    let (delivered, ()) = tokio::join!(
+        admitted.changes(change, running.node.memory()),
+        async {
+            pre_read_done.notified().await;
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            revoked.store(true, Ordering::Release);
+            let mut client = Client::connect(&running.server, None).await;
+            client.update("INSERT INTO items (_id) VALUES (1)", None).await;
+        },
+    );
+    let error = delivered.err().expect("configured authority revoked before delivery must deliver nothing");
+    assert_eq!(error.category, AnomalyCategory::Forbidden);
+    assert!(refresh_calls.load(Ordering::Acquire) >= 2);
+    running.stop().await;
+}

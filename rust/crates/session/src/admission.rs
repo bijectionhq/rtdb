@@ -8,7 +8,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{LabelCoverage, Principal, Right};
+use rtdb_auth::{Coverage, LabelCoverage, Principal, Right, SessionIdentity};
 use crate::{
     NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
@@ -35,7 +35,7 @@ pub enum AdmittedStatus {
 }
 
 /// Passive admission gate installed once across gRPC services (Pass N §2, §3.3).
-/// Maps `(principal, verb, database)` to an admitted database attachment using live access checks.
+/// Maps `(principal, right, database)` to an admitted database attachment using live access checks.
 #[derive(Clone)]
 pub struct ServiceAdmission {
     node: Node,
@@ -64,9 +64,38 @@ impl ServiceAdmission {
         cancellation: &CancellationToken,
     ) -> Result<Arc<Database>> {
         let database = self.node.catalog().database(database_name)?;
-        principal.authorize_right(database.name(), right)?;
+        authorize_principal(principal, &database, right, self.node.now())?;
         check_attachment(principal, &database, &self.node, cancellation)?;
         Ok(database)
+    }
+}
+
+fn authorize_principal(
+    principal: &Principal,
+    database: &Database,
+    right: Right,
+    now: Timestamp,
+) -> Result<()> {
+    if let Some(capability) = principal.capability() {
+        capability.check(WallTime::from_micros(now.0))?;
+        if !capability.rights().contains(right) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Forbidden,
+                "rtdb.auth/capability",
+                "The capability does not grant the required right",
+            ));
+        }
+        match capability.coverage() {
+            Coverage::Pool => Ok(()),
+            Coverage::Database { id, .. } if *id == database.database_id() => Ok(()),
+            Coverage::Database { .. } | Coverage::KeyRanges { .. } => Err(Anomaly::new(
+                AnomalyCategory::Forbidden,
+                "rtdb.auth/capability",
+                "The capability does not cover this database",
+            )),
+        }
+    } else {
+        principal.authorize_right(database.name(), right)
     }
 }
 
@@ -77,7 +106,7 @@ pub fn admit<'a>(
     node: &'a Node,
     cancellation: &'a CancellationToken,
 ) -> Result<Admitted<'a>> {
-    caller.principal.authorize_right(database.name(), right)?;
+    authorize_principal(&caller.principal, database, right, node.now())?;
     let ports = Ports { database, node, principal: &caller.principal, cancellation };
     let admitted = match caller.principal.labels_on(database.name()) {
         LabelCoverage::All => Admitted::Unscoped(ports),
@@ -166,7 +195,7 @@ impl Admitted<'_> {
         let database = ports.database;
         let feed = database.serving().feed();
         let cancellation = ports.cancellation;
-        match self {
+        let (page, read) = match self {
             Self::Unscoped(_) => {
                 let context = cancellation
                     .run_until_cancelled(ports.node.wire_query_context(
@@ -178,7 +207,7 @@ impl Admitted<'_> {
                     .await
                     .ok_or_else(interrupted)??;
                 self.check_still_attached()?;
-                feed.changes_with_delivery(change, context, cancellation).await
+                feed.changes_with_delivery(change, context, cancellation).await?
             }
             Self::Labelled(_, scope) => {
                 let now = ports.node.now();
@@ -191,9 +220,19 @@ impl Admitted<'_> {
                     now,
                     cancellation,
                 )?;
-                Ok((page, read.with_plaintext()))
+                (page, read.with_plaintext())
             }
-        }
+        };
+        let snapshot = ports.node.monotonic().now();
+        self.check_delivery_after_read(snapshot).await?;
+        Ok((page, read))
+    }
+
+    async fn check_delivery_after_read(&self, snapshot: rtdb_effects::Tick) -> Result<()> {
+        let ports = self.ports();
+        assert!(snapshot <= ports.node.monotonic().now(), "the change-feed snapshot precedes the final authority check");
+        ports.principal.revalidate(ports.node.now()).await?;
+        self.check_still_attached()
     }
 
     pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {

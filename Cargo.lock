@@ -4388,7 +4388,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-effects",
- "rtdb-fold-persisted",
  "rtdb-log",
  "rtdb-observe",
  "rtdb-trust",
