@@ -37,6 +37,7 @@ rtdb-columnar = { path = "crates/columnar" }
 rtdb-format = { path = "crates/format" }
 rtdb-geometry = { path = "crates/geometry" }
 rtdb-history = { path = "crates/history" }
+rtdb-seal = { path = "crates/seal" }
 rtdb-store = { path = "crates/store" }
 rtdb-store-fs = { path = "crates/store-fs" }
 rtdb-keys = { path = "crates/keys" }

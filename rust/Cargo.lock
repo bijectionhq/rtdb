@@ -6475,6 +6475,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-seal"
+version = "0.1.0"
+dependencies = [
+ "aes-siv",
+ "bytes",
+ "ring",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-value",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-search"
 version = "0.1.0"
 dependencies = [

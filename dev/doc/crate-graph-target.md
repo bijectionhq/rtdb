@@ -9,7 +9,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-value`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-text`, `rtdb-value`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.
@@ -22,6 +22,7 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
+`rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 
 **Forbidden knowledge.** Database operation, provider clients, scheduling, I/O and ambient clocks belong outside Foundation.
 Observation recorders and exporters belong at the roots.

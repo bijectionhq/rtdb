@@ -1,0 +1,20 @@
+[package]
+name = "rtdb-seal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-siv = "0.7"
+bytes.workspace = true
+ring = "0.17"
+rtdb-budget.workspace = true
+rtdb-effects.workspace = true
+rtdb-value.workspace = true
+subtle.workspace = true
+zeroize = "1"
+
+[lints]
+workspace = true

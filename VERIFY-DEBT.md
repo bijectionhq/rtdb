@@ -2415,3 +2415,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `fix(keys): bind token sealing to a namespaced purpose` (mx-trust, M §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --lib tokens::tests` and `cargo test --locked -p rtdb-unit-store --lib page_tokens_resume_until_their_sealed_expiry`.
 
 - Per commit: `refactor(columnar): own the canonical float document layout` (ex-writer, E §3.6). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --lib document_float_copy_preserves_values_bits_and_missing_cells` and `cargo test --locked -p rtdb-tx --lib receipt_float_columns_encode_the_same_ipc_as_the_row_writer` in the final pass.
+- Per commit: `refactor(seal): create pure Foundation crate rtdb-seal with Frames, Record, KeySource, and Binding` (lx-storage, Pass L §1.6–1.7, §3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-seal`.
