@@ -12,8 +12,10 @@
 //!   an aligned frame keeps its pre-SHARD bytes).
 //!
 //! There is no single format version any more: each persisted family carries its own `SchemaId` (Pass B), so a
-//! plaintext is compared byte for byte. The baseline's frames and units predate Pass B's section families, so the
-//! golden fixtures must be captured again before the comparison can pass (VERIFY-DEBT, shard-restore Q2).
+//! plaintext is compared byte for byte. The fixtures are a frozen golden of N = 1 bytes (SHARD design ruling on Q2,
+//! 2026-12-08). Pre-SHARD equality was established by verify-n1b (`5571cbfb42`, 2026-12-07). They are re-captured from
+//! main at N = 1 in the final build pass, and after that they change only in an explicit commit that names the format
+//! change it absorbs. [`n1_structure`] checks the structural N = 1 law, which needs no golden bytes.
 //!
 //! A workload is a request stream of `Transact`s and flushes at fixed clock readings. [`capture`] runs one through
 //! today's writer on a [`crate::placed::TestCell`] and records it as JSON; [`compare`] diffs that against the golden
@@ -216,11 +218,9 @@ fn json_error(error: serde_json::Error) -> Anomaly {
     Anomaly::fault("rtdb.shard-testkit/json", error.to_string())
 }
 
-/// Runs `workload` at N = 1 through today's writer and records its request stream, every committed frame's kind,
-/// recorded time, plaintext and keyring unit name, and every store unit's name and plaintext.
-pub async fn capture(workload: &Workload) -> Result<Json> {
-    use rtdb_unit_store::record_payload::{RecordKeys, record_object};
-
+/// Runs `workload` at N = 1 through today's writer on a fresh [`crate::placed::TestCell`], its clock and its keepers'
+/// pinned to the workload's readings, and answers the cell and the request stream it ran.
+async fn run(workload: &Workload) -> Result<(crate::placed::TestCell, Vec<Json>)> {
     let time = Arc::new(AtomicI64::new(START_MICROS));
     let clock = Arc::clone(&time);
     let cell = crate::placed::TestCell::new(Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))));
@@ -248,7 +248,16 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
             }
         }
     }
+    drop(pipeline);
+    Ok((cell, requests))
+}
 
+/// Runs `workload` at N = 1 through today's writer and records its request stream, every committed frame's kind,
+/// recorded time, plaintext and keyring unit name, and every store unit's name and plaintext.
+pub async fn capture(workload: &Workload) -> Result<Json> {
+    use rtdb_unit_store::record_payload::{RecordKeys, record_object};
+
+    let (cell, requests) = run(workload).await?;
     let logs = cell.logs();
     let committed = logs.committed(DATABASE).await?;
     let keys = RecordKeys::new(Arc::clone(cell.storage().units().keys()), rtdb_budget::kernel::LineageId(DATABASE.into_bytes()), DATABASE);
@@ -478,4 +487,74 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
         }
     }
     differences
+}
+
+/// The structural N = 1 law (SHARD-v1 §10; the SHARD design ruling on Q2, 2026-12-08): `n_shards = 1` is the degenerate
+/// case of the same machinery, so a database of one shard writes nothing of the multi-shard protocol. Runs `workload` at
+/// N = 1 and answers every way its log or its roots break that, empty when none does:
+///
+/// - every frame is home's at its own log position: no stream tag (so no shard epoch), version offset 0, ordinal 0;
+/// - no frame is a marker, a frame of another shard's stream closing its holes;
+/// - no record is a `Slot`, `Settle`, `Apply`, `Void`, `Place`, `Prepare`, `Stream`, `VersionLease` or `Adopted`;
+/// - no root a `RootPublish` names lists shard roots (`shards`).
+///
+/// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
+pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
+    use rtdb_format::log_record::{Record, shard::ShardRecord};
+    use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+    use rtdb_tx::log_entry::OpenedBody;
+    use rtdb_unit_store::record_payload::RecordKeys;
+
+    let (cell, _) = run(workload).await?;
+    let logs = cell.logs();
+    let committed = logs.committed(DATABASE).await?;
+    let keys = RecordKeys::new(Arc::clone(cell.storage().units().keys()), rtdb_budget::kernel::LineageId(DATABASE.into_bytes()), DATABASE);
+    let storage = cell.storage();
+    let lineage_keys = storage.lineage_keys(DATABASE).await?;
+    let mut broken = Vec::new();
+    for position in 1..=committed.0 {
+        let lsn = Lsn(position);
+        let Some(record) = logs.record(DATABASE, lsn).await? else { continue };
+        let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
+        let header = &stored.opening.header;
+        let coordinates = header.coordinates();
+        if coordinates.stream != FrameStream::Home {
+            broken.push(format!("frame at {position}: a marker or frame of stream {} at N = 1", coordinates.stream.ordinal()));
+        }
+        if coordinates != FrameCoordinates::default() {
+            broken.push(format!("frame at {position}: coordinates {coordinates:?} at N = 1, not home's at its log position"));
+        }
+        let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
+        let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header)?;
+        match body {
+            OpenedBody::Continuing(Record::Shard(shard)) => {
+                let kind = match shard {
+                    ShardRecord::Slot { .. } => "Slot",
+                    ShardRecord::Settle { .. } => "Settle",
+                    ShardRecord::Apply { .. } => "Apply",
+                    ShardRecord::Void { .. } => "Void",
+                    ShardRecord::Place { .. } => "Place",
+                    ShardRecord::Prepare { .. } => "Prepare",
+                    ShardRecord::Stream { .. } => "Stream",
+                    ShardRecord::VersionLease { .. } => "VersionLease",
+                    ShardRecord::Adopted { .. } => "Adopted",
+                };
+                broken.push(format!("frame at {position}: a {kind} record at N = 1"));
+            }
+            OpenedBody::Sections(sections) => {
+                if let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = sections.decode_section()? {
+                    let root = rtdb_fold_persisted::catalog::roots::root(DATABASE, &publish);
+                    let head = rtdb_fold_persisted::head::HeadState::install(
+                        root, storage.store(), Arc::clone(storage.page_cache()),
+                        rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default()), lineage_keys.clone(),
+                    ).await?;
+                    if !head.catalog.shard_roots().is_empty() {
+                        broken.push(format!("frame at {position}: its root lists {} shard roots at N = 1", head.catalog.shard_roots().len()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(broken)
 }

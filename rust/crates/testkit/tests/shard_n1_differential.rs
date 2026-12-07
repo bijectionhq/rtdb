@@ -1,7 +1,14 @@
-//! SHARD-v1 §10 "Differential replay": at N = 1, today's frames, keyring unit names and store units equal those of the
-//! build before the SHARD changes, captured as golden fixtures by `rust/crates/testkit/differential/capture_n1.rs` on a
-//! checkout of `1a6f6bab45` carrying the ports of the two later non-SHARD commits that change N = 1 bytes
-//! (`differential::BASELINE_PORTS`; VERIFY-DEBT, SHARD-v1 F11).
+//! SHARD-v1 §10 "Differential replay": the N = 1 frames, keyring unit names and store units, held against golden fixtures
+//! (`rust/crates/testkit/tests/fixtures/shard-n1`), and the structural N = 1 law, which needs no fixture.
+//!
+//! The fixtures are a FROZEN GOLDEN of N = 1 bytes (SHARD design ruling on Q2, 2026-12-08). Verify-n1b established
+//! pre-SHARD equality on 2026-12-07 (`5571cbfb42`), against `1a6f6bab45` with the ports of the two later non-SHARD
+//! commits that change N = 1 bytes (`differential::BASELINE_PORTS`). Since then, Pass B's section families and the
+//! per-family `SchemaId` have changed the bytes on purpose. Capturing them means running a build, which waits for the
+//! final build pass. In that pass the fixtures are re-captured from main at N = 1 (VERIFY-DEBT: `RTDB_N1_CURRENT=<dir>
+//! cargo test --locked -p rtdb-testkit --test shard_n1_differential dump_current_captures -- --ignored`, then copy them
+//! in). From then on they change only in an explicit commit that names the format change it absorbs, for example
+//! "re-capture: pass B sections".
 
 use rtdb_testkit::shard::differential::{self, WORKLOADS};
 
@@ -16,6 +23,19 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
         differences.extend(differential::compare(&golden, &current).into_iter().map(|difference| format!("{}: {difference}", workload.name)));
     }
     assert!(differences.is_empty(), "N = 1 differs from {}:\n{}", differential::BASELINE, differences.join("\n"));
+}
+
+/// The structural N = 1 law: at N = 1 no frame carries a stream tag, a version offset, an ordinal or a shard epoch, no
+/// frame is a marker, no record is one of the multi-shard protocol's (`Slot`, `Settle`, `Apply`, `Void`, `Place`,
+/// `Prepare`, `Stream`, `VersionLease`, `Adopted`), and no root lists shard roots. It holds for every workload, the parked
+/// one whose root is published among them, whatever the bytes.
+#[tokio::test]
+async fn n1_writes_nothing_of_the_multi_shard_protocol() {
+    let mut broken = Vec::new();
+    for workload in WORKLOADS {
+        broken.extend(differential::n1_structure(workload).await.unwrap().into_iter().map(|law| format!("{}: {law}", workload.name)));
+    }
+    assert!(broken.is_empty(), "N = 1 writes the multi-shard protocol:\n{}", broken.join("\n"));
 }
 
 /// Two stable captures of one workload by one build agree, so a difference against the baseline is the build's, not
