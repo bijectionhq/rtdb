@@ -1206,7 +1206,7 @@ mod tests {
             assert_eq!(second.batch().num_rows(), 3);
             assert_eq!(first.batch().num_columns(), 0);
             assert!(Arc::ptr_eq(first.batch().schema_ref(), second.batch().schema_ref()));
-            let charge = Arc::downgrade(&cursor.result_arrow.as_ref().unwrap().reservation);
+            let charge = Arc::downgrade(cursor.result_arrow.as_ref().unwrap().reservation());
             let sliced = second.slice(1, 1)?;
             drop((cursor, first, second));
             assert!(charge.upgrade().is_some());

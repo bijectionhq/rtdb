@@ -754,6 +754,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             }
         }
 
+        struct Verify(Iid, Expr);
         #[async_trait]
         impl IndexAccess for Verify {
             fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {

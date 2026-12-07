@@ -10,7 +10,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
+use rtdb_query_operators::{RuntimeSchema, expression_execution::OuterRows};
 
 struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,failure: Option<usize>,memory: Arc<MemoryBudget> }
 #[async_trait]
@@ -71,10 +71,10 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
         branches: vec![(Expr::Literal(Value::Bool(true)), items.expression())],
         otherwise: Box::new(Expr::Literal(Value::Null)),
     };
-    let mut cursor = BatchUnnest {
-        input: single_batch(Some(input), Arc::clone(&execution.context)), position: None, expr, schema, projected: false,
-        ordinality: Some("n".into()), outer: true, execution: execution.clone(),
-    };
+    let mut cursor = BatchUnnest::new(
+        single_batch(Some(input), Arc::clone(&execution.context)), expr, schema, false,
+        Some("n".into()), true, execution.expressions(),
+    );
     let result = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
@@ -119,10 +119,10 @@ async fn computed_unnest_interleaves_compatible_text_columns_into_one_child_vect
     }).collect();
     let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
     let expr = Expr::List(fields.iter().map(Field::expression).collect());
-    let mut cursor = BatchUnnest {
-        input: single_batch(Some(batch), Arc::clone(&execution.context)), position: None, expr, schema, projected: false,
-        ordinality: Some("n".into()), outer: false, execution: execution.clone(),
-    };
+    let mut cursor = BatchUnnest::new(
+        single_batch(Some(batch), Arc::clone(&execution.context)), expr, schema, false,
+        Some("n".into()), false, execution.expressions(),
+    );
     let result = cursor.next_batch().await.unwrap().unwrap();
     let Column::Selected(elements) = &result.columns[2] else { panic!("Expected selected child spans"); };
     let ((array, _, logical), rows) = elements.fragment_source(0..result.len).unwrap();
@@ -139,7 +139,7 @@ async fn top_slices_source_pages_and_does_not_pull_after_its_limit() {
         let execution = execution(batch_rows);
         let (input,polls) = input(vec![vec![],vec![0,1,2],vec![3,4,5],vec![6]],&execution);
         let baseline = execution.context.memory.used_bytes();
-        let mut cursor = BatchLimit { input: Some(input),offset: 1,remaining: Some(4),context: Arc::clone(&execution.context) };
+        let mut cursor = BatchLimit::new(input, 1, Some(4), Arc::clone(&execution.context));
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[1,2]);
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3,4]);
         assert!(cursor.next_batch().await.unwrap().is_none());
@@ -152,7 +152,7 @@ async fn top_slices_source_pages_and_does_not_pull_after_its_limit() {
 async fn zero_limit_without_offset_does_not_advance_its_input() {
     let execution = execution(1);
     let (input,polls) = input(vec![vec![1]],&execution);
-    let mut cursor = BatchLimit { input: Some(input),offset: 0,remaining: Some(0),context: Arc::clone(&execution.context) };
+    let mut cursor = BatchLimit::new(input, 0, Some(0), Arc::clone(&execution.context));
     assert!(cursor.next_batch().await.unwrap().is_none());
     assert_eq!(polls.load(Ordering::SeqCst),0);
 }
@@ -161,7 +161,7 @@ async fn zero_limit_without_offset_does_not_advance_its_input() {
 async fn zero_limit_with_positive_offset_consumes_complete_pages_until_the_offset() {
     let execution = execution(1);
     let (input,polls) = input(vec![vec![0,1,2,3],vec![4,5,6,7],vec![8,9,10,11],vec![12]],&execution);
-    let mut cursor = BatchLimit { input: Some(input),offset: 10,remaining: Some(0),context: Arc::clone(&execution.context) };
+    let mut cursor = BatchLimit::new(input, 10, Some(0), Arc::clone(&execution.context));
     assert!(cursor.next_batch().await.unwrap().is_none());
     assert_eq!(polls.load(Ordering::SeqCst),3);
 }
@@ -172,7 +172,7 @@ async fn zero_limit_with_positive_offset_preserves_input_errors_before_the_offse
     let polls = Arc::new(AtomicUsize::new(0));
     let input = Box::new(Input { pages: vec![vec![0,1,2]].into(),polls: Arc::clone(&polls),failure: Some(1),memory: Arc::clone(&execution.context.memory) });
     let baseline = execution.context.memory.used_bytes();
-    let mut cursor = BatchLimit { input: Some(input),offset: 10,remaining: Some(0),context: Arc::clone(&execution.context) };
+    let mut cursor = BatchLimit::new(input, 10, Some(0), Arc::clone(&execution.context));
     assert_eq!(cursor.next_batch().await.err().unwrap().code,"test/page");
     assert_eq!(polls.load(Ordering::SeqCst),2);
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);
@@ -185,8 +185,8 @@ async fn union_and_distinct_keep_complete_nonempty_source_selections() {
     let (right,_) = input(vec![vec![],vec![2,3,4],vec![4]],&execution);
     let runtime = RuntimeSchema::fixed(&schema(), &execution.context.memory).unwrap();
     let baseline = execution.context.memory.used_bytes();
-    let input = Box::new(BatchUnion { left: Some(left), right });
-    let mut cursor = BatchDistinct::new(input, Arc::clone(&runtime), execution.clone(), false).unwrap();
+    let input = Box::new(BatchUnion::new(left, right));
+    let mut cursor = BatchDistinct::new(input, Arc::clone(&runtime), Arc::clone(&execution.context), false).unwrap();
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[1,2]);
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3,4]);
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -207,10 +207,9 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         let (left,_) = input(vec![vec![1,2,2,3],vec![2,4]],&execution);
         let (right,_) = input(vec![vec![],vec![1,2]],&execution);
         let baseline = execution.context.memory.used_bytes();
-        let mut cursor = BatchSet {
-            left, right: Some((right, false)), built: None, operator, all, seen: rtdb_query_columnar::keys::BatchKeyIndex::new(&execution.context).unwrap(),
-            left_projected: false, runtime: Arc::clone(&runtime), execution: execution.clone(),
-        };
+        let mut cursor = BatchSet::new(
+            (left, false), (right, false), operator, all, Arc::clone(&runtime), Arc::clone(&execution.context),
+        ).unwrap();
         let mut observed = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() { observed.push(values(page)); }
         assert_eq!(observed,expected);
@@ -223,7 +222,7 @@ async fn retained_selection_outlives_cursor_and_cancellation_prevents_the_next_p
     let execution = execution(1);
     let (input,_) = input(vec![vec![1,2],vec![3]],&execution);
     let baseline = execution.context.memory.used_bytes();
-    let mut cursor = BatchLimit { input: Some(input),offset: 0,remaining: None,context: Arc::clone(&execution.context) };
+    let mut cursor = BatchLimit::new(input, 0, None, Arc::clone(&execution.context));
     let page = cursor.next_batch().await.unwrap().unwrap();
     execution.context.cancellation.cancel();
     assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb/query-cancelled");
@@ -513,8 +512,8 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
         (3, vec![Value::Null; 3]),
         (4, vec![Value::F32(-0.0); 3]),
     ] {
-        let nulls = super::bound_values_nulls(&rows, position, &execution).unwrap().unwrap();
-        let (_, bound) = super::pack_bound_values_column(&rows, position, nulls, &execution).unwrap();
+        let nulls = rtdb_query_operators::literals::bound_values_nulls(&rows, position, &execution.expressions()).unwrap().unwrap();
+        let (_, bound) = rtdb_query_operators::literals::pack_bound_values_column(&rows, position, nulls, &execution.expressions()).unwrap();
         let (_, evaluated) = rtdb_query_columnar::pack_evaluated_column(&values, &memory).unwrap();
         assert_eq!(bound.bytes(), evaluated.bytes());
     }
@@ -573,7 +572,7 @@ async fn mixed_values_reports_computed_errors_in_row_and_field_order() {
         (vec![param(), overflow(), divide()], "xtdb.expression/overflow-error"),
     ] {
         let rows = [first, vec![param(), overflow(), int(0)]];
-        let error = super::materialize_columns(&rows, 3, &execution).await.err().unwrap();
+        let error = super::materialize_columns(&rows, 3, &execution.expressions()).await.err().unwrap();
         assert_eq!(error.code, code);
         assert_eq!(memory.used_bytes(), baseline);
     }
@@ -700,9 +699,9 @@ async fn coalescing_keeps_semantic_batch_order_and_drops_partial_output_on_failu
 async fn batch_analysis_counts_arrow_rows() {
     let mut execution = execution(128);
     let relation = table(&[2, 3, 5]);
-    let analysis = crate::analysis::AnalysisNode::new(&relation, &execution.context).unwrap();
-    execution.analysis = Some(Arc::clone(&analysis));
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
+    let analysis = crate::analysis::AnalysisNode::new(runtime.physical(), &execution.context).unwrap();
+    execution.analysis = Some(Arc::clone(&analysis));
     let mut batches = build_columns(runtime, execution).await.unwrap().unwrap();
     assert_eq!(batches.next_batch().await.unwrap().unwrap().len, 3);
     assert!(batches.next_batch().await.unwrap().is_none());

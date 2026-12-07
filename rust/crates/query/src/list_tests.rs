@@ -114,7 +114,7 @@ async fn filtered_unnest_borrows_selected_arrow_spans_and_keeps_original_ordinal
     let schema = Schema::new(vec![list, element, ordinal]).unwrap();
     let charge = memory.reserve(lists.get_array_memory_size() + 1024).unwrap();
     let input = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(lists), field: list_field, logical: None }], 4, charge).unwrap();
-    let (output, _) = input.expand_filtered_list(0, &schema, &predicate, Some("n"), &execution).await.unwrap().unwrap();
+    let (output, _) = rtdb_query_operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
     drop(input);
 
     let Column::Selected(elements) = &output.columns[1] else { panic!("Expected borrowed child spans"); };
@@ -174,7 +174,7 @@ async fn wide_filtered_unnest_bounds_predicate_scratch_and_keeps_matches_across_
         Column::Arrow { array: Arc::new(ids), field: Arc::new(ArrowField::new("id", DataType::Int64, false)), logical: Some(int) },
     ], 5, charge).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (64 << 10)).unwrap();
-    let (output, counts) = input.expand_filtered_list(0, &schema, &predicate, Some("n"), &execution).await.unwrap().unwrap();
+    let (output, counts) = rtdb_query_operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
     drop(input);
 
     assert_eq!((counts.candidates, counts.survivors), (65_537, 5));
@@ -250,7 +250,7 @@ async fn filtered_unnest_borrows_sliced_dense_union_list_and_element_spans() {
     }], 7, charge).unwrap();
     let owner = Arc::downgrade(input.column_reservation(0));
     input.validate_readable(&execution.context).unwrap();
-    let (output, _) = input.expand_filtered_list(0, &schema, &predicate, Some("n"), &execution).await.unwrap().unwrap();
+    let (output, _) = rtdb_query_operators::expressions::expand_filtered_list(&input, 0, &schema, &predicate, Some("n"), &execution.expressions()).await.unwrap().unwrap();
     drop(input);
 
     let Column::Selected(elements) = &output.columns[1] else { panic!("Expected borrowed child spans"); };
@@ -302,7 +302,7 @@ async fn filtered_unnest_declines_an_ambiguous_union_and_keeps_reached_validatio
     let reached = input.slice(0, 1, memory).unwrap();
     reached.validate_readable(&execution.context).unwrap();
     let predicate = Expr::Literal(Value::Bool(false));
-    assert!(reached.expand_filtered_list(0, &schema, &predicate, None, &execution).await.unwrap().is_none());
+    assert!(rtdb_query_operators::expressions::expand_filtered_list(&reached, 0, &schema, &predicate, None, &execution.expressions()).await.unwrap().is_none());
 }
 
 #[test]

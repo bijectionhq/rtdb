@@ -305,14 +305,14 @@ use rtdb_value::value::Value;
             let execution = budgeted(1 << 24, sort_memory_bytes, 64);
             let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
             let mut expected: Vec<_> = (0..rows.len()).collect();
-            expected.sort_by(|&left, &right| ordered_compare_in_timezone(&rows[left], &rows[right], false, "UTC").unwrap());
+            expected.sort_by(|&left, &right| rtdb_expr::ordered_compare_in_timezone(&rows[left], &rows[right], false, "UTC").unwrap());
             assert_eq!(sorted(&execution, key.clone(), &rows, order.clone(), 7).await.unwrap(), expected[..7]);
             assert_eq!(sorted(&execution, key.clone(), &rows, order, u64::MAX).await.unwrap(), expected);
             assert_eq!(execution.context.spill_peak_bytes() > 0, sort_memory_bytes == 1);
         }
 
         let overflow = [timestamp(i64::MAX, TimeUnit::Millisecond, true), values[3].clone()];
-        let expected = ordered_compare_in_timezone(&overflow[1], &overflow[0], false, "UTC").unwrap_err();
+        let expected = rtdb_expr::ordered_compare_in_timezone(&overflow[1], &overflow[0], false, "UTC").unwrap_err();
         let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
         let error = sorted(&execution(usize::MAX), key, &overflow, order, 1).await.unwrap_err();
         assert_eq!(error.code, expected.code);

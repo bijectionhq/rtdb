@@ -665,7 +665,7 @@ mod tests {
         let mut columns = CatalogColumns::new(&scan, &context.memory).unwrap();
         columns.push(|name| match name {
             "oid" => Ok(Cell::I32(7)),
-            _ => Err(catalog_layout()),
+            _ => Err(invalid("catalog-layout", "Catalog value differs from its Arrow field")),
         }).unwrap();
         let page = columns.finish().unwrap();
         let Column::Arrow { array, field, .. } = &page.columns[0] else { panic!("expected Arrow column") };

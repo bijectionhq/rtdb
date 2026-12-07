@@ -133,7 +133,7 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
         .then_some((array, row))
 }
 
-fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution) -> Result<Option<usize>> {
+pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution) -> Result<Option<usize>> {
     use arrow_array::cast::AsArray;
     use arrow_schema::DataType;
 
@@ -161,7 +161,7 @@ fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expressio
     Ok(Some(nulls))
 }
 
-fn pack_bound_values_column(
+pub fn pack_bound_values_column(
     rows: &[Vec<Expr>], position: usize, nulls: usize, execution: &ExpressionExecution,
 ) -> Result<(rtdb_query_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
     use arrow_array::cast::AsArray;
