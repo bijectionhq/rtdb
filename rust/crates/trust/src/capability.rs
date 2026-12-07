@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use rtdb_crypto::{PublicKey, SignatureAlgorithm, Signer, signed::{Signable, Signed}};
 
 use {rtdb_value::timestamp::Timestamp, rtdb_log::feed_key::FeedInterval};
+use crate::rotation::Rotation;
 
 pub trait RootRegisterRead: Send + Sync {
     fn current(&self) -> impl Future<Output = rtdb_value::error::Result<RootSet>> + Send;
@@ -25,7 +26,7 @@ pub trait SignerCustody: Send + Sync {
 pub const DUE_ROOT_ID: &str = "rtdb-due";
 pub const DUE_TICKET_MICROS: i64 = 30_000_000;
 pub const MAX_LINKS: usize = 8;
-const MAX_KEYS: usize = 32;
+pub(crate) const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -77,7 +78,7 @@ pub struct Signature {
 }
 
 impl RootRule {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Single { .. } => true,
             Self::KOfN { k, keys } => {
@@ -89,17 +90,19 @@ impl RootRule {
         }
     }
 
-    fn verify(&self, bytes: &[u8], signatures: &[Signature]) -> bool {
+    pub(crate) fn check_signers(
+        &self, signatures: &[Signature], verify: impl Fn(&PublicKey, &[u8]) -> bool,
+    ) -> bool {
         match self {
             Self::Single { key } => matches!(signatures, [signed]
-                if signed.key_id.is_none() && key.verify_der_signature(bytes, &signed.signature)),
+                if signed.key_id.is_none() && verify(key, &signed.signature)),
             Self::KOfN { k, keys } => {
                 if signatures.len() < *k || signatures.len() > keys.len() { return false; }
                 let mut seen = BTreeSet::new();
                 signatures.iter().all(|signed| {
                     let Some(id) = &signed.key_id else { return false; };
                     seen.insert(id) && keys.iter().find(|key| key.key_id == *id)
-                        .is_some_and(|key| key.key.verify_der_signature(bytes, &signed.signature))
+                        .is_some_and(|key| verify(&key.key, &signed.signature))
                 })
             }
         }
@@ -123,7 +126,7 @@ impl Scope {
         }
     }
 
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match self {
             Self::FeedKey { start, end } => FeedInterval { start: start.clone(), end: Some(end.clone()) }.valid(),
             Self::DatabaseId { database_id } => *database_id != [0; 16],
@@ -259,7 +262,7 @@ impl RootSet {
         if rotation.definition.maximum_scope != current.definition.maximum_scope
             || rotation.definition.rule == current.definition.rule
             || !rotation.definition.rule.valid()
-            || !current.definition.rule.verify(&rotation.signing_bytes(cell, pool)?, &rotation.signatures)
+            || !rotation.authorized_by(&current.definition.rule, cell, pool)
         {
             return None;
         }
@@ -273,23 +276,6 @@ impl RootSet {
 fn is_due_root(definition: &RootDefinition) -> bool {
     definition.maximum_scope == Scope::Pool
         && matches!(&definition.rule, RootRule::Single { key } if key.algorithm() == SignatureAlgorithm::Ed25519)
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Rotation {
-    pub root_id: String,
-    pub version: u64,
-    pub definition: RootDefinition,
-    pub signatures: Vec<Signature>,
-}
-
-impl Rotation {
-    pub fn signing_bytes(&self, cell: &str, pool: &str) -> Option<Vec<u8>> {
-        let mut bytes = b"rtdb/capability-rotation/v1\0".to_vec();
-        bytes.extend(serde_json::to_vec(&(cell, pool, &self.root_id, self.version, &self.definition)).ok()?);
-        Some(bytes)
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -385,7 +371,7 @@ impl Chain {
             }
             let bytes = self.link_bytes(link, parent)?;
             let valid = if index == 0 {
-                root.definition.rule.verify(&bytes, &link.signatures)
+                root.definition.rule.check_signers(&link.signatures, |key, signature| key.verify_der_signature(&bytes, signature))
             } else {
                 matches!((delegate, link.signatures.as_slice()), (Some(key), [signed])
                     if signed.key_id.is_none() && key.verify_der_signature(&bytes, &signed.signature))

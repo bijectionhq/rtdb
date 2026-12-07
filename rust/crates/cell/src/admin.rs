@@ -11,7 +11,7 @@ use crate::seam::RestorePoints;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    RotateGrantRoot { pool: Pool, rotation: rtdb_trust::capability::Rotation },
+    RotateGrantRoot { pool: Pool, rotation: rtdb_trust::rotation::Rotation },
     /// A new, empty database named `name` in `pool`, of `tier` (default `standard`), keeping `window_secs` of history
     /// (default: the tier's, 1 day for `free`, 7 days for `standard`; at most the tier's cap).
     Create {

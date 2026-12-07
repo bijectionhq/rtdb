@@ -2,7 +2,8 @@ use std::future::Future;
 
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::capability::{DUE_ROOT_ID, RootEdit, RootSet, RootTransition, Rotation, Scope, SignerCustody};
+use crate::rotation::Rotation;
+use crate::capability::{DUE_ROOT_ID, RootEdit, RootSet, RootTransition, Scope, SignerCustody};
 
 pub struct Held<Tag> {
     roots: RootSet,
@@ -103,7 +104,8 @@ fn invalid_transition() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capability::PoolSigner;
+    use crate::rotation::Rotation;
+use crate::capability::PoolSigner;
     use std::sync::Mutex;
 
     #[derive(Default)]

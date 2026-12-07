@@ -1,4 +1,5 @@
 use crate::registers::grant_roots::GrantRootRegisters;
+use rtdb_trust::rotation::Rotation;
 use std::sync::Arc;
 
 use logkeeper::{Condition, RegisterError, Tag};
@@ -9,7 +10,7 @@ use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
 use rtdb_store::{ObjectStore};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
-    rtdb_trust::{admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin}, capability::{RootRotationFeed, RootRegisterRead, Root, RootEdit, RootSet, Rotation, SignerCustody}},
+    rtdb_trust::{admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin}, capability::{RootRotationFeed, RootRegisterRead, Root, RootEdit, RootSet, SignerCustody}},
 };
 
 /// Reads a public verification root through a cell control replica.

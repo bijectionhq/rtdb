@@ -221,7 +221,12 @@ fn rotation_replaces_only_the_named_root_at_the_next_version_and_kills_its_grant
     let rotation = |version, maximum_scope| {
         let mut rotation = Rotation { root_id: "custodian".into(), version,
             definition: RootDefinition { maximum_scope, rule: single(&key(6)) }, signatures: Vec::new() };
-        rotation.signatures = four_signatures(&rotation.signing_bytes("cell", "pool").unwrap());
+        let statement = rotation.statement("cell", "pool").unwrap();
+        rotation.signatures = (1..=4).map(|id| {
+            let signer = PoolSigner::new(1, &[id; 32]);
+            let signature = Signed::sign(&statement, &signer).unwrap().into_bytes();
+            Signature { key_id: Some(id.to_string()), signature }
+        }).collect();
         rotation
     };
     assert!(current.rotate("cell", "pool", &rotation(4, interval())).is_none());
@@ -229,6 +234,14 @@ fn rotation_replaces_only_the_named_root_at_the_next_version_and_kills_its_grant
     assert!(current.rotate("cell", "other-pool", &rotation(3, interval())).is_none());
 
     let signed = rotation(3, interval());
+    let mut unendorsed = signed.clone();
+    unendorsed.signatures.pop();
+    assert!(current.rotate("cell", "pool", &unendorsed).is_none());
+    let mut retired = signed.clone();
+    let mut obsolete = b"rtdb/capability-rotation/v1\0".to_vec();
+    obsolete.extend(serde_json::to_vec(&("cell", "pool", &retired.root_id, retired.version, &retired.definition)).unwrap());
+    retired.signatures = four_signatures(&obsolete);
+    assert!(current.rotate("cell", "pool", &retired).is_none());
     let next = current.rotate("cell", "pool", &signed).unwrap();
     assert_eq!(next.roots["other"], current.roots["other"]);
     assert!(next.rotate("cell", "pool", &signed).is_none());

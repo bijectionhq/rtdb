@@ -470,7 +470,7 @@ The signed scope authorizes the target of an adapter serving or feed request, an
 A direct serving request names the database and its current writer epoch in the same headers as an issuer-minted request.
 For a provisioned deployment with named access grants, the direct credential's principal name is `mtls:sha256:` followed by the unpadded base64url certificate digest in `cnf.x5t#S256`.
 The receiving pool node and any writer relay verify both credentials through the same v8 chain verifier.
-The adapter proto defines the JSON and the exact bytes that sign each link and rotation.
+The adapter proto defines the JSON and signing bytes for each chain link.
 Admission verifies the TLS certificate at the receiving node and at the writer after a relay, then admits the chain against the pool's current roots and the requested target.
 A database target uses the immutable feed key already present in its birth record or the attached writer's genesis.
 A pool watch admits its requested intervals and a database subscription admits its database id and birth key.
@@ -491,6 +491,12 @@ Only configured distinct keys count towards a threshold, and the same public key
 Operator changes set the activation version of each changed root to the new pool version.
 A client with a peer certificate for the pool can present `rotate_grant_root` with that pool and a signed `rotation` to the same control endpoint.
 The current root authorizes only its own replacement at the next pool version and retains its maximum scope.
+Each endorsement carries a deterministic CBOR COSE_Sign1 statement under `rtdb.trust/root-rotation/v1`.
+Its payload is the six-element array `[cell, pool, root_id, version, maximum_scope, replacement_rule]`.
+Coverage is `[0]` for a pool, `[1, start, end]` for a feed-key range, `[2, database_id]` for a database, or `[3, coverage]` for footprint coverage.
+Database IDs, feed keys and public keys are CBOR byte strings.
+The replacement rule is `[0, spki]` for a single key or `[1, threshold, [[key_id, spki], ...]]` for a threshold.
+Public keys carry their canonical DER SPKI bytes.
 A rotation or operator update writes the register by compare-and-set and publishes `roots-rotated` to the pool's head-change feed.
 Unchanged roots retain their activation versions.
 

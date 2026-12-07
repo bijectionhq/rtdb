@@ -1394,6 +1394,7 @@ rule DisposeNativeApplication {
 -- Any current grant for the pool authorizes reading the public roots and their scope ceilings from a fresh node cache.
 -- An operator certificate of the cell authorizes registering a root, removing a root and widening a root's maximum scope on the cell control listener.
 -- An externally managed root authorizes its own replacement at the next pool version under its current signature rule and keeps its maximum scope.
+-- Each rotation endorsement signs the same canonical COSE statement naming the cell, pool, root, next version, coverage and replacement rule.
 -- Root administration decides one edit from a held root set and publishes it using the same register tag.
 -- A competing edit that changes the register tag invalidates that decision.
 -- The operator provisions and rotates the pool's reserved due root using a fresh Ed25519 key for each activation.
