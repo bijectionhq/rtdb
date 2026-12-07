@@ -20,7 +20,7 @@
 pub mod capture;
 pub mod partition_share;
 pub mod selector;
-pub use capture::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for};
+pub use capture::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for, temporal_basis_for_read};
 pub use selector::{ReadPoint, ReadSelector};
 
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
@@ -90,6 +90,38 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         .collect();
     let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
+}
+
+/// Refuses `rtdb/erasure-pending` where any table in `tables` was erased after `cut` by an erase the read's
+/// masks do not yet hold, while a file or the live index may still hold the erased rows.
+pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<()> {
+    let masks = head.snapshot.lineage_erasures();
+    for table in tables {
+        let Some(erase) = head.catalog.last_erase(table).filter(|erase| erase.0 > cut.basis.position()) else {
+            continue;
+        };
+        if masks.hold_erase_at(head.meta.ancestors(), erase.0) {
+            continue;
+        }
+        let mut live = head.live().table_segments(table);
+        if head.catalog.tries(table).await?.tainted().any(|tainted| tainted)
+            || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
+        {
+            return Err(Anomaly::new(
+                rtdb_value::error::AnomalyCategory::Busy,
+                "rtdb/erasure-pending",
+                format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Opens `head` at `cut` with `tables` resident under the read law, refusing `rtdb/erasure-pending` before
+/// exposing any table whose post-cut erase is not yet carried by the head's masks.
+pub async fn open(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Read> {
+    check_erasure_pending(head, cut, tables).await?;
+    read(&head.make_resident(tables).await?, None, cut)
 }
 
 /// `base` with the writes `buffer` holds over it, for the transaction buffering them to read its own writes.

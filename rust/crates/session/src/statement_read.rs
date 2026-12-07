@@ -10,12 +10,26 @@ use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, SharedPlans, StatementOptions, cut};
+use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis, SessionCapture}, PreparedSql, QueryFiles, QueryHead, SharedPlans, StatementOptions, cut};
 use rtdb_query_scan::ReaderScope;
 
 /// A captured statement basis shared by preparation and execution.
 #[derive(Clone)]
-pub struct StatementRead(pub(crate) Arc<QueryContext>);
+pub struct StatementRead(
+    pub(crate) Arc<QueryContext>,
+    pub(crate) Option<Arc<rtdb_keys::claim_reads::ClaimReads>>,
+);
+
+impl StatementRead {
+    pub(crate) fn new(context: Arc<QueryContext>) -> Self {
+        Self(context, None)
+    }
+
+    pub(crate) fn with_claim_reads(mut self, reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>) -> Self {
+        self.1 = reads;
+        self
+    }
+}
 
 /// The CPU allowance shared by statements on an enrolled read replica.
 #[derive(Clone)]
@@ -35,26 +49,32 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn prepare_statement_read(
         &mut self, timezone: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<StatementRead> {
-        self.prepare_context_with_timezone(timezone, cancellation).await.map(StatementRead)
+        self.prepare_context_with_timezone(timezone, cancellation).await.map(StatementRead::new)
     }
 
     pub async fn open_statement_read(
         &mut self, cancellation: &CancellationToken, checked: bool,
     ) -> Result<StatementRead> {
-        self.query_context_with(cancellation, checked).await.map(StatementRead)
+        let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
+        let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
+        let context = self.query_context_at(&basis, cancellation).await?;
+        Ok(StatementRead::new(context).with_claim_reads(claim_reads))
     }
 
     pub async fn capture_statement_read(
         &mut self, cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<B::Capture>, StatementRead)> {
         let (basis, context) = self.read_context(cancellation).await?;
-        Ok((basis, StatementRead(context)))
+        let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
+        Ok((basis, StatementRead::new(context).with_claim_reads(claim_reads)))
     }
 
     pub async fn resume_statement_read(
         &mut self, basis: &QueryBasis<B::Capture>, cancellation: &CancellationToken,
     ) -> Result<StatementRead> {
-        self.query_context_at(basis, cancellation).await.map(StatementRead)
+        let claim_reads = basis.capture.as_ref().and_then(SessionCapture::claim_reads).cloned();
+        let context = self.query_context_at(basis, cancellation).await?;
+        Ok(StatementRead::new(context).with_claim_reads(claim_reads))
     }
 }
 
@@ -68,7 +88,7 @@ impl StatementRead {
             None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage().engine_files()), open_source),
         };
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;
-        QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(Self)
+        QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(StatementRead::new)
     }
 
     pub fn from_capped_view(
@@ -88,21 +108,21 @@ impl StatementRead {
         let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
             .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
-        let read = Self(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?);
+        let read = Self::new(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?);
         read.0.retain_wire_scope(deadline).await?;
         Ok(read)
     }
 
     pub fn for_page(&self, cancellation: &CancellationToken) -> Self {
-        Self(self.0.for_wire_scope_page(cancellation))
+        Self(self.0.for_wire_scope_page(cancellation), self.1.clone())
     }
 
     pub fn with_query_cpu(self, allowance: Option<&ReadCpuAllowance>) -> Self {
-        Self(self.0.with_query_cpu(allowance.map(|allowance| Arc::clone(&allowance.0))))
+        Self(self.0.with_query_cpu(allowance.map(|allowance| Arc::clone(&allowance.0))), self.1)
     }
 
     pub fn with_reader_scope(self, scope: ReaderScope) -> Self {
-        Self(self.0.with_reader_scope(scope))
+        Self(self.0.with_reader_scope(scope), self.1)
     }
 
     pub fn check_cancelled(&self) -> Result<()> {
@@ -118,7 +138,7 @@ impl StatementRead {
     }
 
     pub fn with_plaintext(self) -> Self {
-        Self(self.0.with_plaintext())
+        Self(self.0.with_plaintext(), self.1)
     }
 
     pub async fn check_reading(&self) -> Result<()> {
@@ -166,7 +186,7 @@ impl StatementRead {
     }
 
     pub async fn execute(self, query: &PreparedSql, values: Vec<Value>) -> Result<ResultCursor> {
-        query.open_query(self.0, values).await.map(ResultCursor)
+        query.open_query_with_claims(self.0, values, self.1.as_deref()).await.map(ResultCursor)
     }
 
     pub fn clock_result(self) -> Result<ResultCursor> {
@@ -242,8 +262,8 @@ impl StatementRead {
         arguments: Option<&BoundSqlArguments>,
     ) -> Result<ResultCursor> {
         match arguments {
-            Some(args) => query.open_query_arrow_rows(self.0, args.page(), args.types()).await,
-            None => query.open_query(self.0, Vec::new()).await,
+            Some(args) => query.open_query_arrow_rows_with_claims(self.0, args.page(), args.types(), self.1.as_deref()).await,
+            None => query.open_query_with_claims(self.0, Vec::new(), self.1.as_deref()).await,
         }
         .map(ResultCursor)
     }
@@ -255,10 +275,10 @@ impl StatementRead {
     ) -> Result<ResultCursor> {
         let cursor = match arguments {
             Some(args) => query
-                .try_open_query_arrow(self.0, args.page(), args.types())
+                .try_open_query_arrow_with_claims(self.0, args.page(), args.types(), self.1.as_deref())
                 .await?
                 .ok_or_else(|| protocol_violation("Portal arguments have no rows"))?,
-            None => query.open_query_columns_typed(self.0, Vec::new(), &[]).await?,
+            None => query.open_query_columns_typed_with_claims(self.0, Vec::new(), &[], self.1.as_deref()).await?,
         };
         Ok(ResultCursor(cursor))
     }
@@ -289,7 +309,7 @@ impl ResultCursor {
     }
 
     pub fn statement_read(&self) -> StatementRead {
-        StatementRead(Arc::clone(self.0.context()))
+        StatementRead::new(Arc::clone(self.0.context()))
     }
 
     pub fn runtime_schema(&self) -> &Schema {

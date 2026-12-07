@@ -79,12 +79,20 @@ impl ResolveContext {
     }
 }
 
-async fn open_read_query(context: Arc<QueryContext>, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
+async fn open_read_query(
+    context: Arc<QueryContext>,
+    sql: &str,
+    arguments: Vec<Value>,
+    claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+) -> Result<QueryCursor> {
     let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
     let query = {
         let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &options, &context.memory)?;
         PreparedQuery::from_prepared(prepared, &context.memory)?
     };
+    if let Some(reads) = claim_reads {
+        reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
+    }
     query.execute_with_text(context, arguments, Some(sql)).await
 }
 

@@ -185,7 +185,7 @@ impl Node {
         &self, database: &str, principal: &Principal, linearizable: bool,
         cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
-        PlacedSessionHost::wire_query_context(self, database, principal, linearizable, cancellation).await.map(crate::StatementRead)
+        PlacedSessionHost::wire_query_context(self, database, principal, linearizable, cancellation).await.map(crate::StatementRead::new)
     }
 
     pub async fn wire_query_context_at_read(
@@ -194,7 +194,7 @@ impl Node {
     ) -> Result<crate::StatementRead> {
         PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, cut, current_time, cancellation)
             .await
-            .map(crate::StatementRead)
+            .map(crate::StatementRead::new)
     }
 
     pub async fn wire_await_time(

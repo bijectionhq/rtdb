@@ -125,7 +125,7 @@ pub async fn read_adapter_changes_from_floor(
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
     }
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
-    head.require_erasures_masked(from, [table.clone()]).await?;
+    head.check_erasure_pending(from, &[table.clone()]).await?;
     let bound = history.bound(after, upper.max(after))?;
     let through = bound.through;
     let through_time = time(through).await?;

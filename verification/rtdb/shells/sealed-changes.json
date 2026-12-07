@@ -23,7 +23,7 @@
       ],
       "require": {
         "cursors strictly below the pinned floor expire before reading history": "if\\s+after\\s+<\\s+min_floor\\s+\\{\\s+return\\s+expired_floor\\(head,\\s+storage,\\s+&history,\\s+current,\\s+min_floor\\)\\.await;\\s+\\}",
-        "erased puts and deletes are masked before projection and paging": "head\\.require_erasures_masked\\(from,\\s+\\[table\\.clone\\(\\)\\]\\)\\.await\\?;[\\s\\S]*?StoredOperation::Put\\(_\\)\\s+\\|\\s+StoredOperation::Delete\\s+\\|\\s+StoredOperation::Redacted\\s+if\\s+hidden\\(event\\)\\s+=>\\s+continue,"
+        "erased puts and deletes are masked before projection and paging": "head\\.check_erasure_pending\\(from,\\s+&\\[table\\.clone\\(\\)\\]\\)\\.await\\?;[\\s\\S]*?StoredOperation::Put\\(_\\)\\s+\\|\\s+StoredOperation::Delete\\s+\\|\\s+StoredOperation::Redacted\\s+if\\s+hidden\\(event\\)\\s+=>\\s+continue,"
       }
     },
     {

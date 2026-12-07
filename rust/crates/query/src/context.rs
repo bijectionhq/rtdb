@@ -6,24 +6,20 @@ use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use rtdb_fold_persisted::read::partition_share::PartitionShare;
+use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
+use rtdb_fold_persisted::read::{DatabaseCapture as PersistedDatabaseCapture, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_fold_persisted::read::Read;
-use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, VirtualCatalog};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::delivery::{PlaintextDelivery, PlaintextView};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    invalid,
-    read_capture::{AdmittedDatabase, DatabaseCapture, ReadAdmission},
-};
+use crate::invalid;
 
 /// One database as a query reads it.
 /// Each partition comes from a [`Read`], and serves the rows its [`PartitionShare`] names: every row, except in a read
@@ -33,6 +29,7 @@ pub struct DatabaseSnapshot {
     partitions: Vec<Snapshot>,
     /// Parallel to `partitions`.
     shares: Vec<PartitionShare>,
+    basis: Option<TemporalBasis>,
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
@@ -44,9 +41,25 @@ impl DatabaseSnapshot {
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Self {
         let scan_source = scan_factory(&storage);
+        let basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
         let partitions: Vec<Snapshot> = reads.into_iter().map(Read::into_snapshot).collect();
         let shares = vec![PartitionShare::Whole; partitions.len()];
-        Self { partitions, shares, storage, scan_factory, scan_source }
+        Self { partitions, shares, basis, storage, scan_factory, scan_source }
+    }
+
+    pub fn from_capture(
+        capture: PersistedDatabaseCapture,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        let storage = Arc::clone(capture.storage());
+        let scan_source = scan_factory(&storage);
+        let basis = Some(capture.basis());
+        let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) = capture
+            .partitions()
+            .iter()
+            .map(|part| (part.snapshot().clone(), part.share().clone()))
+            .unzip();
+        Self { partitions, shares, basis, storage, scan_factory, scan_source }
     }
 
     /// A database read across shards at one version (SHARD-v1 §4): each read with the rows it serves.
@@ -55,9 +68,10 @@ impl DatabaseSnapshot {
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Self {
         let scan_source = scan_factory(&storage);
+        let basis = parts.first().and_then(|(read, _)| temporal_basis_for_read(read).ok());
         let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) =
             parts.into_iter().map(|(read, share)| (read.into_snapshot(), share)).unzip();
-        Self { partitions, shares, storage, scan_factory, scan_source }
+        Self { partitions, shares, basis, storage, scan_factory, scan_source }
     }
 
     /// [`Self::sharded`] of each shard's read at one version, every read serving the rows its shard owns by `placement`:
@@ -131,7 +145,7 @@ impl DatabaseSnapshot {
     pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
         let index = self.partitions.iter().position(|held| std::ptr::eq(held, partition))?;
         Some(Self { partitions: vec![self.partitions[index].clone()], shares: vec![self.share(index).clone()],
-            storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
+            basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
     }
 
     /// A database with no partition, which holds no table.
@@ -157,31 +171,33 @@ impl DatabaseSnapshot {
     /// The same database read through `reads`.
     /// Each partition keeps its share where `reads` replaces the partitions one for one.
     pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
+        self.basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
         self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
         if self.shares.len() != self.partitions.len() {
             self.shares = vec![PartitionShare::Whole; self.partitions.len()];
         }
     }
 
-    /// The same database read through `parts`, each serving the rows its share names.
-    pub(crate) fn set_shared_reads(&mut self, parts: Vec<(Read, PartitionShare)>) {
-        (self.partitions, self.shares) = parts.into_iter().map(|(read, share)| (read.into_snapshot(), share)).unzip();
+    pub fn basis(&self) -> Option<TemporalBasis> {
+        self.basis
+    }
+
+    pub fn system_limit(&self, cap: Option<Timestamp>) -> Option<Timestamp> {
+        self.basis
+            .and_then(TemporalBasis::cut)
+            .map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
+    }
+
+    pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<Option<TemporalBasis>> {
+        self.basis
+            .map(|basis| basis_for_window(basis, exclusive_cap))
+            .transpose()
     }
 
     pub(crate) fn set_partition_cap(&mut self, index: usize, cap: Option<Timestamp>) -> Result<()> {
         let partition = &mut self.partitions[index];
         *partition = partition.clone().with_system_time_cap(cap)?;
         Ok(())
-    }
-
-    /// The same database with each of `erasures` masking its iid through its mark in every partition.
-    pub(crate) fn mask(&mut self, erasures: &[(TableRef, Iid, EraseMark)]) {
-        if erasures.is_empty() { return; }
-        for partition in &mut self.partitions {
-            let mut masks = LineageErasures::clone(partition.lineage_erasures());
-            for (table, iid, mark) in erasures { masks.erase_through(table, *iid, *mark); }
-            *partition = partition.clone().with_lineage_erasures(Arc::new(masks));
-        }
     }
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
@@ -239,7 +255,7 @@ pub trait StatementResidency: Send + Sync {
 #[derive(Clone)]
 pub struct CatalogSnapshot {
     pub(crate) default_database: String,
-    databases: Arc<BTreeMap<String, DatabaseCapture>>,
+    databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
     transaction_scoped: bool,
     restricted_table: Option<(QualifiedTable, Option<CandidateIids>)>,
     pub(crate) virtual_providers: crate::VirtualProviders,
@@ -250,26 +266,54 @@ pub struct CatalogSnapshot {
     statement_residency: Option<Arc<dyn StatementResidency>>,
 }
 
-
-
 impl CatalogSnapshot {
     pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Result<Self> {
-        let databases = databases.into_iter().map(|(name, snapshot)| (name, DatabaseCapture::Legacy(snapshot))).collect();
-        Self::from_captures(default_database.into(), databases, transaction_scoped)
-    }
-
-    pub fn new_admitted(default_database: impl Into<String>, databases: BTreeMap<String, AdmittedDatabase>) -> Result<Self> {
-        let databases = databases.into_iter().map(|(name, database)| (name, DatabaseCapture::Admitted(database))).collect();
-        Self::from_captures(default_database.into(), databases, false)
-    }
-
-    fn from_captures(default_database: String, databases: BTreeMap<String, DatabaseCapture>, transaction_scoped: bool) -> Result<Self> {
+        let default_database = default_database.into();
         if !databases.contains_key(&default_database) { return Err(invalid("missing-default-database", "Default database has no pinned snapshot")); }
         if transaction_scoped && databases.len() != 1 { return Err(invalid("transaction-catalog-scope", "An index-time query must contain exactly its transaction's database")); }
-        if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.snapshot().resolves_one_read()) {
+        if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.resolves_one_read()) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
         Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
+    }
+
+    pub fn from_read_capture(
+        capture: &crate::ReadCapture,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Result<Self> {
+        let (default_database, databases, transaction_scoped) = match capture {
+            crate::ReadCapture::Committed { capture, .. } => {
+                let dbs = capture
+                    .databases()
+                    .map(|(name, db)| (name.to_owned(), DatabaseSnapshot::from_capture(db.clone(), scan_factory)))
+                    .collect();
+                (capture.default_database().to_owned(), dbs, false)
+            }
+            crate::ReadCapture::Overlaid { capture, .. } => {
+                let storage = Arc::clone(capture.storage());
+                let scan_source = scan_factory(&storage);
+                let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) = capture
+                    .partitions()
+                    .iter()
+                    .map(|part| (part.snapshot().clone(), part.share().clone()))
+                    .unzip();
+                let db = DatabaseSnapshot {
+                    partitions,
+                    shares,
+                    basis: Some(capture.basis()),
+                    storage,
+                    scan_factory,
+                    scan_source,
+                };
+                let name = capture.database().to_owned();
+                (name.clone(), BTreeMap::from([(name, db)]), true)
+            }
+        };
+        let mut catalog = Self::new(default_database, databases, transaction_scoped)?;
+        if let Some(lease) = capture.lease() {
+            catalog = catalog.with_read_lease(Arc::clone(lease));
+        }
+        Ok(catalog)
     }
 
     pub fn with_virtual_providers(mut self, providers: crate::VirtualProviders) -> Self {
@@ -290,41 +334,33 @@ impl CatalogSnapshot {
     /// Provider requests for this catalog's files begin only while the lease admits them.
     pub fn with_read_lease(mut self, lease: Arc<rtdb_unit_store::ReadLease>) -> Self { self.read_lease = Some(lease); self }
     pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> {
-        self.databases[&self.default_database].snapshot().storage.monotonic()
+        self.databases[&self.default_database].storage.monotonic()
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
         self.read_lease.clone()
     }
     pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
-        self.databases.iter().map(|(name, capture)| (name, capture.snapshot()))
+        self.databases.iter()
     }
     pub(crate) fn database_snapshots_mut(&mut self) -> impl Iterator<Item = (&String, &mut DatabaseSnapshot)> {
-        Arc::make_mut(&mut self.databases).iter_mut().map(|(name, capture)| (name, capture.snapshot_mut()))
+        Arc::make_mut(&mut self.databases).iter_mut()
     }
-    pub(crate) fn database_capture_mut(&mut self, name: &str) -> Option<&mut DatabaseCapture> {
+    pub(crate) fn database_mut(&mut self, name: &str) -> Option<&mut DatabaseSnapshot> {
         Arc::make_mut(&mut self.databases).get_mut(name)
     }
-    pub fn read_admission(&self, database: &str) -> Result<Option<&ReadAdmission>> {
-        Ok(self.database_capture(database)?.admission())
-    }
-    pub fn require_table_admission(&self, name: &QualifiedTable) -> Result<Option<&ReadAdmission>> {
-        let read = self.read_admission(&name.database)?;
-        if read.is_some() && !self.permits_table(name) {
+    pub fn require_table_database(&self, name: &QualifiedTable) -> Result<&DatabaseSnapshot> {
+        let database = self.database(&name.database)?;
+        if !self.permits_table(name) {
             return Err(invalid(
                 "scan-iid-scope",
                 "The held catalog does not admit this table",
             ));
         }
-        Ok(read)
+        Ok(database)
     }
     #[cfg(test)]
     pub(crate) fn shares_database_snapshots(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.databases, &other.databases)
-    }
-    pub(crate) fn reset_sql_snapshot_view(&mut self) {
-        self.read_view = Arc::default();
-        self.fragmenter = None;
-        self.fragment_origin = None;
     }
     /// Checks the placement that authorized the captured or reconstructed catalog.
     pub fn belongs_to_storage(&self, database: &str, current: &Arc<BufferPool>) -> Result<bool> {
@@ -335,7 +371,7 @@ impl CatalogSnapshot {
     pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_unit_store::HeldView>> {
         self.check_view_lease()?;
         self.read_view.get_or_try_init(|| async {
-            let owners: Vec<_> = self.databases.values().map(DatabaseCapture::snapshot).map(|database| {
+            let owners: Vec<_> = self.databases.values().map(|database| {
                 let holds: Vec<_> = database.partitions.iter().map(Snapshot::delivery_holds).collect();
                 (Arc::clone(&database.storage), holds)
             }).collect();
@@ -418,9 +454,6 @@ impl CatalogSnapshot {
         Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
     }
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
-        Ok(self.database_capture(name)?.snapshot())
-    }
-    fn database_capture(&self, name: &str) -> Result<&DatabaseCapture> {
         self.databases.get(name).ok_or_else(|| Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {name}")))
     }
     pub(crate) fn admits_range_event_positions(&self, name: &QualifiedTable) -> bool {
@@ -626,7 +659,6 @@ pub struct QueryContext {
     pub(crate) indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
     pub(crate) side_indexes: Arc<crate::SideIndexes>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
-    pub(crate) claim_reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>,
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     reader_scope: rtdb_query_scan::ReaderScope,
@@ -686,7 +718,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
@@ -789,10 +821,6 @@ impl QueryContext {
         self
     }
 
-    pub fn with_claim_reads(mut self: Arc<Self>, reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>) -> Arc<Self> {
-        Arc::make_mut(&mut self).claim_reads = reads;
-        self
-    }
     pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_observe::ExecutionObserver>> { self.tracing.observer.as_ref() }
     /// Applies only to cursors opened from this context; existing cursors retain their original observer.
     pub fn with_observer(mut self: Arc<Self>, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>) -> Arc<Self> {
@@ -867,10 +895,9 @@ impl QueryContext {
     }
 
 
-    pub(crate) fn indexes_for<'a>(&'a self, database: &str, partition: &Snapshot) -> Result<crate::accelerate::IndexSet<'a>> {
-        let captured = self.catalog.read_admission(database)?.is_some();
+    pub(crate) fn indexes_for<'a>(&'a self, _database: &str, partition: &Snapshot) -> Result<crate::accelerate::IndexSet<'a>> {
         let indexes = if partition.trie_catalog().fork_capped() { &[][..] } else { &self.indexes[..] };
-        Ok(crate::accelerate::IndexSet { indexes, captured })
+        Ok(crate::accelerate::IndexSet { indexes })
     }
 
     /// Holds the selected catalogs from before the first read through answer production.
@@ -940,7 +967,7 @@ impl QueryContext {
         let catalog = &mut Arc::make_mut(&mut self).catalog;
         for (database, partitions) in resident {
             let Some(partitions) = partitions else { continue };
-            if let Some(capture) = catalog.database_capture_mut(database) { capture.set_reads(partitions.into_reads()); }
+            if let Some(database) = catalog.database_mut(database) { database.set_reads(partitions.into_reads()); }
         }
         catalog.read_view = Arc::default();
         Ok(self)

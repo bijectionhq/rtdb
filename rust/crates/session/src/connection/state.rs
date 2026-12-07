@@ -14,9 +14,10 @@ use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey,
 use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
-/// Supplies the clock floor of a held read.
+/// Supplies the clock floor and any active transaction claim recorder of a held read.
 pub trait SessionCapture: Clone + Send + Sync + 'static {
     fn clock_floor(&self) -> Option<Instant>;
+    fn claim_reads(&self) -> Option<&Arc<rtdb_keys::claim_reads::ClaimReads>> { None }
 }
 
 /// An open transaction held by the session until it commits or rolls back.

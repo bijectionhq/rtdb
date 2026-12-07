@@ -3,7 +3,7 @@ use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::EraseBasis;
-use rtdb_fold_persisted::read::{Read, ReadPoint, ReadSelector};
+use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, Read, ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut}};
@@ -78,8 +78,8 @@ impl CapturedHead {
         all_tables(&self.0)
     }
 
-    pub async fn require_erasures_masked(&self, cut: Cut, tables: impl IntoIterator<Item = TableRef>) -> Result<()> {
-        require_erasures_masked(&self.0, cut, tables).await
+    pub async fn check_erasure_pending(&self, cut: Cut, tables: &[TableRef]) -> Result<()> {
+        rtdb_fold_persisted::read::check_erasure_pending(&self.0, cut, tables).await
     }
 
     pub fn history_floor(&self) -> rtdb_value::timestamp::Timestamp {
@@ -156,27 +156,6 @@ impl EraseBasis for DatabaseRead {
     }
 }
 
-/// Refuses `rtdb/erasure-pending` where a table the read scans was erased after `selected` by an erase the read's masks
-/// do not yet hold, while a file or the live index may still hold the rows it erased: a cut before the erase would
-/// read them back. Once its ledger entry is written and read, the masks hide those rows at every cut, the erase's
-/// own included, so a read below it is served before its rewrite runs. It is retryable, since the entry is written
-/// before the erase is acknowledged.
-pub async fn require_erasures_masked(head: &HeadState, selected: Cut, tables: impl IntoIterator<Item = TableRef>) -> Result<()> {
-    let masks = head.snapshot.lineage_erasures();
-    for table in tables {
-        let Some(erase) = head.catalog.last_erase(&table).filter(|erase| erase.0 > selected.basis.position()) else { continue };
-        if masks.hold_erase_at(head.meta.ancestors(), erase.0) { continue; }
-        let mut live = head.live().table_segments(&table);
-        if head.catalog.tries(&table).await?.tainted().any(|tainted| tainted)
-            || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
-        {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending",
-                format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet")));
-        }
-    }
-    Ok(())
-}
-
 /// The most tables a read that cannot name its tables loads beyond those already resident.
 const UNKNOWN_RESIDENCY_TABLES: usize = 64;
 
@@ -246,9 +225,31 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
     Ok(Cut { basis, system_time: storage.batch_time(head, basis.position()).await? })
 }
 
-/// Opens a captured cut with the requested tables resident.
+/// Stage 1 of staged capture (Pass J §3.1): resolves `selector` against `head` into a principal-free [`AdmittedCut`].
+pub async fn admit(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<AdmittedCut> {
+    let cut = resolve(head, storage, selector).await?;
+    AdmittedCut::from_head(head.fold().clone(), cut, selector.cap)
+}
+
+/// Stage 2 of staged capture (Pass J §3.1): opens a principal-free [`DatabaseCapture`] at `admitted` for `tables`.
+pub async fn open(admitted: &AdmittedCut, tables: &[TableRef], storage: &DatabaseFiles) -> Result<DatabaseCapture> {
+    let read = rtdb_fold_persisted::read::open(admitted.head(), admitted.cut(), tables).await?;
+    let read = match admitted.cap() {
+        Some(cap) if read.tx_basis().is_some() => read.with_system_time_cap(Some(cap))?,
+        _ => read,
+    };
+    Ok(DatabaseCapture::new(
+        admitted.cut(),
+        admitted.basis(),
+        admitted.cap(),
+        NonEmpty::single(Partition::whole(read)),
+        Arc::clone(storage.engine_files()),
+    ))
+}
+
+/// Opens a captured cut with the requested tables resident under the read law.
 pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
-    rtdb_fold_persisted::read::read(&head.make_resident(tables).await?, None, cut).map(DatabaseRead::from)
+    rtdb_fold_persisted::read::open(head, cut, tables).await.map(DatabaseRead::from)
 }
 
 /// `read`'s partition with `tables` resident.

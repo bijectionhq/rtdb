@@ -2,21 +2,12 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/query/src/read_capture.rs"
+        "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "the capture admits erase positions through the seen head": "self\\.erasures\\s*\\.iter\\(\\)\\s*\\.filter\\(\\|erase\\|\\s*erase\\.at\\s*<=\\s*self\\.seen\\)",
-        "initial capture masks the snapshot using the admitted erases": "pub\\s+fn\\s+from_capture\\(mut\\s+snapshot:\\s+DatabaseSnapshot,\\s+admission:\\s+ReadAdmission\\)\\s+\\->\\s+Self\\s+\\{\\s+snapshot\\.mask\\(\\&admission\\.admitted_erasures\\(\\)\\);\\s+Self\\s+\\{\\s+snapshot,\\s+admission,\\s+\\}",
-        "reopened reads get the same captured erases": "Self::Admitted\\(database\\)\\s+=>\\s+\\{\\s+database\\.snapshot\\.set_reads\\(reads\\);\\s+database\\.snapshot\\.mask\\(\\&database\\.admission\\.admitted_erasures\\(\\)\\);\\s+\\}",
-        "the capture carries the erase ordinal into the mask": "\\.map\\(\\|erase\\|\\s*\\(erase\\.table\\.clone\\(\\),\\s*erase\\.iid,\\s*EraseMark\\s*\\{\\s*time:\\s*erase\\.time,\\s*ordinal:\\s*erase\\.ordinal\\s*\\}\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/query/src/context.rs"
-      ],
-      "require": {
-        "the captured erases are added to every snapshot partition": "for\\s+partition\\s+in\\s+\\&mut\\s+self\\.partitions\\s+\\{\\s*let\\s+mut\\s+masks\\s+=\\s+LineageErasures::clone\\(partition\\.lineage_erasures\\(\\)\\);\\s*for\\s+\\(table,\\s*iid,\\s*mark\\)\\s+in\\s+erasures\\s+\\{\\s*masks\\.erase_through\\(table,\\s*\\*iid,\\s*\\*mark\\);\\s*\\}\\s*\\*partition\\s+=\\s+partition\\.clone\\(\\)\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);"
+        "the capture admits erase positions through the seen head": "let\\s+Some\\(erase\\)\\s*=\\s*head\\.catalog\\.last_erase\\(table\\)\\.filter\\(\\|erase\\|\\s*erase\\.0\\s*>\\s*cut\\.basis\\.position\\(\\)\\)\\s*else\\s*\\{\\s*continue;\\s*\\};\\s*if\\s+masks\\.hold_erase_at\\(head\\.meta\\.ancestors\\(\\),\\s*erase\\.0\\)\\s*\\{\\s*continue;\\s*\\}",
+        "initial capture masks the snapshot using the admitted erases": "let\\s+masks\\s*=\\s*read_masks\\(snapshot\\.lineage_erasures\\(\\),\\s*&meta,\\s*snapshot\\.shared_table_catalog\\(\\)\\);[\\s\\S]*?let\\s+snapshot\\s*=\\s*snapshot\\.with_lineage_erasures\\(masks\\)\\.with_label_columns\\(label_columns\\);",
+        "reopened reads get the same captured erases": "pub\\s+async\\s+fn\\s+open\\(head:\\s*&HeadState,\\s*cut:\\s*Cut,\\s*tables:\\s*&\\[TableRef\\]\\)\\s*->\\s*Result<Read>\\s*\\{\\s*check_erasure_pending\\(head,\\s*cut,\\s*tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?,\\s*None,\\s*cut\\)\\s*\\}"
       }
     },
     {

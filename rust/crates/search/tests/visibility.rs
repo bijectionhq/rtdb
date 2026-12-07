@@ -92,48 +92,26 @@ async fn label_visibility_precedes_expression_errors_and_keeps_ranked_scores_row
 
 #[tokio::test]
 async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Result<()> {
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_fold_persisted::meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
-    use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
     use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
-    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::coord::Version};
 
     let snapshot = history(false)?;
     let memory = MemoryBudget::new(1 << 24);
     let system = Timestamp(2);
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
     let table = TableRef::new("public", "docs");
-    let cut = Cut {
-        database_id: DatabaseId([3; 32]),
-        through: Version(2),
-    };
-    let erased = ErasureWitness {
-        table: table.clone(),
-        iid: rtdb_testkit::keys::lineage_keys().table(&table).of(&EntityId::Integer(1)),
-        at: Version(3),
-        time: system.next()?,
-        ordinal: 0,
-    };
+    let erased_iid = rtdb_testkit::keys::lineage_keys().table(&table).of(&EntityId::Integer(1));
     let context = |observed: bool| -> Result<_> {
-        let (seen, seen_time) = if observed {
-            (erased.at, erased.time)
+        let snap = if observed {
+            let mut masks = LineageErasures::clone(snapshot.lineage_erasures());
+            masks.erase_through(&table, erased_iid, EraseMark { time: system.next()?, ordinal: 0 });
+            snapshot.clone().with_lineage_erasures(Arc::new(masks))
         } else {
-            (cut.through, system)
+            snapshot.clone()
         };
-        let admission = ReadAdmission::from_capture(
-            cut,
-            Some(system),
-            seen,
-            Some(seen_time),
-            Arc::from([erased.clone()]),
-        )?;
-        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::clone(&storage), rtdb_query::open_source);
-        let catalog = CatalogSnapshot::new_admitted(
-            "xtdb",
-            BTreeMap::from([(
-                "xtdb".into(),
-                AdmittedDatabase::from_capture(database, admission),
-            )]),
-        )?;
+        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snap)], Arc::clone(&storage), rtdb_query::open_source);
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
         QueryContext::new(
             catalog,
             Arc::clone(&memory),
@@ -151,7 +129,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
                 recall_bits: 1.0f64.to_bits(),
             },
         },
-        position: cut.through.0,
+        position: 2,
     };
     let nearest = NativeNearest {
         table: &table,
@@ -180,31 +158,26 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
 
 #[tokio::test]
 async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
-    use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
-    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::coord::Version};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 
     let snapshot = history(false)?;
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
-    let cut = Cut { database_id: DatabaseId([3; 32]), through: Version(2) };
-    let erased = ErasureWitness {
-        table: docs(),
-        iid: rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(1)),
-        at: Version(3),
-        time: SYSTEM,
-        ordinal: 0,
-    };
+    let erased_iid = rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(1));
     let sql = "SELECT _id FROM docs WHERE MATCH(body, 'report')";
-    let run = |erasures: Arc<[ErasureWitness]>| {
+    let run = |erase: bool| {
         let snapshot = snapshot.clone();
         let storage = Arc::clone(&storage);
         async move {
             let memory = MemoryBudget::new(1 << 24);
-            let admission = ReadAdmission::from_capture(cut, Some(Timestamp(2)), Version(3), Some(SYSTEM), erasures)?;
-            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], storage, rtdb_query::open_source);
-            let catalog = CatalogSnapshot::new_admitted(
-                "xtdb",
-                BTreeMap::from([("xtdb".into(), AdmittedDatabase::from_capture(database, admission))]),
-            )?;
+            let snap = if erase {
+                let mut masks = LineageErasures::clone(snapshot.lineage_erasures());
+                masks.erase_through(&docs(), erased_iid, EraseMark { time: SYSTEM, ordinal: 0 });
+                snapshot.with_lineage_erasures(Arc::new(masks))
+            } else {
+                snapshot
+            };
+            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
+            let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
@@ -218,7 +191,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             Result::Ok(ids)
         }
     };
-    assert_eq!(run(Arc::from([])).await?, vec![Value::I64(1)]);
-    assert!(run(Arc::from([erased])).await?.is_empty());
+    assert_eq!(run(false).await?, vec![Value::I64(1)]);
+    assert!(run(true).await?.is_empty());
     Ok(())
 }

@@ -59,17 +59,13 @@ impl NativeNearest<'_> {
             database: context.catalog.default_database().into(),
             table: self.table.clone(),
         };
-        let admission = context.catalog.require_table_admission(&name)?;
-        let database = context.catalog.database(&name.database)?;
+        let database = context.catalog.require_table_database(&name)?;
         let [snapshot] = database.partitions() else {
             return Err(native_uncovered());
         };
-        let system = match admission {
-            Some(read) => read
-                .system_limit(snapshot.system_time_cap())
-                .ok_or_else(native_uncovered)?,
-            None => context.current_time.as_micros()?,
-        };
+        let system = database
+            .system_limit(snapshot.system_time_cap())
+            .ok_or_else(native_uncovered)?;
         let bounds = TemporalBounds {
             valid_time: Interval::at(self.valid)?,
             system_time: Interval::at(system)?,

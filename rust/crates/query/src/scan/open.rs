@@ -117,10 +117,9 @@ impl ScanCursor {
         let search_queries = SearchQueries::default();
         let constants = ExecutionConstants { execution: &execution, search_queries: &search_queries };
         let projection = ScanProjection::prepare(&scan, &constants).await?;
-        let exact_admission = execution.context.catalog.read_admission(&scan.table.name.database)?.is_some();
         let governed_scoped = execution.context.reader_scope().is_scoped()
             && database_partitions.iter().any(|snapshot| snapshot.label_column(&scan.table.name.table).is_some());
-        let fragmenter = if exact_admission || governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
+        let fragmenter = if governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
         let verifiers: Vec<_> = database_partitions.iter().map(|partition| ScanVerifier {
             scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, canonical_entity_iids, observation: Arc::clone(&observation),

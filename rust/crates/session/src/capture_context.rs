@@ -29,7 +29,7 @@ where
             let context = build(read)?.with_clock(clock, false);
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.inflight.clone());
-            return Ok(context.with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
+            return Ok(context.with_delivery_guard(guard));
         }
         None => Arc::new(open().await?),
     };

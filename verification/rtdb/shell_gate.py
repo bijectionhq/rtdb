@@ -257,24 +257,24 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
-        gate = "cut::require_erasures_masked(head, selected, &source.reads, &self.memory).await?;"
+        gate = "check_erasure_pending(head, cut, tables).await?;"
         self.check_rejected_replacements(
             "view-cache", "read admission selects the cut and checks erasure on the same head",
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
 
     def test_captured_erases_cannot_be_bounded_by_the_read_cut(self):
-        admitted = "|erase| erase.at <= self.seen"
+        admitted = "erase.0 > cut.basis.position()"
         self.check_rejected_replacements(
             "captured-erasure", "the capture admits erase positions through the seen head",
-            admitted, (admitted.replace("self.seen", "self.cut.through"),),
+            admitted, (admitted.replace(">", "<="), "false"),
         )
 
     def test_captured_erases_cannot_be_widened_to_the_whole_time(self):
-        mark = "EraseMark { time: erase.time, ordinal: erase.ordinal }"
+        mark = "EraseMark { time: subjects.t_e, ordinal: *ordinal }"
         self.check_rejected_replacements(
-            "captured-erasure", "the capture carries the erase ordinal into the mask",
-            mark, ("EraseMark::through(erase.time)",),
+            "captured-erasure", "a ledger erase masks each subject through its recorded ordinal",
+            mark, ("EraseMark::through(subjects.t_e)",),
         )
 
     def test_a_ledger_erase_cannot_be_compared_by_time_only(self):
@@ -292,9 +292,13 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("captured-erasure", law, original, replacements)
 
     def test_reopened_reads_cannot_drop_the_admitted_mask(self):
-        apply = "database.snapshot.mask(&database.admission.admitted_erasures());"
+        apply = "read(&head.make_resident(tables).await?, None, cut)"
         self.check_rejected_replacements(
             "captured-erasure", "reopened reads get the same captured erases", apply, ("",),
+        )
+        mask = ".with_lineage_erasures(masks)"
+        self.check_rejected_replacements(
+            "captured-erasure", "initial capture masks the snapshot using the admitted erases", mask, ("",),
         )
 
     def test_the_mask_uses_both_coordinates_and_includes_the_erase_boundary(self):

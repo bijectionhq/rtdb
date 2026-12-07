@@ -128,6 +128,24 @@ impl PreparedQuery {
         self.scan_claim_footprint(context, arguments, false)
     }
 
+    /// Computes the plan's transaction read-claim footprint before execution (Pass J §3.1 D9).
+    pub fn transaction_claim_footprint(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>) -> ClaimFootprint {
+        self.scan_claim_footprint(context, arguments, true)
+    }
+
+    /// Computes the plan's transaction read-claim footprint for Arrow arguments before execution.
+    pub fn transaction_claim_footprint_arrow(
+        &self,
+        context: &QueryContext,
+        batch: &OwnedBatch,
+        row: usize,
+        types: &[LogicalType],
+    ) -> Result<ClaimFootprint> {
+        let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
+        let parameters = BoundParameters::from_arrow(batch.clone(), row, execution_types, &context.memory)?;
+        Ok(self.scan_claim_footprint(context, parameters.as_parameters(), true))
+    }
+
     fn scan_claim_footprint(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
         let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
@@ -142,12 +160,6 @@ impl PreparedQuery {
             context.catalog.database(&name.database)?.row_iids(&name.table)
         });
         keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))
-    }
-
-    fn record_claim_reads(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>) {
-        if let Some(reads) = &context.claim_reads {
-            reads.record(self.scan_claim_footprint(context, arguments, true));
-        }
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.
     pub fn result_schema(&self, context: &QueryContext) -> Result<Arc<RuntimeSchema>> {
@@ -322,8 +334,6 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let schema = self.emit_result_schema(&context, &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
-        let arguments = rtdb_eval::Parameters::Values(&parameters);
-        self.record_claim_reads(&context, arguments);
         self.open_bound(context, schema, text, fill_row_batches, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
             let result = BoundParameters::new(parameters, types, memory);
@@ -347,7 +357,6 @@ impl PreparedQuery {
         self.check_dependencies(&context)?;
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
-        self.record_claim_reads(&context, parameters.as_parameters());
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, text, fill_row_batches, |_| Ok(parameters)).await
     }

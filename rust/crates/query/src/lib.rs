@@ -3,7 +3,6 @@ pub mod side_index;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;
-mod read_capture;
 pub use rtdb_query_scan::ReaderScope;
 mod cursor;
 mod operators;
@@ -39,7 +38,6 @@ pub use side_index::{
 pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
-pub use read_capture::{AdmittedDatabase, ErasureWitness, ReadAdmission};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryDeliveryGuard, QueryOptions, StatementPartitions, StatementResidency};
 pub use fragment::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};

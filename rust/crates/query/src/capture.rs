@@ -14,7 +14,7 @@ use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::meta::ShardPlacement;
 use rtdb_fold_persisted::read::{
     DatabaseCapture, NonEmpty, Partition, Read, basis_for_window, partition_share::PartitionShare,
-    temporal_basis_for,
+    temporal_basis_for_read,
 };
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_query_scan::ReaderScope;
@@ -130,7 +130,7 @@ impl OverlaidCapture {
     /// Single-partition overlaid capture, as used by index-time transaction resolution.
     pub fn single(database: impl Into<String>, read: Read, storage: Arc<BufferPool>) -> Result<Self> {
         let cut = read.cut();
-        let basis = temporal_basis_for(cut, read.head().cut())?;
+        let basis = temporal_basis_for_read(&read)?;
         let cap = read.snapshot().system_time_cap();
         Ok(Self {
             database: database.into(),

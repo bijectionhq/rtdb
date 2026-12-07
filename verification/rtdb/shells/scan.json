@@ -2,24 +2,24 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/query/src/read_capture.rs"
+        "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a captured database is masked by the erasures its admission admits": "(?s)pub fn from_capture\\(mut snapshot: DatabaseSnapshot,.*?snapshot\\.mask\\(&admission\\.admitted_erasures\\(\\)\\);",
-        "a residency re-read keeps the admitted masks": "(?s)fn set_reads\\(.*?database\\.snapshot\\.set_reads\\(reads\\);\\s*database\\.snapshot\\.mask\\(&database\\.admission\\.admitted_erasures\\(\\)\\);"
+        "a captured database is masked by the erasures its admission admits": "(?s)let masks = read_masks\\(snapshot\\.lineage_erasures\\(\\), &meta, snapshot\\.shared_table_catalog\\(\\)\\);.*?snapshot\\.with_lineage_erasures\\(masks\\)",
+        "a residency re-read keeps the admitted masks": "(?s)pub async fn open\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)",
+        "only erasures within the admission head mask": "head\\.catalog\\.last_erase\\(table\\)\\.filter\\(\\|erase\\| erase\\.0 > cut\\.basis\\.position\\(\\)\\)"
       },
       "forbid": {
-        "an erasure refusal at read admission": "rtdb/erased-under-view"
+        "an erasure refusal at read admission": "rtdb/erased-under-view",
+        "admission-time observation during replay": "\\b(?:SystemTime|Instant|Utc|OffsetDateTime)::now(?:_utc)?\\("
       }
     },
     {
       "paths": [
-        "rust/crates/query/src/read_capture.rs"
+        "rust/crates/fold-persisted/src/read/capture.rs"
       ],
-      "require": {
-        "only erasures within the admission head mask": "\\.filter\\(\\|erase\\| erase\\.at <= self\\.seen\\)"
-      },
       "forbid": {
+        "an erasure refusal at read admission": "rtdb/erased-under-view",
         "admission-time observation during replay": "\\b(?:SystemTime|Instant|Utc|OffsetDateTime)::now(?:_utc)?\\("
       }
     },
@@ -28,7 +28,7 @@
         "rust/crates/vector/src/nearest/native.rs"
       ],
       "require": {
-        "native nearest reads under the captured admission before the shortlist": "(?s)async fn rank\\b.*?\\.require_table_admission\\(&name\\)\\?;.*?\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\).*?Shortlist::open_"
+        "native nearest reads under the captured admission before the shortlist": "(?s)async fn rank\\b.*?\\.require_table_database\\(&name\\)\\?;.*?\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\).*?Shortlist::open_"
       }
     },
     {

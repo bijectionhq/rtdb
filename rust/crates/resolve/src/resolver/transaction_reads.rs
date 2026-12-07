@@ -31,8 +31,7 @@ impl<'a> TransactionReads<'a> {
             None => self.base.clone(),
         };
         let snapshot = DatabaseSnapshot::from_read(read, storage, rtdb_query::open_source);
-        let context = self.context.query_context_over(snapshot, time, &self.options.default_tz, self.trace_parent)?;
-        Ok(context.with_claim_reads(self.claim_reads.clone()))
+        self.context.query_context_over(snapshot, time, &self.options.default_tz, self.trace_parent)
     }
 
     pub(super) fn contains_table(&self, writes: &TransactionWrites<'_>, table: &TableRef) -> Result<bool> {
@@ -41,7 +40,7 @@ impl<'a> TransactionReads<'a> {
 
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let context = self.context_with(Some(writes), time)?;
-        open_read_query(context, sql, arguments).await
+        open_read_query(context, sql, arguments, self.claim_reads.as_deref()).await
     }
 
     pub(super) async fn index_exists(&self, writes: &TransactionWrites<'_>, time: Timestamp, catalog: &str, name: &str) -> Result<bool> {
@@ -73,6 +72,9 @@ impl<'a> TransactionReads<'a> {
             access: rtdb_plan::ScanAccess::from_points(Some(iids)), predicates: Vec::new(), nullness: Default::default(),
         })?;
         let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
+        if let Some(reads) = &self.claim_reads {
+            reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
+        }
         query.execute_columns(context, Vec::new()).await.map(Some)
     }
 }

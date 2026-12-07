@@ -106,10 +106,6 @@ pub fn tables(head: &CapturedHead, reads: &Reads, memory: &Arc<MemoryBudget>) ->
     reads.tables(head, memory)
 }
 
-pub async fn require_erasures_masked(head: &CapturedHead, selected: Cut, reads: &Reads, memory: &Arc<MemoryBudget>) -> Result<()> {
-    head.require_erasures_masked(selected, reads.tables(head, memory)?).await
-}
-
 pub async fn read(head: &CapturedHead, cut: Cut, reads: &Reads, memory: &Arc<MemoryBudget>) -> Result<DatabaseRead> {
     head.read(cut, &reads.tables(head, memory)?).await
 }

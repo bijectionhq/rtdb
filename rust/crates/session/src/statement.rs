@@ -341,52 +341,100 @@ impl PreparedSql {
     }
 
     pub async fn open_query(&self, context: Arc<QueryContext>, arguments: Vec<Value>) -> Result<QueryCursor> {
+        self.open_query_with_claims(context, arguments, None).await
+    }
+
+    pub(crate) async fn open_query_with_claims(
+        &self,
+        context: Arc<QueryContext>,
+        arguments: Vec<Value>,
+        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    ) -> Result<QueryCursor> {
         let bound = arguments.iter().try_fold(1024usize, |bytes, value| bytes.checked_add(value.retained_bytes()?.checked_mul(8).ok_or_else(size_error)?).ok_or_else(size_error))?;
         let _types = context.memory.reserve(bound)?;
         let types = arguments.iter().map(Value::logical_type).collect::<Vec<_>>();
-        self.open_query_typed(context, arguments, &types).await
+        self.open_query_batches(context, arguments, &types, false, false, claim_reads).await.map(|(cursor, _)| cursor)
     }
 
     /// Opens one argument row using its vector field types, preserving typed nulls and empty containers.
     /// Unsigned storage types and values enter execution at the corresponding signed width.
     pub async fn open_query_typed(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType]) -> Result<QueryCursor> {
-        self.open_query_batches(context, arguments, types, false, false).await.map(|(cursor, _)| cursor)
+        self.open_query_batches(context, arguments, types, false, false, None).await.map(|(cursor, _)| cursor)
     }
 
     /// Opens Arrow batches directly for a client that consumes Arrow.
     pub async fn open_query_columns_typed(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType]) -> Result<QueryCursor> {
-        self.open_query_batches(context, arguments, types, true, false).await.map(|(cursor, _)| cursor)
+        self.open_query_columns_typed_with_claims(context, arguments, types, None).await
+    }
+
+    pub(crate) async fn open_query_columns_typed_with_claims(
+        &self,
+        context: Arc<QueryContext>,
+        arguments: Vec<Value>,
+        types: &[LogicalType],
+        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    ) -> Result<QueryCursor> {
+        self.open_query_batches(context, arguments, types, true, false, claim_reads).await.map(|(cursor, _)| cursor)
     }
 
     pub async fn open_tracked_query_columns(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType])
         -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
-        self.open_query_batches(context, arguments, types, true, true).await
+        self.open_query_batches(context, arguments, types, true, true, None).await
     }
 
     pub async fn try_open_query_arrow(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType]) -> Result<Option<QueryCursor>> {
+        self.try_open_query_arrow_with_claims(context, arguments, types, None).await
+    }
+
+    pub(crate) async fn try_open_query_arrow_with_claims(
+        &self,
+        context: Arc<QueryContext>,
+        arguments: &OwnedBatch,
+        types: &[LogicalType],
+        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    ) -> Result<Option<QueryCursor>> {
         if arguments.batch().num_rows() == 0 { return Ok(None); }
         if arguments.batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
         }
-        if let Some(cursor) = self.try_open_parameter_projection(Arc::clone(&context), arguments, types).await? {
+        if claim_reads.is_none()
+            && let Some(cursor) = self.try_open_parameter_projection(Arc::clone(&context), arguments, types).await?
+        {
             return Ok(Some(cursor));
         }
-        self.open_arrow(context, arguments, types, true, None).await.map(Some)
+        self.open_arrow(context, arguments, types, true, None, claim_reads).await.map(Some)
     }
 
     pub async fn open_tracked_query_arrow(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType])
         -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
         let mut footprint = Default::default();
-        let cursor = self.open_arrow(context, arguments, types, true, Some(&mut footprint)).await?;
+        let cursor = self.open_arrow(context, arguments, types, true, Some(&mut footprint), None).await?;
         Ok((cursor, footprint))
     }
 
     pub async fn open_query_arrow_rows(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType]) -> Result<QueryCursor> {
-        self.open_arrow(context, arguments, types, false, None).await
+        self.open_query_arrow_rows_with_claims(context, arguments, types, None).await
     }
 
-    async fn open_arrow(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType], columnar: bool,
-                        claim: Option<&mut rtdb_keys::claims::ClaimFootprint>) -> Result<QueryCursor> {
+    pub(crate) async fn open_query_arrow_rows_with_claims(
+        &self,
+        context: Arc<QueryContext>,
+        arguments: &OwnedBatch,
+        types: &[LogicalType],
+        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    ) -> Result<QueryCursor> {
+        self.open_arrow(context, arguments, types, false, None, claim_reads).await
+    }
+
+    async fn open_arrow(
+        &self,
+        context: Arc<QueryContext>,
+        arguments: &OwnedBatch,
+        types: &[LogicalType],
+        columnar: bool,
+        claim: Option<&mut rtdb_keys::claims::ClaimFootprint>,
+        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    ) -> Result<QueryCursor> {
         if arguments.batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
         }
@@ -398,6 +446,9 @@ impl PreparedSql {
         let arguments = self.cast_arrow_arguments(arguments, types, &context)?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
         let context = apply_arrow_settings(context, query.settings(), &arguments)?;
+        if let Some(reads) = claim_reads {
+            reads.record(query.transaction_claim_footprint_arrow(&context, &arguments, 0, types)?);
+        }
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let cursor = if columnar {
             query.execute_arrow_columns_with_claim(context, arguments, 0, types, Some(self.source()), claim).await?
@@ -511,8 +562,15 @@ impl PreparedSql {
         query.execute_parameter_projection(context, arguments, types, Some(self.source())).await
     }
 
-    async fn open_query_batches(&self, context: Arc<QueryContext>, mut arguments: Vec<Value>, types: &[LogicalType], columnar: bool, track: bool)
-        -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
+    async fn open_query_batches(
+        &self,
+        context: Arc<QueryContext>,
+        mut arguments: Vec<Value>,
+        types: &[LogicalType],
+        columnar: bool,
+        track: bool,
+        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    ) -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
@@ -524,6 +582,9 @@ impl PreparedSql {
             rtdb_eval::Parameters::Values(&arguments),
             fallback,
         )?;
+        if let Some(reads) = claim_reads {
+            reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
+        }
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let footprint = if track { query.claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)) } else { Default::default() };
         let cursor = if columnar {

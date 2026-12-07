@@ -9,7 +9,7 @@ mod visibility;
 use admission::ScanAdmission;
 use open::open_primary_partition;
 
-use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
+use rtdb_query_scan::basis::{ScanBasis, bounds};
 use rtdb_query_scan::{CandidateIids, IidScope};
 use rtdb_plan::access::IdentityParameters;
 use rtdb_query_scan::{PointPages, PointRead as PointEventRead, ScanPage, Head, PageRange, ScanTaskPlan};
@@ -173,10 +173,7 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     bounds: TemporalBounds) -> Result<PartitionRead<Execution>> {
     let context = &execution.context;
     let database = &scan.table.name.database;
-    let basis = match context.catalog.read_admission(database)? {
-        Some(read) => Some(read.for_window(bounds.system_time.upper())?),
-        None => None,
-    };
+    let basis = context.catalog.database(database)?.for_window(bounds.system_time.upper())?;
     let policy = ScanPolicy {
         basis,
         range_event_positions: context.catalog.admits_range_event_positions(&scan.table.name),
@@ -316,11 +313,8 @@ impl PartitionFilter for ScanFilter {
 impl ScanBasis for Execution {
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.context.current_time }
 
-    fn system_basis(&self, database: &str, snapshot: &Snapshot) -> Result<SystemBasis> {
-        Ok(match self.context.catalog.read_admission(database)? {
-            Some(read) => SystemBasis::Admitted { limit: read.system_limit(snapshot.system_time_cap()) },
-            None => SystemBasis::Legacy,
-        })
+    fn system_limit(&self, database: &str, snapshot: &Snapshot) -> Result<Option<Timestamp>> {
+        Ok(self.context.catalog.database(database)?.system_limit(snapshot.system_time_cap()))
     }
 
     async fn selector(&self, filter: &TemporalFilter) -> Result<rtdb_fold_core::temporal::basis::Selector> {

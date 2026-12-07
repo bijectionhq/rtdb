@@ -322,8 +322,8 @@ impl Attachment {
 
     /// The gates of an unscoped read, whichever path produced `head`.
     async fn admit_read(&self, head: &CapturedHead, source: &QuerySource) -> Result<AdmittedRead> {
-        let selected = rtdb_cell::database_handle::read_capture::resolve(head, &self.storage, source.at).await?;
-        cut::require_erasures_masked(head, selected, &source.reads, &self.memory).await?;
+        let admitted = rtdb_cell::database_handle::read_capture::admit(head, &self.storage, source.at).await?;
+        let selected = admitted.cut();
         Ok(AdmittedRead { selected })
     }
 
@@ -1553,10 +1553,10 @@ mod tests {
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        cut::require_erasures_masked(&head, below, &reads, &memory).await.unwrap();
+        cut::read(&head, below, &reads, &memory).await.unwrap();
         let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none());
-        assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, "rtdb/erasure-pending");
-        cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
+        assert_eq!(cut::read(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, "rtdb/erasure-pending");
+        cut::read(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
     }
 
     /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.

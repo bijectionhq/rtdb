@@ -98,8 +98,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
                 check_table(&table.table)?;
                 let cursor = match query {
-                    Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
-                    None => execute(input, context, arguments, syntax).await?,
+                    Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
+                    None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
                 };
                 // The document patch prepares a put through this dispatcher.
                 return Box::pin(self.patch_sql_documents(&table.table, cursor)).await;
@@ -107,7 +107,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Mutation::Delete { table, input } => (Some(table), input, MutationKind::Tombstone(Tombstone::Delete)),
             Mutation::Erase { table, input } => (Some(table), input, MutationKind::Tombstone(Tombstone::Erase)),
             Mutation::Assert { input, message } => {
-                let mut cursor = execute(input, context, arguments, syntax).await?;
+                let mut cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
                 while let Some(batch) = cursor.next_batch().await? {
                     if batch.batch().num_rows() > 0 { return Ok(()); }
                 }
@@ -216,8 +216,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
         check_table(&table.table)?;
         let mut cursor = match query {
-            Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
-            None => execute(input, context, arguments, syntax).await?,
+            Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
+            None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
         };
         let memory = &self.reads.context.memory;
         while let Some(batch) = cursor.next_batch().await? {
@@ -344,15 +344,28 @@ fn reads_tables(mutation: &rtdb_sql::Mutation) -> bool {
     }
 }
 
-async fn execute(input: Arc<rtdb_plan::Relation>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<QueryCursor> {
+async fn execute(
+    input: Arc<rtdb_plan::Relation>,
+    context: Arc<QueryContext>,
+    arguments: Option<BoundArgumentRow<'_>>,
+    syntax: Option<Arc<MemoryReservation>>,
+    claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+) -> Result<QueryCursor> {
     check_argument_count(&input, arguments)?;
     let query = PreparedQuery::new_in(input, &context.memory)?;
-    run_prepared(query, context, arguments, syntax).await
+    run_prepared(query, context, arguments, syntax, claim_reads).await
 }
 /// Runs `query`, prepared from `input`.
-async fn execute_prepared(input: &rtdb_plan::Relation, query: PreparedQuery, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<QueryCursor> {
+async fn execute_prepared(
+    input: &rtdb_plan::Relation,
+    query: PreparedQuery,
+    context: Arc<QueryContext>,
+    arguments: Option<BoundArgumentRow<'_>>,
+    syntax: Option<Arc<MemoryReservation>>,
+    claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+) -> Result<QueryCursor> {
     check_argument_count(input, arguments)?;
-    run_prepared(query, context, arguments, syntax).await
+    run_prepared(query, context, arguments, syntax, claim_reads).await
 }
 
 fn check_argument_count(input: &rtdb_plan::Relation, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
@@ -362,12 +375,33 @@ fn check_argument_count(input: &rtdb_plan::Relation, arguments: Option<BoundArgu
     if width != count { return Err(Anomaly::incorrect("xtdb.indexer/incorrect-sql-arg-count", format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())); }
     Ok(())
 }
-async fn run_prepared(query: PreparedQuery, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<QueryCursor> {
+async fn run_prepared(
+    query: PreparedQuery,
+    context: Arc<QueryContext>,
+    arguments: Option<BoundArgumentRow<'_>>,
+    syntax: Option<Arc<MemoryReservation>>,
+    claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+) -> Result<QueryCursor> {
     drop(syntax);
     match arguments {
-        Some(BoundArgumentRow::Arrow { batch, row, types }) => query.execute_arrow_columns(context, batch.clone(), row, types, None).await,
-        Some(BoundArgumentRow::Values { values, .. }) => query.execute_columns(context, values.to_vec()).await,
-        None => query.execute_columns(context, Vec::new()).await,
+        Some(BoundArgumentRow::Arrow { batch, row, types }) => {
+            if let Some(reads) = claim_reads {
+                reads.record(query.transaction_claim_footprint_arrow(&context, batch, row, types)?);
+            }
+            query.execute_arrow_columns(context, batch.clone(), row, types, None).await
+        }
+        Some(BoundArgumentRow::Values { values, .. }) => {
+            if let Some(reads) = claim_reads {
+                reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(values)));
+            }
+            query.execute_columns(context, values.to_vec()).await
+        }
+        None => {
+            if let Some(reads) = claim_reads {
+                reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
+            }
+            query.execute_columns(context, Vec::new()).await
+        }
     }
 }
 

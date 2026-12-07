@@ -29,8 +29,8 @@ pub(crate) struct ScanVerifier<'a> {
 #[async_trait]
 impl crate::CandidateVerifier for ScanVerifier<'_> {
     fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
-        self.execution.context.catalog.read_admission(&self.scan.table.name.database)?
-            .map(|read| read.for_window(exclusive_cap)).transpose()
+        self.execution.context.catalog.database(&self.scan.table.name.database)?
+            .for_window(exclusive_cap)
     }
 
     async fn retain_visible(&self, iids: &CandidateIids) -> Result<Option<CandidateIids>> {

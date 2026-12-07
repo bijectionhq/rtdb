@@ -184,15 +184,13 @@ pub trait IndexAccess: Send + Sync {
 #[derive(Clone, Copy)]
 pub(crate) struct IndexSet<'a> {
     pub(crate) indexes: &'a [Arc<dyn IndexAccess>],
-    pub(crate) captured: bool,
 }
 
 impl<'a> IndexSet<'a> {
     pub(crate) fn supports(&self, index: &dyn IndexAccess, ask: &IndexAsk<'_>) -> bool {
         match index.serves(ask) {
             IndexSupport::Unsupported => false,
-            IndexSupport::Snapshot => !self.captured,
-            IndexSupport::Captured => true,
+            IndexSupport::Snapshot | IndexSupport::Captured => true,
         }
     }
 

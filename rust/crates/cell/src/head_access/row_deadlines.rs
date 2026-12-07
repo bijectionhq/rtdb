@@ -291,7 +291,7 @@ async fn row_is_visible(
     use rtdb_value::value::Value;
 
     let current = head.cut();
-    read_capture::require_erasures_masked(head.fold(), current, [row.table.clone()]).await?;
+    rtdb_fold_persisted::read::check_erasure_pending(head.fold(), current, &[row.table.clone()]).await?;
     let mut through = row.row_key.clone();
     through.push(0);
     let bounds = [(row.row_key.clone(), Some(through.clone()))];

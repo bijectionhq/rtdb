@@ -115,4 +115,11 @@ impl<A: Send + Sync + 'static, R: HeldQueryRead> SessionCapture for QueryCapture
             Self::Transaction(_) => None,
         }
     }
+
+    fn claim_reads(&self) -> Option<&Arc<rtdb_keys::claim_reads::ClaimReads>> {
+        match self {
+            Self::Log(_) => None,
+            Self::Transaction(tx) => Some(&tx.claim_reads),
+        }
+    }
 }

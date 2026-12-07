@@ -148,6 +148,29 @@ pub fn temporal_basis_for(cut: Cut, seen: Cut) -> Result<TemporalBasis> {
     }
 }
 
+/// Derives the fold-core temporal [`TemporalBasis`] of an admitted [`Read`].
+///
+/// When both the cut and head carry log positions, uses those positions directly; for bare-snapshot test
+/// fixtures whose head sits at genesis while the snapshot holds applied transactions, derives the cut and
+/// seen coordinates from `tx_basis` and any `system_time_cap`.
+pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
+    let cut = read.cut();
+    let seen = read.head().cut();
+    if cut.basis.position() > 0 || seen.basis.position() > 0 {
+        return temporal_basis_for(cut, seen);
+    }
+    if let Some(head_tx) = read.snapshot().tx_basis() {
+        let seen_time = head_tx.system_time;
+        let cut_time = read
+            .snapshot()
+            .system_time_cap()
+            .unwrap_or(seen_time)
+            .min(seen_time);
+        return TemporalBasis::new(cut_time, seen_time, cut_time.next()?);
+    }
+    TemporalBasis::at_genesis(None)
+}
+
 /// The admitted head and log cut paired with fold-core [`TemporalBasis`]; carries no erasure list and no history
 /// authority.
 #[derive(Clone, Debug)]
@@ -254,7 +277,7 @@ impl DatabaseCapture {
     /// Single-partition capture serving every row (`PartitionShare::Whole`).
     pub fn from_read(read: Read, storage: Arc<BufferPool>) -> Result<Self> {
         let cut = read.cut();
-        let basis = temporal_basis_for(cut, read.head().cut())?;
+        let basis = temporal_basis_for_read(&read)?;
         let cap = read.snapshot().system_time_cap();
         Ok(Self {
             cut,

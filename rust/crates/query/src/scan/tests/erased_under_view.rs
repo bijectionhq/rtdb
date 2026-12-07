@@ -1,52 +1,40 @@
-
 use rtdb_store::ObjectStore as _;
 use std::{
     collections::BTreeMap,
     sync::Arc,
 };
 
+use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
-    rtdb_budget::kernel::{Cut, DatabaseId},
+use rtdb_value::{
+    error::Result,
+    id::{EntityId, Iid, TableRef},
+    logical::LogicalType,
+    ordered::StructFields,
+    position::{TransactionKey, TxId},
+    time::Interval,
+    timestamp::Timestamp,
+    value::Value,
 };
 use tokio_util::sync::CancellationToken;
 
 use super::{descriptor_scan, live_table};
-use crate::{
-    AdmittedDatabase, CatalogSnapshot, DatabaseSnapshot, ErasureWitness, PreparedQuery,
-    QueryContext, QueryOptions, ReadAdmission, IndexAccess, ScanRequest,
-};
+use crate::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 
-struct LegacyAccelerator;
-
-#[async_trait::async_trait]
-impl IndexAccess for LegacyAccelerator {
-    fn serves(&self, _: &crate::IndexAsk<'_>) -> crate::IndexSupport { crate::IndexSupport::Snapshot }
-
-    async fn narrow<'a>(&'a self, _: ScanRequest<'a>, _: &crate::IndexAsk<'_>) -> Result<Option<crate::Narrowing<'a>>> {
-        panic!("snapshot index called for a captured admission")
+fn masked_snapshot(
+    snapshot: rtdb_fold_persisted::snapshot::Snapshot,
+    erasures: &[(TableRef, Iid, EraseMark)],
+) -> rtdb_fold_persisted::snapshot::Snapshot {
+    let mut masks = LineageErasures::clone(snapshot.lineage_erasures());
+    for (table, iid, mark) in erasures {
+        masks.erase_through(table, *iid, *mark);
     }
-}
-
-#[test]
-fn erased_under_view_admission_allows_control_positions_without_batch_times() -> Result<()> {
-    let cut = |position| Cut {
-        database_id: DatabaseId([3; 32]),
-        through: Version(position),
-    };
-    let empty = ReadAdmission::from_capture(cut(1), None, Version(2), None, Arc::from([]))?;
-    assert_eq!(empty.cut_time(), None);
-    let batch = Some(Timestamp(100));
-    let same_batch = ReadAdmission::from_capture(cut(3), batch, Version(4), batch, Arc::from([]))?;
-    assert_eq!(same_batch.cut_time(), batch);
-    assert_eq!(same_batch.seen_time(), batch);
-    Ok(())
+    snapshot.with_lineage_erasures(Arc::new(masks))
 }
 
 #[tokio::test]
@@ -72,36 +60,18 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     let snapshot = state.value().snapshot();
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
     let (scan, _, memory) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
-    let cut = Cut {
-        database_id: DatabaseId([3; 32]),
-        through: Version(1),
+    let erase_mark = EraseMark { time: Timestamp(110), ordinal: 0 };
+
+    let database = |erasures: &[(TableRef, Iid, EraseMark)]| {
+        DatabaseSnapshot::from_read(
+            rtdb_testkit::snapshot::over_bare_snapshot(masked_snapshot(snapshot.clone(), erasures)),
+            Arc::clone(&storage),
+            crate::open_source,
+        )
     };
-    let erase = ErasureWitness {
-        table,
-        iid: keys[1],
-        at: Version(2),
-        time: Timestamp(110),
-        ordinal: 0,
-    };
-    let database = |seen, seen_time, erasures| -> Result<_> {
-        Ok(AdmittedDatabase::from_capture(
-            DatabaseSnapshot::from_read(
-                rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone()),
-                Arc::clone(&storage),
-                crate::open_source,
-            ),
-            ReadAdmission::from_capture(
-                cut,
-                Some(Timestamp(100)),
-                Version(seen),
-                Some(Timestamp(seen_time)),
-                erasures,
-            )?,
-        ))
-    };
-    let old = database(1, 100, Arc::from([erase.clone()]))?;
-    let reopened = database(2, 110, Arc::from([erase]))?;
-    let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), old)]))?;
+    let old = database(&[]);
+    let reopened = database(&[(table.clone(), keys[1], erase_mark)]);
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), old)]), false)?;
     let context = QueryContext::new(
         catalog,
         memory,
@@ -109,10 +79,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         "UTC",
         QueryOptions::default(),
         &CancellationToken::new(),
-    )?
-    .with_indexes(Arc::from([
-        Arc::new(LegacyAccelerator) as Arc<dyn IndexAccess>
-    ]));
+    )?;
     let mut unbounded = PreparedQuery::new(Arc::new(Relation::scan(scan.clone())?))?
         .execute(Arc::clone(&context), Vec::new())
         .await?;
@@ -139,7 +106,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         .await?;
     assert!(before.next_batch().await?.is_some());
 
-    let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), reopened)]))?;
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), reopened)]), false)?;
     let after = QueryContext::new(
         catalog,
         Arc::clone(&context.memory),
@@ -220,14 +187,19 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
     state.apply(&write.stage()?)?;
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
     let (scan, _, memory) = descriptor_scan(state.value().snapshot(), table.clone(), Arc::clone(&storage));
-    let cut = Cut { database_id: DatabaseId([3; 32]), through: Version(1) };
-    let erase = |iid, ordinal| ErasureWitness { table: table.clone(), iid, at: Version(1), time: Timestamp(100), ordinal };
-    let erasures = Arc::from([erase(keys[0], 1), erase(keys[1], 0)]);
-    let database = AdmittedDatabase::from_capture(
-        DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source),
-        ReadAdmission::from_capture(cut, Some(Timestamp(100)), Version(1), Some(Timestamp(100)), erasures)?,
+    let snapshot = masked_snapshot(
+        state.value().snapshot(),
+        &[
+            (table.clone(), keys[0], EraseMark { time: Timestamp(100), ordinal: 1 }),
+            (table.clone(), keys[1], EraseMark { time: Timestamp(100), ordinal: 0 }),
+        ],
     );
-    let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
+    let database = DatabaseSnapshot::from_read(
+        rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
+        storage,
+        crate::open_source,
+    );
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
     let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;
     assert_eq!(first_column(query.execute(context, Vec::new()).await?).await?, vec![Value::I64(2)],
@@ -252,39 +224,28 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
     let before = state.value().snapshot();
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
     let (scan, _, memory) = descriptor_scan(before.clone(), table.clone(), Arc::clone(&storage));
-    let erasure = ErasureWitness {
-        table: table.clone(),
-        iid: events[1].iid,
-        at: Version(2),
-        time: Timestamp(110),
-        ordinal: 0,
-    };
+    let erase_time = Timestamp(110);
     let mut write = TransactionBuffer::new(
         before,
         TransactionKey {
             tx_id: TxId(1),
-            system_time: erasure.time,
+            system_time: erase_time,
         },
         Arc::clone(&memory),
     )?;
-    write.erase_iid(&table, erasure.iid)?;
+    write.erase_iid(&table, events[1].iid)?;
     state.apply(&write.stage()?)?;
 
-    let cut = Cut {
-        database_id: DatabaseId([3; 32]),
-        through: erasure.at,
-    };
-    let time = Some(erasure.time);
-    let database = AdmittedDatabase::from_capture(
-        DatabaseSnapshot::from_read(
-            rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()),
-            storage,
-            crate::open_source,
-        ),
-        ReadAdmission::from_capture(cut, time, cut.through, time, Arc::from([erasure]))?,
+    let snapshot = masked_snapshot(
+        state.value().snapshot(),
+        &[(table.clone(), events[1].iid, EraseMark { time: erase_time, ordinal: 0 })],
     );
-    let catalog =
-        CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
+    let database = DatabaseSnapshot::from_read(
+        rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
+        storage,
+        crate::open_source,
+    );
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
     let context = QueryContext::new(
         catalog,
         memory,
