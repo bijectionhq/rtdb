@@ -162,7 +162,7 @@ mod tests {
             let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
             Box::new(Batches(pages.into_iter().map(|page| {
                 let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(page))]).unwrap();
-                ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(batch, &context.memory).unwrap()).unwrap()
+                ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(batch, &context.memory).unwrap(), &context.memory).unwrap()
             }).collect())) as BoxBatchCursor
         };
         let mut cursor = CrossBatchJoin::new(input(vec![vec![1, 2], vec![3]]), input(vec![vec![10, 20]]), Arc::clone(&context));
@@ -189,7 +189,7 @@ mod tests {
         let input = |values: ArrayRef| {
             let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Utf8, false)]));
             let batch = RecordBatch::try_new(schema, vec![values]).unwrap();
-            ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(batch, &context.memory).unwrap()).unwrap()
+            ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(batch, &context.memory).unwrap(), &context.memory).unwrap()
         };
         let left_source: ArrayRef = Arc::new(StringArray::from_iter_values((0..256).map(|row| format!("left-{row}"))));
         let right_source: ArrayRef = Arc::new(StringArray::from_iter_values((0..256).map(|row| format!("right-{row}"))));
@@ -236,8 +236,8 @@ mod tests {
             Buffer::from_vec(vec![b'x'; hidden]), Some(NullBuffer::new_null(1)));
         let left = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("bytes", DataType::Binary, true)])), vec![Arc::new(bytes)]).unwrap();
         let right = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("number", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![0; 8]))]).unwrap();
-        let left = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(left, &context.memory).unwrap()).unwrap();
-        let right = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(right, &context.memory).unwrap()).unwrap();
+        let left = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(left, &context.memory).unwrap(), &context.memory).unwrap();
+        let right = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(right, &context.memory).unwrap(), &context.memory).unwrap();
         let result = cross_batch(&left, &right, 8, &context).unwrap();
         let Column::Selected(_) = &result.columns[0] else { panic!("Expected selected null cells"); };
         drop(left);

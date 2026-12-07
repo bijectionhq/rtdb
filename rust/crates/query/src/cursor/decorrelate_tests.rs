@@ -983,7 +983,7 @@ async fn left_unnest_keeps_errors_in_unused_outer_projections() {
 async fn left_unnest_keeps_validation_of_unused_arrow_cells() {
     use arrow_array::{Array, Int64Array, ListArray, RecordBatch, StringArray, types::Int64Type};
     use arrow_schema::{Field as ArrowField, Schema as ArrowSchema};
-    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_columnar::{FundedBatch, to_field};
     use rtdb_plan::LiteralArrowPages;
 
     let uri = typed(45, "uri", LogicalType::Scalar(ScalarType::Uri));
@@ -995,7 +995,7 @@ async fn left_unnest_keeps_validation_of_unused_arrow_cells() {
         to_field("id", &customer_id().data_type).unwrap(), ArrowField::new("tags", lists.data_type().clone(), true), uri_field,
     ]));
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(lists), Arc::new(uris)]).unwrap();
-    let page = OwnedBatch::new(record, &context().memory).unwrap();
+    let page = FundedBatch::admit_raw(record, &context().memory).unwrap();
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags(), uri]).unwrap(), RelationNode::ArrowLiteralPages {
         pages: LiteralArrowPages::new(vec![page]),
     }).unwrap());
@@ -1011,7 +1011,7 @@ async fn left_unnest_keeps_validation_of_unused_arrow_cells() {
 async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() {
     use arrow_array::{Array, FixedSizeListArray, Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
-    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_columnar::{FundedBatch, to_field};
     use rtdb_plan::LiteralArrowPages;
 
     let item = Arc::new(ArrowField::new("item", DataType::Int64, true));
@@ -1020,7 +1020,7 @@ async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() 
         to_field("id", &customer_id().data_type).unwrap(), ArrowField::new("tags", lists.data_type().clone(), true),
     ]));
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(lists)]).unwrap();
-    let page = OwnedBatch::new(record, &context().memory).unwrap();
+    let page = FundedBatch::admit_raw(record, &context().memory).unwrap();
     let input = Arc::new(Relation::new(Schema::new(vec![customer_id(), tags()]).unwrap(), RelationNode::ArrowLiteralPages {
         pages: LiteralArrowPages::new(vec![page]),
     }).unwrap());
@@ -1038,7 +1038,7 @@ async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() 
 async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_apply() {
     use arrow_array::RecordBatch;
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_columnar::{OwnedBatch, build_array, to_field};
+    use rtdb_columnar::{FundedBatch, build_array, to_field};
     use rtdb_plan::LiteralArrowPages;
 
     let ordinal = typed(42, "n", int());
@@ -1050,7 +1050,7 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
         let pages = parents.iter().map(|value| {
             let array = build_array(&list.data_type, std::slice::from_ref(value)).unwrap();
             let record = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
-            OwnedBatch::new(record, &context.memory).unwrap()
+            FundedBatch::admit_raw(record, &context.memory).unwrap()
         }).collect();
         let input = Arc::new(Relation::new(Schema::new(vec![list.clone()]).unwrap(), RelationNode::ArrowLiteralPages {
             pages: LiteralArrowPages::new(pages),
@@ -1171,7 +1171,7 @@ fn join_reordering_keeps_volatile_predicates_at_their_original_cardinality() {
 }
 
 fn filtered_fixed_size_tags(
-    width: i32, pages: Vec<rtdb_columnar::OwnedBatch>, payload: Option<Field>, predicate: Expr,
+    width: i32, pages: Vec<rtdb_columnar::FundedBatch>, payload: Option<Field>, predicate: Expr,
 ) -> Arc<Relation> {
     let tags = typed(40, "tags", LogicalType::List {
         kind: rtdb_value::logical::ListKind::FixedSizeList(width), element: Box::new(int().maybe()),
@@ -1236,7 +1236,7 @@ async fn left_unnest_batches_sliced_fixed_size_lists_and_keeps_real_nulls_and_sp
     let record = RecordBatch::try_new(schema,
         vec![Arc::new(Int64Array::from(vec![99, 1, 2, 3, 1])), Arc::new(lists)]).unwrap().slice(1, 4);
     let context = context();
-    let page = rtdb_columnar::OwnedBatch::new(record, &context.memory).unwrap();
+    let page = rtdb_columnar::FundedBatch::admit_raw(record, &context.memory).unwrap();
     let element = integer(41, "tag").expression();
     let ordinal = typed(42, "n", int()).expression();
     let real_null = Expr::binary(BinaryOp::And, equals(ordinal.clone(), literal(2)),
@@ -1276,7 +1276,7 @@ async fn left_unnest_zero_width_fixed_size_lists_extend_each_parent_and_validate
             uri_field.clone(),
         ]));
         let record = RecordBatch::try_new(schema, vec![Arc::new(ids), Arc::new(lists), Arc::new(uris)]).unwrap();
-        rtdb_columnar::OwnedBatch::new(record, &context.memory).unwrap()
+        rtdb_columnar::FundedBatch::admit_raw(record, &context.memory).unwrap()
     };
     let invalid = StringArray::from(vec!["https://xtdb.com", "not a URI"]);
     let error = read_value(&uri_field, &invalid, 1).unwrap_err().code.to_string();

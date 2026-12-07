@@ -66,7 +66,7 @@ async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
             Arc::new(arrow_schema::Schema::new(vec![field])),
             vec![Arc::new(array.slice(1, values.len()))],
         ).unwrap();
-        ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(record, memory).unwrap()).unwrap()
+        ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(record, memory).unwrap(), memory).unwrap()
     };
     let batch = crate::cross::cross_batch(&page(&names), &page(&labels), names.len() * labels.len(), &execution.context).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (64 << 10)).unwrap();
@@ -350,7 +350,7 @@ fn conjunct_rows(rows: &[ConjunctRow<'_>], memory: &Arc<MemoryBudget>) -> (Schem
         Arc::new(Int64Array::from_iter(rows.iter().map(|row| row.1))),
         Arc::new(StringArray::from_iter(rows.iter().map(|row| row.2))),
     ]).unwrap();
-    (schema, ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(record, memory).unwrap()).unwrap())
+    (schema, ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(record, memory).unwrap(), memory).unwrap())
 }
 
 async fn drained(mut filter: BatchFilter) -> Result<Vec<Vec<Value>>> {

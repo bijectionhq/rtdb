@@ -662,9 +662,9 @@ mod membership_key_tests {
             Arc::new(StringArray::from(vec!["x".repeat(1 << 20), String::new()])),
             Arc::new(Date64Array::from(vec![Some(86_400_000), None])),
         ]).unwrap();
-        let source = rtdb_columnar::OwnedBatch::new(record, &memory).unwrap();
-        let owner = Arc::downgrade(source.reservation());
-        let batch = ColumnBatch::from_owned(source).unwrap();
+        let source = rtdb_columnar::FundedBatch::admit_raw(record, &memory).unwrap();
+        let owner = Arc::downgrade(&source.columns()[0].owners()[0]);
+        let batch = ColumnBatch::from_funded(source, &memory).unwrap();
         let key = membership_build_key(&batch, 1, &memory).unwrap();
         drop(batch);
         assert!(owner.upgrade().is_none());

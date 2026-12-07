@@ -4,8 +4,8 @@ use arrow_array::{Array, ArrayRef, StructArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{
-    Column, ColumnBatch, captured_list_child, copyable, plain_scalar,
-    retain_array, size_error, stable_read_layout,
+    Column, ColumnBatch, FundedColumn, captured_list_child, copyable, plain_scalar,
+    size_error, stable_read_layout,
 };
 use rtdb_plan::Schema;
 use rtdb_value::{error::Result, logical::LogicalType};
@@ -110,7 +110,7 @@ fn document_fields(
         let bytes =
             descriptors.checked_add(field.size()).and_then(|bytes| bytes.checked_mul(4)).ok_or_else(size_error)?;
         admit(reservation, bytes)?;
-        arrays.push(retain_array(array, &custody)?);
+        arrays.push(Arc::clone(FundedColumn::admit_transport(array, custody, None)?.array()));
         fields.push(field.as_ref().clone().with_name(output.name.clone()));
     }
     Ok(Some((fields, arrays)))

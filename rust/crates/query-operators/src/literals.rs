@@ -291,12 +291,15 @@ impl rtdb_columnar::BatchCursor for ArrowLiteralCursor {
         let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected Arrow literal pages")); };
         let Some(page) = pages.pages().get(self.next) else { return Ok(None); };
         self.next += 1;
-        let batch = page.batch();
+        let batch = page.as_record_batch();
         let bytes = batch.schema_ref().fields().iter().try_fold(256usize, |bytes, field| {
             bytes.checked_add(512).and_then(|bytes| bytes.checked_add(field.size()))
                 .ok_or_else(|| invalid("table-size", "Table column allocation overflow"))
         })?;
-        let reservation = self.context.memory().reserve_with_backing(bytes, std::iter::once(Arc::clone(page.reservation())))?;
+        let reservation = match page.schema_reservation() {
+            Some(schema_res) => self.context.memory().reserve_with_backing(bytes, std::iter::once(Arc::clone(schema_res)))?,
+            None => self.context.memory().reserve(bytes)?,
+        };
         let columns = batch.columns().iter().zip(batch.schema_ref().fields())
             .map(|(array, field)| Column::borrow_plain_arrow(array, field)).collect();
         Ok(Some(ColumnBatch::sharing(columns, batch.num_rows(), reservation)))

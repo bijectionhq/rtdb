@@ -152,7 +152,7 @@ async fn analyze_reports_the_arrow_union_it_actually_runs() {
 async fn prepared_projection_reuses_compatible_first_cells_and_funds_each_copy() -> Result<()> {
     use arrow_array::{ArrayRef, BooleanArray, Int32Array, Int64Array, RecordBatch, cast::AsArray};
     use arrow_buffer::NullBuffer;
-    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_columnar::{FundedBatch, to_field};
 
     let context = query_context(Default::default());
     let baseline = context.memory.used_bytes();
@@ -540,7 +540,7 @@ async fn group_ids_preserve_nonreflexive_keys_and_top_level_null_groups() {
 #[tokio::test]
 async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
     use arrow_array::{RecordBatch, StringArray};
-    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_columnar::{FundedBatch, to_field};
     use rtdb_plan::LiteralArrowPages;
 
     let context = query_context(Default::default());
@@ -554,11 +554,11 @@ async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
         1 => Some(String::new()),
         _ => Some(format!("{index}-éß")),
     }).collect();
-    let page = |repeats| -> Result<OwnedBatch> {
+    let page = |repeats| -> Result<FundedBatch> {
         let rows = keys.len() * repeats;
         let array = StringArray::from_iter(keys.iter().cycle().take(rows).map(|key| key.as_deref()));
         let batch = RecordBatch::try_new(Arc::clone(&arrow_schema), vec![Arc::new(array)]).unwrap();
-        OwnedBatch::new(batch, memory)
+        FundedBatch::admit_raw(batch, memory)
     };
     let input = Arc::new(Relation::new(Schema::new(vec![field(0, "name", text.clone())])?, RelationNode::ArrowLiteralPages {
         pages: LiteralArrowPages::new(vec![page(1)?, page(128)?]),
@@ -578,7 +578,7 @@ async fn grouping_packs_computed_text_keys_under_pressure() -> Result<()> {
 #[tokio::test]
 async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_limit() -> Result<()> {
     use arrow_array::{Int64Array, RecordBatch};
-    use rtdb_columnar::{OwnedBatch, copy_array, to_field};
+    use rtdb_columnar::{FundedBatch, copy_array, to_field};
     use rtdb_plan::LiteralArrowPages;
     use rtdb_value::logical::RunEndWidth;
 
@@ -596,7 +596,7 @@ async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_lim
         Arc::new(Int64Array::from(vec![0, 1, 2, 3, 4, 5])), array,
     ]).unwrap();
     let relation = Relation::new(Schema::new(fields.clone())?, RelationNode::ArrowLiteralPages {
-        pages: LiteralArrowPages::new(vec![OwnedBatch::new(page.slice(1, input.len() - 1), &context.memory)?]),
+        pages: LiteralArrowPages::new(vec![FundedBatch::admit_raw(page.slice(1, input.len() - 1), &context.memory)?]),
     })?;
     let filtered = Arc::new(relation).filter(Expr::binary(
         BinaryOp::NotEq,

@@ -139,7 +139,7 @@ fn dense_partition_keys_release_an_attached_page_reservation() {
     let schema = Arc::new(Schema::new(vec![ArrowField::new("key", DataType::Int64, false)]));
     let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![10, 20]))]).unwrap();
     let custody = memory.reserve(2 << 20).unwrap();
-    let input = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::with_reservation(record, custody).unwrap()).unwrap();
+    let input = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_transport(record, custody, None).unwrap(), &memory).unwrap();
     let keys = super::compact_group_key_columns(&input, &[(0, 1)], None, &memory).unwrap();
     drop(input);
     assert!(memory.used_bytes() < 64 * 1024);

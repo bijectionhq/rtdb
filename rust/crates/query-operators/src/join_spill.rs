@@ -128,7 +128,7 @@ impl SpillSchema {
         if marker == [3] {
             let record = reader.read_record(&self.physical, self.batch_metadata)?
                 .ok_or_else(|| invalid("join-spill", "Join spill ended before its frame"))?;
-            return ColumnBatch::from_owned(record).map(Some);
+            return ColumnBatch::from_funded(record, reader.memory()).map(Some);
         }
         reader.read_columns_frame(&marker, self.logical.len())
     }

@@ -316,3 +316,29 @@ fn funded_value_column_builders_and_interleave_distinct_rows_release_budget_on_d
     drop(batch);
     assert_eq!(budget.used_bytes(), 0);
 }
+
+#[test]
+fn column_batch_from_funded_reports_adopted_backing_in_working_set_bytes() {
+    use arrow_array::{Int64Array, RecordBatch, StringArray};
+    use arrow_schema::{DataType, Field, Schema};
+
+    let budget = MemoryBudget::new(4 << 20);
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("payload", DataType::Utf8, false),
+        Field::new("key", DataType::Int64, false),
+    ]));
+    let record = RecordBatch::try_new(
+        schema,
+        vec![
+            Arc::new(StringArray::from(vec!["x".repeat(1 << 20), String::new()])),
+            Arc::new(Int64Array::from(vec![10, 20])),
+        ],
+    )
+    .unwrap();
+    let funded = FundedBatch::admit_raw(record, &budget).unwrap();
+    let batch = rtdb_columnar::ColumnBatch::from_funded(funded, &budget).unwrap();
+    assert_eq!(batch.working_set_bytes(&budget).unwrap(), budget.used_bytes());
+    assert!(rtdb_columnar::distinct_charges(std::iter::once(batch.column_reservation(1)), &budget).unwrap() > (1 << 20));
+    drop(batch);
+    assert_eq!(budget.used_bytes(), 0);
+}

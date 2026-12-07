@@ -1237,7 +1237,7 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
 mod tests {
     use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, Int32Array, Int64Array, RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
@@ -1292,7 +1292,7 @@ mod tests {
         let batch =
             RecordBatch::try_new(schema, vec![numbers, Arc::new(StringArray::from(texts))])
                 .unwrap();
-        ColumnBatch::from_owned(OwnedBatch::new(batch, &context.memory).unwrap()).unwrap()
+        ColumnBatch::from_funded(FundedBatch::admit_raw(batch, &context.memory).unwrap(), &context.memory).unwrap()
     }
 
     #[test]
@@ -1549,7 +1549,7 @@ mod tests {
             let field = rtdb_columnar::to_field("k", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
             let record = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
-            let batch = ColumnBatch::from_owned(OwnedBatch::new(record, &context.memory).unwrap()).unwrap();
+            let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(record, &context.memory).unwrap(), &context.memory).unwrap();
             let cells = std::slice::from_ref(&value);
 
             let (set, _) = Key::bind(&batch, 0, false, &context, KeyHash::Set, true).unwrap();
@@ -1712,7 +1712,7 @@ mod tests {
             let field = rtdb_columnar::to_field("t", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, &[value.clone(), Value::Null]).unwrap();
             let record = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
-            let batch = ColumnBatch::from_owned(OwnedBatch::new(record, &context.memory).unwrap()).unwrap();
+            let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(record, &context.memory).unwrap(), &context.memory).unwrap();
             let Column::Arrow { array, field, logical } = &batch.columns[0] else { panic!("Expected Arrow timestamps") };
             let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(batch.column_reservation(0))));
             let selected = ColumnBatch::settled(
@@ -1855,7 +1855,7 @@ mod tests {
         )]));
         let input = RecordBatch::try_new(schema, vec![Arc::new(array)]).unwrap();
         let input =
-            ColumnBatch::from_owned(OwnedBatch::new(input, &context.memory).unwrap()).unwrap();
+            ColumnBatch::from_funded(FundedBatch::admit_raw(input, &context.memory).unwrap(), &context.memory).unwrap();
         let mut index = BatchKeyIndex::new(&context).unwrap();
         let selection = PredicateSelection::build(input.len, &context.memory, |bits| {
             index.distinct(
@@ -1999,7 +1999,7 @@ mod tests {
         )
         .unwrap();
         let left =
-            ColumnBatch::from_owned(OwnedBatch::new(left, &context.memory).unwrap()).unwrap();
+            ColumnBatch::from_funded(FundedBatch::admit_raw(left, &context.memory).unwrap(), &context.memory).unwrap();
         let right = ColumnBatch::from_rows(
             &[vec![Value::I64(n + 1), Value::Uri("https://a.example/".into()), Value::F16(0)]],
             &context.memory,
@@ -2032,7 +2032,7 @@ mod tests {
             ]))];
             let fields = types.iter().enumerate().map(|(i, ty)| rtdb_columnar::to_field(&format!("k{i}"), ty).unwrap()).collect::<Vec<_>>();
             let arrays = types.iter().zip(values).map(|(ty, value)| rtdb_columnar::copy_array(ty, std::slice::from_ref(value)).unwrap()).collect();
-            ColumnBatch::from_owned(OwnedBatch::new(RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).unwrap(), &context.memory).unwrap()).unwrap()
+            ColumnBatch::from_funded(FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).unwrap(), &context.memory).unwrap(), &context.memory).unwrap()
         };
         let left_batch = batch(&left);
         let right_batch = batch(&right);

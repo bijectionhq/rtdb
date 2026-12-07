@@ -876,13 +876,15 @@ impl ColumnBatch {
     }
 
     /// Converts a [`crate::FundedBatch`] into a [`ColumnBatch`]; backing Arrow buffers keep their
-    /// `FundedAllocation` owners directly while column metadata descriptors are charged to `memory`.
+    /// `FundedAllocation` owners directly, while adopted buffer reservations and any schema
+    /// reservation are linked so downstream working-set and detachment checks see shared page
+    /// backing without double-charging `memory`.
     pub fn from_funded(batch: crate::FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let schema = batch.schema();
         let mut columns = Vec::with_capacity(batch.num_columns());
         let mut metadata = batch
             .num_columns()
-            .checked_mul(std::mem::size_of::<Column>())
+            .checked_mul(std::mem::size_of::<Column>() + std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(size_error)?;
         for (field, column) in schema.fields().iter().zip(batch.columns()) {
@@ -896,8 +898,28 @@ impl ColumnBatch {
                 logical: Some(logical),
             });
         }
-        let reservation = memory.reserve(metadata)?;
-        Ok(Self { columns, len: batch.num_rows(), reservation, appended: Vec::new() })
+        let reservation = match batch.schema_reservation() {
+            Some(schema_res) => memory.reserve_with_backing(metadata, std::iter::once(Arc::clone(schema_res)))?,
+            None => memory.reserve(metadata)?,
+        };
+        let mut appended = Vec::with_capacity(batch.num_columns());
+        for column in batch.columns() {
+            let mut leases: Vec<Arc<MemoryReservation>> = Vec::new();
+            for owner in column.owners() {
+                if let Some(lease) = owner.adopted_reservation()
+                    && !leases.iter().any(|existing| Arc::ptr_eq(existing, lease))
+                {
+                    leases.push(Arc::clone(lease));
+                }
+            }
+            let column_charge = match leases.len() {
+                0 => Arc::clone(&reservation),
+                1 => leases.pop().expect("single adopted reservation"),
+                _ => memory.reserve_with_backing(0, leases.into_iter())?,
+            };
+            appended.push(column_charge);
+        }
+        Ok(Self { columns, len: batch.num_rows(), reservation, appended })
     }
 
     /// Builds a batch from rows of values, packing each column into Arrow and charging it to `memory`.

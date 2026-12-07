@@ -301,32 +301,32 @@ impl WindowFunction {
 pub struct WindowExpr { pub field: Field, pub function: WindowFunction }
 
 #[derive(Clone, Debug)]
-pub struct LiteralArrowPages(Arc<[rtdb_columnar::OwnedBatch]>);
+pub struct LiteralArrowPages(Arc<[rtdb_columnar::FundedBatch]>);
 
 impl LiteralArrowPages {
-    pub fn new(pages: Vec<rtdb_columnar::OwnedBatch>) -> Self { Self(pages.into()) }
-    pub fn pages(&self) -> &[rtdb_columnar::OwnedBatch] { &self.0 }
+    pub fn new(pages: Vec<rtdb_columnar::FundedBatch>) -> Self { Self(pages.into()) }
+    pub fn pages(&self) -> &[rtdb_columnar::FundedBatch] { &self.0 }
 
     fn serialize_legacy<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         serializer.collect_seq(self.0.iter().map(LegacyLiteralPage))
     }
 }
 
-struct LegacyLiteralPage<'a>(&'a rtdb_columnar::OwnedBatch);
+struct LegacyLiteralPage<'a>(&'a rtdb_columnar::FundedBatch);
 
 impl Serialize for LegacyLiteralPage<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq((0..self.0.batch().num_rows()).map(|row| LegacyLiteralRow(self.0, row)))
+        serializer.collect_seq((0..self.0.as_record_batch().num_rows()).map(|row| LegacyLiteralRow(self.0, row)))
     }
 }
 
-struct LegacyLiteralRow<'a>(&'a rtdb_columnar::OwnedBatch, usize);
+struct LegacyLiteralRow<'a>(&'a rtdb_columnar::FundedBatch, usize);
 
 impl Serialize for LegacyLiteralRow<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::{Error, SerializeSeq};
 
-        let batch = self.0.batch();
+        let batch = self.0.as_record_batch();
         let mut row = serializer.serialize_seq(Some(batch.num_columns()))?;
         for (field, column) in batch.schema_ref().fields().iter().zip(batch.columns()) {
             let value = rtdb_columnar::read_value(field, column.as_ref(), self.1).map_err(S::Error::custom)?;
@@ -339,7 +339,7 @@ impl Serialize for LegacyLiteralRow<'_> {
 impl PartialEq for LiteralArrowPages {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
-            || self.0.iter().map(|page| page.batch()).eq(other.0.iter().map(|page| page.batch()))
+            || self.0.iter().map(|page| page.as_record_batch()).eq(other.0.iter().map(|page| page.as_record_batch()))
     }
 }
 
@@ -573,7 +573,7 @@ impl Relation {
                 if pages.iter().flatten().any(|row| row.len() != self.schema.len()) { return invalid("Literal page row width differs from schema"); }
             }
             RelationNode::ArrowLiteralPages { pages } => {
-                if pages.pages().iter().any(|page| page.batch().num_columns() != self.schema.len()) {
+                if pages.pages().iter().any(|page| page.as_record_batch().num_columns() != self.schema.len()) {
                     return invalid("Literal page row width differs from schema");
                 }
             }

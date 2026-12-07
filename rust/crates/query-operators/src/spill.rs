@@ -10,7 +10,7 @@ use arrow_ipc::{
     writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions, write_message},
 };
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, SchemaRef};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::RecordSpans;
 use rtdb_scratch::{ScratchFile, ScratchReader, ScratchRegion, ScratchWriter};
@@ -335,6 +335,7 @@ fn read_frame_body(file: &mut impl Read, bytes: &mut [u8], cancellation: &[Cance
 }
 
 impl SpillReader {
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub fn seek(&mut self, offset: u64) -> Result<()> {
         if offset > self.retained.file.len() { return Err(invalid("invalid-spill","Spill offset exceeds its file")); }
         self.file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
@@ -360,7 +361,7 @@ impl SpillReader {
         Ok(Some((bytes, reservation)))
     }
 
-    pub fn read_arrow(&mut self, allow_empty: bool, error: &str) -> Result<Option<OwnedBatch>> {
+    pub fn read_arrow(&mut self, allow_empty: bool, error: &str) -> Result<Option<FundedBatch>> {
         let Some((bytes, mut reservation)) = self.read_frame(6)? else { return Ok(None); };
         let ipc_error = |cause: arrow_schema::ArrowError| invalid(error, cause);
         let mut bytes = Buffer::from_vec(bytes);
@@ -377,10 +378,12 @@ impl SpillReader {
             field.size().checked_mul(4).and_then(|size| bytes.checked_add(size))
                 .and_then(|bytes| bytes.checked_add(std::mem::size_of::<rtdb_columnar::Column>())).ok_or_else(overflow)
         })?;
-        let bytes = batch.get_array_memory_size().checked_add(schema).ok_or_else(overflow)?;
+        let data_bytes = batch.get_array_memory_size();
+        let _total = data_bytes.checked_add(schema).ok_or_else(overflow)?;
+        let schema_reservation = self.memory.reserve(schema)?;
         let lease = Arc::get_mut(&mut reservation).expect("The spill decoder owns its reservation");
-        if bytes > lease.bytes() { lease.grow_to(bytes)?; } else { lease.shrink_to(bytes)?; }
-        OwnedBatch::with_reservation(batch, reservation).map(Some)
+        if data_bytes > lease.bytes() { lease.grow_to(data_bytes)?; } else { lease.shrink_to(data_bytes)?; }
+        Ok(Some(FundedBatch::admit_transport(batch, reservation, None)?.with_schema_reservation(schema_reservation)))
     }
 
     pub fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
@@ -400,13 +403,12 @@ impl SpillReader {
             [1] => {
                 let batch = self.read_arrow(false, "spill-columns")?
                     .ok_or_else(|| invalid("invalid-spill", "Spilled Arrow page is absent"))?;
-                ColumnBatch::from_owned(batch).map(Some)
+                ColumnBatch::from_funded(batch, &self.memory).map(Some)
             }
             [2] => {
                 let (bytes, charge) = self.read_frame(1)?
                     .ok_or_else(|| invalid("invalid-spill", "Spilled Arrow fragments are absent"))?;
-                let bytes = rtdb_columnar::retain_buffer(&Buffer::from_vec(bytes), &charge);
-                drop(charge);
+                let (bytes, _owner) = FundedAllocation::adopt_buffer(&Buffer::from_vec(bytes), charge, None);
                 let batches = decode_batches(bytes, &self.memory)?;
                 reassemble_fragments(batches, width, &self.memory).map(Some)
             }
@@ -414,7 +416,7 @@ impl SpillReader {
         }
     }
 
-    pub fn read_record(&mut self, schema: &SchemaRef, retained_metadata: usize) -> Result<Option<OwnedBatch>> {
+    pub fn read_record(&mut self, schema: &SchemaRef, retained_metadata: usize) -> Result<Option<FundedBatch>> {
         let Some((frame, reservation)) = self.read_frame(8)? else { return Ok(None); };
         let bytes = Buffer::from_vec(frame);
         let type_error = || invalid("join-spill", "Malformed Arrow record frame");
@@ -450,7 +452,7 @@ impl SpillReader {
             .and_then(|bytes| bytes.checked_add(retained_metadata))
             .ok_or_else(|| invalid("join-spill", "Decoded spill size exceeds addressable memory"))?;
         let reservation = self.memory.reserve(retained.saturating_sub(funded.retained_bytes()))?;
-        Ok(Some(OwnedBatch::with_funded_columns(funded.as_record_batch().clone(), reservation)))
+        Ok(Some(funded.with_schema_reservation(reservation)))
     }
 }
 
@@ -569,11 +571,11 @@ fn join_spill_replays_small_records_across_offsets() {
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
     reader.seek(offset).unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
-    assert_eq!(reader.read_record(&schema, 0).unwrap().unwrap().batch(), &second);
+    assert_eq!(reader.read_record(&schema, 0).unwrap().unwrap().as_record_batch(), &second);
     assert!(reader.read_record(&schema, 0).unwrap().is_none());
     reader.rewind().unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
-    assert_eq!(reader.read_record(&schema, 0).unwrap().unwrap().batch(), &first);
+    assert_eq!(reader.read_record(&schema, 0).unwrap().unwrap().as_record_batch(), &first);
     drop(reader);
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(spill.retained_bytes(), 0);
@@ -591,8 +593,8 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
         ("key", Arc::new(Int64Array::from(vec![17; rows])) as ArrayRef),
         ("flag", Arc::new(flags.slice(1, rows)) as ArrayRef),
     ]).unwrap();
-    let owned = OwnedBatch::new(batch, &memory).unwrap();
-    let batch = owned.batch();
+    let owned = FundedBatch::admit_raw(batch, &memory).unwrap();
+    let batch = owned.as_record_batch();
     let (dictionaries, encoded) = IpcDataGenerator::default().encode(
         batch, &mut DictionaryTracker::new(false), &IpcWriteOptions::default(), &mut CompressionContext::default(),
     ).unwrap();
@@ -622,7 +624,7 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
     assert!(reader.read_frame(1).unwrap().is_none());
     reader.rewind().unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
-    assert_eq!(reader.read_record(batch.schema_ref(), 0).unwrap().unwrap().batch(), batch);
+    assert_eq!(reader.read_record(batch.schema_ref(), 0).unwrap().unwrap().as_record_batch(), batch);
     drop((reader, owned));
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(spill.retained_bytes(), 0);
@@ -642,16 +644,16 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
     let dictionary = dictionary.finish();
     let schema = Arc::new(Schema::new(vec![Field::new("key", dictionary.data_type().clone(), false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(dictionary)]).unwrap();
-    let batch = OwnedBatch::new(batch, &memory).unwrap();
-    let mut reference = StreamWriter::try_new(Vec::new(), batch.batch().schema_ref()).unwrap();
-    reference.write(batch.batch()).unwrap();
+    let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
+    let mut reference = StreamWriter::try_new(Vec::new(), batch.as_record_batch().schema_ref()).unwrap();
+    reference.write(batch.as_record_batch()).unwrap();
     let expected = reference.into_inner().unwrap();
     let size = expected.len() as u64 + 8;
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size).unwrap()).unwrap());
     let mut writer = spill.create().unwrap();
-    writer.write_arrow(None, batch.batch(), 0, &memory, "spill-columns").unwrap();
-    assert_eq!(writer.write_arrow(None, batch.batch(), 0, &memory, "spill-columns").unwrap_err().code, "rtdb.query/spill-limit");
+    writer.write_arrow(None, batch.as_record_batch(), 0, &memory, "spill-columns").unwrap();
+    assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, "spill-columns").unwrap_err().code, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
@@ -689,7 +691,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
         .with_metadata([("label".into(), "payload".into())].into());
     let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&value)).unwrap();
     let source = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field.clone()])), vec![array]).unwrap();
-    let batch = ColumnBatch::from_owned(OwnedBatch::new(source.clone(), &memory).unwrap()).unwrap();
+    let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(source.clone(), &memory).unwrap(), &memory).unwrap();
     let schema = Schema::new(vec![Binder::default().field("output", None, ty).unwrap()]).unwrap();
     let retained = memory.used_bytes();
     assert!(retained > 1 << 20);
@@ -751,16 +753,16 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
         Field::new("flag", flags.data_type().clone(), true),
         Field::new("list", list.data_type().clone(), true),
     ], [("page".into(), "spill".into())].into()));
-    let batch = OwnedBatch::new(RecordBatch::try_new(schema, vec![numeric, flags, list]).unwrap(), &memory).unwrap();
-    let mut reference = StreamWriter::try_new(Vec::new(), batch.batch().schema_ref()).unwrap();
-    reference.write(batch.batch()).unwrap();
+    let batch = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![numeric, flags, list]).unwrap(), &memory).unwrap();
+    let mut reference = StreamWriter::try_new(Vec::new(), batch.as_record_batch().schema_ref()).unwrap();
+    reference.write(batch.as_record_batch()).unwrap();
     let expected = reference.into_inner().unwrap();
     let size = expected.len() as u64 + 17;
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
     let mut writer = spill.create().unwrap();
-    writer.write_arrow(Some(1), batch.batch(), 0, &scratch, "spill-columns").unwrap();
-    let error = writer.write_arrow(Some(1), batch.batch(), 0, &scratch, "spill-columns").unwrap_err();
+    writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, "spill-columns").unwrap();
+    let error = writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, "spill-columns").unwrap_err();
     assert_eq!(error.code, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
@@ -787,10 +789,10 @@ fn homogeneous_spill_preserves_unused_bits_in_aligned_bitmap_slices() {
     let expected = arrays.into_iter().map(|array| {
         let record = RecordBatch::try_from_iter([("value", array)]).unwrap();
         assert!(RecordSpans::exact(&record, IPC_ALIGNMENT, &memory).unwrap().is_none());
-        let batch = OwnedBatch::new(record, &memory).unwrap();
-        let mut reference = StreamWriter::try_new(Vec::new(), batch.batch().schema_ref()).unwrap();
-        reference.write(batch.batch()).unwrap();
-        writer.write_arrow(None, batch.batch(), 0, &memory, "spill-columns").unwrap();
+        let batch = FundedBatch::admit_raw(record, &memory).unwrap();
+        let mut reference = StreamWriter::try_new(Vec::new(), batch.as_record_batch().schema_ref()).unwrap();
+        reference.write(batch.as_record_batch()).unwrap();
+        writer.write_arrow(None, batch.as_record_batch(), 0, &memory, "spill-columns").unwrap();
         reference.into_inner().unwrap()
     }).collect::<Vec<_>>();
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
@@ -901,7 +903,7 @@ fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() 
     let page = |array: ArrayRef| {
         let schema = Arc::new(Schema::new(vec![Field::new("x", array.data_type().clone(), true)]));
         let record = RecordBatch::try_new(schema, vec![array]).unwrap();
-        ColumnBatch::from_owned(OwnedBatch::new(record, &backing).unwrap()).unwrap()
+        ColumnBatch::from_funded(FundedBatch::admit_raw(record, &backing).unwrap(), &backing).unwrap()
     };
     let rows = 4096;
     let input = vec![7i64; rows];

@@ -95,7 +95,7 @@ async fn empty_arrow_groups_validate_aggregate_order_types() {
 #[tokio::test]
 async fn grouping_wide_arrow_lists_reuses_the_input_reservation() {
     use arrow_array::RecordBatch;
-    use rtdb_columnar::{OwnedBatch, copy_array, to_field};
+    use rtdb_columnar::{FundedBatch, copy_array, to_field};
     let execution = execution(64);
     let memory = &execution.context.memory;
     let key = Value::list(vec![Value::Utf8("x".repeat(1 << 14))]);
@@ -113,7 +113,7 @@ async fn grouping_wide_arrow_lists_reuses_the_input_reservation() {
     let keys = copy_array(&ty, &vec![key.clone(); 64]).unwrap();
     let arrow_schema = Arc::new(arrow_schema::Schema::new(vec![to_field(&input_field.name, &ty).unwrap()]));
     let batch = RecordBatch::try_new(arrow_schema, vec![keys]).unwrap();
-    let batch = ColumnBatch::from_owned(OwnedBatch::new(batch, memory).unwrap()).unwrap();
+    let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(batch, memory).unwrap(), memory).unwrap();
     let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema,
         vec![group], vec![aggregate], runtime, execution.clone()).unwrap();
     let _pressure = memory.reserve(memory.limit_bytes() - memory.used_bytes() - (1 << 19)).unwrap();
@@ -182,7 +182,7 @@ async fn global_reductions_emit_arrow_vectors_for_nullable_and_empty_inputs() {
     ] {
         let physical = Arc::new(ArrowSchema::new(vec![ArrowField::new("c0", DataType::Float64, true)]));
         let batch = RecordBatch::try_new(physical, vec![Arc::new(Float64Array::from(values))]).unwrap();
-        let batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(batch, memory).unwrap()).unwrap();
+        let batch = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(batch, memory).unwrap(), memory).unwrap();
         let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema.clone(), vec![],
             aggregates.clone(), runtime.clone(), execution.clone()).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
@@ -398,7 +398,7 @@ async fn grouped_count_excludes_null_runs_with_or_without_a_filter() {
             &Int16Array::from(vec![1, 3]), &Int64Array::from(vec![Some(7), None]),
         ).unwrap();
         let batch = RecordBatch::try_new(physical, vec![Arc::new(Float64Array::from(vec![1.0; 3])), Arc::new(values)]).unwrap();
-        let batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(batch, memory).unwrap()).unwrap();
+        let batch = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(batch, memory).unwrap(), memory).unwrap();
         let mut cursor = AggregateCursor::from_batches(
             Box::new(Batches(Some(batch))), false, schema.clone(), groups.clone(), aggregates, runtime, execution.clone(),
         ).unwrap();

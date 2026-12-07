@@ -39,10 +39,10 @@ enum AllocationBacking {
     FundedVec(Box<dyn FundedBufferBacking>),
     Adopted {
         _buffers: Vec<Buffer>,
-        _reservation: Arc<MemoryReservation>,
+        reservation: Arc<MemoryReservation>,
     },
     External {
-        _reservation: Arc<MemoryReservation>,
+        reservation: Arc<MemoryReservation>,
     },
 }
 
@@ -152,7 +152,7 @@ impl FundedAllocation {
         let owner = Arc::new(Self {
             _backing: AllocationBacking::Adopted {
                 _buffers: vec![buffer.clone()],
-                _reservation: reservation,
+                reservation,
             },
             custody,
             charged_bytes,
@@ -176,7 +176,7 @@ impl FundedAllocation {
         Arc::new(Self {
             _backing: AllocationBacking::Adopted {
                 _buffers: buffers,
-                _reservation: reservation,
+                reservation,
             },
             custody,
             charged_bytes,
@@ -212,7 +212,7 @@ impl FundedAllocation {
         let charged_bytes = reservation.bytes();
         let owner = Arc::new(Self {
             _backing: AllocationBacking::External {
-                _reservation: reservation,
+                reservation,
             },
             custody: Some(custody),
             charged_bytes,
@@ -231,6 +231,16 @@ impl FundedAllocation {
     /// Optional typed custody retained by this allocation.
     pub fn custody(&self) -> Option<&Arc<dyn FundedCustody>> {
         self.custody.as_ref()
+    }
+
+    /// Underlying explicit [`MemoryReservation`] when this allocation was adopted from a
+    /// transport/external reservation (`None` for `FundedVec`-backed allocations).
+    pub(crate) fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
+        match &self._backing {
+            AllocationBacking::FundedVec(_) => None,
+            AllocationBacking::Adopted { reservation, .. }
+            | AllocationBacking::External { reservation } => Some(reservation),
+        }
     }
 }
 
