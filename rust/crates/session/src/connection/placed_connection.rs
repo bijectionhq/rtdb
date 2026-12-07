@@ -38,9 +38,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { None }
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
-    fn has_decision_clock(&self) -> bool;
     async fn reopen_settled(&self, database: &str);
-    async fn receiver_time(&self) -> Result<Timestamp>;
 
     async fn admit(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<()> {
         self.admit_attached(database, access, identity, cancellation).await.map(|_| ())
@@ -287,12 +285,6 @@ impl<H: PlacedSessionHost> NativeSessionBackend for NativeSessionService<H> {
 
     fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.node.shared_plans() }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
-    fn has_decision_clock(&self) -> bool { self.node.has_decision_clock() }
-
-    async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.node.query_context_in_placement(database, basis, self.identity.as_ref(),
-            Some(&self.placement()), CatalogReadCut::Current, cancellation).await
-    }
 
     async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<H::Attachment, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         self.query_context_at_cut(database, basis, CatalogReadCut::Current, cancellation).await
@@ -342,11 +334,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
         Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![None])]) })
     }
     async fn fresh_query_instant(&self) -> Result<rtdb_value::instant_text::Instant> {
-        if self.node.has_decision_clock() {
-            Ok(self.node.receiver_time().await?.into())
-        } else {
-            Ok(self.node.query_instant())
-        }
+        Ok(self.node.query_instant())
     }
 
     async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)

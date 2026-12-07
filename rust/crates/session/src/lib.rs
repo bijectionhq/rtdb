@@ -9,9 +9,6 @@ pub mod feeds;
 pub mod serving;
 pub mod node_runtime;
 
-mod workload;
-pub use workload::{AppointmentAccess, WorkloadAction, WorkloadReply, WorkloadRequest};
-
 mod scoped_writer;
 pub use scoped_writer::{NativeWrite, TransactionWriter};
 

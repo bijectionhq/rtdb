@@ -1,4 +1,3 @@
-use rtdb_keys::lineage::OriginalFamilyClaimScope;
 use rtdb_unit_store::delivery::erased_under_view;
 use std::sync::Arc;
 
@@ -6,7 +5,7 @@ use rtdb_keys::tokens::{TokenKeyRing, TokenPayload, TokenSealer};
 use ring::rand::{SecureRandom, SystemRandom};
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
-    rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}},
+    rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimVerifier, valid_branch_name}},
     rtdb_budget::kernel::DatabaseId,
 };
 use uuid::Uuid;
@@ -125,35 +124,9 @@ pub struct DeploymentErasureEvidence {
     pub unreadable_by: Timestamp,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReceiverClockObservation {
-    pub basis: Basis,
-    pub system_time: Timestamp,
-    pub observed_at: Timestamp,
-    pub request: [u8; 32],
-    pub session: [u8; 32],
-}
-
 const EXPORT_BYTES: usize = Basis::WIDTH + 16 + 32;
-const OBSERVATION_BYTES: usize = Basis::WIDTH + 16 + 64;
 const ERASURE_EVIDENCE_BYTES: usize = Basis::WIDTH + 16 + 32 + 24;
 const SCOPED_CLAIM_DOMAIN: &[u8; 8] = b"scoped\0\x01";
-const ORIGINAL_FAMILY_CLAIM_HEADER: usize = 32 + Basis::WIDTH + 32;
-
-fn original_family_matches(scope: &OriginalFamilyClaimScope<'_>, evidence: &ClaimEvidence, database_id: [u8; 16]) -> bool {
-    scope.binding != [0; 32]
-        && scope.branch != MAIN_BRANCH
-        && valid_branch_name(scope.branch)
-        && scope.created.database_id() == database_id
-        && scope.created.position() > 0
-        && evidence.scope.basis.database_id() == database_id
-        && evidence.scope.basis >= scope.created
-        && evidence.scope.branch == scope.branch
-        && evidence.scope.layer == Layer::Merged
-        && evidence.footprint.regions().is_some_and(|regions| {
-            regions.len() == 1 && matches!(regions.first(), Some(ClaimRegion::Row { .. }))
-        })
-}
 
 macro_rules! token_payload {
     ($payload:ty, $purpose:literal, $width:expr, $invalid:expr) => {
@@ -169,19 +142,13 @@ macro_rules! token_payload {
 }
 
 struct QueryPage;
-struct WorkloadClaim;
-struct OriginalFamilyClaim;
 
 token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
     Anomaly::incorrect("rtdb/invalid-export", "Invalid checkpoint export ticket"));
-token_payload!(ReceiverClockObservation, "rtdb.read/receiver-clock", OBSERVATION_BYTES,
-    Anomaly::incorrect("rtdb/invalid-receiver-observation", "Invalid receiver clock observation"));
 token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 8,
     Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "Resume from a fresh query"));
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
     Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"));
-token_payload!(WorkloadClaim, "rtdb.read/workload-claim", 32 + MAX_CLAIM_PAYLOAD_BYTES, Claim::invalid());
-token_payload!(OriginalFamilyClaim, "rtdb.read/original-family-claim", ORIGINAL_FAMILY_CLAIM_HEADER + MAX_CLAIM_PAYLOAD_BYTES, Claim::invalid());
 
 impl TokenAuthority {
     pub fn custody_vault(&self) -> crate::crypt::CustodyVault {
@@ -253,61 +220,6 @@ impl TokenAuthority {
             }
         }
         VerifiedClaims(verified)
-    }
-
-    pub async fn verify_workload_claims<'a>(
-        &self, claims: impl IntoIterator<Item = &'a Claim>, binding: [u8; 32],
-    ) -> VerifiedClaims {
-        let mut verified = Vec::new();
-        for claim in claims {
-            if !verified.iter().any(|(known, _)| known == claim) {
-                let result = self.open_workload_claim(claim, binding).await;
-                verified.push((claim.clone(), result));
-            }
-        }
-        VerifiedClaims(verified)
-    }
-
-    async fn open_workload_claim(&self, claim: &Claim, binding: [u8; 32]) -> Result<ClaimEvidence> {
-        let (payload, _) = self.open::<WorkloadClaim>(claim.as_bytes()).await?;
-        let (claimed, bytes) = payload.split_first_chunk::<32>().ok_or_else(|| WorkloadClaim::invalid())?;
-        let evidence: ClaimEvidence = serde_json::from_slice(bytes).map_err(|_| WorkloadClaim::invalid())?;
-        if *claimed != binding || evidence.scope.basis.database_id() != *self.database_id.as_bytes()
-            || evidence.scope.branch != MAIN_BRANCH || evidence.scope.layer != Layer::Merged
-        {
-            return Err(WorkloadClaim::invalid());
-        }
-        Ok(evidence)
-    }
-
-    pub async fn verify_original_family_claims<'a>(
-        &self, claims: impl IntoIterator<Item = &'a Claim>, scope: &OriginalFamilyClaimScope<'_>,
-    ) -> VerifiedClaims {
-        let mut verified = Vec::new();
-        for claim in claims {
-            if !verified.iter().any(|(known, _)| known == claim) {
-                let result = self.open_original_family_claim(claim, scope).await;
-                verified.push((claim.clone(), result));
-            }
-        }
-        VerifiedClaims(verified)
-    }
-
-    async fn open_original_family_claim(
-        &self, claim: &Claim, scope: &OriginalFamilyClaimScope<'_>,
-    ) -> Result<ClaimEvidence> {
-        let (payload, _) = self.open::<OriginalFamilyClaim>(claim.as_bytes()).await?;
-        let (binding, rest) = payload.split_first_chunk::<32>().ok_or_else(|| OriginalFamilyClaim::invalid())?;
-        let (created, rest) = rest.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| OriginalFamilyClaim::invalid())?;
-        let (_, bytes) = rest.split_first_chunk::<32>().ok_or_else(|| OriginalFamilyClaim::invalid())?;
-        if *binding != scope.binding || *created != scope.created.to_bytes() {
-            return Err(OriginalFamilyClaim::invalid());
-        }
-        let evidence = serde_json::from_slice(bytes).map_err(|_| OriginalFamilyClaim::invalid())?;
-        if !original_family_matches(scope, &evidence, *self.database_id.as_bytes()) {
-            return Err(OriginalFamilyClaim::invalid());
-        }
-        Ok(evidence)
     }
 
     pub(crate) async fn open_scoped_claim(&self, claim: &Claim, scope: &LabelScope) -> Result<ClaimEvidence> {
@@ -393,24 +305,6 @@ impl TokenAuthority {
         })
     }
 
-    pub(crate) async fn open_receiver_clock(&self, token: &[u8], session: [u8; 32]) -> Result<ReceiverClockObservation> {
-        let (bytes, _) = self.open::<ReceiverClockObservation>(token).await?;
-        let invalid = || ReceiverClockObservation::invalid();
-        let (basis, bytes) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
-        let (system_time, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (observed_at, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (request, bound_session) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-        let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        if basis.database_id() != *self.database_id.as_bytes() || bound_session != session.as_slice() {
-            return Err(invalid());
-        }
-        Ok(ReceiverClockObservation {
-            basis, system_time: Timestamp(i64::from_be_bytes(*system_time)),
-            observed_at: Timestamp(i64::from_be_bytes(*observed_at)),
-            request: *request, session,
-        })
-    }
-
     pub async fn issuer(&self) -> Result<TokenIssuer> {
         let key = self.keys.current().await?;
         if key.generation.domain != self.domain {
@@ -490,19 +384,6 @@ impl TokenAuthority {
 }
 
 impl TokenIssuer {
-    pub(crate) async fn seal_receiver_clock(&self, observation: ReceiverClockObservation) -> Result<Vec<u8>> {
-        if observation.basis.database_id() != *self.authority.database_id.as_bytes() {
-            return Err(ReceiverClockObservation::invalid());
-        }
-        let mut bytes = Vec::with_capacity(OBSERVATION_BYTES);
-        bytes.extend_from_slice(&observation.basis.to_bytes());
-        bytes.extend_from_slice(&observation.system_time.0.to_be_bytes());
-        bytes.extend_from_slice(&observation.observed_at.0.to_be_bytes());
-        bytes.extend_from_slice(&observation.request);
-        bytes.extend_from_slice(&observation.session);
-        self.authority.seal::<ReceiverClockObservation>(&self.key, &bytes).await
-    }
-
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
         if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
             || !valid_branch_name(&evidence.scope.branch)
@@ -516,30 +397,6 @@ impl TokenIssuer {
 
     pub(crate) async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
         self.seal_page_in(page, None, expires_at).await
-    }
-
-    pub async fn seal_workload_claim(&self, evidence: &ClaimEvidence, binding: [u8; 32]) -> Result<Claim> {
-        if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
-            || evidence.scope.branch != MAIN_BRANCH || evidence.scope.layer != Layer::Merged
-        {
-            return Err(WorkloadClaim::invalid());
-        }
-        let mut bytes = Zeroizing::new(binding.to_vec());
-        serde_json::to_writer(&mut *bytes, evidence).map_err(|_| WorkloadClaim::invalid())?;
-        Ok(Claim::from_bytes(self.authority.seal::<WorkloadClaim>(&self.key, &bytes).await?))
-    }
-
-    pub(crate) async fn seal_original_family_claim(
-        &self, evidence: &ClaimEvidence, scope: &OriginalFamilyClaimScope<'_>, request: [u8; 32],
-    ) -> Result<Claim> {
-        if !original_family_matches(scope, evidence, *self.authority.database_id.as_bytes()) {
-            return Err(OriginalFamilyClaim::invalid());
-        }
-        let mut bytes = Zeroizing::new(scope.binding.to_vec());
-        bytes.extend_from_slice(&scope.created.to_bytes());
-        bytes.extend_from_slice(&request);
-        serde_json::to_writer(&mut *bytes, evidence).map_err(|_| OriginalFamilyClaim::invalid())?;
-        Ok(Claim::from_bytes(self.authority.seal::<OriginalFamilyClaim>(&self.key, &bytes).await?))
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
@@ -616,7 +473,6 @@ fn invalid_metadata() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::claims::{ClaimFootprint, ClaimRegion, ClaimScope, Layer}};
 
     struct Keys(Vec<Vec<u8>>);
 
@@ -646,92 +502,6 @@ mod tests {
                 .map(|encoded| TokenKey::decode(encoded))
                 .transpose()
         }
-    }
-
-    #[tokio::test]
-    async fn workload_claims_are_redeemable_only_under_the_exact_assignment() {
-        let database = Uuid::from_u128(42);
-        let kms = service().await;
-        let metadata = TokenKey::create(kms.as_ref(), generation(0))
-            .await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        let evidence = ClaimEvidence {
-            scope: ClaimScope { basis: Basis::new(*database.as_bytes(), 9), branch: MAIN_BRANCH.into(), layer: Layer::Merged },
-            footprint: ClaimFootprint::default(),
-        };
-        let claim = authority.issuer().await.unwrap().seal_workload_claim(&evidence, [1; 32]).await.unwrap();
-        assert_eq!(authority.verify_workload_claims([&claim], [1; 32]).await.verify(&claim).unwrap(), evidence);
-        assert!(authority.verify_workload_claims([&claim], [2; 32]).await.verify(&claim).is_err());
-        assert!(authority.open_claim(&claim).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn original_family_claims_require_the_exact_named_creation_and_query_binding() {
-        let database = Uuid::from_u128(42);
-        let kms = service().await;
-        let metadata = TokenKey::create(kms.as_ref(), generation(0))
-            .await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        let issuer = authority.issuer().await.unwrap();
-        let basis = |position| Basis::new(*database.as_bytes(), position);
-        let scope = OriginalFamilyClaimScope { binding: [1; 32], branch: "authored", created: basis(5) };
-        let evidence = ClaimEvidence {
-            scope: ClaimScope { basis: basis(9), branch: scope.branch.into(), layer: Layer::Merged },
-            footprint: ClaimFootprint::from_regions([ClaimRegion::Row {
-                table: TableRef::new("public", "placements"), iid: rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "placements")).of(&EntityId::String("selected".into())),
-            }]),
-        };
-        let claim = issuer.seal_original_family_claim(&evidence, &scope, [2; 32]).await.unwrap();
-        assert_eq!(authority.open_original_family_claim(&claim, &scope).await.unwrap(), evidence);
-        assert_ne!(issuer.seal_original_family_claim(&evidence, &scope, [3; 32]).await.unwrap(), claim);
-        assert!(issuer.seal_workload_claim(&evidence, scope.binding).await.is_err());
-        assert!(authority.open_workload_claim(&claim, scope.binding).await.is_err());
-        assert!(authority.open_claim(&claim).await.is_err());
-        let unbound = issuer.seal_claim(&evidence).await.unwrap();
-        assert!(authority.open_original_family_claim(&unbound, &scope).await.is_err());
-
-        for foreign in [
-            OriginalFamilyClaimScope { binding: [0; 32], ..scope },
-            OriginalFamilyClaimScope { binding: [4; 32], ..scope },
-            OriginalFamilyClaimScope { branch: MAIN_BRANCH, ..scope },
-            OriginalFamilyClaimScope { branch: "other", ..scope },
-            OriginalFamilyClaimScope { created: basis(6), ..scope },
-        ] {
-            assert!(authority.open_original_family_claim(&claim, &foreign).await.is_err());
-        }
-
-        let mut evidence = evidence;
-        evidence.scope.layer = Layer::Local;
-        assert!(issuer.seal_original_family_claim(&evidence, &scope, [2; 32]).await.is_err());
-        evidence.scope.layer = Layer::Merged;
-        evidence.scope.basis = basis(4);
-        assert!(issuer.seal_original_family_claim(&evidence, &scope, [2; 32]).await.is_err());
-        evidence.scope.basis = basis(9);
-        evidence.scope.branch = MAIN_BRANCH.into();
-        let ordinary = issuer.seal_workload_claim(&evidence, scope.binding).await.unwrap();
-        assert!(authority.open_original_family_claim(&ordinary, &scope).await.is_err());
-        evidence.scope.branch = scope.branch.into();
-        evidence.footprint = ClaimFootprint::default();
-        assert!(issuer.seal_original_family_claim(&evidence, &scope, [2; 32]).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn receiver_observation_authenticates_the_query_cut_and_session() {
-        let database = Uuid::from_u128(42);
-        let kms = service().await;
-        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        let observation = ReceiverClockObservation {
-            basis: Basis::new(*database.as_bytes(), 9),
-            system_time: Timestamp(67),
-            observed_at: Timestamp(120),
-            request: [3; 32],
-            session: [5; 32],
-        };
-        let proof = authority.issuer().await.unwrap().seal_receiver_clock(observation).await.unwrap();
-        assert_eq!(authority.open_receiver_clock(&proof, observation.session).await.unwrap(), observation);
-        assert_eq!(authority.open_receiver_clock(&proof, [6; 32]).await.unwrap_err().code, "rtdb/invalid-receiver-observation");
-        assert!(authority.open_page(&proof, Timestamp(0)).await.is_err());
     }
 
     #[tokio::test]

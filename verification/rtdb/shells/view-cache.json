@@ -134,7 +134,7 @@
       "require": {
         "the Multi query role takes the captured view path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?async fn open\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.0\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
         "the Multi query head role takes the admitted head path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?async fn head\\(&self, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.0\\.open_query_head\\(at, now, cancellation\\)\\.await",
-        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.serve\\(async \\{\\s*request\\.ordinary\\(\\)\\?;\\s*self\\.0\\.handle\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
+        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.serve\\(async \\{\\s*self\\.0\\.handle\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
         "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<OrderedReceipt> \\{\\s*self\\.0\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.handle\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*self\\.0\\.watch_applied\\(\\)\\.await",
         "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
@@ -166,7 +166,7 @@
         "rust/crates/flight-sql/src/v1.rs"
       ],
       "require": {
-        "Flight passes transactions and receipt reads through session admission": "(?s)let database = self\\.wire_attachment\\(call, right\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, right\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Right::Write\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Right::Write\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, anchor, None, None\\)\\.await"
+        "Flight passes transactions and receipt reads through session admission": "(?s)let database = self\\.wire_attachment\\(call, right\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, right\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Right::Write\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Right::Write\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, anchor\\)\\.await"
       }
     },
     {
@@ -191,7 +191,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "the admitted unscoped and labelled routes use the same attached writer with their own scopes": "(?s)fn transaction_writer\\(&self\\) -> Result<TransactionWriter<\\x27_>> \\{\\s*let writer = self\\.ports\\(\\)\\.database\\.serving\\(\\)\\.write\\(\\);\\s*match self \\{\\s*Self::Unscoped\\(_\\) => Ok\\(TransactionWriter::Unscoped\\(writer\\)\\),\\s*Self::Labelled\\(_, scope\\) => Ok\\(TransactionWriter::Scoped \\{ writer, scope: scope\\.clone\\(\\) \\}\\),\\s*\\}"
+        "the admitted unscoped and labelled routes use the same attached writer with their own scopes": "(?s)fn transaction_writer\\(&self\\) -> TransactionWriter<\\x27_> \\{\\s*let writer = self\\.ports\\(\\)\\.database\\.serving\\(\\)\\.write\\(\\);\\s*match self \\{\\s*Self::Unscoped\\(_\\) => TransactionWriter::Unscoped\\(writer\\),\\s*Self::Labelled\\(_, scope\\) => TransactionWriter::Scoped \\{ writer, scope: scope\\.clone\\(\\) \\},"
       }
     },
     {

@@ -18,7 +18,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_tx::transact::{Receipt, workload};
+use rtdb_tx::transact::Receipt;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -43,20 +43,15 @@ pub(crate) struct Job {
     pub(crate) reply: Reply,
 }
 
-/// Where a request's answer goes: a transaction's receipt, or a workload request's answer.
+/// Where a request's answer goes: a transaction's receipt.
 pub(crate) enum Reply {
     Receipt(oneshot::Sender<Result<Receipt>>),
-    Workload(oneshot::Sender<Result<workload::Reply>>),
 }
 
 impl Reply {
-    pub(crate) fn send(self, answer: Result<workload::Reply>) {
+    pub(crate) fn send(self, answer: Result<Receipt>) {
         match self {
-            Self::Receipt(sender) => drop(sender.send(answer.and_then(|answer| match answer {
-                workload::Reply::Receipt(receipt) => Ok(receipt),
-                _ => Err(Anomaly::fault("rtdb/transaction-order", "A transaction is answered by its receipt")),
-            }))),
-            Self::Workload(sender) => drop(sender.send(answer)),
+            Self::Receipt(sender) => drop(sender.send(answer)),
         }
     }
 }
@@ -91,13 +86,11 @@ impl Routes {
     /// Home, whose placement map routes into the queues.
     pub(crate) fn home(&self) -> &Arc<Home> { &self.home }
 
-    /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME`, for every operation only home
-    /// runs and for a workload request, otherwise the owner of its anchor place by home's committed placement map.
+    /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME` and for every operation only home
+    /// runs, otherwise the owner of its anchor place by home's committed placement map.
     pub(crate) fn owner(&self, request: &ShardRequest) -> ShardId {
-        match request.transact() {
-            Some(transact) if !home_only(transact) => self.home.route(transact.anchor).shard,
-            _ => ShardId::HOME,
-        }
+        let transact = request.transact();
+        if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }
     }
 
     /// A new queue for `shard`, which its writer's lane drains; requests routed to `shard` go to it from now on.

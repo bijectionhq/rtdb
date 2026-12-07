@@ -12,7 +12,6 @@ pub mod cow_page;
 pub mod event;
 pub mod derived;
 pub mod diagnostics;
-pub mod decision_clock;
 pub mod envelope;
 mod format_floor;
 mod stage_binding;
@@ -95,7 +94,6 @@ pub use log_headers::{
 };
 
 pub mod log_record;
-pub mod funded_control;
 
 mod placed_admission;
 

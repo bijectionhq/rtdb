@@ -1336,8 +1336,6 @@ def main():
         "rust/crates/session/src/node_runtime/database.rs",
         "rust/crates/resolve/src/resolver/writer_batch.rs",
         "rust/crates/tx/src/transact/decide.rs",
-        "rust/crates/tx/src/transact/funding.rs",
-        "rust/crates/tx/src/transact/funding/appointment.rs",
         "rust/crates/writer/src/multi/tests.rs",
         "rust/crates/session/src/connection/placed_write.rs",
         "rust/crates/azure/src/blob_store.rs",

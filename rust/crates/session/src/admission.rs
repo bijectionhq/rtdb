@@ -3,7 +3,7 @@ use std::sync::Arc;
 use {
     rtdb_budget::memory::MemoryBudget,
     rtdb_effects::WallTime,
-    rtdb_tx::transaction_api::{NativeReceipt, NativeTxStatus, request},
+    rtdb_tx::transaction_api::{NativeReceipt, request},
     rtdb_value::{coord::Cut as Basis, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
 };
 use tokio_util::sync::CancellationToken;
@@ -30,8 +30,8 @@ pub struct Ports<'a> {
 }
 
 pub enum AdmittedStatus {
-    Unscoped(NativeTxStatus),
-    Labelled(NativeTxStatus),
+    Unscoped(NativeReceipt),
+    Labelled(NativeReceipt),
 }
 
 /// Passive admission gate installed once across gRPC services (Pass N §2, §3.3).
@@ -50,21 +50,21 @@ impl ServiceAdmission {
         &'a self,
         caller: &'a Caller<Principal>,
         database: &'a Arc<Database>,
-        verb: Verb,
+        right: Right,
         cancellation: &'a CancellationToken,
     ) -> Result<Admitted<'a>> {
-        admit(caller, database, verb, &self.node, cancellation)
+        admit(caller, database, right, &self.node, cancellation)
     }
 
     pub fn resolve_and_check(
         &self,
         principal: &Principal,
         database_name: &str,
-        verb: Verb,
+        right: Right,
         cancellation: &CancellationToken,
     ) -> Result<Arc<Database>> {
         let database = self.node.catalog().database(database_name)?;
-        let _ = principal.permits(verb, Some(database.name()))?;
+        principal.authorize_right(database.name(), right)?;
         check_attachment(principal, &database, &self.node, cancellation)?;
         Ok(database)
     }
@@ -199,7 +199,7 @@ impl Admitted<'_> {
     pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {
         let ports = self.ports();
         self.check_still_attached()?;
-        let receipt = self.transaction_writer()?.transact(request, ports.cancellation).await?;
+        let receipt = self.transaction_writer().transact(request, ports.cancellation).await?;
         self.check_still_attached()?;
         Ok(receipt)
     }
@@ -210,27 +210,25 @@ impl Admitted<'_> {
         &self,
         key: Vec<u8>,
         anchor: Option<request::Anchor>,
-        decision_owner: Option<[u8; 32]>,
-        appointment_owner: Option<[u8; 32]>,
     ) -> Result<AdmittedStatus> {
         let ports = self.ports();
         self.check_still_attached()?;
-        let status = self
-            .transaction_writer()?
-            .tx_status(&key, anchor.as_ref(), decision_owner, appointment_owner, ports.cancellation)
+        let receipt = self
+            .transaction_writer()
+            .tx_status(&key, anchor.as_ref(), ports.cancellation)
             .await?;
         self.check_still_attached()?;
         Ok(match self {
-            Self::Labelled(..) => AdmittedStatus::Labelled(status),
-            Self::Unscoped(_) => AdmittedStatus::Unscoped(status),
+            Self::Labelled(..) => AdmittedStatus::Labelled(receipt),
+            Self::Unscoped(_) => AdmittedStatus::Unscoped(receipt),
         })
     }
 
-    fn transaction_writer(&self) -> Result<TransactionWriter<'_>> {
+    fn transaction_writer(&self) -> TransactionWriter<'_> {
         let writer = self.ports().database.serving().write();
         match self {
-            Self::Unscoped(_) => Ok(TransactionWriter::Unscoped(writer)),
-            Self::Labelled(_, scope) => Ok(TransactionWriter::Scoped { writer, scope: scope.clone() }),
+            Self::Unscoped(_) => TransactionWriter::Unscoped(writer),
+            Self::Labelled(_, scope) => TransactionWriter::Scoped { writer, scope: scope.clone() },
         }
     }
 }

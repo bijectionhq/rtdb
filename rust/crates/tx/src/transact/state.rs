@@ -1,7 +1,6 @@
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
-use crate::transaction_api::LATE_DURABILITY;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
@@ -353,7 +352,7 @@ impl TransactState {
         &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority };
         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -411,14 +410,8 @@ impl TransactState {
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         let receipt = &tx.receipt;
-        if receipt.decision_clock.is_some() { tx.validate_admission()?; }
         let expected = publication::receipt_position(position, tx.before.is_some());
         let head = self.cut();
-        let booking = match receipt.decision_clock {
-            Some(offer) if offer.is_appointment() => offer.appointment_address().is_some(),
-            Some(offer) => offer.booked() || offer.original().database_id() == head.basis.database_id(),
-            None => true,
-        };
         if self.pending.is_some() || position <= head.basis.position()
             || Some(receipt.basis.position()) != expected
             || receipt.basis.database_id() != head.basis.database_id()
@@ -427,7 +420,6 @@ impl TransactState {
             || tx.commit_ts < self.head.meta.census_fold().moment_time()
             || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
-            || !booking
             || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !tx.effects.is_empty())
             || matches!(receipt.erasure, Some(Erasure::Armed { .. }))
             || (receipt.erasure == Some(Erasure::Pending)
@@ -546,7 +538,7 @@ fn taints(
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
-/// The refusal of a funded original whose terminal found it durable too late to spend its offer.
+/// The refusal of a timed original whose terminal found it durable too late.
 
 pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
     let mut receipt = original.clone();
@@ -554,13 +546,8 @@ pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
     receipt.erasure = None;
     if !matches!(receipt.outcome, Outcome::Refused { .. }) {
         receipt.outcome = Outcome::Refused {
-            error: if receipt.decision_clock.is_some() {
-                Anomaly::new(AnomalyCategory::Conflict, LATE_DURABILITY,
-                    "Signed time cannot place the funded original's durability within its log cutoff")
-            } else {
-                Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
-                    "The original transaction lacks timely durable acknowledgement")
-            },
+            error: Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
+                "The original transaction lacks timely durable acknowledgement"),
         };
     }
     receipt
@@ -569,7 +556,6 @@ pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
 /// The bindings between a record's receipt and the metadata effects only a dedicated command may carry.
 fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect]) -> Result<()> {
     let namespace = tx.receipt_namespace;
-    let workload = tx.workload;
     for effect in effects {
         let Effect::Meta(effect) = effect else { continue; };
         match effect {
@@ -581,15 +567,13 @@ fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect
             | FoldMetaEffect::UnbindSource
             | FoldMetaEffect::HaltSource { .. }
             | FoldMetaEffect::LeaseReleased { .. } => {
-                if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
-                    || workload.is_some()
-                {
+                if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then {
                     return Err(invalid_record());
                 }
             }
             FoldMetaEffect::AdvanceSource { bound_at, end, .. } => {
                 if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
-                    || workload.is_some() || receipt.key != crate::request::ingest_key(*bound_at, end)
+                    || receipt.key != crate::request::ingest_key(*bound_at, end)
                 {
                     return Err(invalid_record());
                 }
@@ -614,60 +598,6 @@ pub(crate) struct Input<'a> {
     pub(crate) features: &'a [&'a str],
     pub(crate) claims: &'a dyn ClaimVerifier,
     pub(crate) authority: Option<ScopedTransact<'a>>,
-    pub(crate) workload: Option<&'a workload::Admission>,
-    pub(crate) funding: Option<FundingInput>,
-}
-
-/// Resolves a workload-admitted request at `head` through `set`.
-#[allow(clippy::too_many_arguments)]
-pub fn resolve_workload(
-    head: &HeadState,
-    memory: &Arc<MemoryBudget>,
-    adapter_receipt_retention: std::time::Duration,
-    set: &ReadSet,
-    frame: Frame,
-    request: &Transact,
-    now: Timestamp,
-    features: &[&str],
-    claims: &dyn ClaimVerifier,
-    workload: &workload::Admission,
-) -> Result<Resolved> {
-    resolve(head, Settlement::Ready, memory, adapter_receipt_retention, set, Input {
-        request,
-        position: frame.position.0,
-        time: frame.time,
-        commit_ts: frame.commit_ts,
-        now,
-        features,
-        claims,
-        authority: None,
-        workload: Some(workload),
-        funding: None,
-    })
-}
-
-/// Resolves a funded request at `head` through `set`.
-pub fn resolve_funded(
-    head: &HeadState,
-    memory: &Arc<MemoryBudget>,
-    adapter_receipt_retention: std::time::Duration,
-    set: &ReadSet,
-    input: FundedDecisionInput<'_>,
-    claims: &dyn ClaimVerifier,
-) -> Result<Resolved> {
-    let FundedDecisionInput { frame, request, now, features, authority, funding, .. } = input;
-    resolve(head, Settlement::Ready, memory, adapter_receipt_retention, set, Input {
-        request,
-        position: frame.position.0,
-        time: frame.time,
-        commit_ts: frame.commit_ts,
-        now,
-        features,
-        claims,
-        authority,
-        workload: None,
-        funding: Some(funding),
-    })
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
@@ -730,7 +660,6 @@ pub(super) fn read_keys(
     let mut keys = BTreeSet::new();
     let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
-    keys.extend(funding::appointment::address_read_key(request));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
             Guard::Version { table, id, .. } => { keys.insert(point(table, id)); }

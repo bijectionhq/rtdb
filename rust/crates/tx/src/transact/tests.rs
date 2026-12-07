@@ -6,14 +6,14 @@ use super::*;
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: Some(Erasure::Pending), decision_clock: None, adapter: None, not_after: None,
+        replayed: false, erasure: Some(Erasure::Pending), adapter: None, not_after: None,
     }
 }
 
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
-        receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]), workload: None,
-        workload_digest: None, installed: None, anchor: Default::default(),
+        receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]),
+        installed: None, anchor: Default::default(),
     }
 }
 
@@ -117,13 +117,6 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
 }
 
 #[test]
-fn branch_operations_refuse_as_retired() {
-    let error = branches_retired();
-    assert_eq!(error.code, BRANCHES_RETIRED);
-    assert_eq!(error.category, AnomalyCategory::Unsupported);
-}
-
-#[test]
 fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
     let put = Version {
         system_from: Timestamp(10), valid: Interval::new(Timestamp(10), Timestamp(20)).unwrap(),
@@ -154,7 +147,7 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     let canonical = request(vec![erase()], Vec::new()).canonical_request().unwrap();
     let mut tx = ResolvedTransact {
         fingerprint: Sha256::digest(canonical.as_bytes()).into(), receipt: receipt(&[5; 16]), effects: Vec::new(), before: None,
-        receipt_namespace: None, admitted_at: Timestamp(20), commit_ts: Timestamp(20), workload: None, workload_digest: None,
+        receipt_namespace: None, admitted_at: Timestamp(20), commit_ts: Timestamp(20),
         request: Some(canonical), adapter_frame: None, receipt_elsewhere: false,
     };
     assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");

@@ -1,14 +1,11 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_columnar::read_value;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, position::{TimeBasis, TransactionKey}, value::Value};
+use rtdb_value::{error::Result, logical::LogicalType, position::TransactionKey, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{connection::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite}, prepare_query};
-
-mod transaction_evidence;
+use crate::connection::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite};
 
 #[async_trait]
 pub trait NativeSessionBackend: SessionService<Self::Capture, Self::Write> + 'static {
@@ -19,8 +16,6 @@ pub trait NativeSessionBackend: SessionService<Self::Capture, Self::Write> + 'st
     async fn reopen_settled(&self, database: &str);
     fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>>;
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
-    fn has_decision_clock(&self) -> bool;
-    async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
     async fn query_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
     async fn inspection_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
     async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()>;
@@ -54,14 +49,6 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {
         self.state.reserve_ordered_present().await
     }
-    /// Reads an acceptance observation by the exact installed transaction key.
-    pub async fn funded_commit_observation(&self, key: TransactionKey) -> Result<Option<rtdb_cell::database_handle::decision_clock::AcceptedObservation>> {
-        if !self.service.has_decision_clock() { return Ok(None); }
-        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None,
-            has_await_floor: false, snapshot_time: None, current_time: self.service.query_instant(), timezone: self.state.session_timezone().to_owned() };
-        let context = self.service.funded_observation_context(self.state.database(), &basis, self.state.cancellation()).await?;
-        ordered_commit_observation(context, key).await
-    }
 
     pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
         let basis = self.state.read_basis().await?;
@@ -80,31 +67,4 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         let prepared = rtdb_xtql::compile_in(source, &context.catalog, &options, &context.memory)?;
         PreparedQuery::from_prepared(prepared, &context.memory)?.execute_column_rows(context, arguments, None).await
     }
-}
-
-async fn ordered_commit_observation(
-    context: Arc<QueryContext>, key: TransactionKey,
-) -> Result<Option<rtdb_cell::database_handle::decision_clock::AcceptedObservation>> {
-    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/no-acceptance-observation",
-        "The original ordered receipt has no verified receiver clock observation");
-    let args = vec![Value::I64(key.tx_id.0)];
-    let options = rtdb_sql::PrepareOptions {
-        parameter_types: args.iter().enumerate().map(|(index, value)| (index, value.logical_type())).collect(),
-        default_timezone: context.timezone.clone(),
-        ..Default::default()
-    };
-    let mut cursor = prepare_query(
-        "SELECT _id, system_time, decision_clock FROM xt.txs FOR ALL VALID_TIME WHERE _id = ? AND committed",
-        &context, &options,
-    )?.execute(context, args).await?;
-    let batch = cursor.next_batch().await?.filter(|batch| batch.batch().num_rows() == 1).ok_or_else(unavailable)?;
-    if cursor.next_batch().await?.is_some() { return Err(unavailable()); }
-    let batch = batch.batch();
-    if !transaction_evidence::matches_transaction_result(batch, false, key)? {
-        return Err(unavailable());
-    }
-    let Value::Binary(bytes) = read_value(batch.schema_ref().field(2), batch.column(2).as_ref(), 0)? else {
-        return Err(unavailable());
-    };
-    rtdb_cell::database_handle::decision_clock::AcceptedObservation::decode(&bytes, key.tx_id).map(Some)
 }

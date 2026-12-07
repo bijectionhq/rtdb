@@ -1,10 +1,8 @@
 //! Serving ports for a placed database and its captured reads.
 
-pub mod decision_clock;
 pub mod delivery;
 pub mod history;
 pub mod maintenance;
-pub mod managed_workload;
 pub mod ordered_reads;
 pub mod placement;
 pub mod read_capture;

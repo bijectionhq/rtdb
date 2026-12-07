@@ -1228,10 +1228,10 @@ fn take_group(queue: &mut Vec<Queued>) -> Vec<Queued> {
 }
 
 /// The checks that stay with the appender (SHARD-v1 §5): a batch whose decision is due before `admit_before` is refused
-/// once the keepers' witnessed `lower` has reached it, appending nothing, with the refusal today's append gives.
+/// once the keepers' witnessed `lower` has reached it, appending nothing.
 pub(super) fn admit_terms(batch: &FrameBatch, lower: Timestamp) -> Result<()> {
     if !batch.frames.is_empty() && batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff) {
-        return Err(rtdb_tx::transaction_api::workload::denied());
+        return Err(super::port::late());
     }
     Ok(())
 }

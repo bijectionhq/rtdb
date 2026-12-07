@@ -1,6 +1,5 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use crate::transaction_api::branches_retired;
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
@@ -25,7 +24,6 @@ pub(super) struct Candidate<'a> {
     touched: BTreeSet<TableRef>,
     declared: BTreeSet<TableRef>,
     scope: Option<&'a LabelScope>,
-    pub(super) terms_time: Option<Timestamp>,
     affected_labels: BTreeSet<Vec<u8>>,
     single_label: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
@@ -102,7 +100,7 @@ impl<'a> Candidate<'a> {
         Ok(Self {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
             cut, effects: Vec::new(), own: BTreeMap::new(),
-            touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
+            touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), provisional: None,
         })
@@ -196,7 +194,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn terms(&self) -> Cut {
-        Cut { system_time: self.terms_time.unwrap_or(self.cut.system_time), ..self.cut }
+        self.cut
     }
 
     pub(super) fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
@@ -306,7 +304,6 @@ impl<'a> Candidate<'a> {
                     self.fold_tallies()?;
                     self.declare(table, change)?;
                 }
-                Op::Fork { .. } | Op::Renew { .. } | Op::Merge { .. } | Op::DropBranch { .. } => return Err(branches_retired()),
                 Op::ScopedHold(_) => return Err(invalid_scoped_hold()),
                 Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
             }

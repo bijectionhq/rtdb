@@ -55,7 +55,7 @@ pub use own_log::{
 pub use own_db::LogShardDatabases;
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
-    AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, SlotAsk, StreamRound, is_definite, is_stale,
 };
 pub use slots::SlotEnd;
@@ -78,7 +78,7 @@ pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,
     split, stream_shard, successor_node, take_back,
 };
-pub use writer::{FundedEntry, PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, ShardWriter, ShardWriterParts, WorkloadEntry};
+pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, ShardWriter, ShardWriterParts};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;

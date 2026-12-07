@@ -65,13 +65,8 @@ impl SourceTransaction {
 
 
     pub fn requires_durable_predecessor(&self) -> bool {
-        self.uses_staging_deadline() || self.operations.iter().any(|operation|
+        self.operations.iter().any(|operation|
             matches!(operation, Operation::Public(TxOp::CheckDurableRange { .. })))
-    }
-
-    pub fn uses_staging_deadline(&self) -> bool {
-        self.operations.iter().any(|operation| matches!(operation,
-            Operation::Public(TxOp::FundedDeadline { recheck_at_staging: true, .. })))
     }
 
     pub fn new(ops: Vec<TxOp>, options: SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -82,8 +77,6 @@ impl SourceTransaction {
         let mut bytes = operations.capacity().checked_mul(std::mem::size_of::<Operation>()).and_then(|size| size.checked_add(options.default_tz.capacity())).and_then(|size| size.checked_add(options.user.as_ref().map_or(0, String::capacity))).ok_or_else(overflow)?;
         for operation in &operations {
             let (text, table) = match operation {
-                Operation::Public(TxOp::FundedControl(control)) => (control.retained_bytes()?, None),
-                Operation::Public(TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. }) => (0, None),
                 Operation::Public(TxOp::FootprintGrant(op)) => (op.retained_bytes(), None),
                 Operation::Public(TxOp::CheckDurableRange { relation, region, .. }) =>
                     (range_evidence_bytes(relation, region), None),
@@ -293,8 +286,6 @@ impl SourceTransaction {
                     bytes.checked_add(std::mem::size_of::<Value>())
                         .and_then(|bytes| bytes.checked_add(id.retained_bytes())).ok_or_else(overflow)
                 })?,
-                Operation::Public(TxOp::FundedControl(control)) => control.retained_bytes()?,
-                Operation::Public(TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. }) => 0,
                 Operation::Public(TxOp::FootprintGrant(op)) => op.retained_bytes(),
                 Operation::Public(TxOp::CheckDurableRange { relation, region, .. }) => range_evidence_bytes(relation, region),
                 Operation::Removed(name) => name.capacity(),
@@ -436,32 +427,10 @@ fn operation_value<'a>(
                 None => "rtdb-durable-range-v1",
             }
         }
-        Operation::Public(TxOp::FundedControl(control)) => {
-            body = control.source_header();
-            body.insert("document".into(), Value::Struct(control.document().clone()));
-            body.insert("check".into(), Value::Bool(control.is_check()));
-            "rtdb-funded-control-v1"
-        }
-        Operation::Public(TxOp::FundedClockSlot { slot }) => {
-            body.insert("through".into(), Value::I64(slot.through.0));
-            body.insert("reading".into(), Value::I64(slot.reading.0));
-            body.insert("issued".into(), Value::Binary(slot.issued.encode().to_vec()));
-            body.insert("funded".into(), Value::Bool(slot.funded));
-            "rtdb-funded-clock-slot-v1"
-        }
         Operation::Public(TxOp::FootprintGrant(op)) => {
             let encoded = serde_json::to_vec(op).map_err(|error| invalid(format!("Invalid SS8 footprint grant op: {error}")))?;
             body.insert("payload".into(), Value::Binary(encoded));
             "rtdb-footprint-grant-v1"
-        }
-        Operation::Public(TxOp::FundedDeadline { until, recheck_at_staging, log_before }) => {
-            body.insert("until".into(), Value::I64(until.0));
-            if let Some(before) = log_before {
-                if !*recheck_at_staging || until.0 <= 0 || before.before() < *until { return Err(invalid("Invalid physical log deadline")); }
-                body.insert("log_before".into(), Value::I64(before.before().0));
-                body.insert("clock_certificate_sha256".into(), Value::Binary(before.certificate_sha256().to_vec()));
-                "rtdb-funded-physical-deadline-v1"
-            } else if *recheck_at_staging { "rtdb-funded-staging-deadline-v1" } else { "rtdb-funded-deadline-v1" }
         }
         Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to } | TxOp::PutDocs { table, documents, valid_from, valid_to } | TxOp::PatchDocs { table, documents, valid_from, valid_to }) => {
             for document in documents.rows() { document_id(document, memory)?; }
@@ -1398,10 +1367,6 @@ impl SourceOperationReader<'_> {
         let sql_arguments = if name == "sql" { sql_argument_buffer(body, offset) } else { None };
         let value_fields: &[&str] = match name.as_str() {
             "sql" => &["query", "args"],
-            "rtdb-funded-deadline-v1" | "rtdb-funded-staging-deadline-v1" => &["until"],
-            "rtdb-funded-physical-deadline-v1" => &["until", "log_before", "clock_certificate_sha256"],
-            "rtdb-funded-control-v1" => &["relation", "scope", "document", "check", "expected"],
-            "rtdb-funded-clock-slot-v1" => &["through", "reading", "issued", "funded"],
             "rtdb-footprint-grant-v1" => &["payload"],
             "rtdb-durable-range-v1" => &["relation", "basis_id", "basis_time", "scope", "frontier", "until"],
             "rtdb-durable-fixed-range-v1" => &["relation", "basis_id", "basis_time", "scope", "frontier", "until", "fixed"],
@@ -1455,28 +1420,6 @@ impl SourceOperationReader<'_> {
 
                 }
             }
-            "rtdb-funded-control-v1" => {
-                let (Value::Utf8(table), Value::Binary(scope), Value::Struct(mut document), Value::Bool(check)) =
-                    (value("relation")?, value("scope")?, value("document")?, value("check")?) else {
-                    return Err(invalid("Invalid funded control"));
-                };
-                if check { document.retain(|_, value| !matches!(value, Value::Null)); }
-                let scope = rtdb_format::PlacedAttemptScope::decode(&scope)?;
-                TxOp::FundedControl(rtdb_format::funded_control::FundedControl::new(&table, scope, optional_timestamp(value("expected")?)?, document, check)?)
-            }
-            "rtdb-funded-clock-slot-v1" => {
-                let (Value::I64(id), Value::I64(micros), Value::Binary(issued), Value::Bool(funded)) =
-                    (value("through")?, value("reading")?, value("issued")?, value("funded")?) else {
-                    return Err(invalid("Invalid funded clock slot"));
-                };
-                if id < 0 || micros <= 0 { return Err(invalid("Invalid funded clock slot")); }
-                TxOp::FundedClockSlot {
-                    slot: rtdb_format::decision_clock::FundedClockSlot {
-                        through: rtdb_value::position::TxId(id), reading: Timestamp(micros),
-                        issued: rtdb_format::decision_clock::DecisionObservation::decode(&issued)?, funded,
-                    },
-                }
-            }
             "rtdb-footprint-grant-v1" => {
                 let Value::Binary(payload) = value("payload")? else {
                     return Err(invalid("Invalid SS8 footprint grant payload"));
@@ -1484,19 +1427,6 @@ impl SourceOperationReader<'_> {
                 let op: crate::FootprintGrantOp = serde_json::from_slice(&payload)
                     .map_err(|_| invalid("Malformed SS8 footprint grant payload"))?;
                 TxOp::FootprintGrant(op)
-            }
-            "rtdb-funded-deadline-v1" | "rtdb-funded-staging-deadline-v1" | "rtdb-funded-physical-deadline-v1" => {
-                let Value::I64(until) = value("until")? else { return Err(invalid("Owned deadline is not a microsecond timestamp")); };
-                let log_before = if name == "rtdb-funded-physical-deadline-v1" {
-                    let (Value::I64(before), Value::Binary(certificate)) =
-                        (value("log_before")?, value("clock_certificate_sha256")?) else {
-                        return Err(invalid("Missing physical log deadline or clock certificate"));
-                    };
-                    if until <= 0 || before < until { return Err(invalid("Invalid physical log deadline")); }
-                    let certificate = certificate.as_slice().try_into().map_err(|_| invalid("Invalid clock certificate digest length"))?;
-                    Some(rtdb_value::time::TimedLogCutoff::new(Timestamp(before), certificate)?)
-                } else { None };
-                TxOp::FundedDeadline { until: Timestamp(until), recheck_at_staging: name != "rtdb-funded-deadline-v1", log_before }
             }
             "sql" => {
                 let sql = match value("query")? { Value::Utf8(sql) => sql, _ => return Err(invalid("SQL operation has no query")) };

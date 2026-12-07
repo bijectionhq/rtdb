@@ -2,29 +2,13 @@ pub mod request;
 pub mod settlement;
 pub mod submission;
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp, coord::Cut as Basis};
 
 pub const PHYSICAL_ERASURE: &str = "erasure";
 pub const TIMED_TRANSACT: &str = "timed-transact";
 pub const TRANSACT_REQUIRES: &str = "transact.requires";
-pub const DECISION_CLOCK_OFFER: &str = "transact.decision-clock-offer";
-pub const FUNDED_APPOINTMENT: &str = "transact.funded-appointment";
 
-pub const BRANCHES_RETIRED: &str = "rtdb/branches-retired";
-pub const LATE_DURABILITY: &str = "rtdb.clock/late-durability";
 pub const REQUIREMENT_FAILED: &str = "rtdb/requirement-failed";
-
-pub fn branches_retired() -> Anomaly {
-    Anomaly::unsupported(BRANCHES_RETIRED, "In-database branches are retired; fork the database instead")
-}
-
-pub fn funding_kernel_unavailable() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb/funding-kernel-unavailable",
-        "A reachable Bijection Kernel is required for live funding",
-    )
-}
 
 pub struct NativeReceipt {
     pub key: Vec<u8>,
@@ -40,30 +24,6 @@ pub enum NativeOutcome {
     Otherwise { failed: Vec<usize> },
     Refused(Anomaly),
 }
-
-pub struct DecisionClockEvidence {
-    pub booking: [u8; 16],
-    pub predecessor: Basis,
-    pub reading: Timestamp,
-    pub before: Timestamp,
-}
-
-pub struct AppointmentEvidence {
-    pub booking: [u8; 16],
-    pub basis: Basis,
-    pub reading: Timestamp,
-    pub decision_before: Timestamp,
-    pub log: rtdb_value::time::TimedLogCutoff,
-}
-
-pub enum NativeTxStatus {
-    Ordinary { receipt: NativeReceipt, decision_clock: Option<DecisionClockEvidence> },
-    Appointment { receipt: NativeReceipt, evidence: AppointmentEvidence },
-    UnknownAppointment,
-    UnsupportedAppointment,
-}
-
-pub mod workload;
 
 pub trait TransactionAuthorization: Send + Sync {
     /// Rejects an absent principal or a principal without the reference superuser authority.

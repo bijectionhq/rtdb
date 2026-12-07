@@ -29,10 +29,6 @@ fn history_event_time_uses_the_projected_timestamp() {
     assert_eq!(history_event_time(&field, &batch, 1, "UTC").unwrap(), Timestamp(7));
 }
 
-pub struct WorkloadReadCut {
-    pub basis: Basis,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ChangeOrder {
     Ascending,
@@ -90,37 +86,6 @@ impl Changes {
                 applied.changed(now() + remaining).await?;
             }
         }).await.ok_or_else(interrupted)?
-    }
-
-    pub async fn poll_workload<Admitted, E>(
-        &self, workload: crate::serving::FeedPort<'_>, monotonic: &dyn rtdb_effects::Monotonic, cancellation: &CancellationToken,
-        mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E, cancelled: impl FnOnce() -> E,
-    ) -> std::result::Result<(ChangePage, WorkloadReadCut), E>
-    where
-        Admitted: std::future::Future<Output = std::result::Result<WorkloadReadCut, E>>,
-    {
-        let started = monotonic.now();
-        let mut applied = workload.watch_applied().await;
-        loop {
-            applied.mark_seen();
-            let cut = admit().await?;
-            let page = workload.changes_workload_root(self.clone(), cut.basis, cancellation).await.map_err(&map_anomaly)?;
-            let remaining = self.wait.saturating_sub(monotonic.now().saturating_duration_since(started));
-            let answered = !page.groups.is_empty() || page.restored.is_some()
-                || self.until.is_some() && page.complete || remaining.is_zero();
-            if answered {
-                return Ok((page, cut));
-            }
-            let change = applied.changed(monotonic.now().saturating_add(remaining).into_tokio());
-            let Some(changed) = cancellation.run_until_cancelled(change).await else {
-                return Err(cancelled());
-            };
-            if changed.is_err() {
-                return Err(map_anomaly(Anomaly::new(
-                    AnomalyCategory::Unavailable, "rtdb/unavailable", "The Original Changes attachment is unavailable",
-                )));
-            }
-        }
     }
 }
 

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {rtdb_budget::memory::MemoryReservation, rtdb_fold_persisted::scoped_hold::ScopedHoldCommand, rtdb_value::error::Result};
-use rtdb_cell::database_handle::transaction::{OrderedTransaction, native_receipt, native_status};
-use rtdb_tx::transaction_api::{NativeReceipt, NativeTxStatus, request};
+use rtdb_cell::database_handle::transaction::{OrderedTransaction, native_receipt};
+use rtdb_tx::transaction_api::{NativeReceipt, request};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ServingScope, serving::WritePort};
@@ -34,9 +34,8 @@ impl TransactionWriter<'_> {
     /// `TxStatus` for `key`, read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home` where it names
     /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor.
     pub async fn tx_status(
-        self, key: &[u8], anchor: Option<&request::Anchor>, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
-        cancellation: &CancellationToken,
-    ) -> Result<NativeTxStatus> {
+        self, key: &[u8], anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
+    ) -> Result<NativeReceipt> {
         let receipt = match (self, anchor) {
             (Self::Unscoped(writer), None) => writer.tx_status(key, cancellation).await,
             (Self::Unscoped(writer), Some(anchor)) => writer.tx_status_anchored(key, anchor, cancellation).await,
@@ -44,7 +43,7 @@ impl TransactionWriter<'_> {
             (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
                 "A scoped transaction's receipt is not anchored at a place")),
         }?;
-        Ok(native_status(receipt, decision_owner, appointment_owner))
+        Ok(native_receipt(receipt))
     }
 }
 

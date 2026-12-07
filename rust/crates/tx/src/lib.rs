@@ -1,6 +1,5 @@
 #![recursion_limit = "256"]
 
-pub mod decision_clock;
 pub mod decide;
 pub mod ledger;
 pub mod scheduled_operation;
@@ -11,7 +10,6 @@ pub mod log_entry;
 pub mod replay;
 pub mod restore_proof;
 pub mod adapter;
-pub use decision_clock::{DecisionClock, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock, funding_unsupported};
 
 pub mod values;
 pub mod source;

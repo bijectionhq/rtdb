@@ -21,22 +21,12 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, now, features, claims, authority, workload, funding } = input;
+    let Input { request, position, time, commit_ts, now, features, claims, authority } = input;
     validate_key(&request.key)?;
-    let appointment = funding.filter(|input| input.is_appointment());
-    let funding = funding.filter(|input| !input.is_appointment());
-    let funded_request = funding.is_some() || appointment.is_some();
-    let funded_terminal = funding.or(appointment).is_some_and(FundingInput::takes_terminal);
-    if appointment.is_some() && (authority.is_some() || workload.is_some()) {
-        return Err(appointment_invalid());
-    }
-    if appointment.is_none() && request.require.iter().any(|feature| feature == FUNDED_APPOINTMENT) {
-        return Err(appointment_invalid());
-    }
     let hold = if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::ScopedHold(_))) {
         let [Op::ScopedHold(command)] = request.ops.as_slice() else { return Err(invalid_scoped_hold()); };
         if authority.is_none_or(|authority| authority.receipt_namespace != command.owner())
-            || workload.is_some() || request.canonical_request()? != Transact::scoped_hold(command.clone()).canonical_request()?
+            || request.canonical_request()? != Transact::scoped_hold(command.clone()).canonical_request()?
             || request.request_digest.is_some()
         {
             return Err(invalid_scoped_hold());
@@ -44,16 +34,15 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         Some(command)
     } else { None };
     let receipt_namespace = request.receipt_namespace(
-        workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
-            .or(appointment.and_then(FundingInput::managed_appointment_namespace))
+        authority.map(|authority| authority.receipt_namespace)
     );
-    if !request.anchor.is_home() && (workload.is_some() || funding.is_some() || request.adapter_submit().is_some()) {
+    if !request.anchor.is_home() && request.adapter_submit().is_some() {
         return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "Only an ordinary transaction may anchor its receipt at a place"));
     }
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Adapter { .. })) {
         let (principal, submit) = request.adapter_submit().ok_or_else(adapter_resolve::adapter_shape)?;
-        if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
+        if authority.is_some() || hold.is_some() || receipt_namespace.is_some() {
             return Err(adapter_resolve::adapter_shape());
         }
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
@@ -64,71 +53,45 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let Some(stored) = &stored {
         stored.require_comparable_body()?;
     }
-    let family = workload.map(workload::Admission::family);
-    let workload_digest = workload.map(workload::Admission::authorization_digest);
     let canonical_request = request.canonical_request()?;
     let fingerprint = request.retry_fingerprint(&canonical_request);
-    if let Some(stored) = &stored && appointment.is_none() {
-        let same_request = match workload_digest {
-            Some(digest) => stored.matches_workload_digest(digest)
-                && (stored.workload_digest.is_none() || stored.fingerprint == fingerprint),
-            None => stored.fingerprint == fingerprint,
-        };
-        if !same_request || stored.workload != family {
+    if let Some(stored) = &stored {
+        if stored.fingerprint != fingerprint {
             return Err(crate::ledger::conflicting_key_with(&stored.receipt));
         }
-        if funding.is_none() {
-            if stored.receipt.decision_clock.is_some() {
-                return Err(crate::ledger::conflicting_key_with(&stored.receipt));
-            }
-            return Ok(Decision::Answer(replay(&stored.receipt)));
-        }
+        return Ok(Decision::Answer(replay(&stored.receipt)));
     }
-    let funded = if let Some(input) = funding {
-        if workload.is_some() { return Err(funding_invalid()); }
-        match resolve_funding(view, request, input, stored.as_ref(), authority)? {
-            FundingDecision::Replay(receipt) => return Ok(Decision::Answer(receipt)),
-            decision => Some(decision),
+    let Window { not_before, before: window_before, not_after } = request.window;
+    if let Some(not_after) = not_after {
+        if window_before.is_some_and(|before| before > not_after) {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-window",
+                "The transaction deadline exceeds its retry not_after bound",
+            ));
         }
-    } else { None };
-    if !funded_request {
-        let Window { not_before, before: window_before, not_after } = request.window;
-        if let Some(not_after) = not_after {
-            if window_before.is_some_and(|before| before > not_after) {
-                return Err(Anomaly::incorrect(
-                    "rtdb/invalid-window",
-                    "The transaction deadline exceeds its retry not_after bound",
-                ));
-            }
-            let max_window = crate::ledger::effective_max_window(
-                crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
-                view.meta().history_window(),
-            );
-            crate::ledger::check_not_after(now, not_after, max_window).map_err(Anomaly::from)?;
-        }
-        if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
-            && let Some(retry_after) = crate::decide::check_not_before(not_before, now)
-        {
-            return Ok(Decision::NotYet { retry_after });
-        }
+        let max_window = crate::ledger::effective_max_window(
+            crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
+            view.meta().history_window(),
+        );
+        crate::ledger::check_not_after(now, not_after, max_window).map_err(Anomaly::from)?;
     }
-    if workload.is_some() {
-        for claim in request.claims() { claims.verify(claim)?; }
+    if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
+        && let Some(retry_after) = crate::decide::check_not_before(not_before, now)
+    {
+        return Ok(Decision::NotYet { retry_after });
     }
 
     view.settlement.require_ready()?;
     let head = view.cut;
-    let validation = !funded_request && workload.is_none() && request.ops.is_empty() && request.otherwise.is_empty();
-    let before = if funded_request {
-        None
-    } else if validation {
+    let validation = request.ops.is_empty() && request.otherwise.is_empty();
+    let before = if validation {
         if !features.contains(&LINEARIZABLE) { return Err(feature_required(LINEARIZABLE)); }
         None
     } else {
         if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
             return Err(feature_required(TIMED_TRANSACT));
         }
-        workload.and_then(workload::Admission::cutoff)
+        None
     };
     let cut = if validation {
         head
@@ -136,7 +99,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         if position <= head.basis.position() {
             return Err(Anomaly::fault("rtdb/transaction-order", "The append must follow the applied prefix"));
         }
-        let receipt_position = if before.is_some() || funded_terminal {
+        let receipt_position = if before.is_some() {
             position.checked_add(1).ok_or_else(|| {
                 Anomaly::fault("rtdb/transaction-order", "The proposed transaction has no terminal position")
             })?
@@ -146,82 +109,25 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
         let system_time = match time {
             Some(granted) => granted,
-            None => {
-                let receiver_time = appointment.and_then(FundingInput::receiver_time).unwrap_or(Timestamp::MIN);
-                crate::system_time::assign(
-                    None,
-                    (head.basis.position() > 0).then_some(head.system_time.0),
-                    crate::system_time::TimeReq::Observed(now.max(receiver_time).0),
-                ).map(Timestamp)
-            }
+            None => crate::system_time::assign(
+                None,
+                (head.basis.position() > 0).then_some(head.system_time.0),
+                crate::system_time::TimeReq::Observed(now.0),
+            ).map(Timestamp),
         }.map_err(crate::system_time::time_refusal)?;
         Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time }
     };
-    let appointment = match appointment {
-        Some(FundingInput::Appointment { owner, command, sample, .. }) => {
-            match resolve_appointment(view, AppointmentResolve {
-                request, owner, command, sample, previous: stored.as_ref(), cut, fingerprint,
-            })? {
-                AppointmentDecision::Replay(receipt) => return Ok(Decision::Answer(receipt)),
-                decision => Some(decision),
-            }
-        }
-        _ => None,
-    };
-    if appointment.is_some() && receipt_namespace.is_some() {
-        for claim in request.claims() { claims.verify(claim)?; }
-    }
     let decision_time = now.max(cut.system_time);
     let scope = authority.map(|authority| authority.labels);
-    let mut decision_clock = None;
-    let decide = |sample, time, scope, terms_time| {
-        decide_ops(view, claims, OpsDecisionInput { request, cut, sample, time, features, scope, terms_time })
-    };
-    let result = if let Some(appointment) = appointment {
-        let (offer, decision) = match appointment {
-            AppointmentDecision::Prepare(offer) => {
-                let address = offer.appointment_address().ok_or_else(invalid_record)?;
-                (offer, (Outcome::Then, vec![funding::appointment::address_marker(address, &request.key)]))
-            }
-            AppointmentDecision::Activate { appointment, sample } => (appointment, decide(sample, sample, None, Some(sample))?),
-            AppointmentDecision::Consume { appointment, sample } =>
-                (appointment, decide(sample, sample, None, Some(appointment.reading()))?),
-            AppointmentDecision::Replay(_) => unreachable!("replay answered above"),
-        };
-        if receipt_namespace.is_some() && !offer.managed_appointment_time_valid(cut) {
-            return Err(appointment_unavailable());
-        }
-        check_appointment_effects(request, offer, &decision.0, &decision.1)?;
-        decision_clock = Some(offer);
-        Ok(decision)
-    } else if let Some(funded) = funded {
-        match funded {
-            FundingDecision::Book(offer) => {
-                decision_clock = Some(offer);
-                Ok((Outcome::Then, Vec::new()))
-            }
-            FundingDecision::Consume { receipt, sample, refusal } => {
-                decision_clock = Some(receipt);
-                match refusal {
-                    Some(error) => Err(error),
-                    None => decide(sample, sample, scope, Some(receipt.reading())),
-                }
-            }
-            FundingDecision::Replay(_) => unreachable!("replay answered above"),
-        }
-    } else if let Some(command) = hold {
+    let result = if let Some(command) = hold {
         let labels = scope.ok_or_else(invalid_scoped_hold)?;
         let publication = scoped_publication(view, command, labels)?;
         view.meta().check_scoped_hold(command, now, publication.as_ref(), &view.head.snapshot.addresses()).map(|()| {
             let floor = view.head.catalog.fold().read_floor();
             (Outcome::Then, vec![Effect::Meta(FoldMetaEffect::ScopedHold { command: command.clone(), observed_at: now, floor })])
         })
-    } else if let Some(outcome) = workload.and_then(workload::Admission::settlement) {
-        Ok((outcome, Vec::new()))
-    } else if workload.is_some() && before.is_some_and(|deadline| decision_time >= deadline) {
-        return Err(crate::transaction_api::workload::denied());
     } else {
-        decide(now, decision_time, scope, None)
+        decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope })
     };
     let (outcome, effects) = match result {
         Ok(decision) => decision,
@@ -229,27 +135,19 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),
         Err(error) => return Err(error),
     };
-    let mut effects = effects;
-    if family == Some(WorkloadFamily::AdvancePlacement) && matches!(outcome, Outcome::Then) {
-        effects.push(workload::placement_marker());
-    }
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
-        decision_clock, adapter: None, not_after: request.window.not_after,
+        adapter: None, not_after: request.window.not_after,
     };
     if validation {
         return Ok(Decision::Answer(receipt));
     }
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
-    let mut tx = ResolvedTransact {
-        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, commit_ts, workload: family,
-        workload_digest, request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,
+    let tx = ResolvedTransact {
+        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, commit_ts,
+        request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,
     };
-    if funded_terminal {
-        // The original stays pending until its terminal settles its durability against the log cutoff.
-        tx.before = Some(tx.funded_before()?.unwrap_or(cut.system_time));
-    }
     Ok(Decision::Append { position, tx, cut })
 }
 
@@ -260,16 +158,12 @@ pub(super) struct OpsDecisionInput<'a> {
     pub(super) time: Timestamp,
     pub(super) features: &'a [&'a str],
     pub(super) scope: Option<&'a LabelScope>,
-    pub(super) terms_time: Option<Timestamp>,
 }
 
 /// The requirements, guards and arms of an ordinary request, at `cut`.
 pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Vec<Effect>)> {
-    let OpsDecisionInput { request, cut, sample, time, features, scope, terms_time } = input;
-    if let Some(feature) = request.require.iter().filter(|feature| {
-        !features.contains(&feature.as_str())
-            && !(matches!(feature.as_str(), DECISION_CLOCK_OFFER | FUNDED_APPOINTMENT) && terms_time.is_some())
-    }).min() {
+    let OpsDecisionInput { request, cut, sample, time, features, scope } = input;
+    if let Some(feature) = request.require.iter().filter(|feature| !features.contains(&feature.as_str())).min() {
         return Err(feature_required(feature));
     }
     if !request.requires.is_empty() && !features.contains(&TRANSACT_REQUIRES) {
@@ -292,12 +186,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(crate::decide::window_pending(retry_after));
     }
 
-    let guard_time = if request.require.iter().any(|feature| feature == FUNDED_APPOINTMENT) {
-        time
-    } else {
-        terms_time.unwrap_or(time)
-    };
-    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, guard_time, claims);
+    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims);
     for (i, requirement) in request.requires.iter().enumerate() {
         if requirement.after() {
             return Err(Anomaly::incorrect("rtdb/invalid-requirement", "A count requirement must use the Before phase"));
@@ -313,7 +202,6 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     }
     if failed.is_empty() {
         let mut then = Candidate::new(view, cut, scope)?;
-        then.terms_time = terms_time;
         then.execute(&request.ops, &request.key)?;
         for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
             if !evaluate(guard, &then)? { failed.push(i); }
@@ -324,27 +212,9 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         }
     }
     let mut otherwise = Candidate::new(view, cut, scope)?;
-    otherwise.terms_time = terms_time;
     otherwise.execute(&request.otherwise, &request.key)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints()?; }
     Ok((Outcome::Otherwise { failed }, otherwise.into_effects()))
-}
-
-/// The original, applied, non-refused receipt under `(namespace, key)` at exactly `basis`.
-pub(super) fn exact_original_receipt(
-    view: &View<'_>, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis, allows_family: impl Fn(WorkloadFamily) -> bool,
-) -> Result<Receipt> {
-    validate_key(key)?;
-    let stored = view.receipt(namespace, key)?.ok_or_else(unknown_receipt)?;
-    if stored.receipt.basis != basis
-        || !(namespace.is_none() || stored.workload.is_some_and(&allows_family))
-        || stored.receipt.decision_clock.is_some_and(|offer| offer.booked())
-        || stored.receipt.erasure == Some(Erasure::Pending)
-        || matches!(stored.receipt.outcome, Outcome::Refused { .. })
-    {
-        return Err(unknown_receipt());
-    }
-    Ok(replay(&stored.receipt))
 }
 
 impl Guard {

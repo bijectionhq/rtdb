@@ -26,9 +26,6 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         || tx.receipt.key != admitted.key
         || tx.fingerprint != admitted.fingerprint
         || tx.before.is_some()
-        || tx.receipt.decision_clock.is_some()
-        || tx.workload.is_some()
-        || tx.workload_digest.is_some()
         || tx.receipt.erasure.is_some()
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
@@ -69,7 +66,6 @@ pub(crate) fn decide_source(
         outcome,
         replayed: false,
         erasure: None,
-        decision_clock: None,
         adapter: None,
         not_after: None,
     };
@@ -88,8 +84,6 @@ pub(crate) fn decide_source(
         receipt_namespace: retry.key.namespace,
         admitted_at: now,
         commit_ts,
-        workload: None,
-        workload_digest: None,
         request: Some(request),
         adapter_frame: None,
         receipt_elsewhere: false,

@@ -32,7 +32,6 @@ mod format_gate;
 pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, SeatGrant};
-mod funded;
 mod reclaim;
 mod custody;
 mod erase_ledger;
@@ -318,7 +317,6 @@ impl MultiDatabase {
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
         let seat = seat::WriterState::unseated(&options);
-        let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&seat.time_witnesses), *options.database.as_bytes()));
         Ok(Self {
             db_log,
             options,
@@ -327,7 +325,7 @@ impl MultiDatabase {
             clock,
             seat,
             custody: custody::Custody::new(token_keys, tokens),
-            write_state: writer::WriteState::new(unpublished, decision_clock),
+            write_state: writer::WriteState::new(unpublished),
             catalogs,
             flush_cut,
             #[cfg(test)]

@@ -258,7 +258,6 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
         outcome: TxOutcome::Then,
         replayed: true,
         erasure: None,
-        decision_clock: None,
         adapter: Some(tx::Evidence::Applied {
             branch: tx::Branch::Alternative,
             batch_digest: digest,

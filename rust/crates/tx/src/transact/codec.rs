@@ -1,9 +1,6 @@
 use super::*;
 
 pub(super) const RECORD_VERSION: u8 = 6;
-const FUNDED_RECORD_VERSION: u8 = 7;
-pub(super) const APPOINTMENT_RECORD_VERSION: u8 = 8;
-pub(super) const MANAGED_APPOINTMENT_RECORD_VERSION: u8 = 9;
 /// A record carrying an adapter submission's submit frame beside the transaction.
 pub(super) const ADAPTER_RECORD_VERSION: u8 = 18;
 
@@ -35,7 +32,7 @@ impl TransactionRecord {
         let decode_error =
             |error: bincode::Error| Anomaly::fault("rtdb/transaction-decoding", error.to_string());
         let record: Self = match version {
-            RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION => {
+            RECORD_VERSION => {
                 encoding::decode(record).map_err(decode_error)?
             }
             ADAPTER_RECORD_VERSION => {
@@ -62,29 +59,12 @@ impl TransactionRecord {
     fn version(&self) -> u8 {
         match self {
             Self::Tx(tx) if tx.adapter_frame.is_some() => ADAPTER_RECORD_VERSION,
-            Self::Tx(tx) => tx.receipt.record_version(tx.receipt_namespace),
             _ => RECORD_VERSION,
         }
     }
 
     pub fn is_adapter_record(bytes: &[u8]) -> bool {
         bytes.first() == Some(&ADAPTER_RECORD_VERSION)
-    }
-
-    pub fn timed_log_cutoff(bytes: &[u8]) -> Result<Option<TimedLogCutoff>> {
-        match bytes.first().copied() {
-            Some(RECORD_VERSION | ADAPTER_RECORD_VERSION) => return Ok(None),
-            Some(FUNDED_RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION) => (),
-            _ => return Err(unknown_transaction_version()),
-        }
-        let Self::Tx(tx) = Self::decode(bytes)? else {
-            return Err(invalid_record());
-        };
-        Ok(tx.funded_guard()?.map(|(_, _, cutoff)| cutoff))
-    }
-
-    pub fn funded_log_cutoff(bytes: &[u8]) -> Result<Option<TimedLogCutoff>> {
-        Self::timed_log_cutoff(bytes)
     }
 }
 
@@ -95,21 +75,7 @@ fn unknown_transaction_version() -> Anomaly {
     )
 }
 
-impl Receipt {
-    fn record_version(&self, namespace: Option<[u8; 32]>) -> u8 {
-        match self.decision_clock {
-            Some(offer) if offer.is_appointment() && namespace.is_some() => {
-                MANAGED_APPOINTMENT_RECORD_VERSION
-            }
-            Some(offer) if offer.is_appointment() => APPOINTMENT_RECORD_VERSION,
-            Some(_) => FUNDED_RECORD_VERSION,
-            None => RECORD_VERSION,
-        }
-    }
-}
-
-// The binary record keeps the existing receipt layout. Store records carry
-// their raw reading in admitted_at and identify it with a Store record version.
+// The binary record keeps the existing receipt layout.
 pub(super) mod record_receipt {
     use super::*;
 
@@ -120,7 +86,6 @@ pub(super) mod record_receipt {
         Outcome,
         bool,
         Option<Erasure>,
-        Option<FundedReceipt>,
         Option<Timestamp>,
     );
 
@@ -135,7 +100,6 @@ pub(super) mod record_receipt {
             &receipt.outcome,
             receipt.replayed,
             receipt.erasure,
-            receipt.decision_clock,
             receipt.not_after,
         )
             .serialize(serializer)
@@ -144,7 +108,7 @@ pub(super) mod record_receipt {
     pub(in crate::transact) fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Receipt, D::Error> {
-        let (key, basis, system_time, outcome, replayed, erasure, decision_clock, not_after) =
+        let (key, basis, system_time, outcome, replayed, erasure, not_after) =
             Fields::deserialize(deserializer)?;
         Ok(Receipt {
             key,
@@ -153,7 +117,6 @@ pub(super) mod record_receipt {
             outcome,
             replayed,
             erasure,
-            decision_clock,
             adapter: None,
             not_after,
         })
@@ -176,52 +139,10 @@ impl ResolvedTransact {
             window: Window,
         }
 
-        if self.workload_digest.is_some() && (self.workload.is_none() || self.request.is_none()) {
-            return Err(invalid_record());
-        }
-        if let Some(funding) = self.receipt.decision_clock {
-            let request = self.request.as_ref().ok_or_else(invalid_record)?;
-            let request = request.decode().map_err(|_| invalid_record())?;
-            if funding.is_appointment() {
-                return funding.check_appointment_admission(self, &request);
-            }
-            request
-                .check_funded_shape(self.receipt_namespace.is_some())
-                .map_err(|_| invalid_record())?;
-            funding.check_admission(
-                &request,
-                &self.receipt,
-                self.receipt.basis.position(),
-                self.receipt_namespace,
-            )?;
-            if request.key != self.receipt.key
-                || request.logical_sha256()? != self.fingerprint
-                || self.before != self.funded_before()?
-                || self.workload.is_some()
-                || self.receipt.erasure.is_some()
-                || (funding.booked()
-                    && (!self.effects.is_empty() || self.receipt.outcome != Outcome::Then))
-                || (!funding.booked()
-                    && !matches!(self.receipt.outcome, Outcome::Refused { .. })
-                    && !funding.acceptance_is_valid())
-            {
-                return Err(invalid_record());
-            }
-            return Ok(());
-        }
-        // A record without funding replays from its stored effects and digest.
         if let Some(request) = &self.request {
             let fields: AdmissionFields =
                 encoding::decode_prefix(request.payload()).map_err(|_| invalid_record())?;
-            let window_matches = if self.workload.is_some() {
-                self.receipt_namespace.is_some()
-                    && fields
-                        .window
-                        .before
-                        .is_none_or(|before| self.before.is_some_and(|cutoff| cutoff <= before))
-            } else {
-                fields.window.before == self.before
-            };
+            let window_matches = self.before.is_none() || fields.window.before == self.before;
             let time_matches = match &self.adapter_frame {
                 Some(bytes) => {
                     let frame = crate::adapter::SubmitFrame::decode(bytes)?;

@@ -15,9 +15,8 @@
 //! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
 //! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED).
 //!
-//! Each kind of write runs through the same batch ([`ShardRequest`]): a granted serving write checks its grant at its
-//! admission, a funded write verifies its funding at the head and asks its receiver time as a floor of its grant, and
-//! a workload request, which home runs, is prepared at home's head. A funded or a workload request runs alone.
+//! Each kind of write runs through the same batch ([`ShardRequest`]): an ordinary transaction or a granted serving
+//! write whose grant is checked at its admission.
 //!
 //! A timed write takes a framed grant `(v, v + 1)` and ends its batch. Its original is appended at `v`; its terminal is
 //! decided by the keepers' witness `hi` at the append that held the original, which home returns with the bound (§5),
@@ -44,8 +43,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    Cell, Decision, Effect, FundedDecisionInput, FundingInput, Op, Receipt, Terminal, Transact, TransactState, TransactionRecord,
-    workload,
+    Cell, Decision, Effect, Op, Receipt, Terminal, Transact, TransactState, TransactionRecord,
 };
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
@@ -59,13 +57,13 @@ mod entry;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::PeerReads;
-pub use entry::{FundedEntry, ShardRequest, WorkloadEntry};
-use entry::{Kind, Ready, TerminalClock, receipt_of};
+pub use entry::ShardRequest;
+use entry::{Kind, Ready};
 
 use super::read::{ShardProgress, ShardReader};
 use super::port::{
-    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale, misrouted,
-    moved, stale,
+    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_LATE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
+    misrouted, moved, stale,
 };
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
@@ -139,8 +137,6 @@ struct Admitted {
     index: usize,
     admission: Admission,
     floor: Timestamp,
-    /// A funded request's funding, verified at the head.
-    funding: Option<FundingInput>,
 }
 
 /// What one attempt at a batch decided for one request.
@@ -282,12 +278,12 @@ impl ShardWriter {
     /// Runs the transactions `requests` and answers each, in order ([`ShardWriter::run`]).
     pub async fn transact(&mut self, requests: &[Transact]) -> Vec<Result<Receipt>> {
         let requests: Vec<ShardRequest> = requests.iter().cloned().map(ShardRequest::Plain).collect();
-        self.run(&requests).await.into_iter().map(|reply| reply.and_then(receipt_of)).collect()
+        self.run(&requests).await
     }
 
-    /// Runs `requests` and answers each, in order: a receipt, or a workload request's answer. A timed write ends its
-    /// batch, so no later decision of the batch assumes its terminal; a funded or a workload request runs alone.
-    pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<workload::Reply>> {
+    /// Runs `requests` and answers each, in order. A timed write ends its batch, so no later decision of the batch
+    /// assumes its terminal; an adapter submission runs alone.
+    pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
         let mut replies = Vec::with_capacity(requests.len());
         let mut batch = Vec::new();
         for request in requests {
@@ -295,27 +291,21 @@ impl ShardWriter {
             if alone && !batch.is_empty() {
                 replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
             }
-            let ends = match self.ready(request).await {
-                Ok(ready) => match self.cross_participants(&ready) {
-                    // A write on several shards is a cross-shard transaction (SHARD-v1 §6), which runs alone. The batch
-                    // before it decides at the head it reads.
-                    Some(participants) => {
-                        if !batch.is_empty() {
-                            replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
-                        }
-                        replies.push(self.transact_cross(&ready, participants).await);
-                        false
+            let ready = self.ready(request);
+            let ends = match self.cross_participants(&ready) {
+                // A write on several shards is a cross-shard transaction (SHARD-v1 §6), which runs alone. The batch
+                // before it decides at the head it reads.
+                Some(participants) => {
+                    if !batch.is_empty() {
+                        replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
                     }
-                    None => {
-                        let ends = alone || ready.kind.framed(&ready.transact);
-                        batch.push(ready);
-                        ends
-                    }
-                },
-                // Answered at its preparation, alone: no batch is open.
-                Err(reply) => {
-                    replies.push(reply);
+                    replies.push(self.transact_cross(&ready, participants).await);
                     false
+                }
+                None => {
+                    let ends = alone || ready.kind.framed(&ready.transact);
+                    batch.push(ready);
+                    ends
                 }
             };
             if ends || batch.len() == BATCH {
@@ -328,7 +318,7 @@ impl ShardWriter {
         replies
     }
 
-    async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<workload::Reply>> {
+    async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
         let mut readmissions = 0;
         loop {
             match self.attempt(requests).await {
@@ -353,14 +343,14 @@ impl ShardWriter {
     /// One attempt at a batch: admits each request, asks one grant for those admitted, applies the global records the
     /// grant ships, decides each at its grant, submits the frames and acknowledges them. A refusal of the grant or of
     /// the submission fails the whole attempt, and nothing it decided is kept.
-    async fn attempt(&mut self, requests: &[Ready<'_>]) -> Result<Vec<Result<workload::Reply>>> {
+    async fn attempt(&mut self, requests: &[Ready<'_>]) -> Result<Vec<Result<Receipt>>> {
         self.settle().await?;
         self.fold_witnessed()?;
         let mut planned: Vec<Option<Planned>> = requests.iter().map(|_| None).collect();
         let mut admitted = Vec::new();
         for (index, ready) in requests.iter().enumerate() {
-            match self.admit_ready(ready).await {
-                Ok((admission, floor, funding)) => admitted.push(Admitted { index, admission, floor, funding }),
+            match self.admit_ready(ready) {
+                Ok((admission, floor)) => admitted.push(Admitted { index, admission, floor }),
                 Err(error) => planned[index] = Some(Planned::Reply(Err(error))),
             }
         }
@@ -372,9 +362,7 @@ impl ShardWriter {
         let _requested = (!admitted.is_empty()).then(|| self.progress.request());
         if !admitted.is_empty() {
             // Opened before the grant, so no grant waits on the token keys.
-            // A request whose route verified its claims brings them.
             let claims: Vec<Claim> = admitted.iter().map(|admitted| &requests[admitted.index])
-                .filter(|ready| ready.kind.claims().is_none())
                 .flat_map(|ready| ready.transact.claims().cloned()).collect();
             let opened = self.claims.open(claims).await;
             let asks = admitted.iter().map(|admitted| {
@@ -390,7 +378,7 @@ impl ShardWriter {
             let granted = self.port.grant(ask).await?;
             let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
             let decided = self.decide_granted(requests, admitted, granted, &*opened, &mut planned).await;
-            let (frames, released, timed, admit_before) = match decided {
+            let (frames, released, timed) = match decided {
                 Ok(decided) => decided,
                 Err(error) => {
                     // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
@@ -406,13 +394,13 @@ impl ShardWriter {
                 let before = self.stream_applied();
                 let alone = requests.iter().any(|ready| ready.transact.adapter_submit().is_some());
                 let batch = FrameBatch {
-                    terms: AppendTerms { admit_before, alone }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
+                    terms: AppendTerms { admit_before: None, alone }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
                     released,
                 };
                 let submitted = match self.port.submit(batch).await {
                     Ok(submitted) => submitted,
                     Err(error) if is_definite(&error) => return Err(error),
-                    Err(error) => match self.reopen_lost(before, timed.map(|(version, _)| version)).await {
+                    Err(error) => match self.reopen_lost(before, timed).await {
                         // Resolved: what landed is answered, and the rest was not appended and never will be.
                         Ok(landed) => {
                             receipts = landed;
@@ -427,18 +415,8 @@ impl ShardWriter {
                     receipts = self.pipeline.acknowledge(bound.through.0)?;
                     self.settle_live();
                     // The original is committed: a failed terminal fails the timed write's reply, never the batch.
-                    if let Some((version, clock)) = timed {
-                        let (upper, settle_before) = match clock {
-                            TerminalClock::Witness => (bound.upper, None),
-                            TerminalClock::Unguarded => (Timestamp::MAX, None),
-                            TerminalClock::Checked(index) => match &requests[index].kind {
-                                // A workload's `Settle` is appended under its cutoff, as today's is.
-                                Kind::Workload { entry, admission, .. } =>
-                                    (self.workload_terminal_clock(entry, bound.upper).await, admission.cutoff()),
-                                _ => (bound.upper, None),
-                            },
-                        };
-                        match self.terminal(version, upper, settle_before).await {
+                    if let Some(version) = timed {
+                        match self.terminal(version, bound.upper, None).await {
                             Ok(settled) => receipts.extend(settled),
                             Err(error) => terminal_error = Some(error),
                         }
@@ -447,11 +425,11 @@ impl ShardWriter {
             }
         }
         planned.into_iter().zip(requests).map(|(planned, ready)| match planned {
-            Some(Planned::Reply(reply)) => Ok(reply.map(workload::Reply::Receipt)),
+            Some(Planned::Reply(reply)) => Ok(reply),
             // A request committed without its receipt fails alone: its timed write's terminal failed.
             Some(Planned::Frame { version, .. }) => Ok(receipts.iter()
                 .position(|receipt| receipt.basis.position() == version.0 && receipt.key == ready.transact.key)
-                .map(|found| workload::Reply::Receipt(receipts.swap_remove(found)))
+                .map(|found| receipts.swap_remove(found))
                 .ok_or_else(|| terminal_error.clone()
                     .unwrap_or_else(|| Anomaly::fault("rtdb/missing-receipt", "The committed transaction did not produce a receipt")))),
             None => Err(Anomaly::fault("rtdb/transaction-order", "Every request of a batch is planned")),
@@ -653,7 +631,7 @@ impl ShardWriter {
         match self.submit_terminal(version, upper, admit_before).await {
             Ok(receipts) => Ok(receipts),
             Err(error) => {
-                let late = error.code == rtdb_tx::transaction_api::workload::denied().code;
+                let late = error.code == SHARD_LATE;
                 let upper = if late { Timestamp::MAX } else { upper };
                 self.owed = Some(OwedTerminal { original: version, upper, admit_before });
                 self.settle_owed().await.map_err(|_| error)
@@ -705,14 +683,12 @@ impl ShardWriter {
     }
 
     /// Applies the grant's global records, then decides each admitted request at its grant (§3 step 3), and returns
-    /// the frames to submit, the granted versions left unwritten, the version of the timed write the batch appends,
-    /// whose terminal version stays granted until its terminal, with what decides that terminal, and the earliest
-    /// `admit_before` a decision appended carries (SHARD-v1 §5). A decision that signed time already shows late fails
-    /// the attempt; it runs alone in its batch.
+    /// the frames to submit, the granted versions left unwritten, and the version of the timed write the batch appends,
+    /// whose terminal version stays granted until its terminal.
     async fn decide_granted(
         &mut self, requests: &[Ready<'_>], admitted: Vec<Admitted>, granted: Granted, opened: &dyn ClaimVerifier,
         planned: &mut [Option<Planned>],
-    ) -> Result<(Vec<ShardFrame>, Vec<Version>, Option<(Version, TerminalClock)>, Option<Timestamp>)> {
+    ) -> Result<(Vec<ShardFrame>, Vec<Version>, Option<Version>)> {
         if granted.grants.len() != admitted.len() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
         }
@@ -721,14 +697,12 @@ impl ShardWriter {
         // Checked at the head the batch decides at, after the globals the grant shipped moved any place. A writer with
         // peers reads a claim's footprint on every shard at the version below its decision's (SHARD-v1 §6.3 step 3), so
         // its claims may reach any place; one without reads its own places only.
-        let restricted = placed(opened, requests.iter().filter(|ready| ready.kind.claims().is_none())
-            .flat_map(|ready| ready.transact.claims()), self.head(), self.shard);
+        let restricted = placed(opened, requests.iter().flat_map(|ready| ready.transact.claims()), self.head(), self.shard);
         let claims: &dyn ClaimVerifier = if self.peers.is_some() { opened } else { &restricted };
         let mut frames = Vec::new();
         let mut released = Vec::new();
         let mut timed = None;
-        let mut admit_before: Option<Timestamp> = None;
-        for (Admitted { index, mut admission, floor, funding }, grant) in admitted.into_iter().zip(granted.grants) {
+        for (Admitted { index, mut admission, floor }, grant) in admitted.into_iter().zip(granted.grants) {
             self.check_grant(&grant)?;
             let ready = &requests[index];
             let request: &Transact = &ready.transact;
@@ -743,15 +717,6 @@ impl ShardWriter {
                 planned[index] = Some(Planned::Reply(Err(error)));
                 continue;
             }
-            // A request whose route verified its claims is held to the places this shard owns too, unless it reads the
-            // other shards.
-            let own = ready.kind.claims().filter(|_| self.peers.is_none())
-                .map(|verified| placed(verified, request.claims(), self.head(), self.shard));
-            let claims: &dyn ClaimVerifier = match (&own, ready.kind.claims()) {
-                (Some(own), _) => own,
-                (None, Some(verified)) => verified,
-                (None, None) => claims,
-            };
             // A claim this writer cannot read is refused before the decision, definitely, as every other cross-shard
             // refusal is (SHARD-v1 §13 A3): its versions are released and no receipt is written.
             if self.peers.is_none()
@@ -765,42 +730,26 @@ impl ShardWriter {
             let memory = Arc::clone(self.pipeline.durable().memory());
             let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,
-                |pipeline, reads: &ReadSet| match &ready.kind {
-                    Kind::Plain | Kind::Granted { .. } => {
-                        let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
-                        let context = rtdb_tx::decide::DecisionContext::for_write(
-                            grant.frame(),
-                            window_now,
-                            rtdb_tx::decide::WriteContext::new(FEATURES, claims, None),
-                        );
-                        super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
-                    }
-                    Kind::Funded(entry) => pipeline.decide_funded(FundedDecisionInput {
-                        frame: grant.frame(), request, now: floor, features: entry.features, authority: None,
-                        funding: funding.ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A funded request's funding is verified"))?,
-                        record_limit: entry.record_limit,
-                    }, reads, claims),
-                    Kind::Workload { admission: workload_admission, .. } => pipeline.decide_workload(grant.frame(), request,
-                        reads, window_now, FEATURES, claims, workload_admission),
+                |pipeline, reads: &ReadSet| {
+                    let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
+                    let context = rtdb_tx::decide::DecisionContext::for_write(
+                        grant.frame(),
+                        window_now,
+                        rtdb_tx::decide::WriteContext::new(FEATURES, claims, None),
+                    );
+                    super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
                 }).await;
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, record }) => {
                     if position != grant.version.0 {
                         return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
                     }
-                    if let Some(before) = Self::admit_before(&ready.kind, &record).await? {
-                        admit_before = Some(admit_before.map_or(before, |earliest| earliest.min(before)));
-                    }
                     let pending = self.pipeline.awaiting_terminal().any(|at| at == grant.version.0);
-                    let clock = match (grant.terminal, pending) {
-                        (Some(_), true) => Some(ready.kind.terminal_clock(&record, index)?),
-                        _ => None,
-                    };
                     frames.push(ShardFrame { version: grant.version, record: log_record(record)? });
                     // A timed write's receipt is its terminal's, at the version after its original.
-                    let receipt_at = match (grant.terminal, clock) {
-                        (Some(terminal), Some(clock)) => {
-                            timed = Some((grant.version, clock));
+                    let receipt_at = match (grant.terminal, pending) {
+                        (Some(terminal), true) => {
+                            timed = Some(grant.version);
                             terminal
                         }
                         (terminal, _) => {
@@ -830,7 +779,7 @@ impl ShardWriter {
                 }
             });
         }
-        Ok((frames, released, timed, admit_before))
+        Ok((frames, released, timed))
     }
 
     /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own `U`.
@@ -844,20 +793,12 @@ impl ShardWriter {
         self.unpublished.admit(request.admission_bytes()?, max_l0)
     }
 
-    /// Admission of one request ready to decide: [`ShardWriter::admit`], a granted serving write's grant current, and
-    /// a funded request's funding verified at the head. Returns the request's admission, the floor of its grant (a
-    /// managed appointment's receiver time is one, as it was of today's decision), and its verified funding.
-    async fn admit_ready(&self, ready: &Ready<'_>) -> Result<(Admission, Timestamp, Option<FundingInput>)> {
-        let mut admission = self.admit(&ready.transact)?;
+    /// Admission of one request ready to decide: [`ShardWriter::admit`] and a granted serving write's grant current.
+    fn admit_ready(&self, ready: &Ready<'_>) -> Result<(Admission, Timestamp)> {
+        let admission = self.admit(&ready.transact)?;
         let floor = (self.clock)();
         ready.kind.check_grant(floor)?;
-        match &ready.kind {
-            Kind::Funded(entry) => {
-                let funding = self.verify_funding(&ready.transact, entry, &mut admission).await?;
-                Ok((admission, floor.max(funding.receiver_time().unwrap_or(Timestamp::MIN)), Some(funding)))
-            }
-            _ => Ok((admission, floor, None)),
-        }
+        Ok((admission, floor))
     }
 
     /// Routes by the request's anchor place (§3 step 1): a place another shard owns is refused `Moved` with the

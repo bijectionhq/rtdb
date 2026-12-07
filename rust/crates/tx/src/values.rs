@@ -1,5 +1,4 @@
 use rtdb_value::ordered::StructFields;
-use rtdb_format::decision_clock::FundedClockSlot;
 use std::collections::BTreeSet;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
@@ -1335,9 +1334,6 @@ impl FootprintGrantOp {
 pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
     SqlBytes { sql: String, arg_bytes: RetainedBytes },
-    FundedControl(rtdb_format::funded_control::FundedControl),
-    FundedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_value::time::TimedLogCutoff> },
-    FundedClockSlot { slot: FundedClockSlot },
     FootprintGrant(FootprintGrantOp),
     CheckDurableRange {
         relation: rtdb_value::id::RangeRelation, basis: rtdb_value::position::TransactionKey,
@@ -1395,8 +1391,6 @@ impl TxOp {
 
     pub fn retained_bytes(&self, overflow: fn() -> Anomaly) -> Result<usize> {
         Ok(match self {
-            Self::FundedControl(control) => control.retained_bytes()?,
-            Self::FundedDeadline { .. } | Self::FundedClockSlot { .. } => 0,
             Self::FootprintGrant(op) => op.retained_bytes(),
             Self::CheckDurableRange {
                 relation, region, ..
@@ -1419,8 +1413,7 @@ impl TxOp {
     }
 
     pub(crate) fn requires_source_order(&self) -> bool {
-        matches!(self, Self::FundedControl(_) | Self::FundedDeadline { .. } | Self::FundedClockSlot { .. }
-            | Self::FootprintGrant(_) | Self::CheckDurableRange { .. })
+        matches!(self, Self::FootprintGrant(_) | Self::CheckDurableRange { .. })
     }
 }
 

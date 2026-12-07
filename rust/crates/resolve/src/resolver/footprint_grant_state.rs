@@ -868,7 +868,7 @@ mod tests {
         }
 
         super::super::ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
+            footprint_grants: Default::default(),
             owned_witness_scope: None,
             database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),

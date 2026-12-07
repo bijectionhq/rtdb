@@ -16,7 +16,6 @@ use rtdb_store::directory::{
     obligations::{ObligationSet, Owing},
     registers::{fork_staging::WritingForkStaging, suspension::WriterAdmission, terminal::TerminalCut},
 };
-use rtdb_tx::transact::workload::ManagedAppointment;
 use {
     rtdb_history::lineage::ForkFilter,
     rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
@@ -42,9 +41,6 @@ pub(super) enum WriterControl {
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt { key: Vec<u8>, anchor: rtdb_value::id::Place, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
-    OriginalWriterReceipt { key: Vec<u8>, basis: Basis, reply: Reply<Receipt> },
-    ManagedAppointmentReady { appointment: ManagedAppointment, reply: Reply<bool> },
-    ManagedAppointmentStatus { appointment: ManagedAppointment, key: Vec<u8>, reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     ReplayedHead(Reply<HeadState>),
     AssignFollower { owner: Arc<()>, reply: Reply<HeadState> },
@@ -202,18 +198,6 @@ impl WriterControl {
                     .writes()
                     .tx_status_scoped(&key, ScopedTransact { labels: &labels, receipt_namespace })
                     .await;
-                finish(db, status, reply, result);
-            }
-            Self::OriginalWriterReceipt { key, basis, reply } => {
-                let result = db.writes().original_writer_receipt(&key, basis).await;
-                finish(db, status, reply, result);
-            }
-            Self::ManagedAppointmentReady { appointment, reply } => {
-                let result = db.writes().managed_appointment_ready(&appointment).await;
-                finish(db, status, reply, result);
-            }
-            Self::ManagedAppointmentStatus { appointment, key, reply } => {
-                let result = db.writes().managed_appointment_status(&appointment, &key).await;
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
@@ -626,21 +610,6 @@ impl WriterHandle {
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.to_vec(), labels.clone());
         self.call_control(|reply| WriterControl::TxStatusScoped { key, labels, receipt_namespace, reply }).await
-    }
-
-    pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        let key = key.to_vec();
-        self.call_control(|reply| WriterControl::OriginalWriterReceipt { key, basis, reply }).await
-    }
-
-    pub async fn managed_appointment_ready(&self, appointment: &ManagedAppointment) -> Result<bool> {
-        let appointment = appointment.clone();
-        self.call_control(|reply| WriterControl::ManagedAppointmentReady { appointment, reply }).await
-    }
-
-    pub async fn managed_appointment_status(&self, appointment: &ManagedAppointment, key: &[u8]) -> Result<Receipt> {
-        let (appointment, key) = (appointment.clone(), key.to_vec());
-        self.call_control(|reply| WriterControl::ManagedAppointmentStatus { appointment, key, reply }).await
     }
 
     pub async fn applied_head(&self) -> Result<HeadState> {

@@ -1,5 +1,5 @@
 {
-  "summary": "Addressable system-time assignment and the funded writer’s clock slot, receiver lineage, exclusive deadline, and original seat.",
+  "summary": "Addressable system-time assignment and witnessed write timing.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -18,64 +18,11 @@
     "proof::laws::a_stalled_clock_advances_one_tick": "verification/verus/system_time/laws.rs",
     "proof::link_projection::time_assignment_projects_to_the_link": "verification/verus/system_time/link_projection.rs",
     "proof::laws::an_advancing_hint_without_a_lead_limit_is_used_unchanged": "verification/verus/system_time/laws.rs",
-    "proof::laws::equal_receiver_observations_keep_the_same_funded_deadline_verdict": "verification/verus/system_time/laws.rs",
-    "proof::laws::the_funded_clock_verdict_does_not_depend_on_extra_predecessors": "verification/verus/system_time/laws.rs",
-    "proof::laws::distinct_publications_admit_the_same_funded_grid_reading": "verification/verus/system_time/laws.rs",
-    "proof::laws::the_offered_reading_requires_the_original_clock_lineage": "verification/verus/system_time/laws.rs",
-    "proof::laws::funded_seat_and_receipt_name_one_advertised_reading": "verification/verus/system_time/laws.rs",
     "proof::laws::a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor": "verification/verus/system_time/laws.rs",
     "proof::laws::a_witness_behind_the_speculative_predecessor_steps_one_past_it": "verification/verus/system_time/laws.rs",
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
-    "substitute_the_ordered_funded_booking": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "&& seat_check && same_booking\n}",
-          "replace": "&& seat_check\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "original_funded_seat",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retime_the_terminal_funded_receipt": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "receipt == reading && reading.checked_add(CLOCK_SLOT_WIDTH)",
-          "replace": "reading.checked_add(CLOCK_SLOT_WIDTH)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "original_funded_seat",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "substitute_the_receiver_clock_domain": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "    same_domain && earlier_epoch <= epoch && earlier_seq <= seq && earlier_time <= time\n",
-          "replace": "    earlier_epoch <= epoch && earlier_seq <= seq && earlier_time <= time\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "accepts_clock_lineage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "reuse_the_previous_tick": {
       "mutate": [
         {
@@ -207,102 +154,6 @@
           "file": "verification/verus/system_time/laws.rs",
           "function": "a_supplied_time_must_follow_its_predecessor",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "substitute_append_for_the_receiver_observation": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "&& clock_slot_contains(reading, observed)",
-          "replace": "&& clock_slot_contains(reading, appended)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "clock_slot_admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "include_the_receiver_window_end": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "&& observed < until",
-          "replace": "&& observed <= until"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "clock_slot_contains",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "let_a_prepared_clock_lead_append": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "through <= predecessor && reading <= appended && clock_slot_contains",
-          "replace": "through <= predecessor && clock_slot_contains"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "clock_slot_admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "include_the_exclusive_owned_deadline": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "observed < exclusive_deadline\n}",
-          "replace": "observed <= exclusive_deadline\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "owned_deadline_is_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "omit_grid_alignment": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "let reading = candidate.checked_add(adjustment)?;",
-          "replace": "let reading = candidate;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "next_grid_reading",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "substitute_whole_root_progress_for_the_prepared_floor": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "through <= predecessor && reading <= appended && clock_slot_contains(reading, observed)",
-          "replace": "through == predecessor && reading <= appended && clock_slot_contains(reading, observed)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "clock_slot_admits",
-          "category": "postcondition not satisfied"
         }
       ]
     },

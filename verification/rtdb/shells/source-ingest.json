@@ -50,7 +50,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "publication accepts an advance only with its source receipt and binding-scoped key": "FoldMetaEffect::AdvanceSource \\{ bound_at, end, \\.\\. \\} => \\{\\s*if namespace != Some\\(crate::request::receipt_namespace\\(\\)\\) \\|\\| receipt\\.outcome != Outcome::Then\\s*\\|\\| workload\\.is_some\\(\\) \\|\\| receipt\\.key != crate::request::ingest_key\\(\\*bound_at, end\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "publication accepts an advance only with its source receipt and binding-scoped key": "FoldMetaEffect::AdvanceSource \\{ bound_at, end, \\.\\. \\} => \\{\\s*if namespace != Some\\(crate::request::receipt_namespace\\(\\)\\) \\|\\| receipt\\.outcome != Outcome::Then\\s*\\|\\| receipt\\.key != crate::request::ingest_key\\(\\*bound_at, end\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {

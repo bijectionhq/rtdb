@@ -53,8 +53,6 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-mod funded_control;
-pub use funded_control::read_funded_control_point;
 mod owned_range;
 mod owned_range_order;
 mod range_evidence;

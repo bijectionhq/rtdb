@@ -22,9 +22,9 @@ use rtdb_tx::{
     decide::{DecisionContext, Dispatched, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
     transact::{
-        Decision, Frame, FundedDecisionInput, GrantedTime, HeadState, Lookup, PreparedAppend,
-        Receipt, Resolved, ResolvedTransact, ScopedTransact, Terminal, Transact, TransactState,
-        TransactionRecord, TxKey, read_keys_for_write, resolve_funded, resolve_workload, workload,
+        Decision, Frame, GrantedTime, HeadState, Lookup, PreparedAppend,
+        Receipt, ResolvedTransact, ScopedTransact, Terminal, Transact, TransactState,
+        TransactionRecord, TxKey, read_keys_for_write,
     },
 };
 use rtdb_value::{
@@ -62,7 +62,6 @@ impl From<Decision> for SpeculationDecision {
 enum Entry {
     /// An ordinary decision, adopted as decided on acknowledgement.
     Untimed { tx: ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut },
-    Funded { record: TransactionRecord },
     /// A timed write's original record. It publishes at its terminal record.
     TimedTx { record: TransactionRecord },
     /// A timed write's `Settle` or `Refuse`.
@@ -357,7 +356,6 @@ impl SpeculativeHead {
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
         let frame = context.frame;
-        let scoped = matches!(request, Request::Write(_)) && context.write.authority.is_some();
         let head = self.speculative()?;
         let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
@@ -366,80 +364,7 @@ impl SpeculativeHead {
             Dispatched::Decided(prepared, write) => (prepared, write),
             Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
         };
-        self.stage_decided(frame, identity, prepared, write, None, scoped, false).map(SpeculationDecision::from)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn decide_workload(
-        &mut self,
-        frame: Frame,
-        request: &Transact,
-        reads: &ReadSet,
-        now: Timestamp,
-        features: &[&str],
-        claims: &dyn ClaimVerifier,
-        workload: &workload::Admission,
-    ) -> Result<Decision> {
-        let identity = TxKey {
-            namespace: request.receipt_namespace(Some(workload.namespace)),
-            key: request.key.clone(),
-        };
-        if self.deciding.contains_key(&identity) {
-            return Err(pending_error());
-        }
-        self.require_append_room()?;
-        self.require_after_decided(frame.position.0)?;
-        let head = self.speculative()?;
-        let resolved = resolve_workload(
-            &head,
-            self.durable.memory(),
-            self.durable.adapter_receipt_retention(),
-            reads,
-            frame,
-            request,
-            now,
-            features,
-            claims,
-            workload,
-        )?;
-        self.stage_resolved(frame, identity, resolved, None, false, false)
-    }
-
-    pub(crate) fn decide_funded(
-        &mut self,
-        input: FundedDecisionInput<'_>,
-        reads: &ReadSet,
-        claims: &dyn ClaimVerifier,
-    ) -> Result<Decision> {
-        let namespace = input
-            .authority
-            .map(|authority| authority.receipt_namespace)
-            .or_else(|| input.funding.managed_appointment_namespace());
-        let identity = TxKey {
-            namespace: input.request.receipt_namespace(namespace),
-            key: input.request.key.clone(),
-        };
-        if self.deciding.contains_key(&identity) {
-            return Err(pending_error());
-        }
-        if input.funding.is_appointment() && !self.in_flight.is_empty() {
-            return Err(pending_error());
-        }
-        self.require_append_room()?;
-        self.require_after_decided(input.frame.position.0)?;
-        let frame = input.frame;
-        let record_limit = input.record_limit;
-        let scoped = input.authority.is_some();
-        let head = self.speculative()?;
-        let resolved = resolve_funded(
-            &head,
-            self.durable.memory(),
-            self.durable.adapter_receipt_retention(),
-            reads,
-            input,
-            claims,
-        )?;
-        self.stage_resolved(frame, identity, resolved, Some(record_limit), scoped, true)
+        self.stage_decided(frame, identity, prepared, write).map(SpeculationDecision::from)
     }
 
     fn require_append_room(&self) -> Result<()> {
@@ -453,24 +378,6 @@ impl SpeculativeHead {
         Ok(())
     }
 
-    fn stage_resolved(
-        &mut self,
-        frame: Frame,
-        identity: TxKey,
-        resolved: Resolved,
-        record_limit: Option<usize>,
-        scoped: bool,
-        funded: bool,
-    ) -> Result<Decision> {
-        let (prepared, write) = match resolved {
-            Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
-            Resolved::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),
-            Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
-            Resolved::Decided(prepared, write) => (prepared, write),
-        };
-        self.stage_decided(frame, identity, prepared, write, record_limit, scoped, funded)
-    }
-
     /// Stages a decided append (`PreparedAppend` + `StagedWrite`) onto the speculative head.
     /// Non-terminal outcomes such as `NotYet` cannot reach this function by type.
     fn stage_decided(
@@ -479,9 +386,6 @@ impl SpeculativeHead {
         identity: TxKey,
         prepared: PreparedAppend,
         write: Arc<StagedWrite>,
-        record_limit: Option<usize>,
-        scoped: bool,
-        funded: bool,
     ) -> Result<Decision> {
         let position = frame.position.0;
         if write.retained_batch_bytes() > self.staging_room {
@@ -491,20 +395,6 @@ impl SpeculativeHead {
         let TransactionRecord::Tx(tx) = prepared.record() else {
             return Err(order_error("A decision prepares a Tx record"));
         };
-        if let Some(limit) = record_limit {
-            let charge = if scoped {
-                tx.canonical_request().ok_or_else(invalid_record)?.as_bytes().len().saturating_mul(4).saturating_add(4096)
-            } else {
-                bytes.len()
-            };
-            if charge > limit {
-                return Err(Anomaly::incorrect(
-                    "rtdb/decision-clock-record-size",
-                    "The funded transaction exceeds the log record limit",
-                )
-                .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
-            }
-        }
         let timed = tx.needs_terminal();
         if frame.terminal != timed.then(|| position.checked_add(1)).flatten().map(Version) {
             return Err(order_error(
@@ -513,9 +403,7 @@ impl SpeculativeHead {
         }
         let cut = prepared.cut();
         let meta = Arc::clone(prepared.meta());
-        let entry = if funded && !timed {
-            Entry::Funded { record: prepared.into_record() }
-        } else if timed {
+        let entry = if timed {
             let entry = Entry::TimedTx { record: TransactionRecord::Tx(tx.clone()) };
             self.timed.insert(position, Timed { prepared, write: Arc::clone(&write) });
             entry
@@ -589,12 +477,6 @@ impl SpeculativeHead {
                     if self.durable.apply(position, record)?.is_some() {
                         return Err(order_error("A timed write publishes only at its terminal record"));
                     }
-                }
-                Entry::Funded { record } => {
-                    let receipt = self.durable.apply(position, record)?
-                        .ok_or_else(|| order_error("A funded decision publishes its booking or receipt"))?;
-                    self.deciding.remove(&key);
-                    released.push(receipt);
                 }
                 Entry::Terminal { record } => {
                     self.timed.remove(&(position - 1));

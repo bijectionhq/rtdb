@@ -17,8 +17,11 @@ pub const SHARD_STALE: &str = "rtdb.shard/stale";
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
-/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a funded write.
+/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a scoped write.
 pub const SHARD_UNSUPPORTED: &str = "rtdb.shard/unsupported";
+/// The code of the definite refusal home gives a submission whose admission deadline the keepers' witnessed lower bound
+/// has already reached.
+pub const SHARD_LATE: &str = "rtdb.shard/late";
 /// The code of the definite refusal a shard writer gives a request whose anchor place it owns and one of whose rows
 /// lies at a place another shard owns: routed by its anchor alone it would come back to the same writer, so it is not
 /// routed again. Its context names the placement map's version and the shard that owns the row's place.
@@ -40,16 +43,20 @@ pub(super) fn misrouted(placement: u64, owner: ShardId) -> Anomaly {
         .with_context("shard", owner.0.into())
 }
 
+pub(super) fn late() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, SHARD_LATE, "The batch missed its admission deadline")
+}
+
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.
 pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
 
 /// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
-/// home's [`SHARD_STALE`], the trim gate's `Overloaded` past `2U`, or home's refusal of a decision the keepers' witness
-/// shows late at its append. Any other failure of a submission leaves its outcome unknown.
+/// home's [`SHARD_STALE`], the trim gate's `Overloaded` past `2U`, or home's [`SHARD_LATE`] refusal of a decision the
+/// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
         || error.code == rtdb_fold_persisted::table_catalog::pressure::OVERLOADED_UNPUBLISHED_BYTES
-        || error.code == rtdb_tx::transaction_api::workload::denied().code
+        || error.code == SHARD_LATE
 }
 
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).
@@ -112,7 +119,7 @@ impl ShardGrant {
 impl Ask {
     /// The ask of `request`, sampled at `floor`: every transaction asks the observed time.
     pub fn of(request: &rtdb_tx::transact::Transact, floor: Timestamp, global: bool) -> Self {
-        let framed = request.takes_terminal(None);
+        let framed = request.takes_terminal();
         Self { floor, time: TimeReq::Observed(floor.0), lead: None, framed, global }
     }
 }

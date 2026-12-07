@@ -19,9 +19,6 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-#[cfg(test)]
-use rtdb_format::decision_clock::DecisionObservation;
-use rtdb_tx::decision_clock::DecisionObserver;
 use rtdb_tx::transaction_api::FootprintGrantOptions;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -51,7 +48,6 @@ mod footprint;
 #[derive(Clone)]
 pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
-    pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub database: String,
     pub storage: Arc<BufferPool>,
@@ -109,8 +105,6 @@ struct OpenTransaction<'a> {
     reads: TransactionReads<'a>,
     writes: TransactionWrites<'a>,
     attempt: footprint::Attempt,
-    decision: Option<rtdb_format::decision_clock::DecisionObservation>,
-    terms_time: Timestamp,
     /// The resolver's kept plans, where this transaction may reuse and keep them.
     plans: Option<Arc<mutation_plans::MutationPlans>>,
 }
@@ -123,11 +117,10 @@ impl<'a> OpenTransaction<'a> {
     }
 
     fn with_buffer(base: Read, buffer: TransactionBuffer<Snapshot>, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
-        let terms_time = buffer.tx_key().system_time;
         Self {
             reads: TransactionReads::new(base, options, context),
             writes: TransactionWrites::new(buffer, context),
-            attempt: Default::default(), decision: None, terms_time, plans: None,
+            attempt: Default::default(), plans: None,
         }
     }
 
@@ -146,11 +139,7 @@ impl<'a> OpenTransaction<'a> {
     }
 
     fn decision_time(&self) -> Timestamp {
-        self.attempt.clock_slot.map_or_else(|| self.receiver_time(), |slot| slot.reading)
-    }
-
-    fn receiver_time(&self) -> Timestamp {
-        self.decision.map_or(self.terms_time, |sample| sample.instant)
+        self.writes.tx_key().system_time
     }
 
     async fn apply(&mut self, operation: &Operation) -> Result<()> {
@@ -187,13 +176,7 @@ impl<'a> OpenTransaction<'a> {
                 ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
                 ArrowDocumentWrite::Patch => self.sql().patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
             },
-            Operation::Public(TxOp::FundedControl(control)) => {
-                if let Some(document) = control.replacement() {
-                    self.writes.buffer.put(control.table(), document.clone(), interval(Timestamp(0), Timestamp::MAX)?)?;
-                }
-                Ok(())
-            }
-            Operation::Public(TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } | TxOp::CheckDurableRange { .. }) => Ok(()),
+            Operation::Public(TxOp::CheckDurableRange { .. }) => Ok(()),
             Operation::Public(TxOp::FootprintGrant(op)) => self.grants().apply_ss8_grant_op(op).await,
             Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
             Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
@@ -266,20 +249,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_observer_reads_the_installed_witness_clock() {
-        let domain = [7; 16];
-        let instant = Timestamp(950);
-        let witnesses = Arc::new(rtdb_testkit::placed::FixedWitnesses { lower: instant, upper: Timestamp(960) });
-        let observer: Arc<dyn DecisionObserver> = Arc::new(rtdb_tx::WitnessDecisionClock::new(witnesses, domain));
-
-        assert_eq!(observer.observe().await.unwrap(), DecisionObservation { domain, epoch: 1, sequence: 1, instant });
-    }
-
-    #[tokio::test]
     async fn mutation_syntax_is_charged_until_the_plan_takes_ownership() {
         let memory = MemoryBudget::new(1 << 24);
         let resolve = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
+            footprint_grants: Default::default(),
             owned_witness_scope: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
@@ -382,7 +355,7 @@ mod tests {
     async fn sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id() -> Result<()> {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
+            footprint_grants: Default::default(),
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
@@ -416,7 +389,7 @@ mod tests {
     fn source_delete_pages_keep_the_valid_prefix_and_first_row_error() -> Result<()> {
         let memory = MemoryBudget::new(256 << 10);
         let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
+            footprint_grants: Default::default(),
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),

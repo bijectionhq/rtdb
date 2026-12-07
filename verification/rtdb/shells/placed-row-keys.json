@@ -101,14 +101,6 @@
         "a placed delete is row work, not home's alone": "pub\\(super\\)\\s+fn\\s+home_only\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+\\{\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|",
         "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/funding/appointment.rs"
-      ],
-      "require": {
-        "an appointment refuses a placed delete of its row as it refuses a delete": "Op::Delete\\s+\\{\\s+table,\\s+ids,\\s+\\.\\.\\s+\\}\\s+if\\s+table\\s+==\\s+self\\.table\\s+&&\\s+ids\\.contains\\(self\\.id\\)\\s+=>\\s+return\\s+Err\\(appointment_invalid\\(\\)\\),\\s+Op::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+if\\s+table\\s+==\\s+self\\.table\\s+&&\\s+rows\\.iter\\(\\)\\.any\\(\\|row\\|\\s+&row\\.id\\s+==\\s+self\\.id\\)\\s+=>\\s+return\\s+Err\\(appointment_invalid\\(\\)\\),"
-      }
     }
   ]
 }

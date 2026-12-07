@@ -57,7 +57,7 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus,
+enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1Transact, ManagedCreate, TxStatus,
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
@@ -434,7 +434,7 @@ impl Service {
             if session.closed() && !matches!(kind, CallKind::SessionClose) {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
-            if session.fresh_replica && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Appointment | CallKind::TxStatus) {
+            if session.fresh_replica && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Transact | CallKind::TxStatus) {
                 return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
             }
             if session.exact_read_only() && !matches!(kind, CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Query) {
@@ -696,7 +696,7 @@ impl FlightService for Service {
         let actions = actions.into_iter().chain(rtdb_native_api::deployment::ACTIONS.into_iter().filter(|_| self.has_admin_route(&call)))
             .collect::<Vec<_>>();
         result_stream(call, actions.into_iter().chain(native_action::ACTIONS.into_iter()
-            .filter(|name| !matches!(*name, native_action::MANAGED_WORKLOAD | native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ)))
+            .filter(|name| !matches!(*name, native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ)))
             .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })).collect())
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
@@ -756,9 +756,8 @@ impl FlightService for Service {
                 native_action::CAPABILITIES => CallKind::V1Capabilities,
                 native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ => CallKind::V1ExactRead,
                 native_action::MANAGED_CREATE => CallKind::ManagedCreate,
-                native_action::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
                 native_action::TX_STATUS => CallKind::TxStatus,
-                native_action::TRANSACT => CallKind::V1Appointment,
+                native_action::TRANSACT => CallKind::V1Transact,
                 _ => CallKind::V1Action,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
@@ -826,7 +825,7 @@ mod tests {
         for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Capabilities, CallKind::V1ExactRead] {
             assert!(kind.serves_assigned_follower());
         }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Changes, CallKind::V1Action, CallKind::ManagedCreate, CallKind::ManagedWorkload, CallKind::TxStatus] {
+        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Changes, CallKind::V1Action, CallKind::ManagedCreate, CallKind::TxStatus] {
             assert!(!kind.serves_assigned_follower());
         }
     }

@@ -65,7 +65,6 @@ fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
         hash.update(Sha256::digest(params));
     }
     hash.update([query.track.into()]);
-    if query.observe_receiver_clock { hash.update(b"receiver-clock"); }
     if let Some(hold) = &query.scoped_hold { hash.update(b"scoped-hold"); hash.update(hold); }
     if let Some(read) = &query.exact_read_scope { hash.update(b"exact-read"); hash.update(read); }
     if query.require_clear_rank_input { hash.update(b"clear-rank-input"); }
@@ -333,7 +332,7 @@ impl Service {
         }
         if !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
             || request.track || request.scoped_hold.is_some()
-            || request.observe_receiver_clock || request.observe_applied_position
+            || request.observe_applied_position
             || request.require_clear_rank_input || request.verify_ranked_artefacts
             || request.ranked_ivf.is_some() || request.exact_read_scope.is_some()
         {
@@ -438,7 +437,7 @@ impl Service {
         if call.session.exact_read_only() && (
             !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
                 || request.track || request.scoped_hold.is_some()
-                || request.observe_receiver_clock || request.observe_applied_position
+                || request.observe_applied_position
                 || request.require_clear_rank_input || request.verify_ranked_artefacts
                 || request.ranked_ivf.is_some() || request.exact_read_scope.is_some()
         ) {
@@ -446,19 +445,16 @@ impl Service {
         }
         if request.exact_read_scope.is_some() && (
             !self.follower_only() || !matches!(selection, Some(Selection::Exactly(_))) ||
-            request.scoped_hold.is_some() || request.observe_receiver_clock ||
+            request.scoped_hold.is_some() ||
             request.require_clear_rank_input ||
             request.verify_ranked_artefacts || request.ranked_ivf.is_some()
         ) {
             return Err(error::unsupported(super::exact_read::FEATURE));
         }
-        if self.follower_only() {
-            if matches!(selection, Some(Selection::Linearizable(_) | Selection::AsOfMicros(_))) {
-                return Err(error::unsupported("query.follower-source"));
-            }
-            if request.observe_receiver_clock {
-                return Err(error::unsupported("query.follower-authority"));
-            }
+        if self.follower_only()
+            && matches!(selection, Some(Selection::Linearizable(_) | Selection::AsOfMicros(_)))
+        {
+            return Err(error::unsupported("query.follower-source"));
         }
         let database = self.wire_database(call, layer, Right::Read).await?;
         let exact_read = request.exact_read_scope.as_deref()
@@ -488,9 +484,6 @@ impl Service {
         if request.ranked_ivf.is_some() {
             return Err(error::unsupported(super::RANKED_IVF));
         }
-        if request.observe_receiver_clock {
-            return Err(error::unsupported(super::RECEIVER_CLOCK));
-        }
         if request.observe_applied_position && (
             admitted.scope().is_some()
                 || call.session.fresh_replica
@@ -500,7 +493,7 @@ impl Service {
         if let Some(scope) = admitted.scope_mut() {
             scope.hold = scoped_hold.as_ref().map(|hold| hold.id);
         }
-        let authority = if request.track || request.page.is_some() || request.observe_receiver_clock {
+        let authority = if request.track || request.page.is_some() {
             Some(database.read_tokens())
         } else { None };
         let raw_scope = uuid::Uuid::from_bytes(database.database_id());
@@ -595,7 +588,6 @@ impl Service {
             system_time_micros: cut.0,
             claim,
             next: None,
-            receiver_clock: None,
             applied_position,
             follower_progress,
             ranked_ivf: None,

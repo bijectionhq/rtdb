@@ -822,7 +822,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
     lower.store(2_000, std::sync::atomic::Ordering::SeqCst);
     let late = home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
     let refused = home.submit(batch(late, Timestamp(2_000))).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::transaction_api::workload::denied().code, "today's append refuses it so");
+    assert_eq!(refused.code, SHARD_LATE, "home refuses a batch past its admission deadline");
     assert!(is_definite(&refused), "nothing of it was appended, so its writer reopens nothing");
     assert!(home.complete_through(ShardId(1), late), "a refused batch's versions are holes at once (V5)");
     assert_eq!(home.stream_head(ShardId(1)), Some(early));

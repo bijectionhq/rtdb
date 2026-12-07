@@ -95,8 +95,7 @@ pub(crate) fn operation_places(
         TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } =>
             Ok(rows(table).class().column().is_none().then(|| BTreeSet::from([Place::Home]))),
         // Operations a session write does not resolve name no place; resolution refuses them.
-        TxOp::FundedControl(_) | TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } | TxOp::FootprintGrant(_)
-        | TxOp::CheckDurableRange { .. } => Ok(Some(BTreeSet::new())),
+        TxOp::FootprintGrant(_) | TxOp::CheckDurableRange { .. } => Ok(Some(BTreeSet::new())),
     }
 }
 

@@ -4,7 +4,6 @@ mod row_deadlines;
 use super::shard::{ShardReply, ShardRequest};
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
-use rtdb_tx::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -19,7 +18,7 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until, workload};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
@@ -64,21 +63,11 @@ const CAPACITY: usize = 64;
 pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
-pub(super) const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
 type Reply<T> = oneshot::Sender<Result<T>>;
 
 enum Submission {
     Write(Work),
     ServingSubmit { request: Box<Transact>, epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
-    Funded {
-        transaction: Transact,
-        scope: Option<Scope>,
-        owner: [u8; 32],
-        command: rtdb_tx::transact::FundingCommand,
-        managed: Option<Box<workload::ManagedAppointment>>,
-        reply: Reply<Receipt>,
-    },
-    Workload(Box<workload::Request>, Reply<workload::Reply>),
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(test)]
@@ -472,29 +461,6 @@ impl WriterHandle {
             .await
             .map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
-    }
-
-    pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
-        self.request(|reply| Submission::Workload(Box::new(request), reply)).await
-    }
-
-    pub async fn transact_funded(
-        &self, transaction: Transact, scope: Option<(LabelScope, [u8; 32])>, owner: [u8; 32],
-        command: rtdb_tx::transact::FundingCommand,
-    ) -> Result<Receipt> {
-        let scope = scope.map(|(labels, namespace)| Scope { labels, namespace });
-        self.request(|reply| Submission::Funded { transaction, scope, owner, command, managed: None, reply }).await
-    }
-
-    pub async fn transact_managed_appointment(
-        &self, transaction: Transact, appointment: workload::ManagedAppointment,
-        command: rtdb_tx::transact::AppointmentCommand,
-    ) -> Result<Receipt> {
-        self.request(|reply| Submission::Funded {
-            transaction, scope: None, owner: appointment.namespace(),
-            command: rtdb_tx::transact::FundingCommand::Appointment(command),
-            managed: Some(Box::new(appointment)), reply,
-        }).await
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -898,20 +864,6 @@ impl Writer {
                         }
                         continue;
                     }
-                    Submission::Funded { transaction, scope, owner, command, managed, reply } => {
-                        match Box::pin(database.shard_funded(transaction, scope.is_some(), owner, command, managed)).await {
-                            Ok(request) => database.shard_dispatch(request, ShardReply::Receipt(reply)),
-                            Err(error) => drop(reply.send(Err(error))),
-                        }
-                        continue;
-                    }
-                    Submission::Workload(request, reply) => {
-                        match Box::pin(database.shard_workload(*request)).await {
-                            Ok(request) => database.shard_dispatch(request, ShardReply::Workload(reply)),
-                            Err(error) => drop(reply.send(Err(error))),
-                        }
-                        continue;
-                    }
                     Submission::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
                         let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant_expiry).await {
                             Ok(request) => request,
@@ -974,20 +926,6 @@ impl Writer {
                 }
                 Submission::ServingSubmit { request, epoch, expiry, reply } => {
                     let result = Box::pin(database.apply_serial_transaction(&request, TransactionOrder::Granted { epoch, expiry })).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::Workload(request, reply) => {
-                    let result = Box::pin(async { database.writes().managed_workload(*request).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::Funded { transaction, scope, owner, command, managed, reply } => {
-                    let result = Box::pin(async {
-                        database.writes().execute_funded(
-                            &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
-                        ).await
-                    }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -1608,7 +1546,6 @@ pub(super) async fn resolve_at_next(
 
 pub(super) struct WriteState {
     pub(super) writer: Option<Speculation>,
-    pub(super) decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
     /// Bytes admitted before they are absorbed into a flush.
     pub(super) unpublished: Arc<UnpublishedBudget>,
     #[cfg(test)]
@@ -1616,10 +1553,9 @@ pub(super) struct WriteState {
 }
 
 impl WriteState {
-    pub(super) fn new(unpublished: Arc<UnpublishedBudget>, decision_clock: Arc<rtdb_tx::WitnessDecisionClock>) -> Self {
+    pub(super) fn new(unpublished: Arc<UnpublishedBudget>) -> Self {
         Self {
             writer: None,
-            decision_clock,
             unpublished,
             #[cfg(test)]
             waiting_held: Arc::default(),
@@ -1703,49 +1639,10 @@ impl WriteView<'_> {
     }
 }
 
-impl MultiDatabase {
-    /// A workload request for home's writer at N > 1 (SHARD-v1 §3): the route verifies its claims and checks its
-    /// expiry by the keepers' time, as today's writer does, and home's writer prepares it at its own head. A workload
-    /// transaction that anchors its receipt at a place is refused `rtdb.place/anchor-unsupported`.
-    pub(super) async fn shard_workload(&self, request: workload::Request) -> Result<super::shard::ShardRequest> {
-        if let workload::Operation::Submit { transaction: Some(transaction), .. } = &request.operation
-            && !transaction.anchor.is_home()
-        {
-            return Err(Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
-                "A workload transaction may not anchor its receipt at a place yet"));
-        }
-        let claims = match &request.operation {
-            workload::Operation::Submit { authority: authority @ WorkloadAuthority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
-                let scope = authority.original_family_claim_scope(request.namespace)?;
-                self.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
-            }
-            workload::Operation::Submit { authority, transaction: Some(transaction), .. } => {
-                let binding = authority.assignment_binding()?.ok_or_else(workload_denied)?;
-                self.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
-            }
-            _ => self.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
-        };
-        let keeper_upper = self.keeper_time().await?.upper;
-        request.check_expiry(keeper_upper)?;
-        let read_keys = request.read_keys(&self.options.lineage_keys);
-        Ok(super::shard::ShardRequest::Workload(Box::new(super::shard::WorkloadEntry {
-            request, read_keys, claims, keeper_upper, memory: Arc::clone(&self.options.memory),
-        })))
-    }
-}
-
 impl Writes<'_> {
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
         self.database.apply_serial_transaction(request, TransactionOrder::Local).await
-    }
-
-    pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
-        appointment.check_key(key)?;
-        self.database.refresh().await?;
-        let writer_epoch = self.database.authority()?;
-        self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
-        Ok(self.database.write_view().durable_lookup(appointment.read_keys(&self.database.options.lineage_keys), |state, set| appointment.status(state, set, key)).await?.0)
     }
 
     pub(super) async fn apply_source(&mut self, step: &SourceStep) -> Result<Receipt> {
@@ -1989,93 +1886,6 @@ impl Writes<'_> {
             decisions.push(decision);
         }
         decisions
-    }
-
-    pub(super) async fn managed_workload(&mut self, request: workload::Request) -> Result<workload::Reply> {
-        let result = self.managed_workload_serial(&request).await;
-        if result.is_err() && self.database.write_state.writer.as_ref().is_some_and(|writer| writer.recovering) {
-            self.recover_after_failure().await;
-        }
-        result
-    }
-
-    async fn managed_workload_serial(&mut self, request: &workload::Request) -> Result<workload::Reply> {
-        self.database.refresh().await?;
-        let writer_epoch = self.database.authority()?;
-        let claims = match &request.operation {
-            workload::Operation::Submit { authority: authority @ WorkloadAuthority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
-                let scope = authority.original_family_claim_scope(request.namespace)?;
-                self.database.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
-            }
-            workload::Operation::Submit { authority, transaction: Some(transaction), .. } => {
-                let binding = authority.assignment_binding()?.ok_or_else(workload_denied)?;
-                self.database.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
-            }
-            _ => self.database.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
-        };
-        let now = (self.database.clock)();
-        self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let upper = self.database.keeper_time().await?.upper;
-        let decision_time = now.max(self.database.durable_transactions().cut().system_time.next()?);
-        request.check_expiry(upper.max(decision_time))?;
-        let (prepared, _) = self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.prepare(state, set, decision_time)).await?;
-        let (transaction, admission) = match prepared {
-            workload::Prepared::Answer(reply) => return Ok(reply),
-            workload::Prepared::Append { transaction, admission } => (transaction, admission),
-        };
-        self.database.erasure().require_armed_erasure()?;
-        let mut held = self.database.write_view().admit(&transaction)?;
-        let buffers = Arc::clone(&self.database.buffers);
-        let now = if matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
-            && admission.cutoff().is_some()
-        {
-            let cutoff = admission.cutoff().filter(|cutoff| decision_time < *cutoff)
-                .ok_or_else(workload_denied)?;
-            if self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower() >= cutoff { return Err(workload_denied()); }
-            for claim in transaction.claims() {
-                claims.verify(claim)?;
-            }
-            let clock = self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower();
-            if clock >= cutoff { return Err(workload_denied()); }
-            self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
-            (self.database.clock)()
-        } else {
-            now
-        };
-        let commit_ts = self.database.commit_time().await?.max(upper);
-        let stream = self.database.state().stream;
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let decide = |pipeline: &mut SpeculativeHead, frame: Frame, reads: &ReadSet|
-            pipeline.decide_workload(frame.with_commit_ts(commit_ts), &transaction, reads, now, FEATURES, &claims, &admission);
-        let grant = writer.grant(stream, GrantRequest::observed(now, transaction.takes_terminal(Some(&admission))))?;
-        let decision = resolve_at_next(writer, stream, grant, &buffers, &transaction, None, &mut held, decide).await?;
-        let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
-            Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
-            Planned::Append(write) => write,
-        };
-        let original = write.at;
-        write.admit_before = Some(admission.cutoff().unwrap_or(request.expires_at));
-        let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
-        let (position, receipts) = if let Some(cutoff) = admission.cutoff() {
-            // The original's own witnessed `hi`: its terminal folds that witness, and the ack waits for the terminal.
-            let current = self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.check_terminal(state, set, upper, &claims)).await;
-            let terminal_clock = if current.is_ok() {
-                upper
-            } else {
-                Timestamp::MAX
-            };
-            let (mut terminal, _) = self.decide_terminal(writer_epoch, original, terminal_clock)
-                .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-            if matches!(terminal.entry.record, Record::Settle { .. }) {
-                terminal.admit_before = Some(cutoff);
-            }
-            let at = terminal.at;
-            let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
-            (at, receipts)
-        } else {
-            (original, receipts)
-        };
-        Ok(workload::Reply::Receipt(receipt_for(receipts, stream.version(position)?.0, &transaction.key)?))
     }
 
     pub(super) fn decide_terminal(
@@ -2444,13 +2254,6 @@ impl Writes<'_> {
 }
 
 impl WriteView<'_> {
-    /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
-    pub(super) async fn check_managed_appointment(&self, epoch: WriterEpoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
-        self.append_authority(epoch)?;
-        let now = self.database.keeper_time().await?.upper.max(self.database.durable_transactions().cut().system_time.next()?).max(at);
-        Ok(self.durable_lookup(appointment.read_keys(&self.database.options.lineage_keys), |state, set| appointment.check_current(state, set, now)).await?.1)
-    }
-
     pub fn write_features(&self) -> &'static [&'static str] {
         FEATURES
     }
@@ -2554,11 +2357,6 @@ impl Writes<'_> {
             self.append_under(writer_epoch, envelope(terminal)?).await?;
         }
         Ok(())
-    }
-
-    pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.database.refresh().await?;
-        Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.original_writer_receipt(set, key, None, basis)).await?.0)
     }
 
     pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {

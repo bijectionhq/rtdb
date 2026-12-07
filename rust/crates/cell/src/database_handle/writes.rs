@@ -1,4 +1,4 @@
-use rtdb_value::{labels::LabelScope, error::Result, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{labels::LabelScope, error::Result, timestamp::Timestamp};
 
 use super::DatabaseHandle;
 use super::transaction::{OrderedReceipt, OrderedTransaction};
@@ -48,11 +48,6 @@ impl DatabaseHandle {
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Into::into)
     }
-
-    pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
-        self.writes.original_writer_receipt(key, basis).await.map(Into::into)
-    }
-
     /// Read-path status lookup for `key` over `rtdb$receipts` at a captured read (Pass E §3.3).
     ///
     /// Answerable on any replica without contacting the writer.

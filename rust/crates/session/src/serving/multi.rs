@@ -1,6 +1,5 @@
 mod work_gate;
 
-use rtdb_tx::transaction_api::workload::denied as workload_denied;
 use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
@@ -8,10 +7,9 @@ use async_trait::async_trait;
 use crate::connection::Writer;
 use crate::feeds::{
     AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
-    StreamFeed, WorkloadReadCut, change_page, merged_change_page,
+    StreamFeed, change_page, merged_change_page,
 };
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
-use rtdb_cell::database_handle::managed_workload;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
@@ -645,7 +643,6 @@ impl WritePort<'_> {
         cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         cancellation.run_until_cancelled(self.0.serve(async {
-            request.ordinary()?;
             self.0.handle.transact(request).await
         })).await.ok_or_else(interrupted)?
     }
@@ -708,90 +705,9 @@ impl Writer for WritePort<'_> {
     }
 }
 
-impl WritePort<'_> {
-    pub async fn managed_workload(&self, request: managed_workload::Request,
-                              cancellation: &CancellationToken) -> Result<managed_workload::Reply> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(self.0.handle.workload(request)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn managed_appointment_ready(&self, appointment: &managed_workload::ManagedAppointment) -> Result<bool> {
-        self.0.handle.managed_appointment_ready(appointment).await
-    }
-
-    pub async fn managed_appointment_status(
-        &self, appointment: &managed_workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
-    ) -> Result<OrderedReceipt> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.handle.managed_appointment_status(appointment, key).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-}
-
-impl QueryPort<'_> {
-    pub async fn query_workload_root(
-        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.0.current_head().await?;
-                if head.has_label_history() || cut.basis.database_id() != self.0.database_id {
-                    return Err(workload_denied());
-                }
-                let basis = match (source.at.point, source.at.floor) {
-                    (ReadPoint::Exact(basis), floor)
-                        if basis.database_id() == self.0.database_id
-                            && basis <= cut.basis
-                            && floor.is_none_or(|f| f.database_id() == self.0.database_id && f <= basis) => basis,
-                    (ReadPoint::Head, Some(basis))
-                        if basis.database_id() == self.0.database_id && basis <= cut.basis => cut.basis,
-                    (ReadPoint::Linearizable, floor)
-                        if floor.is_none_or(|f| f.database_id() == self.0.database_id && f <= cut.basis) => cut.basis,
-                    _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
-                        "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
-                };
-                let selected = rtdb_cell::database_handle::read_capture::exact(&head, &self.0.storage, basis).await?;
-                let snapshot = cut::read(&head, selected, &source.reads, &self.0.memory).await?;
-                Ok(QueryView {
-                    snapshot,
-                    cut: selected,
-                    claim: None,
-                    scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
-                    key_generation: None,
-                })
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-}
-
 impl FeedPort<'_> {
     pub async fn watch_applied(&self) -> AppliedProgress {
         self.0.watch_applied().await
-    }
-
-    pub async fn changes_workload_root(
-        &self, mut request: Changes, cut: Basis, cancellation: &CancellationToken,
-    ) -> Result<ChangePage> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.0.current_head().await?;
-                if head.has_label_history() || cut.database_id() != self.0.database_id {
-                    return Err(workload_denied());
-                }
-                if request.after.is_some_and(|after| after.position() > cut.position()) {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
-                        "The changes cursor is beyond the admitted writer cut"));
-                }
-                let until = request.until;
-                request.until = Some(until.map_or(cut, |until| until.min(cut)));
-                let mut page = change_page(self.0.change_source(&head), &request).await?;
-                if until.is_some_and(|until| until > cut) { page.complete = false; }
-                Ok(page)
-            }).await.ok_or_else(interrupted)?
-        }).await
     }
 }
 
@@ -953,7 +869,6 @@ impl WritePort<'_> {
     pub async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         cancellation.run_until_cancelled(self.0.serve(async {
-            request.ordinary()?;
             self.0.handle.transact_scoped(request, scope.labels, scope.receipt_namespace).await
         })).await.ok_or_else(interrupted)?
     }

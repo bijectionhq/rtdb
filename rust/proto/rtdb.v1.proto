@@ -80,9 +80,8 @@ message QueryRequest {
   optional bytes params_ipc = 3;
   bool track = 4;
   Page page = 5;
-  reserved 7, 13;
-  // Ask for an authenticated receiver sample on the first page of this read.
-  bool observe_receiver_clock = 6;
+  reserved 6, 7, 13;
+  reserved "observe_receiver_clock";
   // Require a tracked exact cut whose full applied branch view is proved clear.
   bool require_clear_rank_input = 8;
   // Obtain the comparable position of this Query's selected native cut.
@@ -136,12 +135,12 @@ message RankedIvfResult {
   uint32 candidate_count = 3;
 }
 message QueryTrailer {
-  reserved 6, 7;
+  reserved 5, 6, 7;
+  reserved "receiver_clock";
   Basis basis = 1;
   sint64 system_time_micros = 2;
   Claim claim = 3;
   optional bytes next = 4;
-  ReceiverClockObservation receiver_clock = 5;
   // Compare positions only within the same database id and branch.
   optional uint64 applied_position = 8;
   // Present for observe_applied_position on an assigned Multi follower.
@@ -159,11 +158,6 @@ message FollowerProgress {
   uint64 writer_head_position = 7;
   Basis retained_from = 8;
   uint64 retained_from_position = 9;
-}
-message ReceiverClockObservation {
-  // A sample from the installed receiver clock. QueryTrailer.system_time_micros names the selected cut.
-  sint64 observed_at_micros = 1;
-  bytes proof = 2;
 }
 message QueryFrame {
   oneof frame {
@@ -200,98 +194,6 @@ message TxStatusRequest {
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
   // cross-shard transaction's receipt is at its anchor.
   Anchor anchor = 2;
-}
-
-message WorkloadWriter { bytes assignment_id = 1; string db_writer = 2; }
-message WorkloadPlacement { uint64 epoch = 1; WorkloadWriter assignment = 2; }
-message WorkloadApplied {
-  bytes namespace = 1;
-  bytes key = 2;
-  Basis basis = 3;
-  sint64 system_time_micros = 4;
-}
-message WorkloadFence { WorkloadPlacement placement = 1; WorkloadApplied applied = 2; }
-message WorkloadPredecessor {
-  WorkloadFence fence = 1;
-  WorkloadApplied writer = 2;
-  WorkloadApplied close = 3;
-  bytes closure = 4;
-}
-message WorkloadAdvancePlacement {
-  bytes installation_intent = 1;
-  WorkloadPlacement next = 2;
-  oneof previous {
-    google.protobuf.Empty empty = 3;
-    WorkloadFence vacant = 4;
-    WorkloadPredecessor closed = 5;
-  }
-}
-message WorkloadClaimWriter { WorkloadFence fence = 1; }
-message WorkloadWrite {
-  WorkloadFence fence = 1;
-  WorkloadApplied writer = 2;
-  TransactRequest transaction = 3;
-}
-message WorkloadCloseWriter {
-  WorkloadFence fence = 1;
-  WorkloadApplied writer = 2;
-  bytes closure = 3;
-  TransactRequest guarded = 4;
-}
-message WorkloadCloseEmptyAssignment {
-  WorkloadFence fence = 1;
-  bytes closure = 2;
-  uint64 vacant_epoch = 3;
-}
-message WorkloadObservePlacement { WorkloadFence fence = 1; }
-enum WorkloadFamily {
-  WORKLOAD_FAMILY_UNSPECIFIED = 0;
-  WORKLOAD_FAMILY_ADVANCE_PLACEMENT = 1;
-  WORKLOAD_FAMILY_CLAIM_WRITER = 2;
-  WORKLOAD_FAMILY_WRITE = 3;
-  WORKLOAD_FAMILY_CLOSE_WRITER = 4;
-  WORKLOAD_FAMILY_CLOSE_EMPTY_ASSIGNMENT = 5;
-  WORKLOAD_FAMILY_CUSTODY_WRITE = 6;
-  WORKLOAD_FAMILY_PROVISION_BRANCH = 7;
-}
-message WorkloadSettleAttempt {
-  bytes original_namespace = 1;
-  WorkloadFamily family = 2;
-  bytes request_digest = 3;
-}
-message ManagedWorkloadRequest {
-  bytes key = 1;
-  oneof operation {
-    WorkloadAdvancePlacement advance_placement = 2;
-    WorkloadClaimWriter claim_writer = 3;
-    WorkloadWrite write = 4;
-    WorkloadCloseWriter close_writer = 5;
-    WorkloadObservePlacement observe_placement = 6;
-    WorkloadPredecessor predecessor_evidence = 7;
-    WorkloadSettleAttempt settle_attempt = 8;
-    WorkloadCloseEmptyAssignment close_empty_assignment = 9;
-    WorkloadWrite custody_write = 10;
-    WorkloadWrite provision_branch = 11;
-  }
-}
-message WorkloadEvidence {
-  WorkloadApplied applied = 1;
-  WorkloadPlacement placement = 2;
-  string writer = 3;
-  Basis predecessor_retirement_basis = 4;
-}
-message ManagedWorkloadResponse {
-  bytes receipt_namespace = 4;
-  oneof result {
-    Receipt receipt = 1;
-    WorkloadEvidence placement = 2;
-    WorkloadPredecessorEvidence predecessor = 3;
-  }
-}
-message WorkloadPredecessorEvidence {
-  WorkloadEvidence fence = 1;
-  WorkloadEvidence writer = 2;
-  WorkloadEvidence close = 3;
 }
 
 message Guard {

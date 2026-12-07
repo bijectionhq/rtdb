@@ -33,9 +33,6 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         || tx.receipt.key != admitted.key
         || tx.fingerprint != admitted.fingerprint
         || tx.before.is_some()
-        || tx.receipt.decision_clock.is_some()
-        || tx.workload.is_some()
-        || tx.workload_digest.is_some()
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
     {
@@ -55,10 +52,7 @@ pub(crate) fn retry_receipt(
     };
     stored.require_comparable_body()?;
     let fingerprint = erasure_fingerprint(request)?;
-    if stored.workload.is_some()
-        || stored.receipt.decision_clock.is_some()
-        || stored.fingerprint != fingerprint
-    {
+    if stored.fingerprint != fingerprint {
         return Err(crate::ledger::conflicting_key_with(&stored.receipt));
     }
     let mut receipt = stored.receipt;
@@ -133,7 +127,6 @@ pub(crate) fn decide_erasure(
         outcome,
         replayed: false,
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
-        decision_clock: None,
         adapter: None,
         not_after: None,
     };
@@ -152,8 +145,6 @@ pub(crate) fn decide_erasure(
         receipt_namespace: None,
         admitted_at: now,
         commit_ts,
-        workload: None,
-        workload_digest: None,
         request: Some(canonical),
         adapter_frame: None,
         receipt_elsewhere: false,

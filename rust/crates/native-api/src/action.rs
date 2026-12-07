@@ -6,17 +6,15 @@ use tonic::Status;
 use crate::error;
 
 pub const CAPABILITIES: &str = "rtdb.v1.Capabilities";
-pub const MANAGED_WORKLOAD: &str = "rtdb.v1.ManagedWorkload";
 pub const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub const TRANSACT: &str = "rtdb.v1.Transact";
 pub const TX_STATUS: &str = "rtdb.v1.TxStatus";
-pub const ACTIONS: [&str; 6] = [
+pub const ACTIONS: [&str; 5] = [
     CAPABILITIES,
     OPEN_EXACT_READ,
     CLOSE_EXACT_READ,
     TRANSACT,
     TX_STATUS,
-    MANAGED_WORKLOAD,
 ];
 
 pub const OPEN_EXACT_READ: &str = "rtdb.v1.OpenExactRead";

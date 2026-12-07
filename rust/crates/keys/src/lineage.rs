@@ -444,9 +444,3 @@ mod iid_tests {
 impl rtdb_budget::kernel::HandleIids for TableIids {
     fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid { self.of_handle(tag, payload) }
 }
-
-pub struct OriginalFamilyClaimScope<'a> {
-    pub binding: [u8; 32],
-    pub branch: &'a str,
-    pub created: rtdb_value::coord::Cut,
-}

@@ -3,7 +3,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_tx::{decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
+use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
 use rtdb_tx::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -151,7 +151,6 @@ impl crate::connection::PlacedWriteHost for Database {
 
 pub struct WriteResolverContext {
     pub footprint_grants: FootprintGrantOptions,
-    pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub database: String,
     pub files: DatabaseFiles,
     pub memory: Arc<MemoryBudget>,
@@ -175,7 +174,6 @@ pub(crate) struct DatabaseFactory {
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
@@ -193,7 +191,6 @@ impl DatabaseFactory {
         let cancellation = parent.child_token();
         let resolve = (self.write_resolver)(WriteResolverContext {
             footprint_grants: self.options.footprint_grants,
-            decision_clock: self.decision_clock.clone(),
             database: name.clone(), files: storage.clone(), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             indexes: Arc::clone(&self.indexes),

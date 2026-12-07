@@ -32,7 +32,7 @@ use rtdb_format::log_record::{Record, shard::{Hold, Share, ShardId, ShardOutcome
 use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, ReadSet, prefetch}, table_catalog::Admission};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactState, TransactionRecord, workload};
+use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
@@ -257,14 +257,14 @@ impl ShardWriter {
     /// Runs `ready`, which writes on the shards `participants` beside this one, as a cross-shard transaction (SHARD-v1
     /// §6.3) and answers it. A definite `Stale` re-admits it after catching up, as a batch's does; a write miss retries
     /// it naming the shards its decision wrote, and every shard after two misses.
-    pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>) -> Result<workload::Reply> {
+    pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>) -> Result<Receipt> {
         let mut participants = participants;
         let mut readmissions = 0;
         let mut misses = 0;
         loop {
             match self.cross_attempt(ready, &participants).await {
-                Ok(Attempted::Committed(receipt)) => return Ok(workload::Reply::Receipt(receipt)),
-                Ok(Attempted::Answered(reply)) => return reply.map(workload::Reply::Receipt),
+                Ok(Attempted::Committed(receipt)) => return Ok(receipt),
+                Ok(Attempted::Answered(reply)) => return reply,
                 Ok(Attempted::Missed(wrote)) => {
                     misses += 1;
                     participants.extend(wrote);
@@ -308,7 +308,7 @@ impl ShardWriter {
             return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,
                 "A definition, custody change or other operation only home runs is a global record, never a cross-shard transaction"));
         }
-        if request.takes_terminal(None) {
+        if request.takes_terminal() {
             return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,
                 "A timed write's terminal would take the version a cross-shard transaction's Settle takes"));
         }
@@ -433,10 +433,7 @@ impl ShardWriter {
     ) -> Result<Decided> {
         let request: &Transact = &ready.transact;
         let buffers = Arc::clone(&self.buffers);
-        let claims: &dyn ClaimVerifier = match ready.kind.claims() {
-            Some(verified) => verified,
-            None => opened,
-        };
+        let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
         // The slot's `v + 1` is the `Settle`'s, not a terminal record's: an untimed decision reserves none (§6.3).

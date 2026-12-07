@@ -6,7 +6,7 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
 };
 use tonic::Status;
 
@@ -395,27 +395,6 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
     }
 }
 
-pub fn transaction_status(status: NativeTxStatus, _scoped: bool) -> Result<proto::Receipt, Status> {
-    Ok(match status {
-        NativeTxStatus::Ordinary { receipt: native, .. } => receipt(native),
-        NativeTxStatus::Appointment { receipt: native, .. } => receipt(native),
-        NativeTxStatus::UnknownAppointment => {
-            return Err(error::not_found("rtdb/unknown-transaction", "No matching transaction has committed"));
-        }
-        NativeTxStatus::UnsupportedAppointment => return Err(error::unsupported(FUNDED_APPOINTMENT)),
-    })
-}
-
-#[cfg(test)]
-#[test]
-fn unmatched_appointment_status_returns_unknown_transaction() {
-    let status = transaction_status(NativeTxStatus::UnknownAppointment, false).unwrap_err();
-    assert_eq!(status.code(), tonic::Code::NotFound);
-    let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
-    let detail = <rtdb_wire::error::v1::Error as prost::Message>::decode(bytes).unwrap();
-    assert_eq!(detail.code, "rtdb/unknown-transaction");
-}
-
 pub fn check_key(key: &[u8]) -> Result<(), Status> {
     if (16..=64).contains(&key.len()) {
         Ok(())
@@ -429,7 +408,10 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
     if layer == proto::Layer::Merged {
         Ok(())
     } else {
-        Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()))
+        Err(error::anomaly(rtdb_value::error::Anomaly::unsupported(
+            "rtdb/branches-retired",
+            "Named branches have been retired; only the merged layer is supported",
+        )))
     }
 }
 

@@ -512,9 +512,6 @@ class ShellTests(unittest.TestCase):
             ("a kernel decision stages only a Decided dispatch, and a window-pending answer returns before staging",
              "Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),",
              "Dispatched::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(SpeculationDecision::NotYet { retry_after }) }"),
-            ("a resolved window-pending answer returns before staging",
-             "Resolved::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),",
-             "Resolved::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(Decision::NotYet { retry_after }) }"),
             ("only an appended decision takes the next log position",
              took, took.replace("        Ok(())", "        if let Decision::NotYet { .. } = decision { self.next = next(self.next)?; }\n        Ok(())")),
             ("every write is witnessed by the keepers",
@@ -537,17 +534,23 @@ class ShellTests(unittest.TestCase):
         expired = "a write at or past its deadline is refused rtdb/window-expired as a caller error"
         for law, original, replacement in (
             (judged, "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
-            (judged, "decide(now, decision_time, scope, None)", "decide(now, now, scope, None)"),
+            (judged, "time: decision_time", "time: now"),
             (expired, "|before| time >= before", "|before| sample >= before"),
             (expired, 'AnomalyCategory::Conflict, "rtdb/window-expired"', 'AnomalyCategory::Busy, "rtdb/window-expired"'),
             ("a caller refusal is decided as a receipted Refused outcome with no effects",
              "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),\n", ""),
-            ("only a workload cutoff reserves a terminal position, so an ordinary timed write publishes at its own",
-             "workload.and_then(workload::Admission::cutoff)",
-             "workload.map_or(request.window.before, |admission| admission.cutoff())"),
-            ("only a workload with a cutoff takes a terminal slot",
-             "workload.is_some_and(|admission| admission.cutoff().is_some())",
-             "workload.map_or(self.window.before.is_some(), |admission| admission.cutoff().is_some())"),
+            ("no ordinary timed write reserves a terminal position, so it publishes at its own",
+             "        if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {\n"
+             "            return Err(feature_required(TIMED_TRANSACT));\n"
+             "        }\n"
+             "        None",
+             "        if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {\n"
+             "            return Err(feature_required(TIMED_TRANSACT));\n"
+             "        }\n"
+             "        request.window.before"),
+            ("no request takes a terminal slot",
+             "    pub fn takes_terminal(&self) -> bool {\n        false\n    }",
+             "    pub fn takes_terminal(&self) -> bool {\n        self.window.before.is_some()\n    }"),
             ("a staged ordinary write never waits for a terminal record",
              "            original_timed: false,\n            work,\n",
              "            original_timed: work.request.window.before.is_some(),\n            work,\n"),
@@ -780,12 +783,12 @@ class ShellTests(unittest.TestCase):
 
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
-        single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound, for a plain, granted and workload decision"
+        single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
         cross = "a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame"
         for law, original, replacement in (
             (single, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let window_now = floor;"),
-            (single, "                            grant.frame(),\n                            window_now,", "                            grant.frame(),\n                            floor,"),
+            (single, "                        grant.frame(),\n                        window_now,", "                        grant.frame(),\n                        floor,"),
             (cross, "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };", ""),
             ("a shard writer's window-pending answer releases its versions and writes no frame",
              "                    released.push(grant.version);\n                    released.extend(grant.terminal);\n                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))",
@@ -1321,9 +1324,6 @@ class ShellTests(unittest.TestCase):
              "Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. }", "Op::Delete { .. } | Op::Erase { .. }"),
             ("a placed delete never gates a grant",
              "| Op::Delete { .. } | Op::DeletePlaced { .. }))", "| Op::Delete { .. }))"),
-            ("an appointment refuses a placed delete of its row as it refuses a delete",
-             "Op::DeletePlaced { table, rows, .. } if table == self.table && rows.iter().any(|row| &row.id == self.id) =>\n                    return Err(appointment_invalid()),\n",
-             ""),
             ("a session delete of a row with a known locality value lowers to DeletePlaced, else to Delete by _id",
              "_ => ops.push(Op::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),",
              "_ => ops.push(Op::Delete { table: table.clone(), ids: vec![row.id], valid: Some(valid) }),"),
@@ -1482,13 +1482,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_funded_terms_cannot_take_the_append_time(self):
-        terms = "None => decide(sample, sample, scope, Some(receipt.reading())),"
-        self.check_rejected_replacements(
-            "funded-clock-range", "the funded resolver takes its business terms from the admitted slot",
-            terms, ("None => decide(sample, sample, scope, Some(now)),",),
-        )
-
     def test_a_placed_claim_cannot_skip_exact_validation(self):
         check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time),"
         self.check_rejected_replacements(
@@ -1496,16 +1489,12 @@ class ShellTests(unittest.TestCase):
             check, ("Self::Unchanged(_) => Ok(true),",),
         )
 
-    def test_a_placed_funded_terminal_keeps_the_booking_and_exclusive_deadline(self):
-        for law, original, replacement in (
-            ("a funded terminal uses the original booking and accepts only before its deadline",
-             "observed.instant >= offer.clock.before", "observed.instant > offer.clock.before"),
-            ("an appointment sample keeps the original certificate and strict cutoff",
-             "&& self.certificate == offer.clock.certificate", ""),
-            ("an unchanged index range checks its half open bounds and refuses changes",
-             "upper.as_deref().is_none_or(|upper| key < upper))", "upper.as_deref().is_none_or(|upper| key <= upper))"),
-        ):
-            self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
+    def test_unchanged_index_range_keeps_half_open_bounds(self):
+        self.check_rejected_replacements(
+            "funded-clock-range", "an unchanged index range checks its half open bounds and refuses changes",
+            "upper.as_deref().is_none_or(|upper| key < upper))",
+            ("upper.as_deref().is_none_or(|upper| key <= upper))",),
+        )
 
     def test_placed_claim_checks_point_erasure_valid_boundaries_and_compound_ranges(self):
         for law, original, replacement in (
@@ -2501,14 +2490,6 @@ class ShellTests(unittest.TestCase):
             "view-cache", "only a catalog write call can obtain the required lifecycle port",
             "impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D>",
             ("impl<D: AdapterLifecycleAttachment> AdapterReadCall<D>",),
-        )
-
-    def test_workload_feed_marks_progress_before_admitting_its_cut(self):
-        mark = "applied.mark_seen();"
-        ordered = f"{mark}\n            let cut = admit().await?;"
-        self.check_rejected_replacements(
-            "change-feed", "the workload poll marks progress then re-admits on each read at the admitted cut",
-            ordered, (f"let cut = admit().await?;\n            {mark}",),
         )
 
     def test_statement_result_delivery_cannot_switch_query_cursors(self):

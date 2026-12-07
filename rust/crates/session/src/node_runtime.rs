@@ -40,7 +40,6 @@ pub struct NodeServices {
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn WallClock>,
-    pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
     pub catalog_users: Arc<dyn AuthUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
@@ -132,7 +131,7 @@ impl Node {
         services.indexes.insert(0, (assembly.ordered_index)());
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
-            clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic, decision_clock: services.decision_clock,
+            clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
             indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }),
             side_indexes: services.side_indexes,
             options });
@@ -152,12 +151,6 @@ impl Node {
     pub fn query_memory(&self) -> Arc<MemoryBudget> { Arc::clone(&self.factory.query_memory) }
     pub fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> {
         None
-    }
-    pub async fn receiver_time(&self) -> Result<Timestamp> {
-        match &self.factory.decision_clock {
-            Some(clock) => Ok(clock.observe().await?.instant),
-            None => Ok(self.now()),
-        }
     }
 
     pub fn now(&self) -> Timestamp { Timestamp(self.factory.clock.now().as_micros()) }
@@ -345,9 +338,7 @@ impl PlacedSessionHost for Node {
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
-    fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
-    async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
     fn attachment_storage(attachment: &Database) -> &rtdb_cell::database_handle::read_files::DatabaseFiles {
         attachment.storage()
     }

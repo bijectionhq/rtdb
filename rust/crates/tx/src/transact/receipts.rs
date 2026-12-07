@@ -42,10 +42,6 @@ pub(crate) struct StoredReceipt {
     pub(super) fingerprint: ReceiptFingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) receipt_namespace: Option<[u8; 32]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) workload: Option<WorkloadFamily>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) workload_digest: Option<[u8; 32]>,
     /// Set only on the pending erase receipt, once replication installs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) installed: Option<InstalledReceipt>,
@@ -58,7 +54,7 @@ impl StoredReceipt {
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Self {
         Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
-            workload: tx.workload, workload_digest: tx.workload_digest, installed: None,
+            installed: None,
             anchor: tx.anchor(),
         }
     }
@@ -85,10 +81,6 @@ impl StoredReceipt {
         }
         Ok(())
     }
-
-    pub(super) fn matches_workload_digest(&self, digest: [u8; 32]) -> bool {
-        self.fingerprint.0.is_some_and(|fingerprint| self.workload_digest.unwrap_or(fingerprint) == digest)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,13 +97,7 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
 
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
     validate_key(key)?;
-    let Some(stored) = reads.receipt_at(anchor, namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()? else {
-        return Ok(None);
-    };
-    if stored.receipt.decision_clock.is_some_and(|offer| offer.booked()) {
-        return Err(pending_error());
-    }
-    Ok(Some(stored))
+    reads.receipt_at(anchor, namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
 }
 
 /// A read-only query's answer, or the keys to prefetch before asking again.
@@ -259,29 +245,10 @@ impl TransactState {
                 return Ok(None);
             };
             stored.require_comparable_body()?;
-            if stored.workload.is_some() || stored.receipt.decision_clock.is_some()
-                || stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?)
-            {
+            if stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?) {
                 return Err(conflicting_key());
             }
             Ok(Some(replay(&self.settle_erasure(stored.receipt))))
-        })
-    }
-
-    pub fn original_writer_receipt(
-        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
-    ) -> Result<Lookup<Receipt>> {
-        self.original_receipt(set, key, namespace, basis, |family| matches!(family,
-            WorkloadFamily::ClaimWriter))
-    }
-
-    fn original_receipt(
-        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
-        allows_family: impl Fn(WorkloadFamily) -> bool,
-    ) -> Result<Lookup<Receipt>> {
-        lookup(set, self.head(), |reads| {
-            let view = state::View { head: self.head(), cut: self.cut(), reads, settlement: self.settlement() };
-            decide::exact_original_receipt(&view, key, namespace, basis, allows_family)
         })
     }
 

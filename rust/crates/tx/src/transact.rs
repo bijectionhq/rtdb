@@ -5,7 +5,7 @@ use bytes::Bytes;
 pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
 use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
     rtdb_format::SystemColumn,
 };
@@ -17,15 +17,11 @@ mod adapter_resolve;
 pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
 mod candidate;
 pub use candidate::check_search_index_name;
-use crate::transaction_api::{BRANCHES_RETIRED, branches_retired};
 mod codec;
 use codec::record_receipt;
-#[cfg(test)]
-use codec::{APPOINTMENT_RECORD_VERSION, MANAGED_APPOINTMENT_RECORD_VERSION, RECORD_VERSION};
 pub(crate) mod decide;
 pub mod encoding;
 mod erase_apply;
-mod funding;
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold_core::temporal::time_map::receipts_table;
@@ -36,22 +32,15 @@ pub mod peer;
 mod frame;
 mod publication;
 pub(crate) mod receipts;
-use receipts::{StoredReceipt, conflicting_key, replay, unknown_receipt, validate_key};
+use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
 pub use receipts::{InstalledReceipt, Lookup, read_until};
 pub(crate) mod state;
 pub use state::{
-    Applied, PreparedAppend, Resolved, TransactState, read_keys_for_write, resolve_funded,
-    resolve_workload,
+    Applied, PreparedAppend, Resolved, TransactState, read_keys_for_write,
 };
 pub mod system_tables;
-pub mod workload;
-use crate::transaction_api::workload::Family as WorkloadFamily;
 
 pub use frame::{Decision, Frame, GrantedTime, Terminal, TxKey};
-pub use funding::{FundedReceipt, FundingCommand, FundingInput, funding_invalid};
-pub use funding::appointment::{AppointmentCommand, appointment_invalid, appointment_unavailable};
-use funding::{FundingDecision, resolve_funding};
-use funding::appointment::{AppointmentDecision, AppointmentResolve, check_appointment_effects, resolve_appointment};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
@@ -123,10 +112,10 @@ impl Transact {
             && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Declare { .. }))
     }
 
-    /// Whether this request under `workload` reserves a two-record terminal slot ([`Frame::timed`]).
+    /// Whether this request reserves a two-record terminal slot ([`Frame::timed`]).
     /// Ordinary timed writes (`window.before`) are judged at ordering in a single record (Pass E §3.2).
-    pub fn takes_terminal(&self, workload: Option<&workload::Admission>) -> bool {
-        workload.is_some_and(|admission| admission.cutoff().is_some())
+    pub fn takes_terminal(&self) -> bool {
+        false
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {
@@ -335,11 +324,6 @@ pub enum Op {
         permit_digest: Option<[u8; 32]>,
     },
     Declare { table: TableRef, change: Declaration },
-    /// Retired with in-database branches (OD-ST2); each refuses [`BRANCHES_RETIRED`].
-    Fork { child: String, from: (String, Basis), writable: bool, expires_at: Option<Timestamp> },
-    Renew { branch: String, expires_at: Timestamp },
-    Merge { from: String, into: String },
-    DropBranch { branch: String },
     ScopedHold(ScopedHoldCommand),
     /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
     #[serde(deserialize_with = "reject_native_operation")]
@@ -412,8 +396,6 @@ pub struct Receipt {
     pub replayed: bool,
     #[serde(default)]
     pub erasure: Option<Erasure>,
-    #[serde(default)]
-    pub decision_clock: Option<FundedReceipt>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<crate::adapter_request::Evidence>,
@@ -425,23 +407,12 @@ pub const LINEARIZABLE: &str = "linearizable";
 pub const RELATIVE_VALID_TIME: &str = "transact.relative-valid-time";
 pub const COUNT_RANGE_CONSTRAINT: &str = "declare.constraint.count-range";
 pub const GROUPED_COUNT_CONSTRAINT: &str = "declare.constraint.grouped-count";
-use crate::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, REQUIREMENT_FAILED, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use crate::transaction_api::{REQUIREMENT_FAILED, TIMED_TRANSACT, TRANSACT_REQUIRES};
 
 #[derive(Clone, Copy)]
 pub struct ScopedTransact<'a> {
     pub receipt_namespace: [u8; 32],
     pub labels: &'a LabelScope,
-}
-
-/// One funded request at its reserved frame and sampled time.
-pub struct FundedDecisionInput<'a> {
-    pub frame: Frame,
-    pub request: &'a Transact,
-    pub now: Timestamp,
-    pub features: &'a [&'a str],
-    pub authority: Option<ScopedTransact<'a>>,
-    pub funding: FundingInput,
-    pub record_limit: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -485,8 +456,6 @@ pub struct ResolvedTransact {
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     commit_ts: Timestamp,
-    workload: Option<WorkloadFamily>,
-    workload_digest: Option<[u8; 32]>,
     request: Option<CanonicalRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     #[serde(skip)]
@@ -638,31 +607,12 @@ impl ResolvedTransact {
 
     pub fn immediate_clear_cut(&self) -> Option<Cut> {
         (self.before.is_none() && self.receipt.erasure.is_none()
-            && self.receipt.decision_clock.is_none()
-            && self.receipt_namespace.is_none() && self.workload.is_none()
+            && self.receipt_namespace.is_none()
             && matches!(self.receipt.outcome, Outcome::Then | Outcome::Otherwise { .. } | Outcome::Refused { .. }))
             .then_some(Cut { basis: self.receipt.basis, system_time: self.receipt.system_time })
     }
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
-
-    /// The deadline a funded original's terminal settles against: the log cutoff, or for a decision already
-    /// refused, its own system time, so that its terminal refuses.
-    pub(crate) fn funded_before(&self) -> Result<Option<Timestamp>> {
-        if !self.receipt.decision_clock.is_some_and(|funding| funding.takes_terminal()) { return Ok(None); }
-        Ok(Some(self.funded_guard()?.map_or(self.receipt.system_time, |(_, _, cutoff)| cutoff.before())))
-    }
-
-    pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_value::time::TimedLogCutoff)>> {
-        if let Some(funding) = self.receipt.decision_clock
-            && !matches!(self.receipt.outcome, Outcome::Refused { .. })
-        {
-            if funding.is_appointment() { return funding.appointment_guard(); }
-            return funding.log_guard();
-        }
-        Ok(None)
-    }
-
 }
 
 fn invalid_record() -> Anomaly {

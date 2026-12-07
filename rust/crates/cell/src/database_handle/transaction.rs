@@ -3,13 +3,13 @@ use std::sync::Arc;
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window};
+use rtdb_tx::transact::{Guard, Op, Receipt, Transact, Window};
 use rtdb_tx::transaction_api::request::Anchor;
 use {rtdb_reclaim::erase::settlement::Erasure, rtdb_tx::transaction_api::settlement::Outcome};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_tx::{adapter_request::Evidence, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}},
+    rtdb_tx::{adapter_request::Evidence, transaction_api::{NativeOutcome, NativeReceipt}},
     rtdb_keys::claims::Claim,
     rtdb_fold_persisted::scoped_hold::ScopedHoldCommand,
 };
@@ -24,21 +24,20 @@ pub struct OrderedReceipt {
     pub replayed: bool,
     pub erasure: Option<Erasure>,
     pub adapter: Option<Evidence>,
-    decision_clock: Option<FundedReceipt>,
     pub not_after: Option<Timestamp>,
 }
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after } = receipt;
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after }
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, not_after } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, not_after }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, not_after } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, not_after }
     }
 }
 
@@ -61,46 +60,6 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
     }
 }
 
-fn decision_clock_evidence(receipt: FundedReceipt) -> DecisionClockEvidence {
-    DecisionClockEvidence {
-        booking: receipt.booking(),
-        predecessor: receipt.predecessor(),
-        reading: receipt.reading(),
-        before: receipt.before(),
-    }
-}
-
-pub fn native_status(
-    receipt: OrderedReceipt, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
-) -> NativeTxStatus {
-    if receipt.decision_clock.is_some_and(FundedReceipt::is_appointment) {
-        return native_appointment_status(receipt, appointment_owner);
-    }
-    let decision_clock = receipt.decision_clock
-        .filter(|offer| decision_owner.is_some_and(|owner| offer.belongs_to(owner)))
-        .map(decision_clock_evidence);
-    NativeTxStatus::Ordinary { receipt: native_receipt(receipt), decision_clock }
-}
-
-pub fn native_appointment_status(receipt: OrderedReceipt, owner: Option<[u8; 32]>) -> NativeTxStatus {
-    let Some(offer) = receipt.decision_clock.filter(|offer| {
-        offer.is_appointment() && owner.is_some_and(|owner| offer.belongs_to(owner))
-    }) else {
-        return NativeTxStatus::UnknownAppointment;
-    };
-    let (Some(cut), Some(log)) = (offer.appointment_cut(), offer.appointment_log_cutoff()) else {
-        return NativeTxStatus::UnsupportedAppointment;
-    };
-    let evidence = AppointmentEvidence {
-        booking: offer.booking(),
-        basis: cut.basis,
-        reading: offer.reading(),
-        decision_before: offer.before(),
-        log,
-    };
-    NativeTxStatus::Appointment { receipt: native_receipt(receipt), evidence }
-}
-
 /// An owned request to the cell's ordered writer, with the anchor a native client named for it, which the database's
 /// writer turns into its place.
 #[derive(Clone)]
@@ -116,9 +75,6 @@ impl OrderedTransaction {
     pub fn from_native(mut request: rtdb_tx::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
         let anchor = request.anchor.take();
         let transaction = native_transaction(request, memory);
-        if transaction.uses_reviewed_custody() {
-            return Err(rtdb_tx::transaction_api::branches_retired());
-        }
         Ok(Self(transaction, anchor))
     }
 
@@ -137,17 +93,6 @@ impl OrderedTransaction {
         let Self(mut request, anchor) = self;
         if let Some(anchor) = anchor { request.anchor = anchor.place(keys); }
         request
-    }
-
-    pub fn ordinary(&self) -> Result<()> {
-        if self.0.contains_response_release() {
-            return Err(Anomaly::new(
-                rtdb_value::error::AnomalyCategory::Unavailable,
-                "rtdb/unavailable",
-                "The original custody provider is unavailable",
-            ));
-        }
-        Ok(())
     }
 
     /// The request as one node forwards it to another. Refuses a request whose client anchor is not yet placed, because
@@ -215,7 +160,6 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
         outcome: Outcome::Then,
         replayed: true,
         erasure: Some(Erasure::Armed { unreadable_by: rtdb_value::timestamp::Timestamp(60) }),
-        decision_clock: None,
         adapter: None,
         not_after: None,
     }.into());

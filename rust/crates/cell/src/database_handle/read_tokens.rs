@@ -55,8 +55,4 @@ impl ReadTokenIssuer {
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
         self.0.seal_claim(evidence).await
     }
-
-    pub async fn seal_workload_claim(&self, evidence: &ClaimEvidence, binding: [u8; 32]) -> Result<Claim> {
-        self.0.seal_workload_claim(evidence, binding).await
-    }
 }

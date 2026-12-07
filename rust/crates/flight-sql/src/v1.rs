@@ -1,4 +1,4 @@
-use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, MANAGED_WORKLOAD, OPEN_EXACT_READ, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
+use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, OPEN_EXACT_READ, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData};
@@ -20,7 +20,6 @@ mod query;
 mod scoped_hold;
 
 const API: &str = "rtdb.v1";
-const RECEIVER_CLOCK: &str = "query.receiver-clock";
 const APPLIED_POSITION: &str = "query.applied-position";
 const FOLLOWER_PROGRESS: &str = "query.follower-progress";
 const MAX_PAGE_ROWS: u32 = 4096;
@@ -107,7 +106,6 @@ impl Service {
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             SCOPED_HOLD => rtdb_budget::future::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
             TRANSACT => rtdb_budget::future::boxed(|| self.v1_transact(&call, action.body)).await,
-            MANAGED_WORKLOAD => Err(error::unsupported("managed-workload")),
             TX_STATUS => match decode_action_body(action.body) {
                 Ok(request) => rtdb_budget::future::boxed(|| self.v1_tx_status(&call, request)).await,
                 Err(status) => Err(status),
@@ -144,9 +142,8 @@ impl Service {
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write).await?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
-        match admitted.tx_status(request.key, anchor, None, None).await.map_err(error::anomaly)? {
-            AdmittedStatus::Unscoped(status) => Ok(transact::transaction_status(status, false)?.encode_to_vec()),
-            AdmittedStatus::Labelled(status) => Ok(transact::transaction_status(status, true)?.encode_to_vec()),
+        match admitted.tx_status(request.key, anchor).await.map_err(error::anomaly)? {
+            AdmittedStatus::Unscoped(receipt) | AdmittedStatus::Labelled(receipt) => Ok(transact::receipt(receipt).encode_to_vec()),
         }
     }
 

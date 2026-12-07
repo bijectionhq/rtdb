@@ -375,7 +375,6 @@ mod tests {
             outcome: Outcome::Then,
             replayed: false,
             erasure: None,
-            decision_clock: None,
             adapter: None,
             not_after: None,
         };

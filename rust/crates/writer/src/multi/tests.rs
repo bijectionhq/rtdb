@@ -3731,28 +3731,6 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the child reads through the old root");
 }
 
-fn funded(key: u8) -> Transact {
-    let mut request = put(key, i64::from(key), "funded");
-    request.require.push(rtdb_tx::transaction_api::DECISION_CLOCK_OFFER.into());
-    request
-}
-
-#[tokio::test]
-async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
-    use rtdb_tx::transact::FundingCommand;
-    let cell = unlimited();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    assert!(!writer.write_view().supports_funded_transact());
-    let predecessor = writer.apply_transaction(&put(1, 1, "predecessor")).await.unwrap().basis;
-    let head = writer.state().head;
-
-    let book = FundingCommand::Book { predecessor, booking: [7; 16] };
-    let refused = writer.writes().execute_funded(&funded(2), None, [3; 32], book, None).await.unwrap_err();
-    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, rtdb_log::segment_log::CELL_LIMITS_UNSET));
-    assert_eq!(writer.state().head, head, "nothing was appended without caps");
-}
-
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_blob::key::ObjectKey> {
     let database_id: String = rtdb_fold_persisted::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -3912,86 +3890,6 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
 
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
     assert!(cell.store.read_object(&pinned, ObjectRead::Whole).await.is_err(), "the release retires the root the pin protected");
-}
-
-/// A cell whose limits are zeroed so funded writes refuse with `CELL_LIMITS_UNSET`.
-fn unlimited() -> Cell {
-    let mut cell = Cell::new();
-    cell.logs = cell.logs.clone().with_limits(rtdb_log::CellLimits { quiet_micros: 0, quota_bytes: 0, max_record_bytes: 0 });
-    cell
-}
-
-/// The offer a booking issues runs from the signed reading 2s to its cutoff 3s.
-const OFFER_CUTOFF: i64 = 3_000_000;
-const IN_OFFER: (i64, i64) = (2_100_000, 2_100_010);
-
-/// A booking of `funded(2)` against a fresh predecessor, at signed and witnessed time 1s.
-async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::FundingCommand {
-    use rtdb_tx::transact::FundingCommand;
-    let predecessor = writer.apply_transaction(&put(1, 1, "predecessor")).await.unwrap().basis;
-    cell.at(1_000_000);
-    cell.time_witnesses.sign(&[(1_000_000, 1_000_010)]);
-    cell.logs.log().lock().unwrap().set_time(1_000_010);
-    let booking = writer.writes().execute_funded(&funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] }, None)
-        .await.unwrap();
-    assert!(matches!(booking.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{booking:?}");
-    assert!(booking.decision_clock.is_some_and(|offer| offer.before() == Timestamp(OFFER_CUTOFF)));
-    cell.at(IN_OFFER.0);
-    FundingCommand::Consume { booking: [7; 16] }
-}
-
-#[tokio::test]
-async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutoff() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    assert!(writer.write_view().supports_funded_transact() && writer.write_view().supports_funded_appointment());
-    let consume = booked(&cell, &mut writer).await;
-
-    cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
-    let head = writer.state().head;
-    let receipt = writer.writes().execute_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
-    assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{receipt:?}");
-    assert_eq!(writer.state().head, Lsn(head.0 + 2), "the original and its terminal");
-    assert_eq!(writer.writes().tx_status(&[2; 16]).await.unwrap().basis, receipt.basis, "the receipt publishes at the terminal");
-}
-
-#[tokio::test]
-async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let consume = booked(&cell, &mut writer).await;
-
-    // Observed and admitted in time; the keepers witness the original's own append at the cutoff.
-    cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().lock().unwrap().set_time(OFFER_CUTOFF);
-    let receipt = writer.writes().execute_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
-    let rtdb_tx::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
-    assert_eq!(error.code, rtdb_tx::transaction_api::LATE_DURABILITY);
-
-    let again = writer.writes().execute_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
-    assert_eq!(again.basis, receipt.basis, "the refused booking replays its refusal rather than booking again");
-}
-
-#[tokio::test]
-async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let consume = booked(&cell, &mut writer).await;
-
-    cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
-    let ordered = writer.writes().order_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
-    assert!(matches!(ordered, super::funded::Ordered::Pending(_)), "a consumption waits for its terminal");
-    drop(writer);
-
-    let mut successor = cell.writer(DATABASE, 2).await;
-    let receipt = successor.writes().tx_status(&[2; 16]).await.unwrap();
-    let rtdb_tx::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
-    assert_eq!(error.code, rtdb_tx::transaction_api::LATE_DURABILITY);
 }
 
 #[tokio::test]
@@ -4169,84 +4067,13 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
 }
 
-/// At N = 2 a funded booking and the consume that spends its offer run on home's writer, which verifies the funding at
-/// its own head and settles the consume at its terminal, decided by the witness of home's append, as today's writer
-/// does at N = 1.
-#[tokio::test]
-async fn a_database_of_two_shards_books_and_consumes_a_funded_offer_on_home_s_writer() {
-    use rtdb_tx::transact::FundingCommand;
-    use rtdb_tx::transaction_api::settlement::Outcome;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let predecessor = writer.apply_transaction(&put(1, 1, "predecessor")).await.unwrap().basis;
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    assert_eq!(writer.role(), Role::Follower, "home appends for every shard");
-    cell.at(1_000_000);
-    cell.time_witnesses.sign(&[(1_000_000, 1_000_010)]);
-    cell.logs.log().lock().unwrap().set_time(1_000_010);
-    let pipeline = crate::WriterHandle::new(writer);
-
-    let booking = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] })
-        .await.unwrap();
-    assert!(matches!(booking.outcome, Outcome::Then), "{booking:?}");
-    assert!(booking.decision_clock.is_some_and(|offer| offer.before() == Timestamp(OFFER_CUTOFF)));
-
-    cell.at(IN_OFFER.0);
-    cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
-    let consumed = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Consume { booking: [7; 16] }).await.unwrap();
-    assert!(matches!(consumed.outcome, Outcome::Then), "{consumed:?}");
-    assert!(consumed.basis.position() > booking.basis.position() + 1, "the consume's receipt publishes at its terminal");
-    let again = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Consume { booking: [7; 16] }).await.unwrap();
-    assert_eq!(again.basis, consumed.basis, "a retry replays the settled consume");
-}
-
-/// At N = 2 home's writer prepares a workload request at its own head and answers it as today's writer answers it at
-/// N = 1; an expired one is refused by the route as today's writer refuses it.
-#[tokio::test]
-async fn a_database_of_two_shards_answers_a_workload_request_on_home_s_writer_as_one_shard_does() {
-    use rtdb_tx::transact::workload;
-    use rtdb_tx::transaction_api::workload::{Family, Point};
-    let status = |expires_at| workload::Request {
-        point: Point { table: table(), id: EntityId::Integer(1), valid_at: Timestamp(0) },
-        namespace: [5; 32],
-        expires_at,
-        operation: workload::Operation::Status { key: vec![1], family: Family::Write },
-    };
-    let outcome = |reply: Result<workload::Reply>| match reply {
-        Ok(workload::Reply::Receipt(receipt)) => Ok(Some(receipt.basis.position())),
-        Ok(_) => Ok(None),
-        Err(error) => Err(error.code),
-    };
-    let mut answers = Vec::new();
-    for shards in [1, 2] {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        writer.apply_transaction(&put(1, 1, "row")).await.unwrap();
-        if shards > 1 {
-            writer.options.shards = std::num::NonZeroU32::new(shards).unwrap();
-            writer.start_shards().await.unwrap();
-        }
-        let pipeline = crate::WriterHandle::new(writer);
-        let current = outcome(pipeline.workload(status(Timestamp::MAX)).await);
-        let expired = outcome(pipeline.workload(status(Timestamp::MIN)).await);
-        assert!(expired.is_err(), "an expired workload request is refused");
-        answers.push((current, expired));
-    }
-    assert_eq!(answers[0], answers[1], "N = 2 answers the workload request as N = 1 does");
-}
-
-/// At N = 2 a scoped transaction, funded or not, is refused definitely before any shard decides it: its receipt is
+/// At N = 2 a scoped transaction is refused definitely before any shard decides it: its receipt is
 /// projected by counting the `rtdb$batches` rows that write a label the scope reads up to its cut, which at N > 1 are
 /// every shard's, so it is never inside one place, and §6, which reads rows rather than batches, does not count them
 /// across streams. Nothing reaches home's
 /// log, and the shards go on writing.
 #[tokio::test]
 async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_appends_nothing() {
-    use rtdb_tx::transact::FundingCommand;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4260,10 +4087,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
 
     let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();
     assert_eq!(scoped.code, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");
-    let funded = pipeline.transact_funded(put(3, 3, "funded"), Some((labels(), [7; 32])), [3; 32],
-        FundingCommand::Consume { booking: [7; 16] }).await.unwrap_err();
-    assert_eq!(funded.code, super::shard::SHARD_UNSUPPORTED, "{funded:?}");
-    assert_eq!(log.head().await.unwrap(), before, "neither reached home's log");
+    assert_eq!(log.head().await.unwrap(), before, "it did not reach home's log");
 
     let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
     assert!(unscoped.basis.position() > 0, "the refusals left the shards writing");

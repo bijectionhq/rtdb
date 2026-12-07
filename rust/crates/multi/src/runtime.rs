@@ -14,7 +14,6 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
 pub struct PlacedOptions {
-    pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
     #[cfg(feature = "multi")]
@@ -98,11 +97,11 @@ impl ServerDriver {
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let PlacedOptions {
-            decision_clock, flight_peer, exact_replicas,
+            flight_peer, exact_replicas,
             #[cfg(feature = "multi")]
             adapter_ingress,
         } = placed;
-        let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
+        let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format) };
         if !config.search.enabled {
             services.indexes.clear();

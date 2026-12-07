@@ -188,8 +188,6 @@ pub(crate) fn dispatch(
                 features: context.write.features,
                 claims: context.write.claims,
                 authority: context.write.authority,
-                workload: None,
-                funding: None,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)
