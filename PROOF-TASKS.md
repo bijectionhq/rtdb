@@ -1147,7 +1147,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Saturating adapter counters
 
-- status: todo
+- status: claimed RT-A 2026-12-07T17:23:38+0100
 - files: `rust/crates/tx/src/adapter.rs` (`effective_delta`, `materialize`), `rust/crates/tx/src/adapter/frame.rs` (`SubmitFrame`), and `verification/rtdb/RTDB/Core/Resolve.lean`.
 - binding: in `Resolve.lean`, replace `structure CounterCell where` with the following definition followed by the original `structure CounterCell where`.
 
