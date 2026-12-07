@@ -1112,7 +1112,7 @@ No prover runs until the final pass: a written task names its checker command in
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
 - status (proof rebindings and mutation runs, drop arm): written 0cabf49b36
-- status (loss-path disposal order): blocked: source (loss-path authorize-first fix routed)
+- status (loss-path disposal order): todo (source landed c7a5529fce: loss disposal authorized before resolution, retirement and tombstone, with explicit coverage)
 - ruling: (coordinator 2026-12-07, on RT-A's question) the obligation is universal, not only for drops.
   A source fix is routed so the loss path records an uncertified, Unknown-coverage placed disposal before predicate resolution, final retirement and the tombstone.
   The drop arm written in 0cabf49b36 stands; the loss arm waits for that source fix.
@@ -1792,6 +1792,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard of `LifecycleDesk::admit` (a repeated `ReceiptKey` re-applying, the watermark taken per database instead of per pool).
 - ruling: defects routed to source (C3: losing finish_receipt answers from the recorded receipt; creation conditional on the read watermark. C4: Conflict on an absent record rejoins, never Displaced). Pure-step extraction for Verus routed. Existing shell proofs stand; Verus contracts follow the extraction.
+- status (C3-concurrent): todo (source landed 7f01125c25: race answered from the recorded receipt, watermark re-checked after create, pure steps extracted). Prove the concurrent-retry and expiry laws, and add Verus contracts on the extracted pure steps.
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
@@ -1802,6 +1803,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
 - ruling: defects routed to source (C3: losing finish_receipt answers from the recorded receipt; creation conditional on the read watermark. C4: Conflict on an absent record rejoins, never Displaced). Pure-step extraction for Verus routed. Existing shell proofs stand; Verus contracts follow the extraction.
+- status (C4-rejoin): todo (source landed bd77185162: an absent expired record rejoins by Absent-CAS; Displaced only for a present foreign record; pure steps extracted). Update the Lean laws and controls to the narrowed displacement rule, and add Verus contracts on the extracted pure steps.
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
