@@ -405,8 +405,9 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     let units = cell.units();
     let archive = Archive::new(units.as_ref(), "test", DATABASE);
 
+    let writer_epoch = writer.authority().unwrap();
     for _ in 0..=PACK_RECORDS {
-        writer.writes().witness_beacon().await.unwrap();
+        writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
     }
     assert!(archive.contains(prefix).await.unwrap());
     assert!(archive.cut(last + 1).await.unwrap().is_none());
@@ -1732,22 +1733,6 @@ async fn a_write_after_a_failed_apply_refuses_for_want_of_a_writer() {
     first.apply_fault = Some(Anomaly::fault("test/apply", "The entry does not apply"));
     assert_eq!(first.apply_transaction(&put(1, 1, "acknowledged, not applied")).await.unwrap_err().code, "test/apply");
     assert_eq!(first.apply_transaction(&put(2, 2, "after")).await.unwrap_err().code, "rtdb/no-writer");
-}
-
-#[tokio::test]
-async fn a_beacon_folds_the_newest_witness_when_no_write_follows() {
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut first = wake(&cell, &handle, cold).await;
-    log.set_time(1_000);
-    first.apply_transaction(&put(1, 1, "witnessed at 1000")).await.unwrap();
-    assert!(first.write_view().witness_beacon_due(std::time::Duration::ZERO));
-    log.set_time(3_000);
-    first.writes().witness_beacon().await.unwrap();
-
-    let (second, _) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000), "the beacon carried it");
 }
 
 #[tokio::test]

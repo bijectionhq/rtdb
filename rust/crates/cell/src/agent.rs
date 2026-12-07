@@ -306,9 +306,6 @@ pub struct AgentOptions {
     pub timers_every: Duration,
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
-    /// β: how long a written database's pending keeper witness may wait for an append before the writer tick appends a
-    /// `Beacon` to fold it (`rtdb_writer::WriterHandle::witness_beacon_due`). An append's database is visited β after it.
-    pub witness_beacon_every: Duration,
     /// How often the writer tick visits a database that parks on no timer here (`park_after` unset, or in use).
     pub quiet_visit_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
@@ -332,7 +329,6 @@ impl Default for AgentOptions {
             job_every: Duration::from_secs(30),
             timers_every: Duration::from_secs(5),
             reseal_every: Duration::from_secs(1),
-            witness_beacon_every: Duration::from_secs(1),
             quiet_visit_every: Duration::from_secs(60),
             timing: Timing::default(),
             history_policy: crate::records::HistoryPolicy::default(),

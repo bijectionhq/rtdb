@@ -20,7 +20,7 @@ use crate::{
     database_handle::DatabaseHandle, databases::WriterDatabases, registers::Registers,
     seam::{
         BirthStorage, ChildWindow, DisposalWriter, ForkAt, ForkPoint, ForkSelection, ForkStorage, ForkWriter, Fut,
-        LossStorage, MaintenanceWriter, Owed, ParkWriter, ParkedStorage, PreparedPark, ReadableFloor,
+        LossStorage, Owed, ParkWriter, ParkedStorage, PreparedPark, ReadableFloor,
         RestorableRange, RestoreCheck, RestorePoints, RestoreStorage, RestoreWriter, RetainedForkSeals, SeatStorage,
         SeatWriter, SettledHead, SourceDeclaration, SourceWriter, SuspensionWriter, WriterPorts,
     },
@@ -394,8 +394,7 @@ impl NodeWriter {
         let writer = Arc::new(Self { residency, storage, sources, db_id, serving, keeper_time });
         Arc::new(WriterPorts {
             seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
-            disposal: writer.clone(), source: writer.clone(), suspension: writer.clone(),
-            maintenance: Some(writer),
+            disposal: writer.clone(), source: writer.clone(), suspension: writer,
         })
     }
 
@@ -557,15 +556,5 @@ impl SuspensionWriter for NodeWriter {
 
     fn apply_lineage_masks(&self) -> Fut<'_, bool> {
         Box::pin(self.serving.writer().apply_lineage_masks())
-    }
-}
-
-impl MaintenanceWriter for NodeWriter {
-    fn witness_beacon_due(&self, beta: Duration) -> bool {
-        self.serving.writer().witness_beacon_due(beta)
-    }
-
-    fn witness_beacon(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.writer().witness_beacon().await })
     }
 }

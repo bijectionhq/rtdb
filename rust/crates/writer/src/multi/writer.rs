@@ -261,7 +261,6 @@ pub struct WriterHandle {
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     status: watch::Receiver<WriterStatus>,
     applied: rtdb_log::AppliedWatch,
-    witnessed: Arc<rtdb_log::WitnessedTime>,
 }
 
 #[derive(Clone)]
@@ -329,10 +328,6 @@ impl WriterHandle {
         applied
     }
 
-    pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
-        matches!(self.status().role, Role::Writer(_)) && self.witnessed.beacon_due(beta)
-    }
-
     pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await.ok().flatten()
     }
@@ -379,7 +374,6 @@ impl WriterHandle {
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
-        let witnessed = Arc::clone(&database.seat.witnessed);
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -405,7 +399,6 @@ impl WriterHandle {
             fresh,
             status,
             applied,
-            witnessed,
         }
     }
 
@@ -2189,13 +2182,6 @@ impl Writes<'_> {
         self.database.erasure_work().finish_owed_erasure().await
     }
 
-    /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action
-    /// does not wait on the next write for its interval to be in the log.
-    pub async fn witness_beacon(&mut self) -> Result<()> {
-        let writer_epoch = self.database.authority()?;
-        self.append_control(writer_epoch, Record::Beacon).await
-    }
-
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
@@ -2346,11 +2332,6 @@ impl WriteView<'_> {
     /// budget.
     pub fn unflushed_bytes(&self) -> u64 {
         self.database.write_state.unpublished.unpublished()
-    }
-
-    /// Whether the witness of this writer's newest append has waited `beta` with no append to fold it into.
-    pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
-        self.database.write_state.writer.is_some() && self.database.seat.witnessed.beacon_due(beta)
     }
 }
 

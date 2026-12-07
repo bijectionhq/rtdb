@@ -74,7 +74,6 @@ pub(super) enum WriterControl {
     Owing(Reply<Owing>),
     Obligations(Reply<ObligationSet>),
     ReclaimKeys(Reply<()>),
-    WitnessBeacon(Reply<()>),
     ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
     ReleaseSegments { through: u64, reply: Reply<()> },
     AdmitWrites { admission: WriterAdmission, reply: Reply<()> },
@@ -338,10 +337,6 @@ impl WriterControl {
             }
             Self::ReclaimKeys(reply) => {
                 let result = db.erasure_work().reclaim_keys().await;
-                finish(db, status, reply, result);
-            }
-            Self::WitnessBeacon(reply) => {
-                let result = db.writes().witness_beacon().await;
                 finish(db, status, reply, result);
             }
             Self::ReadSuspended { to, retry_from, reply } => {
@@ -741,10 +736,6 @@ impl WriterHandle {
 
     pub async fn reclaim_keys(&self) -> Result<()> {
         self.call_control(WriterControl::ReclaimKeys).await
-    }
-
-    pub async fn witness_beacon(&self) -> Result<()> {
-        self.call_control(WriterControl::WitnessBeacon).await
     }
 
     pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {

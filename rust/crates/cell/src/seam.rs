@@ -182,7 +182,6 @@ pub struct WriterPorts {
     pub disposal: Arc<dyn DisposalWriter>,
     pub source: Arc<dyn SourceWriter>,
     pub suspension: Arc<dyn SuspensionWriter>,
-    pub maintenance: Option<Arc<dyn MaintenanceWriter>>,
 }
 
 pub trait SeatWriter: Send + Sync {
@@ -285,16 +284,6 @@ pub trait SuspensionWriter: Send + Sync {
     fn apply_lineage_masks(&self) -> Fut<'_, bool> {
         Box::pin(async { Ok(false) })
     }
-}
-
-pub trait MaintenanceWriter: Send + Sync {
-    /// Whether the keeper witness of the writer's newest append has waited `beta` with no append to fold it into
-    /// (storage's `MultiDatabase::witness_beacon_due`). A writer busy under its lock reads as not due.
-    fn witness_beacon_due(&self, beta: Duration) -> bool;
-
-    /// Appends a `Record::Beacon`, whose signed header folds that pending witness, so an "after T" action does not wait
-    /// on the next write (storage's `MultiDatabase::witness_beacon`).
-    fn witness_beacon(&self) -> Fut<'_, ()>;
 }
 
 pub struct LifecycleStorage {

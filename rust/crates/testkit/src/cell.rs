@@ -575,7 +575,6 @@ impl FakeStorage {
         Arc::new(WriterPorts {
             seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
             disposal: writer.clone(), source: writer.clone(), suspension: writer,
-            maintenance: None,
         })
     }
 

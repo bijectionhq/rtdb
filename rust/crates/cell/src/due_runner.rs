@@ -96,19 +96,17 @@ impl<K: Ord + Copy> Deadlines<K> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Left {
     pub again: bool,
-    pub appended: Option<Instant>,
     pub park: Option<Instant>,
     pub roll: Option<Instant>,
 }
 
 /// Next in-memory visit instant for a held database.
-pub(crate) fn next_visit(now: Instant, left: Left, tick: Duration, beta: Duration, quiet: Duration) -> Instant {
+pub(crate) fn next_visit(now: Instant, left: Left, tick: Duration, quiet: Duration) -> Instant {
     if left.again {
         return now + tick.max(MIN_TICK);
     }
-    let witness = left.appended.map(|at| at + beta).filter(|due| now < *due + tick);
     let idle = left.park.unwrap_or(now + quiet);
-    [witness, left.roll].into_iter().flatten().fold(idle, Instant::min).max(now + MIN_TICK)
+    left.roll.into_iter().fold(idle, Instant::min).max(now + MIN_TICK)
 }
 
 /// Configuration for [`DueRunner`]; enforces a non-zero escalation ceiling (T34).
@@ -803,9 +801,9 @@ mod tests {
         assert_eq!(queue.take_due(start + second), vec![0, 1, 2]);
         assert_eq!(queue.next(), Some(park));
 
-        let idle = Left { again: false, appended: None, park: None, roll: None };
-        assert_eq!(next_visit(start, Left { park: Some(park), ..idle }, second, second, quiet), park);
-        assert_eq!(next_visit(start, idle, second, second, quiet), start + quiet);
-        assert_eq!(next_visit(start, Left { again: true, ..idle }, second, second, quiet), start + second);
+        let idle = Left { again: false, park: None, roll: None };
+        assert_eq!(next_visit(start, Left { park: Some(park), ..idle }, second, quiet), park);
+        assert_eq!(next_visit(start, idle, second, quiet), start + quiet);
+        assert_eq!(next_visit(start, Left { again: true, ..idle }, second, quiet), start + second);
     }
 }

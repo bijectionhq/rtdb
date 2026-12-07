@@ -964,7 +964,7 @@ mod writer_scope {
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-        writer.maintenance().witness_beacon().await.unwrap();
+        writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
         let pending = tokio::spawn(async move {
             scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
         });
@@ -1001,7 +1001,7 @@ mod writer_scope {
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-        writer.maintenance().witness_beacon().await.unwrap();
+        writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
         let pending = tokio::spawn(async move {
             scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
         });
@@ -1029,7 +1029,7 @@ mod writer_scope {
             scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
         });
         delay.ready.notified().await;
-        writer.maintenance().witness_beacon().await.unwrap();
+        writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
         let db = Db(DATABASE);
         let suspending = SuspensionRecord::Suspending {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,

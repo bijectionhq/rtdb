@@ -288,7 +288,6 @@ pub struct Residency {
     job_pacing: JobPacing,
     park_after: Option<Duration>,
     tick: Duration,
-    witness_beacon_every: Duration,
     quiet_visit_every: Duration,
 }
 
@@ -309,8 +308,7 @@ impl Residency {
             cover_failures: AtomicU64::new(0),
             job_pacing: JobPacing { every: options.job_every, backstop: options.job_every * JOB_BACKSTOP },
             park_after: options.park_after,
-            tick: writer_tick(options.reseal_every, options.witness_beacon_every),
-            witness_beacon_every: options.witness_beacon_every,
+            tick: options.reseal_every.max(MIN_TICK),
             quiet_visit_every: options.quiet_visit_every,
         }
     }
@@ -793,7 +791,6 @@ impl Residency {
             Left {
                 again,
                 roll,
-                appended: tenancy.appended,
                 park: self.park_after.filter(|_| tenancy.usage == Usage::Serving(0)).map(|after| {
                     let due = tenancy.last_used + after;
                     // Due, yet not parked: its source is still committing, or the park failed.
@@ -801,7 +798,7 @@ impl Residency {
                 }),
             }
         };
-        let at = next_visit(now, left, self.tick, self.witness_beacon_every, self.quiet_visit_every);
+        let at = next_visit(now, left, self.tick, self.quiet_visit_every);
         if self.holdings.lock().schedule(db_id, at) {
             self.rescheduled.notify_one();
         }
@@ -836,9 +833,8 @@ impl Residency {
         })
     }
 
-    /// The writer's chores: its self-seal, its witness beacon, its reclaim pass and its Store closure scan. Answers
-    /// whether it wants another visit within a tick: a chore failed, or more may be owed. A failure is logged and never
-    /// stops the others: a `Fenced` beacon leaves `needs_reseal` set, and the next visit reseals.
+    /// The writer's chores: head observation and self-seal. Answers whether it wants another visit within a tick: a
+    /// chore failed, or more may be owed.
     async fn chores(&self, db: Db) -> bool {
         let mut again = false;
         let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
@@ -851,21 +847,10 @@ impl Residency {
             self.reseal(db).await;
             again |= self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal());
         }
-        let Some(writer) = self.cell.writer(db) else { return again };
-        if let Some(maintenance) = &writer.maintenance
-            && maintenance.witness_beacon_due(self.witness_beacon_every)
-            && let Err(error) = maintenance.witness_beacon().await
-        {
-            tracing::warn!(%db, code = %error.code, "A witness beacon failed; the next visit looks again");
-            again = true;
-        }
         again
     }
 
 }
-
-/// The writer tick is capped by the witness beacon interval and has a lower scheduling bound.
-fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(MIN_TICK) }
 
 /// Storage's adapter handoff fenced and withdrew this database's writer (`SeatStatus::handed_off`).
 pub(super) fn handed_off(serving: &DatabaseHandle) -> bool {
@@ -999,16 +984,6 @@ async fn planned_takeover_uses_recovery_admission_without_probing_the_writer() {
     assert!(matches!(WakeKind::Takeover.activation(do_not_probe).await, Activation::Failover));
     assert!(matches!(WakeKind::Demand.activation(std::future::ready(false)).await, Activation::Wake));
     assert!(matches!(WakeKind::Demand.activation(std::future::ready(true)).await, Activation::Failover));
-}
-
-#[cfg(test)]
-#[test]
-fn the_writer_tick_step_is_at_most_beta() {
-    let second = Duration::from_secs(1);
-    assert_eq!(writer_tick(second, second), second);
-    assert_eq!(writer_tick(second, Duration::from_millis(250)), Duration::from_millis(250));
-    assert_eq!(writer_tick(Duration::from_millis(200), second), Duration::from_millis(200));
-    assert_eq!(writer_tick(second, Duration::ZERO), Duration::from_millis(100));
 }
 
 #[cfg(test)]

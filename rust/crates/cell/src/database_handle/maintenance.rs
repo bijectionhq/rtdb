@@ -82,10 +82,6 @@ impl DatabaseMaintenance<'_> {
         Ok(())
     }
 
-    pub async fn witness_beacon(&self) -> Result<()> {
-        self.0.writes.witness_beacon().await
-    }
-
     pub async fn admit_writes(&self, admission: WriterAdmission) -> Result<()> {
         self.0.writes.admit_writes(admission).await
     }

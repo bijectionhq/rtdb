@@ -285,7 +285,6 @@ impl Cell {
                 // as often, so a scenario's writer rolls before Logkeeper expires its segment.
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 quiet_visit_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
-                witness_beacon_every: options.writer_tick.unwrap_or(AgentOptions::default().witness_beacon_every),
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()
             },

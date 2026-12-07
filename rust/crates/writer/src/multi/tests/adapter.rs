@@ -647,7 +647,8 @@ async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let data_cut = writer.head().cut();
-    writer.writes().witness_beacon().await.unwrap();
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
     let beacon = cell.committed(DATABASE).await;
     assert!(beacon.0 > data_cut.basis.position());
     assert_eq!(writer.head().cut(), data_cut);

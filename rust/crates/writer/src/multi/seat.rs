@@ -67,7 +67,7 @@ impl WriterState {
     pub(super) fn unseated(options: &MultiOptions) -> Self {
         Self {
             health: Health::Unloaded,
-            witnessed: Arc::new(rtdb_log::WitnessedTime::new(Arc::clone(&options.monotonic))),
+            witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
             epoch: None,
             seat_opened: None,
             parking: false,

@@ -62,7 +62,8 @@ async fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expi
     let heads = super::seated::count_scope_heads(&mut writer);
     let suspensions = cell.marks.suspension_reads.load(Relaxed);
 
-    writer.writes().witness_beacon().await.unwrap();
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
     let before = heads.load(Relaxed);
     writer.require_scope(epoch.0).await.unwrap();
     writer.require_scope(epoch.0).await.unwrap();

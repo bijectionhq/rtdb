@@ -1953,7 +1953,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     let writer_epoch = writer.authority().unwrap();
     let mut roots = Vec::new();
     for _ in 0..2 {
-        writer.writes().witness_beacon().await.unwrap();
+        writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
         writer.flush_writer().publish_root(writer_epoch, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().root_publishes.clone().unwrap().1.root_publish);
     }
@@ -4020,7 +4020,8 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     let renewed_until = Timestamp(first.system_time.0 + 3_000_000);
     let recorded = writer.forks().hold_feed("feed", after, first_until).await.unwrap();
     cell.at(first_until.0 + 1_000_000);
-    writer.writes().witness_beacon().await.unwrap();
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().unwrap() < first_until);
     assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
     let renewed_head = writer.head().cut();

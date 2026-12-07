@@ -30,7 +30,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --tls-certificate FILE --tls-private-key FILE [--client-port PORT]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --zones ZONE,ZONE,...\n\
-                  [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
+                  [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
                   [--node-buckets N] [--witness-reuse-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--local [--ready-file FILE] [--parent-stdin]]\n\
@@ -51,7 +51,6 @@ A node places segments on the keepers that advertise themselves under hint/<cell
 keepers' writer silence q. --zones names the cell's keeper zones, where the node reads their hints (nothing lists them);\n\
 --node-buckets is how many hint leaves a node reads per zone (default 3); --witness-reuse-ms is how long a bound on now\n\
 reuses keeper-witnessed time (default 1000).\n\
---witness-beacon-ms is β (default 1000): an idle writer appends a beacon once its keeper witness waited that long.\n\
 --quota-bytes and --max-record-bytes bound per-database retained bytes and record size.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
@@ -143,10 +142,6 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         },
         member_ttl: seconds(arguments, "member-ttl", defaults.member_ttl)?,
         drain_per_second: arguments.number("drain-per-second", defaults.drain_per_second)?,
-        witness_beacon_every: match arguments.optional("witness-beacon-ms") {
-            Some(_) => Duration::from_millis(arguments.required_number("witness-beacon-ms")?),
-            None => defaults.witness_beacon_every,
-        },
         collection_every: configuration.domain_storage.as_ref().map_or(defaults.collection_every, |settings| settings.collection_interval),
         job_every: configuration.domain_storage.as_ref().map_or(defaults.job_every, |settings| settings.job_interval),
         ..defaults
@@ -417,7 +412,7 @@ impl Arguments {
             "node" => &[
                 "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
-                "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
+                "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers",
                 "zones", "node-buckets", "witness-reuse-ms",
                 "tls-certificate", "tls-private-key", "client-port", "local", "ready-file", "parent-stdin",
             ],
