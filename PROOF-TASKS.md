@@ -1709,7 +1709,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## A move of a placed row across shards is one cross-shard transaction
 
-- status: todo
+- status: claimed RT-B 2026-12-07T22:20Z
 - files: `rust/crates/session/src/connection/placed_route.rs` (`operation_places`, `name_statement`; `refuse_cross_move` and `cross_move` removed), `rust/crates/writer/src/multi/shard/writer.rs` (`row_places` over `Effect::DeletePlaced`), `rust/crates/tx/src/transact.rs` (`ResolvedTransact::retaining_places`), `rust/crates/tx/src/transact/db_writer.rs` (`Reads::note_keyed`) (lane move).
 - obligation: an update moving a row of a column-placed table from a place shard A owns to one shard B owns resolves to a placed delete at the old iid and a put at the new iid in one decision; its participants include A and B; `retaining_places` gives A's share the delete and B's the put; the transaction commits on both or neither (§6 atomicity), so no cut shows the row at both places or at none; a concurrent write to the same row either serialises before or after the move or is refused, never resurrecting the row at its old place.
 - maps-to: SHARD-v1 §6.1-§6.3 (participants, shares, all-or-nothing), §7 (iid row; a move is a delete plus an insert, the spec being silent on identity), V3.
