@@ -8,69 +8,27 @@ use parking_lot::RwLock;
 use rtdb_store::directory::NodeId;
 
 use crate::records::{MemberRecord, PoolSnapshotRecord};
+pub use super::snapshot_step::{
+    LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node,
+    lookup_by_writer_key, should_install_snapshot,
+};
 
 const POOL_RANK_DOMAIN: &[u8] = b"rtdb.cell.pool-membership.v1\0";
 
 /// Three-valued liveness answer for writer-key and node-id lookups (I05-15, T24):
 /// a missing or stale snapshot is [`MemberStatus::Unknown`], never collapsed into `Absent`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum MemberStatus {
-    Live(MemberRecord),
-    Absent,
-    Unknown,
-}
+pub type MemberStatus = LookupStatus<MemberRecord>;
 
-/// Pure snapshot monotonicity predicate (no async, no store types; Pass C4).
-pub const fn should_install_snapshot(current_version: Option<u64>, incoming_version: u64) -> bool {
-    match current_version {
-        Some(cur) => incoming_version >= cur,
-        None => true,
-    }
-}
-
-/// Pure snapshot freshness predicate (no async, no store types; Pass C4).
-pub const fn is_snapshot_fresh(updated_at_millis: i64, now_millis: i64, max_staleness_millis: i64) -> bool {
-    now_millis.saturating_sub(updated_at_millis) <= max_staleness_millis
-}
-
-/// Pure writer-key lookup over a snapshot (no async, no store types; Pass C4).
-pub fn lookup_by_writer_key(
-    snapshot: Option<&PoolSnapshotRecord>,
-    max_staleness_millis: i64,
-    writer_key: [u8; 32],
-    now_millis: i64,
-) -> MemberStatus {
-    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {
-        return MemberStatus::Unknown;
-    };
-    match snap
-        .members
+fn snapshot_members(snap: &PoolSnapshotRecord) -> Vec<SnapshotMember<&NodeId, &MemberRecord>> {
+    snap.members
         .iter()
-        .find(|m| m.writer_key() == Some(writer_key) && m.expires_at_millis > now_millis)
-    {
-        Some(record) => MemberStatus::Live(record.clone()),
-        None => MemberStatus::Absent,
-    }
-}
-
-/// Pure node-id lookup over a snapshot (no async, no store types; Pass C4).
-pub fn lookup_by_node(
-    snapshot: Option<&PoolSnapshotRecord>,
-    max_staleness_millis: i64,
-    node: &NodeId,
-    now_millis: i64,
-) -> MemberStatus {
-    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {
-        return MemberStatus::Unknown;
-    };
-    match snap
-        .members
-        .iter()
-        .find(|m| m.node == *node && m.expires_at_millis > now_millis)
-    {
-        Some(record) => MemberStatus::Live(record.clone()),
-        None => MemberStatus::Absent,
-    }
+        .map(|m| SnapshotMember {
+            node: &m.node,
+            writer_key: m.writer_key(),
+            expires_at_millis: m.expires_at_millis,
+            record: m,
+        })
+        .collect()
 }
 
 /// Pool membership Monitor holding the latest verified [`PoolSnapshotRecord`].
@@ -105,13 +63,31 @@ impl PoolMembership {
     /// Looks up a pool member by writer key digest (for redirects and placement only).
     pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {
         let guard = self.snapshot.read();
-        lookup_by_writer_key(guard.as_ref(), self.max_staleness_millis, writer_key, now_millis)
+        let members = guard.as_ref().map(snapshot_members).unwrap_or_default();
+        let view = guard.as_ref().map(|snap| SnapshotView {
+            updated_at_millis: snap.updated_at_millis,
+            members: &members,
+        });
+        match lookup_by_writer_key(view, self.max_staleness_millis, writer_key, now_millis) {
+            LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
+            LookupStatus::Absent => MemberStatus::Absent,
+            LookupStatus::Unknown => MemberStatus::Unknown,
+        }
     }
 
     /// Looks up a pool member by its certificate node id (no `alias/` indirection).
     pub fn by_node(&self, node: &NodeId, now_millis: i64) -> MemberStatus {
         let guard = self.snapshot.read();
-        lookup_by_node(guard.as_ref(), self.max_staleness_millis, node, now_millis)
+        let members = guard.as_ref().map(snapshot_members).unwrap_or_default();
+        let view = guard.as_ref().map(|snap| SnapshotView {
+            updated_at_millis: snap.updated_at_millis,
+            members: &members,
+        });
+        match lookup_by_node(view, self.max_staleness_millis, &node, now_millis) {
+            LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
+            LookupStatus::Absent => MemberStatus::Absent,
+            LookupStatus::Unknown => MemberStatus::Unknown,
+        }
     }
 
     /// Active non-draining workers of this pool (`None` if snapshot is unknown/stale).

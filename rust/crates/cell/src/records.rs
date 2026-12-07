@@ -2223,7 +2223,7 @@ mod tests {
             outcome: None,
             issued_at_millis: 1_000,
         };
-        let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)) };
+        let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5 };
         let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
         let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
         let finished_bytes = Bytes::from(

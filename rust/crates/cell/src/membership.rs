@@ -22,6 +22,8 @@ use crate::rank::{Candidate, K, MemberKey, order, placement_order};
 pub mod agent;
 pub(crate) mod gossip;
 pub mod pool;
+pub mod renew_step;
+pub mod snapshot_step;
 pub use gossip::MembershipClient;
 
 pub(crate) const POLL_EVERY: Duration = Duration::from_secs(2);

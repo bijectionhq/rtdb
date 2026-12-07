@@ -1,0 +1,109 @@
+//! Pure Verus-verifiable receipt admission and finish-race step functions (Pass C3).
+//!
+//! Self-contained module with no async or store types: generic over the recorded outcome `O`,
+//! with request-fingerprint equality passed as a `bool`.
+
+/// Pure view of an existing receipt record for [`admit_receipt_step`] and [`finish_receipt_step`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExistingReceipt<O> {
+    pub fingerprint_matches: bool,
+    pub outcome: Option<O>,
+}
+
+/// Pure decision of receipt admission given the confirmed pool watermark, skew ceiling,
+/// and any existing receipt view (Pass C3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReceiptAdmissionStep<O> {
+    /// Key `issued_at_millis` is at or below the pool's `expired_through` watermark.
+    Expired,
+    /// Key `issued_at_millis` exceeds `now_millis + max_future_skew_millis`.
+    FutureSkew,
+    /// An existing receipt carries a different request fingerprint.
+    Conflict,
+    /// An existing receipt already holds a recorded outcome — replay without dispatching.
+    Replay(O),
+    /// Proceed to dispatch the lifecycle act.
+    Dispatch,
+}
+
+/// Pure step function for C3 receipt admission (Verus-verifiable, no async, no store types).
+pub fn admit_receipt_step<O: Clone>(
+    issued_at_millis: i64,
+    now_millis: i64,
+    max_future_skew_millis: i64,
+    watermark_millis: i64,
+    existing: Option<&ExistingReceipt<O>>,
+) -> ReceiptAdmissionStep<O> {
+    if issued_at_millis <= watermark_millis {
+        return ReceiptAdmissionStep::Expired;
+    }
+    if issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
+        return ReceiptAdmissionStep::FutureSkew;
+    }
+    if let Some(record) = existing {
+        if !record.fingerprint_matches {
+            return ReceiptAdmissionStep::Conflict;
+        }
+        if let Some(outcome) = &record.outcome {
+            return ReceiptAdmissionStep::Replay(outcome.clone());
+        }
+    }
+    ReceiptAdmissionStep::Dispatch
+}
+
+/// Pure decision after attempting `finish_receipt` CAS (Pass C3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FinishReceiptStep<O> {
+    /// Our CAS won; our dispatched outcome is now the recorded receipt outcome.
+    Recorded(O),
+    /// Another concurrent caller won `finish_receipt`; answer from the recorded receipt.
+    ReplayWinner(O),
+    /// The receipt now holds a different request fingerprint.
+    Conflict,
+    /// Receipt was missing or remained unfinished after contention.
+    Unavailable,
+}
+
+/// Pure step function resolving the `finish_receipt` race (Verus-verifiable, no async, no store types).
+pub fn finish_receipt_step<O: Clone>(
+    dispatched: O,
+    applied: bool,
+    recorded: Option<&ExistingReceipt<O>>,
+) -> FinishReceiptStep<O> {
+    if applied {
+        return FinishReceiptStep::Recorded(dispatched);
+    }
+    match recorded {
+        Some(existing) if !existing.fingerprint_matches => FinishReceiptStep::Conflict,
+        Some(existing) => match &existing.outcome {
+            Some(winner) => FinishReceiptStep::ReplayWinner(winner.clone()),
+            None => FinishReceiptStep::Unavailable,
+        },
+        None => FinishReceiptStep::Unavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admit_and_finish_steps_enforce_watermark_skew_fingerprint_replay_and_race_winner() {
+        let pending = ExistingReceipt::<u64> { fingerprint_matches: true, outcome: None };
+        let finished = ExistingReceipt { fingerprint_matches: true, outcome: Some(5) };
+        let other = ExistingReceipt::<u64> { fingerprint_matches: false, outcome: None };
+
+        assert_eq!(admit_receipt_step::<u64>(100, 200, 10, 100, None), ReceiptAdmissionStep::Expired);
+        assert_eq!(admit_receipt_step::<u64>(250, 200, 10, 50, None), ReceiptAdmissionStep::FutureSkew);
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, Some(&other)), ReceiptAdmissionStep::Conflict);
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, Some(&finished)), ReceiptAdmissionStep::Replay(5));
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, Some(&pending)), ReceiptAdmissionStep::Dispatch);
+        assert_eq!(admit_receipt_step::<u64>(100, 200, 10, 50, None), ReceiptAdmissionStep::Dispatch);
+
+        assert_eq!(finish_receipt_step(5, true, Some(&finished)), FinishReceiptStep::Recorded(5));
+        assert_eq!(finish_receipt_step(6, false, Some(&finished)), FinishReceiptStep::ReplayWinner(5));
+        assert_eq!(finish_receipt_step(7, false, Some(&other)), FinishReceiptStep::Conflict);
+        assert_eq!(finish_receipt_step(7, false, Some(&pending)), FinishReceiptStep::Unavailable);
+        assert_eq!(finish_receipt_step(7, false, None), FinishReceiptStep::Unavailable);
+    }
+}

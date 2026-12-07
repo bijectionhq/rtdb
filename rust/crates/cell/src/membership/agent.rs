@@ -26,6 +26,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::records::{ControlFamily, ControlRecords, MemberRecord, MemberRole};
+pub use super::renew_step::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
 
 /// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
 /// held database within a required bounded deadline (T25a).
@@ -49,97 +50,6 @@ pub enum MembershipExit {
     Stopped,
     /// Foreign tag observed on our own member key: process parked all held databases and must exit fatally.
     Displaced,
-}
-
-/// Store-free mirror of [`PresenceState`] for Verus-verifiable pure transition steps (Pass C4).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RenewState<T> {
-    Starting,
-    Active { tag: T, expires_at_millis: i64 },
-    Lapsed { since_millis: i64, last_tag: Option<T> },
-    Displaced,
-}
-
-/// Disambiguated outcome of one conditional member write attempt (no async, no store types).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RenewWriteOutcome<T> {
-    /// Conditional write applied, yielding the new observed tag and expiry.
-    Applied { tag: T, expires_at_millis: i64 },
-    /// Conflict readback observed a PRESENT record belonging to this same node and process
-    /// instance (e.g. a prior renewal's CAS applied while its reply was lost) -> adopt its tag
-    /// without displacing.
-    ConflictOwnPresent { tag: T, expires_at_millis: i64 },
-    /// Conflict readback observed a PRESENT foreign record -> terminal displacement.
-    ConflictForeignPresent,
-    /// Conflict readback observed an ABSENT record (our expired record was deleted) -> lapsed,
-    /// clearing `last_tag` so the next attempt rejoins via Absent-CAS without draining.
-    ConflictAbsent,
-    /// Transient transport/store failure during write or readback -> never displaces.
-    TransportError,
-}
-
-/// Pure planning step for [`MembershipAgent::renew_once`] (no async, no store types; Pass C4).
-///
-/// Returns `None` when already terminally [`RenewState::Displaced`]; otherwise returns the
-/// expected conditional tag (`None` for Absent-CAS) and any prior advertisement expiry.
-pub fn plan_renew<T: Clone>(state: &RenewState<T>) -> Option<(Option<T>, Option<i64>)> {
-    match state {
-        RenewState::Displaced => None,
-        RenewState::Starting => Some((None, None)),
-        RenewState::Active { tag, expires_at_millis } => {
-            Some((Some(tag.clone()), Some(*expires_at_millis)))
-        }
-        RenewState::Lapsed { last_tag, since_millis } => Some((last_tag.clone(), Some(*since_millis))),
-    }
-}
-
-/// Pure transition step for [`MembershipAgent::renew_once`] (no async, no store types; Pass C4).
-pub fn renew_step<T: Clone>(
-    current: &RenewState<T>,
-    now_millis: i64,
-    prior_expiry: Option<i64>,
-    outcome: RenewWriteOutcome<T>,
-) -> RenewState<T> {
-    if matches!(current, RenewState::Displaced) {
-        return RenewState::Displaced;
-    }
-    match outcome {
-        RenewWriteOutcome::Applied { tag, expires_at_millis } => {
-            RenewState::Active { tag, expires_at_millis }
-        }
-        RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis } => {
-            if now_millis >= expires_at_millis {
-                let since_millis = match current {
-                    RenewState::Lapsed { since_millis, .. } => *since_millis,
-                    _ => expires_at_millis,
-                };
-                RenewState::Lapsed { since_millis, last_tag: Some(tag) }
-            } else {
-                RenewState::Active { tag, expires_at_millis }
-            }
-        }
-        RenewWriteOutcome::ConflictForeignPresent => RenewState::Displaced,
-        RenewWriteOutcome::ConflictAbsent => {
-            let since_millis = match current {
-                RenewState::Lapsed { since_millis, .. } => *since_millis,
-                _ => prior_expiry.unwrap_or(now_millis),
-            };
-            RenewState::Lapsed { since_millis, last_tag: None }
-        }
-        RenewWriteOutcome::TransportError => match current {
-            RenewState::Lapsed { since_millis, last_tag } => {
-                RenewState::Lapsed { since_millis: *since_millis, last_tag: last_tag.clone() }
-            }
-            _ if prior_expiry.is_some_and(|exp| now_millis >= exp) => {
-                let last_tag = match current {
-                    RenewState::Active { tag, .. } => Some(tag.clone()),
-                    _ => None,
-                };
-                RenewState::Lapsed { since_millis: prior_expiry.unwrap_or(now_millis), last_tag }
-            }
-            other => other.clone(),
-        },
-    }
 }
 
 /// Current advertisement state of this process's [`MembershipAgent`].

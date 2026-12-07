@@ -26,6 +26,9 @@ use crate::records::{
     ControlRecords, HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord,
 };
 use crate::standing::{ExpectedHead, SuspensionId};
+pub use super::receipt_step::{
+    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
+};
 
 /// Typed caller scope admitted by [`LifecycleDesk`] (replaces `Pool::new("control")`, I05-09).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,81 +263,6 @@ pub enum LifecycleAct {
     ClearQuarantine { name: DatabaseName, db: Db },
 }
 
-/// Pure decision of receipt admission given the confirmed pool watermark, skew ceiling,
-/// request fingerprint, and any existing receipt record (no async, no store types; Pass C3).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ReceiptAdmissionStep {
-    /// Key `issued_at_millis` is at or below the pool's `expired_through` watermark.
-    Expired,
-    /// Key `issued_at_millis` exceeds `now_millis + max_future_skew_millis`.
-    FutureSkew,
-    /// An existing receipt carries a different request fingerprint.
-    Conflict,
-    /// An existing receipt already holds a recorded outcome — replay without dispatching.
-    Replay(LifecycleOutcome),
-    /// Proceed to dispatch the lifecycle act.
-    Dispatch,
-}
-
-/// Pure step function for C3 receipt admission (Verus-verifiable, no async, no store types).
-pub fn admit_receipt_step(
-    issued_at_millis: i64,
-    now_millis: i64,
-    max_future_skew_millis: i64,
-    watermark_millis: i64,
-    fingerprint: [u8; 32],
-    existing: Option<&ReceiptRecord>,
-) -> ReceiptAdmissionStep {
-    if issued_at_millis <= watermark_millis {
-        return ReceiptAdmissionStep::Expired;
-    }
-    if issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-        return ReceiptAdmissionStep::FutureSkew;
-    }
-    if let Some(record) = existing {
-        if record.request_fingerprint != fingerprint {
-            return ReceiptAdmissionStep::Conflict;
-        }
-        if let Some(outcome) = &record.outcome {
-            return ReceiptAdmissionStep::Replay(outcome.clone());
-        }
-    }
-    ReceiptAdmissionStep::Dispatch
-}
-
-/// Pure decision after attempting `finish_receipt` CAS (no async, no store types; Pass C3).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FinishReceiptStep {
-    /// Our CAS won; our dispatched outcome is now the recorded receipt outcome.
-    Recorded(LifecycleOutcome),
-    /// Another concurrent caller won `finish_receipt`; answer from the recorded receipt.
-    ReplayWinner(LifecycleOutcome),
-    /// The receipt now holds a different request fingerprint.
-    Conflict,
-    /// Receipt was missing or remained unfinished after contention.
-    Unavailable,
-}
-
-/// Pure step function resolving the `finish_receipt` race (Verus-verifiable, no async, no store types).
-pub fn finish_receipt_step(
-    fingerprint: [u8; 32],
-    dispatched: LifecycleOutcome,
-    applied: bool,
-    recorded: Option<&ReceiptRecord>,
-) -> FinishReceiptStep {
-    if applied {
-        return FinishReceiptStep::Recorded(dispatched);
-    }
-    match recorded {
-        Some(existing) if existing.request_fingerprint != fingerprint => FinishReceiptStep::Conflict,
-        Some(existing) => match &existing.outcome {
-            Some(winner) => FinishReceiptStep::ReplayWinner(winner.clone()),
-            None => FinishReceiptStep::Unavailable,
-        },
-        None => FinishReceiptStep::Unavailable,
-    }
-}
-
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
 #[async_trait]
 pub trait ActDispatcher: Send + Sync {
@@ -458,13 +386,16 @@ impl LifecycleDesk {
             .read(&self.records.receipt_watermark_key(&pool)?)
             .await?
             .map_or(i64::MIN, |t| t.value);
+        let existing_view = existing.as_ref().map(|record| ExistingReceipt {
+            fingerprint_matches: record.request_fingerprint == fingerprint,
+            outcome: record.outcome.clone(),
+        });
         match admit_receipt_step(
             receipt_key.issued_at_millis,
             now_millis,
             self.max_future_skew_millis,
             confirmed_watermark,
-            fingerprint,
-            existing.as_ref(),
+            existing_view.as_ref(),
         ) {
             ReceiptAdmissionStep::Expired => {
                 if created_fresh {
@@ -516,7 +447,11 @@ impl LifecycleDesk {
                 (false, latest)
             }
         };
-        match finish_receipt_step(fingerprint, outcome, applied, recorded.as_ref()) {
+        let recorded_view = recorded.as_ref().map(|record| ExistingReceipt {
+            fingerprint_matches: record.request_fingerprint == fingerprint,
+            outcome: record.outcome.clone(),
+        });
+        match finish_receipt_step(outcome, applied, recorded_view.as_ref()) {
             FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {
                 Ok(recorded)
             }
@@ -737,14 +672,14 @@ mod tests {
 
         #[async_trait]
         impl ObjectStore for WatermarkRacingStore {
-            async fn get_object(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<Bytes>> {
-                self.inner.get_object(key).await
+            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
+                self.inner.head(key).await
             }
-            async fn get_with_tag(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_store::Tag)>> {
-                self.inner.get_with_tag(key).await
+            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
+                self.inner.read_object(key, read).await
             }
-            async fn put(&self, key: &ObjectKey, data: Bytes) -> rtdb_blob::error::Result<()> {
-                self.inner.put(key, data).await
+            async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_store::Tag)>> {
+                self.inner.get_tagged(key).await
             }
             async fn put_if(&self, key: &ObjectKey, data: Bytes, condition: Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<PutOutcome> {
                 let outcome = self.inner.put_if(key, data, condition, staging).await?;
@@ -754,23 +689,17 @@ mod tests {
                 }
                 Ok(outcome)
             }
-            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
-                self.inner.delete(key).await
-            }
-            async fn list(&self, prefix: &ObjectKey) -> rtdb_blob::error::Result<Vec<ObjectKey>> {
-                self.inner.list(prefix).await
-            }
-            async fn list_page(&self, prefix: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> rtdb_blob::error::Result<Vec<ObjectKey>> {
-                self.inner.list_page(prefix, after, limit).await
-            }
-            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
-                self.inner.head(key).await
-            }
-            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
-                self.inner.read_object(key, read).await
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> rtdb_blob::error::Result<bool> {
+                self.inner.delete_tagged(key, tag).await
             }
             async fn put_file(&self, key: &ObjectKey, file: &std::path::Path, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
                 self.inner.put_file(key, file, staging).await
+            }
+            async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
+                self.inner.list(directory).await
+            }
+            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+                self.inner.delete(key).await
             }
         }
 
@@ -822,22 +751,21 @@ mod tests {
 
     #[test]
     fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner() {
-        let fp = [7u8; 32];
         let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5 };
         let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6 };
-        let pending = ReceiptRecord { request_fingerprint: fp, planned: None, outcome: None, issued_at_millis: 100 };
-        let finished = ReceiptRecord { request_fingerprint: fp, planned: None, outcome: Some(winner.clone()), issued_at_millis: 100 };
-        let other = ReceiptRecord { request_fingerprint: [9u8; 32], planned: None, outcome: None, issued_at_millis: 100 };
+        let pending = ExistingReceipt { fingerprint_matches: true, outcome: None };
+        let finished = ExistingReceipt { fingerprint_matches: true, outcome: Some(winner.clone()) };
+        let other = ExistingReceipt { fingerprint_matches: false, outcome: None };
 
-        assert_eq!(admit_receipt_step(100, 200, 10, 100, fp, None), ReceiptAdmissionStep::Expired);
-        assert_eq!(admit_receipt_step(250, 200, 10, 50, fp, None), ReceiptAdmissionStep::FutureSkew);
-        assert_eq!(admit_receipt_step(100, 200, 10, 50, fp, Some(&other)), ReceiptAdmissionStep::Conflict);
-        assert_eq!(admit_receipt_step(100, 200, 10, 50, fp, Some(&finished)), ReceiptAdmissionStep::Replay(winner.clone()));
-        assert_eq!(admit_receipt_step(100, 200, 10, 50, fp, Some(&pending)), ReceiptAdmissionStep::Dispatch);
+        assert_eq!(admit_receipt_step::<LifecycleOutcome>(100, 200, 10, 100, None), ReceiptAdmissionStep::Expired);
+        assert_eq!(admit_receipt_step::<LifecycleOutcome>(250, 200, 10, 50, None), ReceiptAdmissionStep::FutureSkew);
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, Some(&other)), ReceiptAdmissionStep::Conflict);
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, Some(&finished)), ReceiptAdmissionStep::Replay(winner.clone()));
+        assert_eq!(admit_receipt_step(100, 200, 10, 50, Some(&pending)), ReceiptAdmissionStep::Dispatch);
 
-        assert_eq!(finish_receipt_step(fp, winner.clone(), true, Some(&finished)), FinishReceiptStep::Recorded(winner.clone()));
-        assert_eq!(finish_receipt_step(fp, loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
-        assert_eq!(finish_receipt_step(fp, LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&other)), FinishReceiptStep::Conflict);
-        assert_eq!(finish_receipt_step(fp, LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&pending)), FinishReceiptStep::Unavailable);
+        assert_eq!(finish_receipt_step(winner.clone(), true, Some(&finished)), FinishReceiptStep::Recorded(winner.clone()));
+        assert_eq!(finish_receipt_step(loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
+        assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&other)), FinishReceiptStep::Conflict);
+        assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&pending)), FinishReceiptStep::Unavailable);
     }
 }
