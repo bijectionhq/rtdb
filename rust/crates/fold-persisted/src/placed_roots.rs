@@ -24,6 +24,7 @@ use std::{collections::BTreeSet, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::log_record::Record;
+use rtdb_format::census::CensusRegister;
 use crate::meta::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::sealing::Passthrough;
 use rtdb_store::key::ObjectKey;
@@ -41,7 +42,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 14;
+const FORMAT: u8 = 15;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -145,7 +146,7 @@ pub enum ColdRoot {
     /// A database created empty, keeping superseded versions for `window` from its first cut; `history` carries a
     /// caller-reserved history id when present; with `lost`, the successor of that never-flushed database's declared
     /// loss, parked until `lost`'s checked `End` names it.
-    Empty { window: Duration, history: Option<Uuid>, lost: Option<Uuid> },
+    Empty { window: Duration, history: Option<Uuid>, lost: Option<Uuid>, census: CensusRegister },
     Root(RootRef),
     Fork(ForkRoot),
 }
@@ -220,14 +221,18 @@ impl ColdImage {
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, history: None, lost: None }, RootBasis::Empty)
+        Self::empty_birth(window, None, CensusRegister::ungrouped())
     }
 
     pub fn empty_with_history(window: Duration, history: Uuid) -> Result<Self> {
-        if history.is_nil() {
+        Self::empty_birth(window, Some(history), CensusRegister::ungrouped())
+    }
+
+    pub fn empty_birth(window: Duration, history: Option<Uuid>, census: CensusRegister) -> Result<Self> {
+        if history.is_some_and(|history| history.is_nil()) {
             return Err(malformed("an empty birth root names a nonzero history"));
         }
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, history: Some(history), lost: None }, RootBasis::Empty)
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, history, lost: None, census }, RootBasis::Empty)
     }
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
@@ -354,7 +359,7 @@ impl ColdRoot {
         let mut bytes = BytesMut::new();
         bytes.put_u8(FORMAT);
         match self {
-            Self::Empty { window, history, lost } => {
+            Self::Empty { window, history, lost, census } => {
                 bytes.put_u8(EMPTY);
                 bytes.put_u64(window_micros(*window)?);
                 match history {
@@ -372,6 +377,10 @@ impl ColdRoot {
                         bytes.put_slice(lost.as_bytes());
                     }
                 }
+                let mut declaration = Vec::new();
+                ciborium::into_writer(census, &mut declaration)
+                    .map_err(|_| malformed("an empty birth root's census register could not be encoded"))?;
+                bytes.put_slice(&declaration);
             }
             Self::Root(root) => {
                 bytes.put_u8(ROOT);
@@ -439,11 +448,17 @@ impl ColdRoot {
                     _ => return Err(malformed("an empty birth root's history is malformed")),
                 };
                 let lost = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, 0) => None,
-                    (1, 16) => Some(take_uuid(&mut bytes)),
+                    (0, _) => None,
+                    (1, remaining) if remaining > 16 => Some(take_uuid(&mut bytes)),
                     _ => return Err(malformed("an empty birth root's loss predecessor is malformed")),
                 };
-                Ok(Self::Empty { window, history, lost })
+                let mut declaration = bytes;
+                let census = ciborium::from_reader(&mut declaration)
+                    .map_err(|_| malformed("an empty birth root's census register is malformed"))?;
+                if !declaration.is_empty() {
+                    return Err(malformed("bytes follow an empty birth root's census register"));
+                }
+                Ok(Self::Empty { window, history, lost, census })
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
@@ -807,7 +822,8 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
 pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, successor: Uuid) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, history: None, lost: Some(lost) }, RootBasis::Empty)?,
+        (ColdRoot::Empty { window, census, .. }, RootBasis::Empty) =>
+            ColdImage::of(&ColdRoot::Empty { window, history: None, lost: Some(lost), census }, RootBasis::Empty)?,
         (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
             if fork.filtered.is_none() {
                 rtdb_unit_store::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
@@ -863,8 +879,8 @@ mod tests {
         };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork.clone() });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
-        let empty_history = ColdRoot::Empty { window: DAY, history: Some(Uuid::from_u128(4)), lost: None };
-        let empty_loss = ColdRoot::Empty { window: DAY, history: None, lost: Some(Uuid::from_u128(9)) };
+        let empty_history = ColdRoot::Empty { window: DAY, history: Some(Uuid::from_u128(4)), lost: None, census: rtdb_format::census::CensusRegister::ungrouped() };
+        let empty_loss = ColdRoot::Empty { window: DAY, history: None, lost: Some(Uuid::from_u128(9)), census: rtdb_format::census::CensusRegister::ungrouped() };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
@@ -873,7 +889,7 @@ mod tests {
             ..fork.clone()
         });
         assert_eq!(filtered.depth(), 0);
-        for cold in [ColdRoot::Empty { window: DAY, history: None, lost: None }, empty_history, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, history: None, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() }, empty_history, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
@@ -883,6 +899,11 @@ mod tests {
         for format in [8, 9, 10, 12, 13] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
+    }
+
+    #[test]
+    fn cold_root_refuses_the_format_without_a_birth_census_register() {
+        assert_eq!(ColdRoot::decode(&[14, EMPTY]).unwrap_err().code, "rtdb/root-format");
     }
 
     const DAY: Duration = Duration::from_secs(86_400);

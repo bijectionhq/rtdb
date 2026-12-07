@@ -1716,6 +1716,18 @@ message CreateRequest {
   repeated string grants = 7;
   // Immutable byte key for interval subscriptions. Empty selects the database id.
   bytes feed_key = 8;
+  // The initial prefix groups. Absent selects version 1 with all keys ungrouped.
+  CensusRegister census_register = 9;
+}
+
+message CensusRegister {
+  uint32 version = 1;
+  repeated CensusGroup groups = 2;
+}
+
+message CensusGroup {
+  string name = 1;
+  bytes prefix = 2;
 }
 
 // An external source a database ingests through its own writer. A source

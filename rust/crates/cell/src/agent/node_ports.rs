@@ -110,12 +110,9 @@ pub(super) struct NodeStorage {
 }
 
 impl BirthStorage for NodeStorage {
-    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>) -> Fut<'_, Bytes> {
+    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>, census: rtdb_format::census::CensusRegister) -> Fut<'_, Bytes> {
         Box::pin(async move {
-            let cold = match history {
-                Some(history) => ColdImage::empty_with_history(window, history)?,
-                None => ColdImage::empty(window)?,
-            };
+            let cold = ColdImage::empty_birth(window, history, census)?;
             // Before `Log::create`: a failover finds the birth window only in this object.
             let buffers = self.databases.storage().buffers();
             rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;

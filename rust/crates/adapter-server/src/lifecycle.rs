@@ -17,6 +17,17 @@ use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomal
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{NameTaken, Reason, Unsupported};
 
+pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Result<rtdb_format::census::CensusRegister> {
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+
+    match declaration {
+        Some(declaration) => CensusRegister::new(declaration.version, declaration.groups.iter().map(|group| CensusGroup {
+            name: group.name.clone(), prefix: group.prefix.to_vec(),
+        }).collect()),
+        None => Ok(CensusRegister::ungrouped()),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Verb { Create, Drop, Fork, DiscardFork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment, EditDeadline }
 

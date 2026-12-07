@@ -9,6 +9,7 @@ use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_format::source::CredentialRef;
+use rtdb_format::census::CensusRegister;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_format::log_record::restore::RestoreScopeChange;
 use rtdb_format::source::{SourceBinding, SourceCursor};
@@ -308,7 +309,7 @@ pub struct LifecycleStorage {
 pub trait BirthStorage: Send + Sync {
     /// The root of a new, empty database `db`, keeping `window` from its first cut, written as its root object before
     /// its head is created. Refuses `rtdb.multi/history-window` for a zero window or one past 35 days.
-    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>) -> Fut<'_, Bytes>;
+    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>, census: CensusRegister) -> Fut<'_, Bytes>;
 
     /// Whether `db` has a birth root or any root in the domain's store, read fresh: whether anything was ever born
     /// under it.

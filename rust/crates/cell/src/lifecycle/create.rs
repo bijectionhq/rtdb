@@ -4,6 +4,7 @@ use rtdb_store::directory::Db;
 use crate::registers::due::DueKind;
 use logkeeper_contract::{Refusal, WriteError};
 use rtdb_log::{log_error, write_error};
+use rtdb_format::census::CensusRegister;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::seam::SourceDeclaration;
@@ -29,11 +30,10 @@ impl Planned {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CreateHistory {
     Unrecorded,
     SelfId,
-    Explicit(Db),
+    Explicit { history: Db, census: CensusRegister },
 }
 
 impl CellLifecycle {
@@ -83,12 +83,12 @@ impl CellLifecycle {
             Some(existing) if claimed => return Err(claim_refused(name, db, &existing.value)),
             Some(existing) => unended(name, existing)?,
             None => {
-                let history = match history {
-                    CreateHistory::Unrecorded => None,
-                    CreateHistory::SelfId => Some(db.0),
-                    CreateHistory::Explicit(history) => Some(history.0),
+                let (history, census) = match history {
+                    CreateHistory::Unrecorded => (None, CensusRegister::ungrouped()),
+                    CreateHistory::SelfId => (Some(db.0), CensusRegister::ungrouped()),
+                    CreateHistory::Explicit { history, census } => (Some(history.0), census),
                 };
-                let root = self.storage.birth.empty_root(db, window, history).await?;
+                let root = self.storage.birth.empty_root(db, window, history, census).await?;
                 let log = self.db_log(db);
                 match log.create(root).await {
                     Ok(created) => created,

@@ -1564,6 +1564,10 @@ rule HeadsReadNeverWakes {
     -- It returns the observed register version, recorded cut, restore boundary and a physical byte bound for each admitted database.
     -- An active writer quarantine yields a typed unknown byte bound.
     -- A footprint capability admits RetainedFootprint and LogicalCensus within its pool and delegated coverage.
+    -- Create records a versioned CensusRegister of up to 64 named disjoint key prefixes.
+    -- A database created without a declaration starts at register version 1 with all keys ungrouped.
+    -- A fork inherits the register from its parent checkpoint, including when it materializes a filtered birth.
+    -- Restore carries the database's register into its restored fold.
     -- Read access to a database's Heads also admits LogicalCensus.
     -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases.
     -- HeadChanged carries the current head version and its recorded cut.

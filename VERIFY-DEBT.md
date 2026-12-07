@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(adapter): declare census groups at database birth` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format census_register`, `cargo test --locked -p rtdb-fold-persisted census_register`, `cargo test --locked -p rtdb-adapter-server create_records_the_census_register` and `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots_and_keeps_its_cut_rows`.
+
 - `fix(adapter): bind census replacements to the recorded cut and suspension` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census`, `cargo test --locked -p rtdb-adapter-server footprint_grant_admits_only_retained_footprint_within_its_database` and `cargo test --locked -p rtdb-format predates_census_replacement_evidence`.
 
 - `feat(adapter): read a logical census at the recorded head` (SC-SCALE-46). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census`, `cargo test --locked -p rtdb-adapter-server logical_census`, `cargo test --locked -p rtdb-adapter-server footprint_grant_admits_only_retained_footprint_within_its_database`, `cargo test --locked -p rtdb-adapter-server a_suspend_retry_replays_while_suspended_and_is_gone_after_resume`, `cargo test --locked -p rtdb-store suspension_register_refuses_the_format_without_a_fence_head_version`, and `cargo test --locked -p rtdb-format predates_the_logical_census_fence`.

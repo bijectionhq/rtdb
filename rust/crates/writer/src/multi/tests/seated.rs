@@ -883,7 +883,7 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     let one = segment(&handle).await;
 
     let (mut second, won) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: None }, vec![one]),
+    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() }, vec![one]),
         "with no root of its own cut, the walk reaches the birth root the first wake wrote");
     assert_eq!(super::visible_docs(&second).await, 1);
     second.apply_transaction(&put(2, 2, "flushed")).await.unwrap();
@@ -1683,12 +1683,12 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let (point, root) = rtdb_fold_persisted::placed_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     assert_eq!(point, logkeeper_contract::DurablePoint::Empty);
-    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: None });
+    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: None, census: rtdb_format::census::CensusRegister::ungrouped() });
 
     let successor = Uuid::from_u128(0x3003);
     let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor).await.unwrap();
     assert_eq!(basis, RootBasis::Empty);
-    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: Some(DATABASE) },
+    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, history: None, lost: Some(DATABASE), census: rtdb_format::census::CensusRegister::ungrouped() },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
     successor_log.heads.birth(&successor_log.db, logkeeper_contract::Birth::empty(successor_log.db.db, cold.root.clone())).await.unwrap();

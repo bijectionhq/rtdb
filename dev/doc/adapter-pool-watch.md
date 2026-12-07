@@ -64,6 +64,12 @@ A node outside the granting pool obtains its verification root from a cell contr
 
 ## Logical census
 
+`Create` accepts a `census_register` with a positive version and up to 64 named, non-overlapping key prefixes.
+An omitted register selects version 1 with all keys ungrouped.
+The register is part of the database's birth and is carried into forks and restores.
+Its digest is SHA-256 over `rtdb/census-register/v1` followed by a zero byte, the big-endian 32-bit version, and the big-endian 64-bit group count.
+The digest then takes each group in UTF-8 name order, with the name bytes and the prefix bytes each preceded by a big-endian 64-bit byte length.
+
 Use the unary `rtdb.adapter.v1.logical_census` command with a database id and the expected head version.
 It uses the same grants as retained footprint and returns aggregate counts without row access.
 `Suspend` and `ReadSuspension` return `fence_cut` and `fence_head_version` from the same parked head.

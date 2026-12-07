@@ -8,6 +8,7 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter},
     rtdb_log::sealed_frame::SealedBirth,
     rtdb_format::source::SourceCursor,
+    rtdb_format::census::CensusRegister,
 };
 use sha2::{Digest, Sha256};
 
@@ -32,10 +33,9 @@ pub enum Order {
     Replay,
 }
 
-#[derive(Clone, Copy)]
 pub enum Birth<'a> {
     Deployment(Option<Db>),
-    Reserved { db: Db, history: Db, feed_key: &'a [u8], grants: &'a [String] },
+    Reserved { db: Db, history: Db, feed_key: &'a [u8], grants: &'a [String], census: CensusRegister },
 }
 
 pub struct ParentCut {
@@ -182,10 +182,10 @@ impl CellLifecycle {
         let (id, fingerprint, plan, mutation) = match command {
             Command::Create { name, birth, source, window_micros } => {
                 let birth = birth?;
-                let (id, plan) = match birth {
-                    Birth::Deployment(Some(db)) => (admin_retry(b"create/id", db.0.as_bytes()), Plan::Fixed(db)),
+                let (id, plan) = match &birth {
+                    Birth::Deployment(Some(db)) => (admin_retry(b"create/id", db.0.as_bytes()), Plan::Fixed(*db)),
                     Birth::Deployment(None) => (admin_retry(b"create/name", name.as_bytes()), Plan::Allocate),
-                    Birth::Reserved { db, .. } => (id, Plan::Fixed(db)),
+                    Birth::Reserved { db, .. } => (id, Plan::Fixed(*db)),
                 };
                 (id, fingerprint, plan, Mutation::Create { name, birth, source, window_micros })
             }
@@ -375,10 +375,12 @@ impl CellLifecycle {
                 if claimed && self.is_provisioned(db).await? { return Err(LifecycleRefusal::Forbidden); }
                 (db, rtdb_log::feed_key::at_birth(&[], db.0), Act::Create { name: name.to_owned(), tier, window_secs, db: Some(db), source, claimed })
             }
-            Birth::Reserved { history, feed_key, grants, .. } => {
+            Birth::Reserved { history, feed_key, grants, census, .. } => {
                 let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone(), tier };
                 self.reserve_birth(birth, ReservedBirth::Deployment { name, history: *history, grants }).await?;
-                (*history, rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved { name: name.to_owned(), db, history: *history, tier, window_secs, source, claimed: false })
+                (*history, rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
+                    name: name.to_owned(), db, history: *history, census: census.clone(), tier, window_secs, source, claimed: false,
+                })
             }
         };
         let acted = self.act(&pool, None, &act).await?;
@@ -822,7 +824,9 @@ mod tests {
         let request = |fingerprint| Request {
             retry_key: b"key", fingerprint,
             command: Command::Create {
-                name: "orders", birth: Ok(Birth::Reserved { db, history: db, feed_key: &[], grants: &[] }),
+                name: "orders", birth: Ok(Birth::Reserved {
+                    db, history: db, feed_key: &[], grants: &[], census: CensusRegister::ungrouped(),
+                }),
                 source: Ok(None), window_micros: None,
             },
         };

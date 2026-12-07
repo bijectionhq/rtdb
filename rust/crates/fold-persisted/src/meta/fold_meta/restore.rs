@@ -106,6 +106,7 @@ impl FoldMeta {
             erasure,
             source,
             shard_placement,
+            census,
             limits,
             read_masks: _,
         } = pinned;
@@ -143,6 +144,7 @@ impl FoldMeta {
             limits,
             read_masks: super::ReadMaskMemo::default(),
             shard_placement,
+            census,
         })
     }
 
@@ -256,6 +258,16 @@ mod tests {
 
     fn restore<K>(cap: i64) -> Restore<K> {
         Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None }
+    }
+
+    #[test]
+    fn a_restore_keeps_the_census_register() -> Result<()> {
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), prefix: vec![1] }])?;
+        let restored = at(9, 900).with_census_register(register.clone()).restored(restore(300))?;
+        assert_eq!(restored.census_register(), &register);
+        Ok(())
     }
 
     #[test]

@@ -33,13 +33,20 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
+    use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, put_birth_root};
+    use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::lineage::ForkFilter;
 
     let cell = Cell::new();
-    cell.create(DATABASE).await;
+    let register = CensusRegister::new(1, vec![
+        CensusGroup { name: "left".into(), prefix: b"left/".to_vec() },
+        CensusGroup { name: "right".into(), prefix: b"right/".to_vec() },
+    ]).unwrap();
+    let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+    cell.logs.bear(DATABASE, &parent_birth).await.unwrap();
     let (mut parent, epoch) = writer_with_history(&cell).await;
+    assert_eq!(parent.head().meta.census_register(), &register);
     let initial = submission(&cell, &parent, 1, vec![], vec![put_value(b"left/a", b"at cut"), put_value(b"right/a", b"sibling")]);
     let receipt = submit(&mut parent, epoch, initial).await;
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
@@ -64,6 +71,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let cold_child = cell.reader(CHILD).await;
     assert_eq!(fork_byte_rows(&cold_child).await, expected);
     let cold_head = cold_child.head();
+    assert_eq!(cold_head.meta.census_register(), &register);
     assert_eq!(cold_head.meta.fork_depth(), 0);
     assert_eq!(cold_head.meta.fork_edge(), None);
     let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
@@ -79,6 +87,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(fork_byte_rows(&writer).await, expected);
+    assert_eq!(writer.head().meta.census_register(), &register);
     assert_eq!(writer.head().meta.fork_depth(), 0);
     let seat = writer.db_log.seat().unwrap();
     let segment = seat.segment();

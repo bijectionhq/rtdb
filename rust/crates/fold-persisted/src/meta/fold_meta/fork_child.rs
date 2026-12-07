@@ -81,6 +81,7 @@ impl FoldMeta {
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             source, // (1): its owner stays the parent, so the child runs none of it
             shard_placement: _, // (2): the child is born at one shard (SHARD-v1 §8)
+            census, // (1)
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;
@@ -123,6 +124,7 @@ impl FoldMeta {
             format_floor: FormatFloor(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.clone(),
+            census: Arc::clone(census),
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })

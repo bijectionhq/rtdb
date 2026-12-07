@@ -1216,6 +1216,8 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     reserved_uuid(&request.database_id)?;
     require(request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
     reserved_uuid(&request.history_id)?;
+    crate::lifecycle::census_register(request.census_register.as_ref())
+        .map_err(|error| Status::invalid_argument(error.to_string()))?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
     require(
         request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),

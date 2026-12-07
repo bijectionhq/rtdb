@@ -250,6 +250,31 @@ impl Acts for ObserveCreate {
 }
 
 #[tokio::test]
+async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_the_retry() {
+    use rtdb_fold_persisted::placed_roots::ColdRoot;
+
+    let (api, _, storage) = local_with_storage(&registers());
+    let groups = proto::CensusRegister {
+        version: 3,
+        groups: vec![proto::CensusGroup { name: "rows".into(), prefix: Bytes::from_static(b"\x01") }],
+    };
+    let request = proto::CreateRequest { census_register: Some(groups.clone()), ..create("orders", 1) };
+    let client = api.bind("alice");
+    let created = client.create(request.clone()).await.unwrap();
+    let ColdRoot::Empty { census, .. } = storage.stored_birth(db_of(&created.database_id)).await.unwrap()
+        else { panic!("expected an empty birth root") };
+    assert_eq!(census.version(), groups.version);
+    assert_eq!(census.groups()[0].prefix.as_slice(), groups.groups[0].prefix.as_ref());
+    assert_eq!(client.create(request.clone()).await.unwrap(), created);
+
+    let changed = proto::CreateRequest {
+        census_register: Some(proto::CensusRegister { version: 4, ..groups }),
+        ..request
+    };
+    assert!(matches!(client.create(changed).await, Err(Reason::KeyConflict(_))));
+}
+
+#[tokio::test]
 async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves() {
     let registers = registers();
     let (_, local) = local(&registers);

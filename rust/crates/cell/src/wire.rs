@@ -45,6 +45,7 @@ pub enum Act {
         name: String,
         db: Db,
         history: Db,
+        census: rtdb_format::census::CensusRegister,
         tier: Tier,
         window_secs: Option<u64>,
         source: Option<SourceDeclaration>,
@@ -394,10 +395,11 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             } else { None };
             Acted { sealed, ..plain(outcome) }
         }
-        Act::CreateReserved { name, db, history, tier, window_secs, source, claimed } => {
+        Act::CreateReserved { name, db, history, census, tier, window_secs, source, claimed } => {
             let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
             let planned = if claimed { Planned::Claimed(db) } else { Planned::Recorded(db) };
-            let outcome = lifecycle.create_routed_as(&name, window, Some(planned), source, Some(tier), super::lifecycle::create::CreateHistory::Explicit(history)).await?;
+            let birth = super::lifecycle::create::CreateHistory::Explicit { history, census };
+            let outcome = lifecycle.create_routed_as(&name, window, Some(planned), source, Some(tier), birth).await?;
             let sealed = if matches!(outcome, Outcome::Created { db: created } if created == db) {
                 Some(lifecycle.confirm_birth(db).await?.ok_or_else(|| Anomaly::new(
                     rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/create-birth-pending", "The created database has not sealed its birth",

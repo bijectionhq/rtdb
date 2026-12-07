@@ -125,7 +125,8 @@ fn command(request: &Request) -> Command<'_> {
 fn reserved_birth(request: &proto::CreateRequest) -> Result<Birth<'_>> {
     let history = chosen_id(&request.history_id)?;
     let db = chosen_id(&request.database_id)?;
-    Ok(Birth::Reserved { db, history, feed_key: &request.feed_key, grants: &request.grants })
+    let census = super::census_register(request.census_register.as_ref())?;
+    Ok(Birth::Reserved { db, history, feed_key: &request.feed_key, grants: &request.grants, census })
 }
 
 fn order(mode: i32) -> ServingResult<Order> {

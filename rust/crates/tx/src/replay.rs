@@ -447,11 +447,13 @@ impl Committed {
     pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<Self> {
         use rtdb_fold_persisted::placed_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost, .. } => {
+            ColdRoot::Empty { window, lost, census, .. } => {
                 let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
+                let mut meta = FoldMeta::clone(&head.meta).with_census_register(census.clone());
                 if let Some(lost) = lost {
-                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
+                    meta = meta.succeeding_loss(*lost.as_bytes());
                 }
+                head.meta = Arc::new(meta);
                 let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None);
                 state.born_with_window(*window)?;
                 Ok(state)

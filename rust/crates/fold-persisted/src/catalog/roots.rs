@@ -380,6 +380,18 @@ mod tests {
         assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
     }
 
+    #[tokio::test]
+    async fn a_fork_child_inherits_its_parents_census_register_from_the_pinned_root() {
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let catalogs = catalogs();
+        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), prefix: vec![1] }]).unwrap();
+        let parent = parent_meta().with_census_register(register.clone());
+        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &parent).await, &catalogs).await.unwrap();
+        assert_eq!(head.meta.census_register(), &register);
+        assert_eq!(head.meta.census_register().digest(), register.digest());
+    }
+
     #[test]
     fn a_floor_one_store_and_a_store_without_a_floor_are_refused() {
         for floor in [1, 0] {

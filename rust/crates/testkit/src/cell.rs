@@ -544,6 +544,10 @@ async fn held_tail(log: &DatabaseLog, won: &Head) -> Option<HeldTail> {
 }
 
 impl FakeStorage {
+    pub async fn stored_birth(&self, db: Db) -> Result<rtdb_fold_persisted::placed_roots::ColdRoot> {
+        rtdb_fold_persisted::placed_roots::object_at(self.objects.as_ref(), db.0, Lsn(0)).await?.image()?.decode()
+    }
+
     pub fn lifecycle_ports(self: &Arc<Self>) -> LifecycleStorage {
         LifecycleStorage {
             birth: self.clone(), seat: self.clone(), parked: self.clone(),
@@ -612,14 +616,11 @@ async fn restore_end(log: &DatabaseLog, head: &Head) -> Result<u64> {
 }
 
 impl BirthStorage for FakeStorage {
-    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>) -> Fut<'_, Bytes> {
+    fn empty_root(&self, db: Db, window: Duration, history: Option<uuid::Uuid>, census: rtdb_format::census::CensusRegister) -> Fut<'_, Bytes> {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
-            let cold = match history {
-                Some(history) => rtdb_fold_persisted::placed_roots::ColdImage::empty_with_history(window?, history)?,
-                None => rtdb_fold_persisted::placed_roots::ColdImage::empty(window?)?,
-            };
+            let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty_birth(window?, history, census)?;
             rtdb_fold_persisted::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
