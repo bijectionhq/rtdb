@@ -7,6 +7,7 @@ pub mod resolution;
 pub mod transact;
 pub mod request;
 pub mod log_entry;
+pub mod follower;
 pub mod replay;
 pub mod restore_proof;
 pub mod adapter;

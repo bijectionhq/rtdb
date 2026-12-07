@@ -64,6 +64,7 @@ pub mod peer_protocol;
 pub(crate) mod rank;
 pub mod records;
 pub mod registers;
+pub mod replica;
 pub mod residency;
 pub mod routing;
 pub mod membership;
