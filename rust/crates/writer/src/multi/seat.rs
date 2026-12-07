@@ -52,6 +52,9 @@ pub(super) struct WriterState {
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
+    /// The assigned follower's replay of each shard other than home (SHARD-v1 §4), folded from home's multiplexed log
+    /// beside home's own and advanced with it; empty at one shard.
+    pub(super) follower_shards: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, rtdb_tx::replay::Committed>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -75,6 +78,7 @@ impl WriterState {
             handed_off: false,
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
+            follower_shards: std::collections::BTreeMap::new(),
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
@@ -428,6 +432,10 @@ impl SeatLifecycle<'_> {
         };
         let birth_at = (is_fork || is_created).then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
+        if self.database.options.shards.get() > 1 {
+            // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0).
+            self.database.start_shards().await?;
+        }
         let state = self.database.state();
         state.stream.version(state.head)
     }

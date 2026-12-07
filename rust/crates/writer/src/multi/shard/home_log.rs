@@ -1,0 +1,360 @@
+//! Home's log in stage 1 (SHARD-v1 §0, §3 step 5): one Logkeeper log that home appends for every shard in arrival
+//! order, each frame carrying its stream, its epochs and its version as a signed offset from its own log position
+//! (§11 F2).
+
+use std::sync::{Arc, Mutex};
+
+use logkeeper_contract::Lsn;
+use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
+use rtdb_tx::log_entry::RecordLog;
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
+use sha2::{Digest, Sha256};
+
+use super::port::CommittedFrame;
+use super::{StreamTail, stream_shard};
+
+/// A frame as home appends it: its coordinates on the version line, its record, and any Pass B sections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoggedFrame {
+    pub coordinates: FrameCoordinates,
+    pub record: Record,
+    pub sections: rtdb_history::Entry,
+}
+
+impl LoggedFrame {
+    pub fn record(coordinates: FrameCoordinates, record: Record) -> Self {
+        Self { coordinates, record, sections: rtdb_history::Entry::default() }
+    }
+
+    pub fn sections(coordinates: FrameCoordinates, sections: rtdb_history::Entry) -> Self {
+        Self { coordinates, record: Record::Beacon, sections }
+    }
+
+    /// The version of the frame at `at`.
+    pub fn version(&self, at: Lsn) -> Result<Version> { self.coordinates.version(at) }
+}
+
+/// What one append of home's log committed: home's committed seal for the group, and `upper`, the keepers' witness
+/// `hi` at it, which bounds the instant the group was acknowledged (`Timestamp::MAX` where no keeper witnessed it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HomeAppended {
+    pub seal: [u8; 32],
+    pub upper: Timestamp,
+}
+
+/// The append side of home's log: today's `Writer::append`, which only home holds.
+#[async_trait::async_trait]
+pub trait HomeLog: Send + Sync {
+    /// The log position the next append starts at.
+    fn next(&self) -> Lsn;
+
+    /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
+    /// seal for it and the keepers' witness at it once the group is durable.
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
+
+    /// The keepers' newest witnessed lower bound on now, as of the last append: a decision due before `T` is known late
+    /// once it reaches `T` (SHARD-v1 §5, `admit_before`). `Timestamp::MIN` where nothing was witnessed, which finds
+    /// nothing late.
+    fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
+
+    /// Keeper-witnessed commit timestamp for batches granted by home.
+    /// Logs without a keeper clock fall back to `fallback`.
+    async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
+        Ok(fallback)
+    }
+
+    /// The newest keeper-witnessed lower bound any frame this log appended carries: what a replay of the log folds into
+    /// its fold metadata so far. Keeper witnesses are physical facts about the log; home's writer folds every frame's,
+    /// from every stream (SHARD-v1 §0, stage 1). `None` where no frame carried one.
+    fn carried_witness(&self) -> Option<Timestamp> { None }
+
+    /// The newest lower bound among the witnesses no frame carries yet, which the next frame appended carries.
+    fn pending_witness(&self) -> Option<Timestamp> { None }
+
+    /// The keepers' witness of one fresh round, `(lower, upper)`: the lower bound of the round and the commit timestamp
+    /// [`Self::commit_time`] gives. A grant carries the lower bound to the shard writer, which judges a write's
+    /// `not_before` on it (Pass E-window). A log without a keeper round gives its newest witnessed lower bound.
+    async fn commit_window(&self, fallback: Timestamp) -> Result<(Timestamp, Timestamp)> {
+        let upper = self.commit_time(fallback).await?;
+        Ok((self.witnessed_lower().min(upper), upper))
+    }
+
+    /// Reads the database's durable census read fence, if configured.
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        Ok(None)
+    }
+
+    /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
+    /// writer reopens its stream after a submission whose outcome is unknown ([`super::ShardPort::reopen`]). A log that
+    /// reads no frame back refuses.
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        let _ = (shard, after);
+        Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no stream back"))
+    }
+
+    /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
+    /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
+    /// reads no frame evidence back refuses.
+    async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
+        let _ = (chain, from, through);
+        Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no frame evidence back"))
+    }
+}
+
+/// Home's log over its seated Logkeeper log: today's one append path (`SegmentLog::append`), which only home's writer
+/// holds. Each frame is sealed under home's writer epoch at the coordinates home placed it at, so its header names its
+/// stream, its epochs and its signed offset, and the group's seal is the keepers' committed seal over its last frame.
+pub struct SegmentHomeLog {
+    db_log: SegmentLog,
+    epoch: WriterEpoch,
+    census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
+    /// The log position the next append starts at: one past the acknowledged head.
+    next: Mutex<Lsn>,
+    /// The newest keeper-witnessed lower bound a frame appended through this log carries.
+    carried: Mutex<Option<Timestamp>>,
+}
+
+impl SegmentHomeLog {
+    /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`.
+    pub fn new(db_log: SegmentLog, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
+        Ok(Self { db_log, epoch, census_fence_reader: None, next: Mutex::new(next(head)?), carried: Mutex::new(None) })
+    }
+
+    /// Attaches a census fence reader so grants and appends honor the database's durable census read fence.
+    pub fn with_census_fence_reader(self, census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>) -> Self {
+        Self { census_fence_reader, ..self }
+    }
+
+    fn set_next(&self, at: Lsn) {
+        *self.next.lock().unwrap_or_else(|error| error.into_inner()) = at;
+    }
+}
+
+#[async_trait::async_trait]
+impl HomeLog for SegmentHomeLog {
+    fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    /// The seat's newest witness, as today's writer reads it at its own append (`Authority::witnessed_lower`).
+    fn witnessed_lower(&self) -> Timestamp {
+        self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+    }
+
+    async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
+        Ok(self.commit_window(fallback).await?.1)
+    }
+
+    async fn commit_window(&self, _fallback: Timestamp) -> Result<(Timestamp, Timestamp)> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let fresh = rtdb_log::KeeperTime::new(&seat.log).bounded().await?;
+        let fence = self.census_fence().await?.unwrap_or(Timestamp::MIN);
+        // The lower bound only rises: never below what an earlier append witnessed.
+        Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))
+    }
+
+    fn carried_witness(&self) -> Option<Timestamp> { *self.carried.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    fn pending_witness(&self) -> Option<Timestamp> {
+        self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(Timestamp)
+    }
+
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        let Some(reader) = &self.census_fence_reader else { return Ok(None); };
+        let Some(seat) = self.db_log.seat() else { return Ok(None); };
+        let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
+        let db = rtdb_store::directory::Db(self.db_log.database);
+        Ok(reader.read(&cell, db).await?.map(Timestamp))
+    }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
+        use futures::StreamExt as _;
+
+        let mut chain = chain;
+        let mut records = self.db_log.records(from..=through);
+        while let Some(record) = records.next().await {
+            let (_, bytes) = record.map_err(super::super::flush::flush_chain_scan_error)?;
+            chain = rtdb_fold_core::digest::chain_link(chain, rtdb_log::segment_log::commitment::frame_evidence(&bytes)?.0);
+        }
+        Ok(chain)
+    }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let first = HomeLog::next(self);
+        let mut at = first;
+        let mut records = Vec::with_capacity(frames.len());
+        let mut carried: Option<i64> = None;
+        for frame in frames {
+            let mut entry = Entry {
+                epoch: self.epoch, record: frame.record, fork: None, sections: frame.sections, witnessed: Vec::new(),
+                coordinates: frame.coordinates,
+            };
+            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?;
+            carried = entry.witnessed.iter().map(|folded| folded.witness.lo).chain(carried).max();
+            records.push((at, prepared.record));
+            at = next(at)?;
+        }
+        let last = Lsn(at.0.checked_sub(1).filter(|_| at > first)
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"))?);
+        let upper = match self.db_log.append_witnessed(records).await {
+            Ok((head, witnessed)) if head == last => {
+                self.set_next(at);
+                if let Some(lo) = carried {
+                    let mut folded = self.carried.lock().unwrap_or_else(|error| error.into_inner());
+                    *folded = Some(folded.map_or(Timestamp(lo), |folded| folded.max(Timestamp(lo))));
+                }
+                witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))
+            }
+            Ok((head, _)) => {
+                self.set_next(next(head)?);
+                return Err(Anomaly::fault("rtdb/transaction-order", "The log acknowledged another head than home's group"));
+            }
+            Err(error) => {
+                // A committed prefix may remain: the next group starts after whatever the log now holds.
+                if let Ok(head) = self.db_log.head().await {
+                    self.set_next(next(head)?);
+                }
+                return Err(segment_log_error(error));
+            }
+        };
+        let seat = self.db_log.seat()
+            .ok_or_else(rtdb_log::no_writer)?;
+        let seal = seat.writer.committed_seal(last).await.map_err(|error| segment_log_error(log_error(error)))?;
+        Ok(HomeAppended { seal: seal.chain, upper })
+    }
+}
+
+/// A stream's frames read from the seated log where they lie (SHARD-v1 §4, stage-1 tailing): the retained log, decoded
+/// frame by frame, keeping the frames of `shard` whose versions fall in `(after, through]`. A stream's frames are in
+/// version order along the log (V1), so the tail is too. Trim keeps every shard's replay start (§8), so the frames above
+/// a shard's root are retained.
+#[async_trait::async_trait]
+impl StreamTail for SegmentHomeLog {
+    async fn tail(&self, shard: ShardId, after: Version, through: Version) -> Result<Vec<CommittedFrame>> {
+        let end = self.db_log.head().await.map_err(segment_log_error)?;
+        let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
+        let mut tail = Vec::new();
+        for Retained { at, entry, .. } in retained {
+            if stream_shard(entry.coordinates.stream) != shard {
+                continue;
+            }
+            let version = entry.coordinates.version(at)?;
+            if after < version && version <= through {
+                tail.push(CommittedFrame { version, lsn: at, record: entry.record, sections: entry.sections });
+            }
+        }
+        Ok(tail)
+    }
+}
+
+/// Home's log held in memory, for one process and its tests: every appended frame at its log position, and a seal
+/// that chains each group's coordinates onto the previous seal.
+pub struct MemoryHomeLog {
+    state: Mutex<MemoryState>,
+    /// The keepers' witness `hi` each append takes; `None` witnesses nothing, so every append's `upper` is
+    /// `Timestamp::MAX`.
+    witness: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
+    /// The keepers' newest witnessed lower bound; `None` witnesses nothing, which finds no decision late.
+    lower: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
+    /// Optional durable census read fence source for tests.
+    fence: Option<Arc<dyn Fn() -> Option<Timestamp> + Send + Sync>>,
+}
+
+struct MemoryState {
+    next: Lsn,
+    seal: [u8; 32],
+    frames: Vec<(Lsn, LoggedFrame)>,
+}
+
+impl MemoryHomeLog {
+    /// An empty log whose first append lands at `next`.
+    pub fn starting_at(next: Lsn) -> Self {
+        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None, lower: None, fence: None }
+    }
+
+    /// This log, its keepers' newest witnessed lower bound read from `lower()`.
+    pub fn with_lower(self, lower: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self { Self { lower: Some(lower), ..self } }
+
+    /// This log, with a test census read fence callback.
+    pub fn with_census_fence(self, fence: Arc<dyn Fn() -> Option<Timestamp> + Send + Sync>) -> Self { Self { fence: Some(fence), ..self } }
+
+    /// An empty log whose first append lands at `next`, each append witnessed at `witness()`.
+    pub fn witnessed_by(next: Lsn, witness: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        Self { witness: Some(witness), ..Self::starting_at(next) }
+    }
+
+    /// Every frame appended, at its log position.
+    pub fn frames(&self) -> Vec<(Lsn, LoggedFrame)> {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).frames.clone()
+    }
+
+    /// Drops every frame at or below `through`, as a trim of the log below a root does.
+    pub fn trim_through(&self, through: Lsn) {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).frames.retain(|(at, _)| *at > through);
+    }
+}
+
+#[async_trait::async_trait]
+impl HomeLog for MemoryHomeLog {
+    fn next(&self) -> Lsn { self.state.lock().unwrap_or_else(|error| error.into_inner()).next }
+
+    fn witnessed_lower(&self) -> Timestamp { self.lower.as_ref().map_or(Timestamp::MIN, |lower| lower()) }
+
+    async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
+        let witnessed = self.witness.as_ref().map_or(fallback, |witness| witness());
+        let fence = self.fence.as_ref().and_then(|fence| fence()).unwrap_or(Timestamp::MIN);
+        Ok(witnessed.max(fence))
+    }
+
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        Ok(self.fence.as_ref().and_then(|fence| fence()))
+    }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    /// Links each frame's stand-in evidence, a digest of its position, coordinates and record, since a memory log holds
+    /// no encoded frame.
+    async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let mut chain = chain;
+        for (at, frame) in state.frames.iter().filter(|(at, _)| (from..=through).contains(at)) {
+            let mut evidence = Sha256::new();
+            evidence.update(at.0.to_be_bytes());
+            evidence.update(format!("{:?}|{:?}|{:?}", frame.coordinates, frame.record, frame.sections).as_bytes());
+            chain = rtdb_fold_core::digest::chain_link(chain, evidence.finalize().into());
+        }
+        Ok(chain)
+    }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let upper = self.witness.as_ref().map_or(Timestamp::MAX, |witness| witness());
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let mut digest = Sha256::new();
+        digest.update(state.seal);
+        let mut at = state.next;
+        let mut appended = Vec::with_capacity(frames.len());
+        for frame in frames {
+            frame.version(at)?;
+            let FrameCoordinates { stream, offset, ordinal } = frame.coordinates;
+            let (shard, epoch, home_epoch) = match stream {
+                FrameStream::Home => (0, 0, 0),
+                FrameStream::Shard { shard, epoch, home_epoch } => (shard.get(), epoch, home_epoch),
+            };
+            for word in [at.0, offset.cast_unsigned(), u64::from(ordinal), u64::from(shard), epoch, home_epoch] {
+                digest.update(word.to_be_bytes());
+            }
+            appended.push((at, frame));
+            at = Lsn(at.0.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/log-position", "The log position space is exhausted"))?);
+        }
+        state.seal = digest.finalize().into();
+        state.next = at;
+        state.frames.extend(appended);
+        Ok(HomeAppended { seal: state.seal, upper })
+    }
+}

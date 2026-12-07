@@ -843,6 +843,12 @@ class ShellTests(unittest.TestCase):
             ("a replay folds a global transaction's table-free effects at its version and the time it took",
              "self.transactions.fold_global(change.clone(), version.0, time)?;",
              "self.transactions.fold_global(change.clone(), self.transactions.head().cut().basis.position(), time)?;"),
+            ("an exact image folds a global transaction's table-free effects at its version and the time it took",
+             "state.fold_global(change.clone(), version.0, time)?;",
+             "state.fold_global(change.clone(), state.head().cut().basis.position(), time)?;"),
+            ("a live shard writer folds a global transaction's table-free effects at its version and the time it took",
+             "self.pipeline.fold_global(change.clone(), global.version.0, time)?;",
+             "self.pipeline.fold_global(change.clone(), self.pipeline.durable().head().cut().basis.position(), time)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1207,6 +1213,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
+        shell = "shard-records"
+        reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
+        group = "append_group refuses a group holding such a record before reserving any position"
+        fold = "fold_global folds Place and the stage-2 records Prepare, Stream and VersionLease and no other shard kind globally"
+        for law, original, replacement in (
+            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;",
+             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;"),
+            (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
+             "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
+            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.transactions.fold_control(stage_2_effect(record, version)?)?;",
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                self.transactions.fold_control(stage_2_effect(record, version)?)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_home_grant_is_todays_reservation(self):
         shell = "funded-clock-range"
         for law, original, replacement in (
@@ -1271,6 +1292,77 @@ class ShellTests(unittest.TestCase):
              "        self.multiplexed_from.get_or_insert(Lsn(0));\n", ""),
             ("an opened replay retaining a multiplexing frame turns multiplexed at its position",
              "            state.multiplexed_from = Some(first.at);\n", ""),
+            ("home ships every stage-2 record to the shards",
+             "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) {\n        return true;",
+             "ShardRecord::Stream { .. })) {\n        return true;"),
+            ("every shard writer folds Prepare, Stream and VersionLease at their versions",
+             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.pipeline",
+             "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
+            ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
+             "        self.pipeline.fold_control(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })\n",
+             "        let _ = lo;\n        Ok(())\n"),
+            ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
+             "        if self.shard != ShardId::HOME {\n            return Ok(());\n        }\n        let Some(lo) = self.port.carried_witness()",
+             "        let Some(lo) = self.port.carried_witness()"),
+            ("a root of roots folds the witnesses home's log carries and those its group's first frame carries",
+             "home.carried_witness().max(home.pending_witness())", "home.carried_witness()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_the_wake_from_own_logs_and_the_own_log_trim(self):
+        shell = "own-wake"
+        wake = "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions"
+        listed = "an own log is trimmed only through a listed root above Stream, below the own gate's replay start"
+        published = ("        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
+                     "        self.trim.rooted_at(ShardId::HOME, root.through);\n        self.trim_own().await;\n")
+        for law, original, replacement in (
+            (wake, "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX))",
+             "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, "
+             "listed.as_ref().map_or(Version(0), |root| Version(root.through.0)), Version(u64::MAX))"),
+            (wake, "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
+            ("the woken writer replays its stream with the global records, and home learns the replayed head",
+             "            home.resumed_own(shard, writer.stream_through());\n", ""),
+            ("the woken writer replays its stream with the global records, and home learns the replayed head",
+             "home.resumed_own(shard, writer.stream_through());", "home.resumed_own(shard, Version(u64::MAX));"),
+            ("an own log is trimmed only after the root of roots listing its root is published", published,
+             "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
+             "        self.trim.rooted_at(ShardId::HOME, root.through);\n"),
+            (listed, "root.frontier <= Version(stream.since) || ", ""),
+            (listed, " || gate.trim().0 <= root.through.0", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_lost_own_log_append_is_resolved_definitely(self):
+        shell = "lost-own"
+        for law, original, replacement in (
+            ("a failover resolves a lost append only after the takeover and the epoch fence",
+             "    let log = databases.take_over(database).await?;\n    let floor = home.lost_floor(shard);",
+             "    let log = databases.open(database).await?;\n    let floor = home.lost_floor(shard);"),
+            ("the port resolves a lost append only from a read after taking the database over",
+             "        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };\n        let log = self.databases.take_over(self.database).await?;",
+             "        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };\n        let log = self.databases.open(self.database).await?;"),
+            ("the read back starts below the lowest lost version", "lost.first()", "lost.last()"),
+            ("completeness checks the lost appends", " || state.own.lost_through(shard, through)", ""),
+            ("a landed frame is forwarded at most once",
+             "if !forwarded.iter().any(|held| held.version == frame.version) {", "if true {"),
+            ("an adopted copied tail is bounded by U before the receiver applies it",
+             "    let tail = copied_within(&frames, unpublished)?;\n    let applied = receiver.applied_through();",
+             "    let applied = receiver.applied_through();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
+        shell = "window-pending"
+        single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
+        cross = "a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame"
+        for law, original, replacement in (
+            (single, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
+             "let window_now = floor;"),
+            (single, "                        grant.frame(),\n                        window_now,", "                        grant.frame(),\n                        floor,"),
+            (cross, "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };", ""),
+            ("a shard writer's window-pending answer releases its versions and writes no frame",
+             "                    released.push(grant.version);\n                    released.extend(grant.terminal);\n                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))",
+             "                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1289,6 +1381,12 @@ class ShellTests(unittest.TestCase):
             ("image_complete compares versions against the root's frontier",
              "&& slot.scalars.flushed <= frontier",
              ""),
+            ("a shard's root records the frontier and position its entry carries",
+             "?.with_frontier(frontier, through);", "?.with_frontier(Version(through.0), through);"),
+            ("a shard's flush publishes its root only when its image is complete, as home's flush does",
+             "if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
+            ("plan_exact plans every shard's part from its read root and its stream above that root's frontier",
+             "shards.iter().map(|&shard| {", "shards.iter().skip(1).map(|&shard| {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1359,6 +1457,12 @@ class ShellTests(unittest.TestCase):
             ("a placed delete's row is a row the transaction writes",
              "Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok(",
              "Effect::DeletePlaced { .. } => None,\n            Effect::Delete { table, id, .. } => Some(Ok("),
+            ("a DeletePlaced is routed to the place of its row's iid at its locality value",
+             "iids.of(&row.id, Some(&row.locality))", "iids.of(&row.id, Some(&row.id))"),
+            ("a placed delete is row work, not home's alone",
+             "Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. }", "Op::Delete { .. } | Op::Erase { .. }"),
+            ("a placed delete never gates a grant",
+             "| Op::Delete { .. } | Op::DeletePlaced { .. }))", "| Op::Delete { .. }))"),
             ("a session delete of a row with a known locality value lowers to DeletePlaced, else to Delete by _id",
              "_ => ops.push(Op::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),",
              "_ => ops.push(Op::Delete { table: table.clone(), ids: vec![row.id], valid: Some(valid) }),"),
@@ -1533,17 +1637,23 @@ class ShellTests(unittest.TestCase):
             guard, ("rooted", "records.has_final_retirement(db_id).await?"),
         )
 
-    def test_a_session_write_seals_its_claim_at_the_read(self):
+    def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):
         shell = "funded-clock-range"
         fresh = "driver.query().open(QuerySource::new(ReadSelector::linearizable(), Reads::Unknown), false, now, cancellation).await?"
         for law, original, replacement in (
             ("the attachment seals its recorded reads at the original linearizable cut",
-             "database.open_batch(view.snapshot, now, options)",
-             f"database.open_batch(({fresh}).snapshot, now, options)"),
+             "let batch = batch_at(database, view, now, options)?;",
+             f"let batch = batch_at(database, {fresh}, now, options)?;"),
+            ("an across batch's base is home's part re-cut at the read's version",
+             "let base = part_at(home, shards.cut)?;", "let base = home.clone();"),
             ("part_at re-cuts a part only at or above its own cut, in its own database",
              " || cut.basis.position() < part.cut.basis.position()", ""),
+            ("materialization looks an entity up in the base and every other part holding its table, keeping the first found",
+             "peers(shards.as_ref(), &table)", "peers(None, &table)"),
             ("a write is anchored at its first place, at home when home owns it",
              "let anchor = if shard == ShardId::HOME { Place::Home } else { place };", "let anchor = Place::Home;"),
+            ("the anchor chooses only the request's place and the claim is sealed from the evidence alone",
+             ".map_or(Place::Home, |route| route.anchor)", ".map_or(Place::Home, |_| Place::Home)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/own.rs"
+      ],
+      "require": {
+        "an unresolved lost append at or below a version blocks completeness through it": "pub\\(super\\)\\s+fn\\s+lost_through\\(&self,\\s*shard:\\s*ShardId,\\s*v:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*self\\.lost\\.get\\(&shard\\)\\.is_some_and\\(\\|lost\\|\\s*lost\\.range\\(\\.\\.=v\\)\\.next\\(\\)\\.is_some\\(\\)\\)\\s*\\}",
+        "a lost append records its versions as lost and its owed batches with them": "pub\\(crate\\)\\s+fn\\s+lost_own\\(&self,\\s*shard:\\s*ShardId,\\s*versions:\\s*&\\[Version\\]\\)\\s*\\{\\s*let\\s+mut\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*state\\.own\\.lost\\.entry\\(shard\\)\\.or_default\\(\\)\\.extend\\(versions\\.iter\\(\\)\\.copied\\(\\)\\);[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+lost_mail_own\\(&self,\\s*shard:\\s*ShardId,\\s*batches:\\s*Vec<FrameBatch>\\)\\s*\\{[\\s\\S]*?self\\.lost_own\\(shard,\\s*&versions\\);\\s*self\\.lock\\(\\)\\.own\\.lost_mail\\.entry\\(shard\\)\\.or_default\\(\\)\\.extend\\(batches\\);",
+        "the read back starts below the lowest lost version": "pub\\s+fn\\s+lost_floor\\(&self,\\s*shard:\\s*ShardId\\)\\s*->\\s*Option<Version>\\s*\\{\\s*self\\.lock\\(\\)\\.own\\.lost\\.get\\(&shard\\)\\.and_then\\(\\|lost\\|\\s*lost\\.first\\(\\)\\)\\.map\\(\\|first\\|\\s*Version\\(first\\.0\\.saturating_sub\\(1\\)\\)\\)\\s*\\}",
+        "a lost frame the read holds is reported landed and an owed one it does not hold is owed again": "let\\s+landed:\\s*Vec<CommittedFrame>\\s*=\\s*read\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*lost\\.contains\\(&frame\\.version\\)\\)\\.filter\\(unreported\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*if\\s+!landed\\.is_empty\\(\\)\\s*\\{\\s*self\\.landed_own\\(shard,\\s*&landed,\\s*&\\[\\]\\);\\s*\\}\\s*for\\s+batch\\s+in\\s+mail\\s*\\{\\s*let\\s+missing:\\s*Vec<super::ShardFrame>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\s*\\.filter\\(\\|frame\\|\\s*!read\\.iter\\(\\)\\.any\\(\\|held\\|\\s*held\\.version\\s*==\\s*frame\\.version\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*if\\s+!missing\\.is_empty\\(\\)\\s*\\{\\s*self\\.refused_own\\(&FrameBatch\\s*\\{\\s*frames:\\s*missing,\\s*\\.\\.batch\\s*\\}\\);\\s*\\}\\s*\\}",
+        "a landed frame is forwarded at most once": "let\\s+forwarded\\s*=\\s*state\\.forwarded\\.entry\\(shard\\)\\.or_default\\(\\);\\s*if\\s+!forwarded\\.iter\\(\\)\\.any\\(\\|held\\|\\s*held\\.version\\s*==\\s*frame\\.version\\)\\s*\\{\\s*forwarded\\.push\\(frame\\.clone\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "completeness checks the lost appends": "&&\\s*!Self::below_lost_lease\\(&state,\\s*shard,\\s*v\\)\\s*&&\\s*!state\\.own\\.lost_through\\(shard,\\s*v\\)\\s*\\}[\\s\\S]*?if\\s+Self::below_lost_lease\\(&state,\\s*shard,\\s*through\\)\\s*\\|\\|\\s*state\\.own\\.lost_through\\(shard,\\s*through\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "the port resolves a lost append only from a read after taking the database over": "let\\s+Some\\(floor\\)\\s*=\\s*home\\.lost_floor\\(self\\.shard\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};\\s*let\\s+log\\s*=\\s*self\\.databases\\.take_over\\(self\\.database\\)\\.await\\?;[\\s\\S]*?let\\s+read\\s*=\\s*log\\.stream_end\\(self\\.shard,\\s*floor\\)\\.await\\?;\\s*home\\.resolve_lost_own\\(self\\.shard,\\s*&read,\\s*None\\);",
+        "the writer's reopen resolves a lost append only from a read after taking the database over": "let\\s+log\\s*=\\s*self\\.databases\\.take_over\\(self\\.database\\)\\.await\\?;[\\s\\S]*?let\\s+floor\\s*=\\s*home\\.lost_floor\\(shard\\)\\.map_or\\(after,\\s*\\|lost\\|\\s*after\\.min\\(lost\\)\\);\\s*let\\s+read\\s*=\\s*log\\.stream_end\\(shard,\\s*floor\\)\\.await\\?;[\\s\\S]*?home\\.resolve_lost_own\\(shard,\\s*&read,\\s*Some\\(after\\)\\);",
+        "a failover resolves a lost append only after the takeover and the epoch fence": "let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let\\s+floor\\s*=\\s*home\\.lost_floor\\(shard\\);[\\s\\S]*?let\\s+epoch\\s*=\\s*home\\.fence\\(shard\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s*=\\s*floor\\s*\\{\\s*let\\s+read\\s*=\\s*log\\.stream_end\\(shard,\\s*floor\\)\\.await\\?;\\s*home\\.resolve_lost_own\\(shard,\\s*&read,\\s*None\\);\\s*\\}",
+        "a copied tail past U is refused": "if\\s+bytes\\s*>\\s*unpublished\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(rtdb_value::error::AnomalyCategory::Busy,\\s*SHARD_TAIL_OVER_U,",
+        "an adopted copied tail is bounded by U before the receiver applies it": "let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied",
+        "a merged copied tail is bounded by U before home's writer applies it": "let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+before\\s*=\\s*home_writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.clone\\(\\);\\s*home_writer\\.apply_tail\\("
+      }
+    }
+  ]
+}

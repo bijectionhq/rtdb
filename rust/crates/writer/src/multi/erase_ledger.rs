@@ -91,11 +91,15 @@ impl WriterCore {
         let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
+            let masks = self.ledger_reads.current();
+            if self.sharded.is_some() {
+                self.apply_sharded_lineage_mask(erases, &masks).await?;
+                return Ok(true);
+            }
             use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus};
             use rtdb_format::{log_record::shard::ShardId, schema::Framed};
             use rtdb_value::coord::{DatabaseId, Version};
 
-            let masks = self.ledger_reads.current();
             let writer_epoch = self.authority()?;
             let time = self.commit_time().await?;
             let fold = self.head().census_for_lineage_masks(time, &masks)?;

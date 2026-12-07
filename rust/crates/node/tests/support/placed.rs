@@ -194,6 +194,35 @@ impl Placed {
         self.attach(name).await
     }
 
+    /// Splits `places` of `name` off home to shard 1 (SHARD-v1 §0), so `name` runs two shards from here on: detaches
+    /// it, shuts its writer down, and attaches it again under a writer that fails over from it, starts the shard
+    /// runtime and splits. A session opened before reads the replaced database no longer.
+    pub async fn split(&self, name: &str, places: Vec<rtdb_format::log_record::shard::PlaceRange>) -> Arc<Database> {
+        self.split_into(name, vec![places]).await
+    }
+
+    /// [`Self::split`] into `splits.len() + 1` shards: home gives the places `splits[k]` names to shard `k + 1`, in turn.
+    pub async fn split_into(&self, name: &str, splits: Vec<Vec<rtdb_format::log_record::shard::PlaceRange>>) -> Arc<Database> {
+        use rtdb_format::log_record::shard::ShardId;
+        self.node.detach_local(name.into()).await.unwrap();
+        self.serving(name).handle().shutdown_writer().await.unwrap();
+        let db_id = self.database_id(name);
+        let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
+        let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
+        let shards = u32::try_from(splits.len() + 1).unwrap();
+        let writer = self.cell.writer(db_id, writer_node).await;
+        writer.start_shards_with(std::num::NonZeroU32::new(shards).unwrap()).await.unwrap();
+        for (receiver, places) in (1..).map(ShardId).zip(splits) {
+            writer.split_shard(ShardId::HOME, receiver, places).await.unwrap();
+        }
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(writer), Arc::clone(&self.cell.memory)));
+        let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
+        let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
+        let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
+        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving });
+        database
+    }
+
     /// Commits `ops` to `name` as one `rtdb.v1.Transact` through its writer, under a retry key of its own.
     pub async fn transact(&self, name: &str, ops: Vec<Op>) -> Receipt {
         let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);

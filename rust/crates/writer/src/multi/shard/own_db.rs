@@ -1,0 +1,241 @@
+//! Stage 2's shard databases on Logkeeper (SHARD-v1 §9 "Moving a shard to stage 2", split step 1, §8 merge step 4):
+//! [`LogShardDatabases`] is the [`ShardDatabases`] a database that opted into stage 2 runs, through Logkeeper's existing
+//! API only.
+//!
+//! - **Create:** the shard's database is a sibling of home's in the same pool (`DatabaseLog::sibling`), born `Cold` on
+//!   the empty root (`RootBasis::Empty`, `DatabaseLog::create`), never a fork, so no fork depth is spent. Its birth
+//!   root object is written first, as a node writes a database's before `Log::create`: a takeover walks down to it.
+//!   Its first writer is seated by a `Hot` seal.
+//! - **Take over:** a `Hot` seal over the current head, which fences every earlier seat's segment: an append in flight
+//!   through an earlier seat lands before the new segment's base, or never, so what the new seat reads back is final.
+//!   The new seat reads the fenced segments below it ([`Won::failover`]).
+//! - **Dispose:** `Ending::Terminal` with an empty memo, a drop (TERM-v1), at the end the head reports.
+//! - **Read:** a follower's read-only seat on the head's segment, which appends nothing.
+//! - **Trim** (§8 "Trim, stage 2"): the shard's root, once home's root of roots lists it, is written as a root object of
+//!   the shard's database on the checkpoint its writer's seat takes at the root's `through`, and every fenced segment
+//!   that checkpoint covers is dropped (`SegmentLog::drop_covered`), as a database drops the segments below its root.
+//!
+//! Every frame is sealed under home's record protection: a keyring unit is named by the database, the stream, the
+//! version and the ordinal (§3 step 4, §11 F3), and the database is the logical one, home's. A shard's frame therefore
+//! opens wherever it lies, in its own log or copied into another's `Adopted`.
+
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+
+use logkeeper_contract::{
+    EndCause, FetchedRoot, Head, Lsn, Next, Refusal, RootBasis, RootFetch, Sealed, WriteError, root_digest,
+};
+use rtdb_budget::kernel::RootPublish;
+use rtdb_fold_persisted::catalog::ShardRoot;
+use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
+use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
+use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
+use rtdb_unit_store::ObjectStore;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::WriterEpoch};
+use uuid::Uuid;
+
+use super::home_log::{HomeLog, SegmentHomeLog};
+use super::own_log::ShardDatabases;
+
+/// The code of a shard database that has ended other than by its disposal.
+const DATABASE_ENDED: &str = "rtdb/database-ended";
+
+/// How many times a disposal reads the head again after it moved or reported another end.
+const DISPOSE_ATTEMPTS: usize = 4;
+
+/// The shards' own databases on Logkeeper, siblings of home's database in its pool.
+pub struct LogShardDatabases {
+    /// Home's database log: each shard database is its sibling.
+    home: DatabaseLog,
+    /// Where each shard database's birth root object goes, and where a takeover's walk finds it.
+    store: Arc<dyn ObjectStore>,
+    /// Home's record protection, which every shard database's frames are sealed under.
+    protection: Arc<dyn RecordProtection>,
+    /// The runtime clock a seat's segment lifetime is measured on.
+    runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
+    /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
+    seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
+}
+
+impl LogShardDatabases {
+    pub fn new(
+        home: DatabaseLog, store: Arc<dyn ObjectStore>, protection: Arc<dyn RecordProtection>,
+        runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
+    ) -> Self {
+        Self { home, store, protection, runtime_now, seats: Mutex::new(BTreeMap::new()) }
+    }
+
+    /// `database`'s log, a sibling of home's.
+    pub fn log_of(&self, database: Uuid) -> DatabaseLog { self.home.sibling(database) }
+
+    /// `database`'s log over `seat`, as home's log appends: each frame sealed under home's protection at the
+    /// coordinates the port places it at, the next append starting after `head`.
+    fn home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<Arc<dyn HomeLog>> {
+        Ok(self.segment_home_log(database, seat, head)?.1)
+    }
+
+    /// [`Self::home_log`], with the seated log it appends through.
+    fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
+        let epoch = seat.epoch;
+        let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
+        let log: Arc<dyn HomeLog> = Arc::new(SegmentHomeLog::new(db_log.clone(), epoch, head)?);
+        Ok((db_log, log))
+    }
+
+    fn witnessed(&self) -> Arc<WitnessedTime> {
+        Arc::new(WitnessedTime::new())
+    }
+
+    /// Seats the writer `won` holds: its epoch is the head version its own seal installed, and its first append lands at
+    /// its segment's base, right after every record of the segments it fenced.
+    fn seated(&self, database: Uuid, won: Won) -> Result<Arc<dyn HomeLog>> {
+        let Won { log, writer, version, tail, .. } = won;
+        let head = Lsn(writer.segment().genesis.base.0.saturating_sub(1));
+        let now = Arc::clone(&self.runtime_now);
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::new(writer, tail, move || now())), epoch: WriterEpoch(version.0),
+            witnessed: self.witnessed(),
+        };
+        let (db_log, log) = self.segment_home_log(database, seat, head)?;
+        self.seats.lock().unwrap_or_else(|error| error.into_inner()).insert(database, db_log);
+        Ok(log)
+    }
+
+    /// A `Hot` seal over `log`'s head at `expected`, and the writer it installs, with the fenced segments below it.
+    async fn seal_hot(&self, log: DatabaseLog, expected: logkeeper_contract::HeadVersion) -> Result<Won> {
+        let sealed = log.seal(expected, Next::Hot { checkpoint: None }).await.map_err(write_anomaly)?;
+        let Sealed::Hot { head, writer } = sealed else { return Err(rtdb_log::no_writer()) };
+        Won::failover(log, writer, self.store.as_ref(), head).await
+    }
+}
+
+fn ended() -> Anomaly {
+    Anomaly::new(AnomalyCategory::NotFound, DATABASE_ENDED, "The shard's database has ended")
+}
+
+#[async_trait::async_trait]
+impl ShardDatabases for LogShardDatabases {
+    async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
+        let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
+        // Before the head: a takeover finds the birth root only in this object.
+        put_birth_root(self.store.as_ref(), database, &cold).await?;
+        let log = self.log_of(database);
+        let born = log.create(cold.root.clone()).await.map_err(write_anomaly)?;
+        let won = self.seal_hot(log, born.version).await?;
+        self.seated(database, won)
+    }
+
+    async fn take_over(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
+        let log = self.log_of(database);
+        let current = log.head().await.map_err(log_anomaly)?;
+        if matches!(current.value, Head::End { .. }) {
+            return Err(ended());
+        }
+        let won = self.seal_hot(log, current.version).await?;
+        self.seated(database, won)
+    }
+
+    async fn dispose(&self, database: Uuid) -> Result<()> {
+        let log = self.log_of(database);
+        let mut expected_end = Lsn(0);
+        for _ in 0..DISPOSE_ATTEMPTS {
+            let current = log.head().await.map_err(log_anomaly)?;
+            match &current.value {
+                // Disposed of already: a drop is idempotent.
+                Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => return Ok(()),
+                Head::End { .. } => return Err(ended()),
+                Head::Hot { .. } | Head::Cold(..) => {}
+            }
+            match log.seal(current.version, rtdb_log::terminal::drop_seal(expected_end)).await {
+                Ok(_) => {
+                    self.seats.lock().unwrap_or_else(|error| error.into_inner()).remove(&database);
+                    return Ok(());
+                }
+                // The end the seal recovered: the drop is exact there.
+                Err(WriteError::Definite(Refusal::EndMismatch { actual })) => expected_end = actual,
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {}
+                Err(error) => return Err(write_anomaly(error)),
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved", "The shard database's head kept moving while it was disposed of"))
+    }
+
+    /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
+    /// reads the stream back and appends nothing (`Seat::reading`).
+    async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
+        let log = self.log_of(database);
+        let current = log.head().await.map_err(log_anomaly)?;
+        let segment = match &current.value {
+            Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,
+            Head::End { .. } => return Err(ended()),
+            Head::Cold(..) => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
+                "The shard's database has no writer's segment to read")),
+        };
+        let (_, tail) = walk(&log, self.store.as_ref(), &segment).await?;
+        let head = Lsn(segment.genesis.base.0.saturating_sub(1));
+        let now = Arc::clone(&self.runtime_now);
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: WriterEpoch(current.version.0),
+            witnessed: self.witnessed(),
+        };
+        self.home_log(database, seat, head)
+    }
+
+    /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
+    /// and drops every fenced segment of `database` that checkpoint covers (`SegmentLog::drop_covered`), oldest first.
+    /// The object's bytes name the shard's catalog root, its frontier and its `through`; nothing opens the shard from
+    /// it, since the shard opens from the root home's root of roots lists. A `through` the seat cannot checkpoint, a
+    /// position that is no committed batch end of its segment or of a segment it sealed, is refused and drops nothing.
+    /// A dropped segment's records are not archived: a shard database keeps no history of its own below its root.
+    async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
+        let db_log = self.seats.lock().unwrap_or_else(|error| error.into_inner()).get(&database).cloned()
+            .ok_or_else(rtdb_log::no_writer)?;
+        let seat = db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let through = Lsn(root.through.0);
+        let last_masking = match db_log.fresh_head().await.and_then(FreshHead::committed).map_err(segment_log_error)? {
+            FreshHead::Held { last_masking, .. } => last_masking.min(through),
+            FreshHead::Fenced | FreshHead::Uncommitted => return Err(rtdb_log::no_writer()),
+        };
+        let covered = RootRef {
+            root_publish: RootPublish {
+                frontier: root.frontier, through: root.through, root: root.root.digest, codec: super::super::flush::CATALOG_CODEC,
+                chain: [0; 32], fold: [0; 32], t_through: Timestamp::MIN, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+            },
+            through, last_masking, depth: 0,
+        };
+        let digest = root_digest(&ColdRoot::Root(covered.clone()).encode()?);
+        let checkpoint = seat.writer.checkpoint(through, digest, last_masking).await
+            .map_err(|error| segment_log_error(log_error(error)))?;
+        publication::put_root(self.store.as_ref(), database, seat.epoch.0, &covered, checkpoint.clone()).await?;
+        let image = ColdImage::of(&ColdRoot::Root(covered), RootBasis::Checkpoint(Box::new(checkpoint.clone())))?;
+        let fetch = Covering(FetchedRoot {
+            bytes: image.root.clone(), db: checkpoint.db.clone(), through: image.through, chain: image.chain(), basis: image.basis.clone(),
+        });
+        db_log.drop_covered(&checkpoint, &fetch, through, |_, _| async { Ok::<(), Anomaly>(()) }).await.map_err(|error| match error {
+            DropCoveredError::Evidence(error) => error,
+            DropCoveredError::Log(error) => segment_log_error(error),
+        })
+    }
+}
+
+/// The root a shard database's trim just wrote, the one root its drop's checkpoint names.
+struct Covering(FetchedRoot);
+
+impl RootFetch for Covering {
+    fn fetch_root(&self, db: &logkeeper_contract::DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+        (self.0.db == *db && root_digest(&self.0.bytes) == *digest).then(|| self.0.clone())
+    }
+}
+
+impl super::super::WriterCore {
+    /// The shards' own databases of this seated writer's database on Logkeeper (SHARD-v1 §9 stage 2): siblings of its
+    /// database, sealed under its record protection. What a database that opts into stage 2 moves its shards into
+    /// ([`super::Sharded::opt_into_stage_2`]); nothing builds it at N = 1 or in stage 1.
+    pub fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let protection = self.db_log.protection().ok_or_else(rtdb_log::no_writer)?;
+        let monotonic = self.monotonic();
+        Ok(Arc::new(LogShardDatabases::new(
+            seat.log.clone(), Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
+        )))
+    }
+}

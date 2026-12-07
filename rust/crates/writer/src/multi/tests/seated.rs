@@ -2310,3 +2310,703 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
     assert_eq!(handle.transact(put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
     assert_eq!(handle.transact(put(1, 1, "before")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
 }
+
+#[tokio::test]
+async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
+    use crate::multi::shard::{Ask, FrameBatch, GrantAsk, Home, HomeLog, SegmentHomeLog, ShardFrame, ShardPort};
+    use futures::StreamExt as _;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_log::frame_header::FrameStream;
+    use rtdb_tx::log_entry::RecordLog as _;
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let writer = wake(&cell, &handle, cold).await;
+    let crate::multi::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
+    let head = writer.state().head;
+    let stream = writer.state().stream;
+    let home_log = Arc::new(SegmentHomeLog::new(writer.db_log.clone(), epoch, head).unwrap());
+    let home = Home::new(Arc::clone(&home_log) as Arc<dyn HomeLog>, stream, epoch, stream.version(head).unwrap(),
+        writer.head().meta.as_ref().clone());
+    let placed = home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
+        .await.unwrap();
+    assert_eq!(placed.lsn, Lsn(head.0 + 1));
+
+    let ask = |shard, shard_epoch| GrantAsk {
+        shard, epoch: shard_epoch, home_epoch: epoch, globals_through: Version(0), applied_through: Version(0),
+        asks: vec![Ask { floor: Timestamp(1_000), time: rtdb_tx::system_time::TimeReq::Observed(1_000), lead: None, framed: false, global: false }],
+    };
+    let slow = home.grant(ask(ShardId(1), 1)).await.unwrap().grants[0].version;
+    let fast = home.grant(ask(ShardId::HOME, epoch.0)).await.unwrap().grants[0].version;
+    let batch = |shard, shard_epoch, version| FrameBatch { terms: Default::default(),
+        shard, epoch: shard_epoch, home_epoch: epoch, released: Vec::new(), frames: vec![ShardFrame::record(version, Record::Beacon)],
+    };
+    let first = home.submit(batch(ShardId::HOME, epoch.0, fast)).await.unwrap().unwrap();
+    let last = home.submit(batch(ShardId(1), 1, slow)).await.unwrap().unwrap();
+    assert_eq!(writer.db_log.head().await.unwrap(), last.lsn);
+    assert_eq!(home_log.next(), Lsn(last.lsn.0 + 1));
+
+    let mut frames = Vec::new();
+    let mut records = writer.db_log.records(placed.lsn..=last.lsn);
+    while let Some(record) = records.next().await {
+        let Ok((at, bytes)) = record else { panic!("home's appended frames are retained") };
+        frames.push((at, writer.db_log.decode(at, &bytes).unwrap().coordinates));
+    }
+    assert_eq!(frames.iter().map(|(at, _)| *at).collect::<Vec<_>>(), vec![placed.lsn, first.lsn, last.lsn]);
+    let (at, coordinates) = frames[2];
+    assert!(matches!(coordinates.stream, FrameStream::Shard { shard, epoch: 1, home_epoch } if shard.get() == 1 && home_epoch == epoch.0));
+    assert_eq!(coordinates.version(at).unwrap(), slow);
+    assert!(coordinates.offset < 0, "shard 1's frame landed after home's later version");
+    assert_eq!(frames[1].1.stream, FrameStream::Home);
+
+    // Each stream's tail is read from the seated log where its frames lie, in version order.
+    use crate::multi::shard::StreamTail as _;
+    let one = home_log.tail(ShardId(1), Version(0), fast).await.unwrap();
+    assert_eq!(one.iter().map(|frame| (frame.version, frame.lsn)).collect::<Vec<_>>(), vec![(slow, last.lsn)]);
+    let own = home_log.tail(ShardId::HOME, placed.through, fast).await.unwrap();
+    assert_eq!(own.iter().map(|frame| (frame.version, frame.lsn)).collect::<Vec<_>>(), vec![(fast, first.lsn)],
+        "the bounds are on versions, and home's Place lies at or below the lower one");
+    assert!(home_log.tail(ShardId(1), slow, fast).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_home_its_log() {
+    use crate::multi::shard::{SHARD_UNSUPPORTED, TOPOLOGY_INVALID};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    assert_eq!(writer.shard_runtime().err().map(|error| error.code), Some(SHARD_UNSUPPORTED.to_owned()));
+    assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "N = 1 keeps today's writer");
+
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let head = writer.state().head;
+    let runtime = writer.shard_runtime().unwrap();
+    assert_eq!(writer.role(), crate::multi::Role::Follower, "home is the one appender now");
+    assert_eq!(runtime.shards().get(), 2);
+    let placed = runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1)
+        .await.unwrap();
+    assert_eq!(placed.lsn, Lsn(head.0 + 1));
+    assert_eq!(writer.db_log.head().await.unwrap(), placed.lsn);
+    let head_state = runtime.home_writer.head().clone();
+    let durable = || rtdb_tx::transact::TransactState::new(head_state.clone(), Arc::clone(&writer.options.memory));
+    let unpublished = Arc::clone(&writer.write_state.unpublished);
+    assert!(runtime.writer_parts(ShardId(1), 1, durable(), Arc::clone(&unpublished), placed.through).is_ok());
+    for refused in [ShardId::HOME, ShardId(2)] {
+        assert_eq!(runtime.writer_parts(refused, 1, durable(), Arc::clone(&unpublished), placed.through).err().map(|error| error.code),
+            Some(TOPOLOGY_INVALID.to_owned()));
+    }
+}
+
+/// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
+fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
+    use rtdb_value::id::{EntityId, TableRef};
+    rtdb_tx::transact::Transact {
+        // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
+        key: [b"rtdb-shard-test/".as_slice(), key].concat(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
+        ops: vec![rtdb_tx::transact::Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }],
+        otherwise: Vec::new(), requires: Vec::new(), request_digest: None, request_memory: None, anchor,
+    }
+}
+
+#[tokio::test]
+async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens() {
+    use crate::multi::shard::{CatalogFlush, ShardFlush, ShardWriter};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::replay::Committed;
+    use rtdb_value::{id::Place, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let mut one = ShardWriter::open(runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap()).await.unwrap();
+    let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+    let home_written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
+
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    // The files are masked under the ledgers as the database read them, and held unrooted at that mark.
+    let mark = rtdb_fold_core::erasure::LedgerMark(vec![([7; 16], Some(4))]);
+    flush.erasures(rtdb_fold_core::erasure::LineageErasures::none(), Some(mark.clone()));
+    let root = flush.flush(&mut one, Version(written)).await.unwrap();
+    assert_eq!(flush.take_unrooted(), Some(mark), "a flush that wrote files holds the mark it masked them under");
+    assert_eq!(flush.take_unrooted(), None);
+    assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
+    assert_eq!(root.root.name.database_id, rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
+        "a shard's root is named under its own catalog id");
+    assert_eq!(one.head().catalog.places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
+    assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its files");
+
+    let home_root = flush.publish_roots(&mut runtime.home_writer, vec![root.clone()]).await.unwrap();
+    assert!(home_root.frontier.0 > home_written);
+    let end = writer.db_log.head().await.unwrap();
+    assert_eq!(Lsn(home_root.through.0 + 1), end, "the RootPublish follows the Beacon whose position it names");
+    assert!(runtime.home_writer.head().live().last_writes().is_empty(), "home's rows are in its files");
+    // The chain today's flush would link at the beacon: from the newest root's, over every frame through it.
+    let (mut expected, from) = writer.flush_read().chain_from().unwrap();
+    let mut records = writer.db_log.records(from..=Lsn(home_root.through.0));
+    while let Some(record) = futures::StreamExt::next(&mut records).await {
+        let (_, bytes) = record.unwrap();
+        expected = rtdb_fold_core::digest::chain_link(expected, rtdb_log::segment_log::commitment::frame_evidence(&bytes).unwrap().0);
+    }
+    drop(records);
+
+    // A replay from scratch reads home's multiplexed log, finds the root of roots, and opens shard 1 from its root.
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's multiplexed log replays from scratch");
+    };
+    assert!(reopened.multiplexed());
+    let (_, newest) = reopened.root_publishes.as_ref().unwrap();
+    assert_eq!(newest.root_publish.chain, expected, "home's RootPublish carries the frame chain at its beacon");
+    assert_ne!(expected, [0; 32]);
+    assert_eq!(reopened.transactions.head().catalog.shard_roots(), &[root.clone()][..]);
+    assert_eq!(reopened.transactions.head().catalog.top_digest().unwrap(), runtime.home_writer.head().catalog.top_digest().unwrap(),
+        "home's writer and a replay of its log hold one catalog");
+    let Ok(shard) = Committed::open_shard(&writer.db_log, &writer.catalogs, retention, end, reopened.transactions.head(), ShardId(1)).await else {
+        panic!("shard 1 opens from its listed root");
+    };
+    assert_eq!(shard.transactions.head().cut().basis.position(), written);
+    assert_eq!(shard.transactions.head().catalog.database_id(), root.root.name.database_id);
+}
+
+
+/// The union of exact reads across shard roots assumes every root's image complete: a shard's flush refuses to publish a
+/// root whose catalog leaves a table's last write unflushed, as home's flush does.
+#[tokio::test]
+async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
+    use crate::multi::shard::{CatalogFlush, ShardFlush, ShardWriter};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_fold_persisted::{catalog::CatalogEvent, head::HeadState};
+    use rtdb_value::{id::{Place, TableRef}, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let mut one = ShardWriter::open(runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap()).await.unwrap();
+    let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    flush.flush(&mut one, Version(written)).await.unwrap();
+    // A batch touch of `docs` no file covers leaves the shard's last write past what any flush wrote.
+    let head = one.head().clone();
+    let at = Version(written + 1);
+    let touched = head.catalog.step(at, &CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "docs")], at }).unwrap();
+    assert!(!touched.image_complete(at));
+    one.rebase(HeadState { catalog: Arc::new(touched), ..head }).unwrap();
+    let refused = flush.flush(&mut one, at).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/shard-image-incomplete");
+    assert!(!one.head().catalog.image_complete(at), "a refused flush leaves the shard's head as it was");
+}
+
+/// A shard's flush masks a row the lineage chain erased out of the file it writes, while a row no erase names stays,
+/// and its root's catalog drops the column sketches of a table an inherited erase names, by a `SketchesDropped` of home's
+/// stream in the root's own group, as today's root does: no sketch page the root names was taken from an erased value.
+#[tokio::test]
+async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_the_erased_table_s_sketches() {
+    use rtdb_tx::log_entry::RecordLog as _;
+    use crate::multi::shard::CatalogFlush;
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_format::log_record::Record;
+    use rtdb_value::{id::{EntityId, Place, TableRef}, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    for key in [b"erased".as_slice(), b"kept"] {
+        runtime.home_writer.transact(&[shard_delete(key, Place::Home)]).await.remove(0).unwrap();
+    }
+    let docs = TableRef::new("public", "docs");
+    let (erased_id, kept_id) = (EntityId::Binary(b"erased".to_vec()), EntityId::Binary(b"kept".to_vec()));
+    let head = runtime.home_writer.head().clone();
+    let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(&docs), head.snapshot.placement(&docs).clone());
+    let iid = rows.of(&erased_id, None).unwrap();
+    // Another database of the chain erased the row through every version: the erase is inherited, so it names the
+    // table's sketches too.
+    let mut inherited = LineageErasures::default();
+    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, ordinal: u64::MAX });
+    let mut erased = LineageErasures::default();
+    erased.extend_inherited(&inherited);
+    let erased = Arc::new(erased);
+
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    flush.erasures(Arc::clone(&erased), None);
+    let before = writer.db_log.head().await.unwrap();
+    flush.publish_roots(&mut runtime.home_writer, Vec::new()).await.unwrap();
+    assert!(runtime.home_writer.head().live().last_writes().is_empty(), "home's rows are in its file");
+
+    let memory = Arc::clone(&writer.options.memory);
+    // Masking rewrites each erased version as an erase of the row (`LiveState::masking_erased`, as today's cut does): the
+    // file holds no version of it but the erase, which a point read returns as it lies.
+    let masked = runtime.home_writer.read_point(&docs, &erased_id, None, &memory).await.unwrap();
+    assert!(!masked.is_empty() && masked.iter().all(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Erase)),
+        "the erased row is masked out of the file: {masked:?}");
+    let kept = runtime.home_writer.read_point(&docs, &kept_id, None, &memory).await.unwrap();
+    assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)),
+        "a row no erase names stays: {kept:?}");
+
+    assert!(!flush.drops_sketches(&runtime.home_writer.head().catalog), "the root's catalog dropped the erased table's sketches");
+    let end = writer.db_log.head().await.unwrap();
+    let mut records = writer.db_log.records(Lsn(before.0 + 1)..=end);
+    let mut group = Vec::new();
+    while let Some(record) = futures::StreamExt::next(&mut records).await {
+        let (at, bytes) = record.unwrap();
+        group.push(writer.db_log.decode(at, &bytes).unwrap().record);
+    }
+    let dropped = group.iter().position(|record| matches!(record, Record::SketchesDropped { .. }))
+        .expect("home's root group drops the erased table's sketches");
+    assert!(matches!(group[dropped + 1], Record::Beacon) && matches!(group[dropped + 2], Record::RootPublish(_)),
+        "the drop precedes the beacon the root names: {group:?}");
+}
+
+/// `put(key, id, text)` anchored at `anchor`, so a database of shards routes it to the shard that owns `anchor`.
+fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::Transact {
+    rtdb_tx::transact::Transact { anchor, ..put(key, id, text) }
+}
+
+/// The range shard 1 takes in the tests below.
+fn shard_one_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
+    vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+}
+
+#[tokio::test]
+async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_shard() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_tx::replay::Committed;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    assert!(writer.sharded().is_none(), "N = 1 runs no shard runtime");
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    assert_eq!(writer.role(), crate::multi::Role::Follower, "home appends for every shard");
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    assert!(writer.sharded().unwrap().shards().contains(&ShardId(1)));
+
+    let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap();
+    assert!(placed.basis.position() > 0 && homed.basis.position() > 0);
+    let one = writer.sharded().unwrap().writer(ShardId(1)).unwrap().applied_through();
+    assert_eq!(one.0, placed.basis.position(), "the write anchored in shard 1's range ran on shard 1");
+    let found = writer.writes().tx_status_at(&placed.key, Place::At([0x50, 0, 0, 0])).await.unwrap();
+    assert_eq!(found.basis, placed.basis, "the receipt anchored in shard 1's range is read at shard 1");
+    assert!(writer.writes().tx_status(&placed.key).await.is_err(), "home holds no receipt anchored at shard 1's place");
+    assert_eq!(writer.writes().tx_status_at(&homed.key, Place::Home).await.unwrap().basis, homed.basis);
+
+    let published = writer.shard_flush().await.unwrap().unwrap();
+    assert_eq!(writer.db_log.head().await.unwrap(), published, "home's RootPublish is the log's last record");
+    let roots = writer.sharded().unwrap().roots();
+    assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
+    assert_eq!(roots[0].frontier, one, "shard 1's root covers its last write");
+    let replayed = Committed::read_head(&writer.db_log, &writer.catalogs, writer.options.adapter_receipt_retention, None)
+        .await.unwrap_or_else(|_| panic!("home's recorded census prefix replays"));
+    writer.install_committed(replayed);
+    let totals = writer.recorded_census(None).await.unwrap().ungrouped();
+    assert_eq!(totals.live_keys, 2);
+    assert_eq!(totals.logical_key_bytes, 18);
+    assert_eq!(totals.index_bytes, 0);
+    let logical_value_bytes = |text: &str| {
+        let document = rtdb_value::ordered::StructFields::from([("text".into(), rtdb_value::value::Value::Utf8(text.into()))]);
+        rtdb_value::canonical_size::document_bytes(&document).unwrap()
+    };
+    assert_eq!(totals.logical_value_bytes, logical_value_bytes("on shard 1") + logical_value_bytes("at home"));
+
+    // A park merges shard 1 into home, hands the log back to today's writer and parks at one shard.
+    writer.park_shards().await.unwrap();
+    assert!(writer.sharded().is_none());
+    assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "today's writer took the log back");
+    assert_eq!(super::visible_docs(&writer).await, 2, "home holds both shards' rows after the merge");
+    assert_eq!(writer.head().meta.census_aggregate().ungrouped(), totals);
+
+    writer.options.shards = std::num::NonZeroU32::new(1).unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let woken = wake(&cell, &handle, sealed).await;
+    assert!(woken.sharded().is_none(), "the wake is at N = 1");
+    assert_eq!(super::visible_docs(&woken).await, 2);
+}
+
+/// SHARD-v1 stage 2 on Logkeeper (§8, §9, §4), at N = 2 and N = 4: a database of shards that opted into stage 2
+/// splits each shard off home into its own Logkeeper database, a sibling of home's created born empty and seated by a
+/// `Hot` seal; the receiver's copied `Adopted` and its writes land there, its root's `through` is a position of that
+/// log and the root of roots lists it; a follower merges the streams across the logs; and a merge back disposes of the
+/// database with a terminal end. A database that did not opt in moves nothing.
+#[tokio::test]
+async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_logkeeper_database() {
+    use crate::multi::shard::{HomeLog as _, ShardDatabases as _, SHARD_UNSUPPORTED};
+    use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord};
+    use rtdb_value::{id::Place, coord::Version};
+
+    for shards in [2u32, 4] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let mut writer = wake(&cell, &handle, cold).await;
+        writer.options.shards = std::num::NonZeroU32::new(shards).unwrap();
+        writer.start_shards().await.unwrap();
+        assert_eq!(writer.move_shard_to_own(ShardId(1)).await.unwrap_err().code, SHARD_UNSUPPORTED, "stage 2 is opt-in");
+        writer.opt_into_stage_2().unwrap();
+
+        let mut moved = Vec::new();
+        for shard in 1..shards {
+            let first = 0x40 * u8::try_from(shard).unwrap();
+            let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
+            let (handoff, database) = writer.split_shard_to_own(ShardId::HOME, ShardId(shard), places).await.unwrap();
+            assert_eq!(handoff.receiver, ShardId(shard));
+            moved.push((ShardId(shard), database, first));
+        }
+        let databases = writer.shard_databases().unwrap();
+        let mut written = Vec::new();
+        for (shard, database, first) in &moved {
+            let key = u8::try_from(shard.0).unwrap();
+            let receipt = writer.shard_transact(&placed_put(key, i64::from(shard.0), "own", Place::At([first + 0x10, 0, 0, 0]))).await.unwrap();
+            let version = receipt.basis.position();
+            written.push((*shard, version));
+            assert!(matches!(databases.log_of(*database).head().await.unwrap().value, Head::Hot { .. }),
+                "shard {} writes a Logkeeper database of its own (N = {shards})", shard.0);
+            let frames = databases.reader(*database).await.unwrap().stream_end(*shard, Version(0)).await.unwrap();
+            assert!(matches!(frames.first().map(|frame| &frame.record),
+                Some(Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(_), .. }))), "its first frame is its copied Adopted");
+            assert!(frames.iter().any(|frame| frame.version.0 == version), "its write is in its own log");
+        }
+
+        writer.shard_flush().await.unwrap().unwrap();
+        let roots = writer.sharded().unwrap().roots();
+        assert_eq!(roots.len(), moved.len(), "the root of roots lists every own-log shard's root");
+        for root in &roots {
+            let (_, database, _) = moved.iter().find(|(shard, _, _)| *shard == root.shard).unwrap();
+            let frames = databases.reader(*database).await.unwrap().stream_end(root.shard, Version(0)).await.unwrap();
+            let covered = frames.iter().filter(|frame| frame.version <= root.frontier).last().map(|frame| frame.lsn.0);
+            assert_eq!(covered, Some(root.through.0), "the root's `through` is its own log's position of the last frame it covers");
+        }
+
+        // A follower reads home's log and each own log, and merges the streams by version.
+        let mut follower = cell.storage.reader_state(DATABASE).await.unwrap();
+        follower.seat_lifecycle().open_reader(handle.clone(), handle.head().await.unwrap(), cell.store.as_ref(), None, crate::multi::seat::ReadHead::Latest).await.unwrap();
+        let owner = Arc::new(());
+        follower.assign_follower(&owner).await.unwrap();
+        let merged = follower.follower_merge(&owner, Version(0)).await.unwrap();
+        for (shard, version) in &written {
+            assert_eq!(merged.frames.iter().any(|(at, frame)| at == shard && frame.version.0 == *version), *version <= merged.frontier.0,
+                "shard {}'s write is merged once the frontier reaches it", shard.0);
+        }
+
+        // Merging a shard back copies its tail into home's log and disposes of its database.
+        let (shard, database, _) = moved[0];
+        writer.merge_shard(shard).await.unwrap();
+        assert!(matches!(databases.log_of(database).head().await.unwrap().value, Head::End { .. }), "the merged shard's database ended");
+    }
+}
+
+/// SHARD-v1 stage 2 on Logkeeper (§3, V5, V9): an append to a shard's own Logkeeper database whose outcome is lost is
+/// resolved by the writer's reopen, which takes the database over, fencing the seat the append went through, and reads
+/// the stream back: the lost write never landed, the shard is complete again, and the next write lands in its own log.
+/// The port's own resolution without a reopen (`OwnLogPort::recover_lost`) is `stage2b`'s.
+#[tokio::test]
+async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_takeover() {
+    use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{id::Place, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_, cold) = born(&cell, &log).await;
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let mut writer = wake(&cell, &faulty, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.opt_into_stage_2().unwrap();
+    let (_, database) = writer.split_shard_to_own(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let databases = writer.shard_databases().unwrap();
+
+    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
+    assert!(writer.shard_transact(&placed_put(1, 1, "lost", Place::At([0x50, 0, 0, 0]))).await.is_err(), "the append's outcome is lost");
+    assert_eq!(faults.pending(LogCall::Append), 0, "the shard's append to its own database took the fault");
+    // The writer learns no outcome, so it reopens at once (`ShardPort::reopen`): its port takes the database over, which
+    // fences the seat the append went through, reads the stream back and resolves the lost append before it answers.
+    let home = Arc::clone(writer.sharded().unwrap().home());
+    assert_eq!(home.lost_floor(ShardId(1)), None, "the takeover resolved the lost append");
+
+    let landed = writer.shard_transact(&placed_put(2, 2, "after", Place::At([0x51, 0, 0, 0]))).await.unwrap().basis.position();
+    assert_eq!(home.lost_floor(ShardId(1)), None);
+    assert!(home.complete_through(ShardId(1), Version(landed)));
+    let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
+    let written: Vec<u64> = frames.iter().filter(|frame| matches!(frame.record, Record::Tx { .. })).map(|frame| frame.version.0).collect();
+    assert_eq!(written, vec![landed], "the lost write never landed, and the next one did");
+}
+
+/// SHARD-v1 stage 2 on Logkeeper (§8, §9, V5, V7), at N = 2: a database whose shard 1 writes its own Logkeeper
+/// database wakes on a new writer with shard 1 opened from its root plus its own log, its writes and versions intact;
+/// the new home writes a lease of its own and shard 1's beacon lands in its log; both shards go on writing above every
+/// version the old home granted; and the next root of roots trims shard 1's log below its root, dropping the segment
+/// the wake fenced with the frames before it.
+#[tokio::test]
+async fn a_database_whose_shard_writes_its_own_logkeeper_database_wakes_intact_and_trims_that_log_below_its_root() {
+    use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
+    use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+    use rtdb_value::{id::Place, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    first.start_shards().await.unwrap();
+    first.opt_into_stage_2().unwrap();
+    let (_, database) = first.split_shard_to_own(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let rooted = first.shard_transact(&placed_put(1, 1, "below the root", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    first.shard_flush().await.unwrap();
+    let unrooted = first.shard_transact(&placed_put(2, 2, "above the root", Place::At([0x51, 0, 0, 0]))).await.unwrap();
+    let homed = first.shard_transact(&placed_put(3, 3, "at home", Place::Home)).await.unwrap().basis.position();
+    assert!(rooted.basis.position() < unrooted.basis.position() && unrooted.basis.position() < homed);
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    second.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    let sharded = second.sharded().expect("a wake at N = 2 runs the shard runtime");
+    assert!(sharded.own_port(ShardId(1)).is_some_and(|port| port.database() == database), "shard 1 opens on its own database");
+    let one = sharded.writer(ShardId(1)).expect("shard 1 opens from its root plus its own log");
+    assert_eq!(one.applied_through().0, unrooted.basis.position(), "the write above shard 1's root replays from its own log");
+    assert_eq!(sharded.home().stream_head(ShardId(1)), Some(Version(unrooted.basis.position())), "home learns shard 1's stream head");
+    assert!(sharded.home().version_lease().is_some_and(|(through, _)| through.0 > homed), "the new home holds a lease of its own");
+
+    let next = second.shard_transact(&placed_put(4, 4, "after the wake", Place::At([0x52, 0, 0, 0]))).await.unwrap().basis.position();
+    assert!(next > homed, "shard 1 resumes above every version the old home granted");
+    assert!(second.shard_transact(&placed_put(5, 5, "home after the wake", Place::Home)).await.unwrap().basis.position() > next);
+    for (receipt, place) in [(&rooted, [0x50, 0, 0, 0]), (&unrooted, [0x51, 0, 0, 0])] {
+        let found = second.writes().tx_status_at(&receipt.key, Place::At(place)).await.unwrap();
+        assert_eq!(found.basis, receipt.basis, "shard 1's write at {place:?} is intact at its version");
+    }
+    let databases = second.shard_databases().unwrap();
+    let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
+    assert!(frames.iter().any(|frame| matches!(frame.record, Record::Beacon) && frame.version.0 > homed), "the new home's beacon lands in shard 1's log");
+    assert!(frames.iter().any(|frame| frame.version.0 == next), "the write after the wake lands in shard 1's own log");
+
+    second.shard_flush().await.unwrap();
+    let root = second.sharded().unwrap().roots().into_iter().find(|root| root.shard == ShardId(1)).unwrap();
+    assert_eq!(root.frontier.0, next);
+    let coverage = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store.as_ref(), database).await.unwrap()
+        .expect("the trim writes shard 1's root as a root object of its database");
+    assert_eq!(coverage.through.0, root.through.0, "the trim's checkpoint is at the root's `through`");
+    let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
+    assert!(!frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
+        "the segment the wake fenced is dropped with the frames before the wake");
+    assert!(frames.iter().any(|frame| frame.version.0 == next), "the frames of the segment the root lies in stay");
+}
+
+/// The flush the trim gate asks reads the lineage chain's ledgers only when the gate asks one: under `U` it reads and
+/// appends nothing, and a later flush of every shard still publishes.
+#[tokio::test]
+async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    assert!(!writer.sharded().unwrap().trim_pending(), "one write is far under U");
+    let before = writer.db_log.head().await.unwrap();
+    writer.shard_enforce_trim().await.unwrap();
+    assert_eq!(writer.db_log.head().await.unwrap(), before, "no flush was due, so no root was published");
+    let published = writer.shard_flush().await.unwrap().unwrap();
+    assert!(published > before);
+}
+
+#[tokio::test]
+async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_log::frame_header::FrameCoordinates;
+    use rtdb_tx::replay::Committed;
+    use rtdb_value::{id::Place, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    for key in 0..4 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+        writer.shard_transact(&placed_put(10 + key, i64::from(10 + key), "at home", Place::Home)).await.unwrap();
+    }
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(sharded) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's multiplexed log replays");
+    };
+    let top = sharded.streams.heads().map(|(_, held)| held).max().unwrap();
+
+    writer.park_shards().await.unwrap();
+    writer.options.shards = std::num::NonZeroU32::new(1).unwrap();
+    let Ok(parked) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("the parked log replays");
+    };
+    let (lsn, version) = parked.streams.stream(0).unwrap().last().unwrap();
+    assert!(version > top, "the park's own frames hold versions above every stream's (V1)");
+    assert_eq!(parked.stream, FrameCoordinates::aligned_at(lsn, version).unwrap(), "the hand-back map is the last frame's offset");
+
+    let receipt = writer.apply_transaction(&put(30, 30, "after the park")).await.unwrap();
+    assert_eq!(receipt.basis.position(), version.0 + 1, "today's writer takes the version after the last frame's");
+    let Ok(after) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("the log replays after the hand-back");
+    };
+    let (next_lsn, next_version) = after.streams.stream(0).unwrap().last().unwrap();
+    assert_eq!(next_version, Version(receipt.basis.position()), "the write is a frame of stream 0, at ordinal 0");
+    assert_eq!(
+        FrameCoordinates::aligned_at(next_lsn, next_version).unwrap().offset,
+        parked.stream.offset,
+        "at the offset the last frame named",
+    );
+    assert!(next_lsn > lsn);
+}
+
+#[tokio::test]
+async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let moved = Place::At([0x60, 0, 0, 0]);
+    for key in 0..8 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "before the split", moved)).await.unwrap();
+    }
+    let before = writer.sharded().unwrap().writer(ShardId::HOME).unwrap().applied_through();
+    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    assert!(handoff.place > before, "the Place follows every write home took for the moved places");
+    for key in 8..16 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "after the split", moved)).await.unwrap();
+        writer.shard_transact(&placed_put(100 + key, i64::from(100 + key), "home's own", Place::Home)).await.unwrap();
+    }
+    let sharded = writer.sharded().unwrap();
+    assert_eq!(sharded.home().route(moved).shard, ShardId(1));
+    let receiver = sharded.writer(ShardId(1)).unwrap();
+    assert!(receiver.adopted(handoff.place), "the receiver adopted the giver's tail through the Place");
+    assert!(receiver.applied_through() > handoff.place, "the moved places' writes after the Place ran on the receiver");
+    assert!(receiver.head().catalog.places().is_some());
+    assert_eq!(sharded.roots().iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)],
+        "home's root of roots lists the receiver's first root");
+    assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.err().map(|error| error.code),
+        Some(crate::multi::shard::TOPOLOGY_INVALID.to_owned()), "a shard that runs a writer takes no second split");
+}
+
+#[tokio::test]
+async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard_from_its_root() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    first.start_shards().await.unwrap();
+    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let written = first.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
+    first.shard_flush().await.unwrap();
+    let listed = first.sharded().unwrap().roots();
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    second.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    let sharded = second.sharded().expect("a wake at N = 2 runs the shard runtime");
+    assert_eq!(sharded.roots(), listed, "the runtime opened from the root of roots home's root lists");
+    let one = sharded.writer(ShardId(1)).expect("shard 1 opens from its listed root");
+    assert_eq!(one.applied_through().0, written);
+    assert_eq!(sharded.home().route(Place::At([0x50, 0, 0, 0])).shard, ShardId(1), "the placement map replays from home's stream");
+    let next = second.shard_transact(&placed_put(2, 2, "after the wake", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    assert!(next.basis.position() > written, "shard 1 resumes above its stream's last version");
+}
+
+/// A database of two shards, shard 1 split off home, holding one write on shard 1 and a later one at home: the two
+/// versions and the split's handoff, with the log handle the writer was woken from.
+async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore, u64, u64, crate::multi::shard::Handoff) {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let (handle, cold) = born(cell, log).await;
+    let mut writer = wake(cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
+    let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap().basis.position();
+    assert!(placed < homed);
+    (handle, writer, placed, homed, handoff)
+}
+
+#[tokio::test]
+async fn a_read_at_two_shards_bounded_to_one_place_reads_that_shard_alone() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, placed, _, handoff) = two_shards_written(&cell, &log).await;
+    let reads = writer.shard_reads().expect("a database of two shards serves its shard heads");
+    assert_eq!(reads.every_shard(), std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]));
+    assert_eq!((reads.born(ShardId(1)), reads.born(ShardId::HOME)), (handoff.place, Version(0)), "the receiver is born at its Place");
+
+    let read = reads.fresh(&std::collections::BTreeSet::from([ShardId(1)]), None).await.unwrap();
+    assert_eq!(read.version, Version(placed), "a read of shard 1 answers at shard 1's head, whatever home wrote later");
+    assert_eq!(read.heads.iter().map(|part| part.shard).collect::<Vec<_>>(), vec![ShardId(1)], "home is not read");
+    assert_eq!(read.heads[0].head.cut().basis.position(), placed, "the published head holds the shard's write");
+}
+
+#[tokio::test]
+async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, placed, homed, _) = two_shards_written(&cell, &log).await;
+    let reads = writer.shard_reads().unwrap();
+    let read = reads.fresh(&reads.every_shard(), None).await.unwrap();
+    assert_eq!(read.version, Version(homed), "v_r is the highest head of the shards read");
+    let cuts: Vec<(ShardId, u64)> = read.heads.iter().map(|part| (part.shard, part.head.cut().basis.position())).collect();
+    assert_eq!(cuts, vec![(ShardId::HOME, homed), (ShardId(1), placed)],
+        "each shard's head holds every frame of its stream at or below v_r, and shard 1 has none above its own write");
+
+    let mut one = WriterCore::shard_reads(&writer).unwrap();
+    one.readers.remove(&ShardId(1));
+    assert_eq!(one.fresh(&reads.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+        "a shard no writer serves here is refused, never skipped");
+}

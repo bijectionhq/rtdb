@@ -7,13 +7,14 @@ use async_trait::async_trait;
 use crate::connection::Writer;
 use crate::feeds::{
     AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
-    StreamFeed, change_page,
+    StreamFeed, change_page, merged_change_page,
 };
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
-use rtdb_cell::database_handle::{read_capture::CapturedHead, transaction::OrderedTransaction};
+use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::TimedCut as Cut;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
@@ -153,8 +154,15 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(ReadSelector::exact(basis), cut::Reads::Unknown);
-                let (head, cut) = self.select(&source, now).await?;
-                Ok(QueryHead { head, cut, key_generation: None })
+                let (head, selection) = self.select(&source, now).await?;
+                Ok(match selection {
+                    Selection::Head(cut) =>
+                        QueryHead { head, cut, key_generation: None, shards: None },
+                    Selection::Shards(cuts) => QueryHead {
+                        head: cuts.primary().map_or(head, |part| part.head.clone()), cut: cuts.cut,
+                        key_generation: None, shards: Some(Arc::new(cuts)),
+                    },
+                })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -164,8 +172,11 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, selected) = self.select(&source, now).await?;
-                let snapshot = cut::read(&head, selected, &source.reads, &self.serving.memory).await?;
+                let (head, selection) = self.select(&source, now).await?;
+                let (snapshot, selected) = match selection {
+                    Selection::Head(selected) => (cut::read(&head, selected, &source.reads, &self.serving.memory).await?, selected),
+                    Selection::Shards(cuts) => (cuts.read(&cut::tables(&head, &source.reads, &self.serving.memory)?).await?, cuts.cut),
+                };
                 Ok(QueryView {
                     snapshot, cut: selected, claim: None,
                     scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
@@ -175,20 +186,40 @@ impl MultiFollower {
         }).await
     }
 
-    async fn select(&self, source: &QuerySource, _now: Timestamp) -> Result<(CapturedHead, Cut)> {
+    /// Home's head at the follower and what `source` selects there. Across shards (SHARD-v1 §4) home's multiplexed
+    /// log holds every shard's stream, so the follower folds each shard's head from it beside home's, routes `source`
+    /// as the writer does, and reads where every touched shard is complete ([`sharded_read::complete_cuts`]).
+    async fn select(&self, source: &QuerySource, _now: Timestamp) -> Result<(CapturedHead, Selection)> {
         let at = self.confirmed(source.at).await?;
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let head = self.follower_head().await?;
+        let placement = head.shard_placement();
+        if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
+            let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
+            let every = parts.iter().map(|part| part.shard).collect();
+            let touched = cut::route(&head, &source.reads, &every, &self.serving.memory)?;
+            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
+            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at).await?;
+            return Ok((head, Selection::Shards(cuts)));
+        }
         let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
-        Ok((head, selected))
+        Ok((head, Selection::Head(selected)))
     }
 
+    /// Whether the follower can read exactly at `basis`. Across shards (SHARD-v1 §4) a basis is a version of the
+    /// shared order, which may be another shard's write above home's head, so it is delivered once every shard is
+    /// complete through it (V5, [`sharded_read::complete_cuts`]) and refused `rtdb.shard/incomplete` until then.
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.follower_head().await?;
+                let placement = head.shard_placement();
+                if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
+                    let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
+                    return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis)).await.map(drop);
+                }
                 rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -201,6 +232,12 @@ impl MultiFollower {
             }).await.ok_or_else(interrupted)?
         }).await
     }
+}
+
+/// What a follower's read selected: a cut of home's head at one shard, every touched shard's cut across shards.
+enum Selection {
+    Head(Cut),
+    Shards(sharded_read::ShardCuts),
 }
 
 /// Passive value: what an unscoped read's gates admitted against one head.
@@ -334,10 +371,13 @@ impl Attachment {
     async fn open_query_head(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                if let Some(head) = self.open_sharded_head(at).await? {
+                    return Ok(head);
+                }
                 let (head, AdmittedRead { selected }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
                 Ok(QueryHead {
-                    head: head.as_ref().clone(), cut: selected, key_generation: None,
+                    head: head.as_ref().clone(), cut: selected, key_generation: None, shards: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -348,10 +388,59 @@ impl Attachment {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                if let Some(view) = self.open_sharded(&source, track).await? {
+                    return Ok(view);
+                }
                 let (reply, admitted) = self.admitted_reply(&source).await?;
                 self.open_admitted(reply, admitted, &source, track).await
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+
+    /// A read of a database this node writes across shards (SHARD-v1 §4), `None` at one shard, whose reads take
+    /// today's path. Routed against home's head, the shards it touches answer at one version `v_r`, each part at its
+    /// own last batch at or below it, and their rows are unioned: one shard where `PLACE BY` predicates bound every
+    /// scan to its places, every shard where none does.
+    async fn open_sharded(&self, source: &QuerySource, track: bool) -> Result<Option<QueryView>> {
+        let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
+        let home = self.sharded_home(source.at).await?;
+        let shards = cut::route(&home, &source.reads, &reads.every_shard(), &self.memory)?;
+        let cuts = sharded_read::select(&reads, &shards, &self.storage, source.at).await?;
+        let tables = cut::tables(&home, &source.reads, &self.memory)?;
+        cuts.check_erasure_pending(&tables).await?;
+        let snapshot = cuts.read(&tables).await?;
+        drop(home);
+        Ok(Some(QueryView {
+            snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?,
+            scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
+            key_generation: None,
+        }))
+    }
+
+    /// Home's head a read across shards routes and answers its catalog against: the writer's own for a linearizable
+    /// read, the coalesced one otherwise.
+    async fn sharded_home(&self, at: ReadSelector) -> Result<Arc<CapturedHead>> {
+        if at.is_linearizable() {
+            Ok(Arc::new(self.linearizable_head().await?))
+        } else {
+            self.handle.coalesced_head().await
+        }
+    }
+
+    /// The query head of a capture of a database this node writes across shards (SHARD-v1 §4), `None` at one shard.
+    /// A capture's statements are not known when it opens, so it holds every shard's cut at one version `v_r`, each
+    /// statement making its tables resident at every part's own cut, and its catalog answered from the primary part.
+    async fn open_sharded_head(&self, at: ReadSelector) -> Result<Option<QueryHead>> {
+        let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
+        let home = self.sharded_home(at).await?;
+        let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
+        cuts.check_erasure_pending(&cut::tables(&home, &cut::Reads::Unknown, &self.memory)?).await?;
+        let head = cuts.primary().map_or_else(|| home.as_ref().clone(), |part| part.head.clone());
+        drop(home);
+        Ok(Some(QueryHead {
+            head, cut: cuts.cut, key_generation: None,
+            shards: Some(Arc::new(cuts)),
+        }))
     }
 
     async fn view_claim(&self, selected: Cut, track: bool) -> Result<Option<rtdb_keys::claims::Claim>> {
@@ -516,6 +605,13 @@ impl FeedPort<'_> {
         self.0.serve(async {
             request.require_limit()?;
             let request = &request;
+            if let Some(reads) = self.0.handle.shard_reads().await? {
+                // Any shard's progress wakes the poll: home's applied position, or a shard writer applying a version.
+                let reads = &reads;
+                let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
+                return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
+                    || async move { self.merged_changes(reads, request, &self.0.storage).await }).await;
+            }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
                 change_page(self.0.change_source(&head), request).await
@@ -532,11 +628,32 @@ impl FeedPort<'_> {
         self.0.serve(async {
             request.require_limit()?;
             let request = &request;
+            if let Some(reads) = self.0.handle.shard_reads().await? {
+                let reads = &reads;
+                let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
+                return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
+                    || async move { self.merged_changes(reads, request, storage).await }).await;
+            }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
                 change_page(self.0.change_source_with(&head, storage), request).await
             }).await
         }).await
+    }
+
+    /// A page of the feed of a database this node writes across shards (SHARD-v1 §4): every shard's stream read at one
+    /// version `v_r`, home's first, each contributing above the version it was born at, merged by version under
+    /// version cursors, which resume across a split and a merge alike.
+    async fn merged_changes(
+        &self, reads: &sharded_read::ShardReads, request: &Changes, storage: &DatabaseFiles,
+    ) -> Result<ChangePage> {
+        let fresh = reads.fresh(&reads.every_shard(), None).await?;
+        let heads: Vec<(u64, CapturedHead)> = fresh.heads.into_iter()
+            .map(|part| (reads.born(part.shard).0, CapturedHead::from(part.head))).collect();
+        let streams: Vec<StreamFeed<'_>> = heads.iter()
+            .map(|(born, head)| StreamFeed { source: self.0.change_source_with(head, storage), born: *born, complete: fresh.version.0 })
+            .collect();
+        merged_change_page(&streams, request).await
     }
 
     pub async fn changes_with_delivery(

@@ -1,6 +1,8 @@
 mod ports;
 mod row_deadlines;
 
+use super::shard::{ShardReply, ShardRequest};
+
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
 use std::{
@@ -262,6 +264,9 @@ pub struct WriterHandle {
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     status: watch::Receiver<WriterStatus>,
     applied: rtdb_log::AppliedWatch,
+    /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
+    /// the pipeline for its shard runtime's read side.
+    sharded: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -375,6 +380,7 @@ impl WriterHandle {
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
+        let sharded = Arc::new(std::sync::atomic::AtomicBool::new(database.options.shards.get() > 1));
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -400,7 +406,17 @@ impl WriterHandle {
             fresh,
             status,
             applied,
+            sharded,
         }
+    }
+
+    /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
+    /// database of one shard, without a hop through the pipeline, and while no runtime runs.
+    pub async fn shard_reads(&self) -> Result<Option<super::shard::ShardReads>> {
+        if !self.sharded.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ShardReads(reply)))).await
     }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
@@ -769,6 +785,12 @@ impl Writer {
             waiting.held = Arc::clone(&database.write_state.waiting_held);
         }
         loop {
+            // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
+            // lane ask a flush; at N = 1 no runtime is running.
+            let trim_due = database.sharded.as_deref_mut().map(|sharded| {
+                sharded.resume();
+                sharded.trim_due()
+            });
             let submission = if let Some(control) = pending.take() {
                 match control {
                     Control::Shutdown(reply) => Submission::Shutdown(reply),
@@ -792,6 +814,13 @@ impl Writer {
                         Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
                         continue;
                     }
+                    () = async { trim_due.as_ref().expect("guarded by the branch condition").notified().await }, if trim_due.is_some() => {
+                        if let Err(error) = Box::pin(database.shard_enforce_trim()).await {
+                            tracing::warn!(code = %error.code, "A shard's flush the trim gate asked did not finish; the next batch asks it again");
+                        }
+                        status.publish(&database);
+                        continue;
+                    }
                 }
             };
             match &submission {
@@ -811,6 +840,72 @@ impl Writer {
                 }
                 _ => {}
             }
+            // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
+            // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
+            // is running and every submission takes today's path.
+            let submission = if database.sharded.is_some() {
+                match submission {
+                    Submission::Write(work) if work.scope.is_some() => {
+                        let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
+                            "A database of shards runs no scoped transaction in stage 1")));
+                        continue;
+                    }
+                    Submission::Write(work) => {
+                        database.shard_dispatch(ShardRequest::Plain(work.request), ShardReply::Receipt(work.reply));
+                        continue;
+                    }
+                    Submission::ServingSubmit { request, epoch, expiry, reply } => {
+                        match database.shard_granted(epoch, expiry).await {
+                            Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: *request, expiry }, ShardReply::Receipt(reply)),
+                            Err(error) => drop(reply.send(Err(error))),
+                        }
+                        continue;
+                    }
+                    Submission::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
+                        let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant_expiry).await {
+                            Ok(request) => request,
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                        };
+                        let (receipt, answer) = oneshot::channel();
+                        database.shard_dispatch(request, ShardReply::Receipt(receipt));
+                        let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
+                        match seal {
+                            rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
+                                drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
+                            }
+                            rtdb_tx::adapter_request::SubmitSeal::Exact => {
+                                let result = match answer.await {
+                                    Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
+                                        Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
+                                        Err(error) => Err(error),
+                                    },
+                                    Err(error) => Err(error),
+                                };
+                                let _ = reply.send(result);
+                            }
+                        }
+                        continue;
+                    }
+                    Submission::Flush(reply) => {
+                        let result = Box::pin(database.shard_flush()).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                        continue;
+                    }
+                    Submission::Park(reply) => {
+                        let result = Box::pin(database.park_shards()).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                        continue;
+                    }
+                    submission => submission,
+                }
+            } else {
+                submission
+            };
             match submission {
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
@@ -2143,14 +2238,38 @@ impl Writes<'_> {
         self.tx_status_in(key, None).await
     }
 
+    /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7): a receipt lives at its anchor place,
+    /// so across shards it is read where the shard owning that place answers a fresh read on it (§4), and at home, or
+    /// at one shard, from home's state at the anchor's place. A receipt anchored at `Home` is read as
+    /// [`Writes::tx_status`] reads it.
     pub async fn tx_status_at(&mut self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
+        use rtdb_format::log_record::shard::ShardId;
         if anchor.is_home() {
             return self.tx_status(key).await;
         }
         let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
-        self.database.refresh().await?;
-        let receipt = self.database.write_view()
-            .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor)).await?.0;
+        let owner = self.database.shard_reads()
+            .map(|reads| (reads.placement.owner(anchor).shard, reads))
+            .filter(|(shard, _)| *shard != ShardId::HOME);
+        let receipt = match owner {
+            Some((shard, reads)) => {
+                let not_serving = || Anomaly::new(AnomalyCategory::Busy, super::shard::SHARD_INCOMPLETE,
+                    "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
+                let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
+                reader.fresh(None).await?;
+                let head = reader.head().ok_or_else(not_serving)?;
+                let memory = Arc::clone(&self.database.options.memory);
+                let mut admission = Admission::read(&memory)?;
+                let state = TransactState::new(head, memory);
+                read_until(state.head(), &self.database.buffers, &mut admission, first,
+                    |set| state.anchored_tx_status(set, key, None, anchor)).await?.0
+            }
+            None => {
+                self.database.refresh().await?;
+                self.database.write_view()
+                    .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor)).await?.0
+            }
+        };
         Ok(receipt)
     }
 

@@ -29,6 +29,24 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "a shard's root records the frontier and position its entry carries": "let\\s+catalog\\s+=\\s+head\\.catalog\\.with_fold_meta\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s+through\\);[\\s\\S]*?let\\s+\\(root,\\s+image\\)\\s+=\\s+write_root\\(\\&catalog,\\s+\\&since,\\s+through,\\s+\\&publication\\.store\\)\\.await\\?;[\\s\\S]*?Ok\\(ShardRoot\\s+\\{\\s+shard,\\s+places,\\s+root,\\s+frontier,\\s+through\\s+\\}\\)",
+        "a shard's flush publishes its root only when its image is complete, as home's flush does": "with_frontier\\(frontier,\\s+through\\);[\\s\\S]*?if\\s+!catalog\\.image_complete\\(frontier\\)\\s+\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,[^;]*?\\)\\);\\s*\\}\\s*let\\s+since\\s+=\\s+self\\.since\\(shard,\\s+&catalog\\);[\\s\\S]*?write_root\\(&catalog,\\s+&since,\\s+through,\\s+&publication\\.store\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "plan_exact plans every shard's part from its read root and its stream above that root's frontier": "shards\\.iter\\(\\)\\.map\\(\\|\\&shard\\|\\s+\\{\\s*if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{\\s*if\\s+home_frontier\\s+>\\s+v\\s+\\{\\s*return\\s+Err\\(missing\\(shard,\\s+v\\)\\);\\s*\\}\\s*return\\s+Ok\\(ExactShard\\s+\\{\\s+shard,\\s+root:\\s+None,\\s+frontier:\\s+home_frontier,\\s+suffix:\\s+suffix\\(shard,\\s+home_frontier\\)\\s+\\}\\);\\s*\\}\\s*let\\s+root\\s+=\\s+exact_read_root\\(candidates\\.iter\\(\\)\\.filter\\(\\|root\\|\\s+root\\.shard\\s+==\\s+shard\\),\\s+v\\)\\.ok_or_else\\(\\|\\|\\s+missing\\(shard,\\s+v\\)\\)\\?;\\s*Ok\\(ExactShard\\s+\\{\\s+shard,\\s+root:\\s+Some\\(root\\.clone\\(\\)\\),\\s+frontier:\\s+root\\.frontier,\\s+suffix:\\s+suffix\\(shard,\\s+root\\.frontier\\)\\s+\\}\\)",
+        "a part's suffix is its streams' frames in (frontier, v]": "\\.flat_map\\(\\|stream\\|\\s+stream\\.frames_in\\(frontier,\\s+v\\)\\.iter\\(\\)\\.copied\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {

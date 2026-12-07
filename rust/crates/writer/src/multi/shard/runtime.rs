@@ -1,0 +1,136 @@
+//! The stage-1 shard runtime of a database whose node is configured with more than one shard (SHARD-v1 §0, §3):
+//! [`WriterCore::shard_runtime`] hands the seated writer's log to [`Home`], which appends for every shard from then
+//! on. A database of one shard (`MultiOptions::shards` = 1, the default) builds none and runs today's writer.
+
+use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
+
+use rtdb_fold_persisted::catalog::UnpublishedBudget;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_tx::{replay::FoldScope, transact::TransactState};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
+
+use super::super::{Role, WriterCore};
+use super::{ClaimOpener, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
+
+/// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
+pub struct ShardRuntime {
+    pub home: Arc<Home>,
+    pub log: Arc<SegmentHomeLog>,
+    /// Shard 0's writer: home's own places, its rows and every operation only home runs.
+    pub home_writer: ShardWriter,
+    factory: ShardFactory,
+}
+
+/// What the writers of the shards other than home are built from: home's port, the buffer pool and the clock they
+/// share, and the configured number of shards.
+pub(crate) struct ShardFactory {
+    home: Arc<Home>,
+    shards: NonZeroU32,
+    buffers: Arc<BufferPool>,
+    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    /// Opens every shard writer's claims with the database's token authority.
+    claims: Arc<dyn ClaimOpener>,
+}
+
+impl ShardRuntime {
+    /// The number of shards the database is configured with, home included.
+    pub fn shards(&self) -> NonZeroU32 { self.factory.shards }
+
+    /// What the writer of `shard` under `epoch` is built from, over `durable` (its state at its newest root) and its own
+    /// `unpublished` budget. A shard number at or above the configured count is refused.
+    pub fn writer_parts(
+        &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,
+    ) -> Result<ShardWriterParts> {
+        self.factory.writer_parts(shard, epoch, durable, unpublished, globals_through)
+    }
+
+    /// The runtime taken apart: home, its log, home's writer, and what the other shards' writers are built from.
+    pub(crate) fn into_parts(self) -> (Arc<Home>, Arc<SegmentHomeLog>, ShardWriter, ShardFactory) {
+        (self.home, self.log, self.home_writer, self.factory)
+    }
+}
+
+impl ShardFactory {
+    /// The number of shards the database is configured with, home included.
+    pub(crate) fn shards(&self) -> NonZeroU32 { self.shards }
+
+    /// See [`ShardRuntime::writer_parts`].
+    pub(crate) fn writer_parts(
+        &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,
+    ) -> Result<ShardWriterParts> {
+        if shard == ShardId::HOME || shard.0 >= self.shards.get() {
+            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, format!(
+                "Shard {} is not one of the {} shards the database is configured with, other than home", shard.0, self.shards,
+            )));
+        }
+        Ok(ShardWriterParts {
+            shard, epoch, home_epoch: self.home.home_epoch(), durable, unpublished,
+            buffers: Arc::clone(&self.buffers),
+            port: Arc::clone(&self.home) as Arc<dyn ShardPort>,
+            claims: Arc::clone(&self.claims),
+            clock: Arc::clone(&self.clock),
+            globals_through,
+        })
+    }
+}
+
+impl WriterCore {
+    /// Hands this seated writer's log to the stage-1 shard runtime (SHARD-v1 §0, stage 1): home appends every shard's
+    /// frames from its acknowledged head on, its own shard writer takes over its state, and this database's own pipeline
+    /// appends nothing more. Its replay reads the log as home's multiplexed log from then on, folding home's stream.
+    /// Called while no group is in flight. A database configured with one shard is refused
+    /// [`SHARD_UNSUPPORTED`]: at N = 1 the writer stays today's.
+    ///
+    /// A log replayed as home's multiplexed log already (the wake of a database that ran shards) resumes each stream
+    /// after the last version replay found on it, and home's sequencer after the newest of them.
+    pub fn shard_runtime(&mut self) -> Result<ShardRuntime> {
+        let shards = self.options.shards;
+        if shards.get() == 1 {
+            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
+        }
+        let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
+        let (head, stream) = (self.state().head, self.state().stream);
+        let streams: BTreeMap<ShardId, Version> = if self.state().multiplexed() {
+            // A stream's ordinal is its shard's number, home's 0 (`FrameStream::ordinal`).
+            self.state().streams.heads().map(|(ordinal, version)| (ShardId(ordinal), version)).collect()
+        } else {
+            BTreeMap::new()
+        };
+        let last = match streams.values().copied().max() {
+            Some(last) => last,
+            None => stream.version(head)?,
+        };
+        let durable = self.durable_transactions().clone();
+        let meta = durable.head().meta.as_ref().clone();
+        // Home's own state holds the newest time of its stream; a shard opened later reports its own
+        // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
+        let resume = HomeResume { streams, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
+        let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, head)?
+            .with_census_fence_reader(self.options.domain_storage.census_fence_reader().cloned()));
+        // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
+        let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
+        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims(self.custody.tokens().clone()));
+        // Production shard grants derive system time strictly from keeper-witnessed bounds (`Home::grant_for`),
+        // never from a local wall clock.
+        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp::MIN);
+        let home_writer = ShardWriter::new(ShardWriterParts {
+            shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
+            unpublished: Arc::clone(&self.write_state.unpublished),
+            buffers: Arc::clone(&self.buffers),
+            port: Arc::clone(&home) as Arc<dyn ShardPort>,
+            claims: Arc::clone(&claims),
+            clock: Arc::clone(&clock),
+            globals_through: last,
+        })?;
+        // From here home is the one appender of the log.
+        self.write_state.writer = None;
+        if let Some(state) = self.seat.health.ready_mut() {
+            state.read_multiplexed(FoldScope::Home);
+        }
+        let factory = ShardFactory {
+            home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims,
+        };
+        Ok(ShardRuntime { home, log, home_writer, factory })
+    }
+}

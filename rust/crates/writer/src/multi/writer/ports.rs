@@ -33,6 +33,7 @@ use crate::{
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
+    ShardReads(Reply<Option<super::super::shard::ShardReads>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
@@ -42,6 +43,10 @@ pub(super) enum WriterControl {
     ReplayedHead(Reply<HeadState>),
     AssignFollower { owner: Arc<()>, reply: Reply<HeadState> },
     FollowerHead { owner: Arc<()>, reply: Reply<HeadState> },
+    FollowerShardHeads {
+        owner: Arc<()>,
+        reply: Reply<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>>,
+    },
     FollowerProgress { owner: Arc<()>, reply: Reply<(Basis, u64)> },
     EraseInflight {
         positions: Vec<u64>,
@@ -109,6 +114,13 @@ pub(super) enum WriterControl {
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
     RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
     ErasuresOnlySince { after: u64, reply: Reply<Option<u64>> },
+    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },
+    SplitShard {
+        giver: rtdb_format::log_record::shard::ShardId,
+        receiver: rtdb_format::log_record::shard::ShardId,
+        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
+        reply: Reply<super::super::shard::Handoff>,
+    },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -145,6 +157,10 @@ impl WriterControl {
                 let result = Ok(db.flush_read().job_root());
                 finish(db, status, reply, result);
             }
+            Self::ShardReads(reply) => {
+                let result = Ok(db.shard_reads());
+                finish(db, status, reply, result);
+            }
             Self::ConfirmRead { cut, reply } => {
                 let result = db.seat_lifecycle().confirm_cut(cut).await.map(drop);
                 finish(db, status, reply, result);
@@ -152,6 +168,9 @@ impl WriterControl {
             Self::PlannedHead { cut, reply } => {
                 let database = db;
                 let result = async {
+                    if let Some(home) = database.sharded().and_then(|sharded| sharded.home_head()) {
+                        return Ok((home, database.ledger_reads.mark()));
+                    }
                     if !matches!(database.role(), Role::Writer(_)) {
                         return Err(no_writer());
                     }
@@ -199,6 +218,10 @@ impl WriterControl {
             }
             Self::FollowerHead { owner, reply } => {
                 let result = db.follower_head(&owner);
+                finish(db, status, reply, result);
+            }
+            Self::FollowerShardHeads { owner, reply } => {
+                let result = db.follower_shard_heads(&owner).await;
                 finish(db, status, reply, result);
             }
             Self::FollowerProgress { owner, reply } => {
@@ -475,6 +498,15 @@ impl WriterControl {
                 let result = db.write_view().erasures_only_since(after).await;
                 finish(db, status, reply, result);
             }
+            Self::StartShardsWith { shards, reply } => {
+                db.options.shards = shards;
+                let result = db.start_shards().await;
+                finish(db, status, reply, result);
+            }
+            Self::SplitShard { giver, receiver, places, reply } => {
+                let result = db.split_shard(giver, receiver, places).await;
+                finish(db, status, reply, result);
+            }
         }
     }
 }
@@ -575,6 +607,12 @@ impl WriterHandle {
     pub async fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
         let owner = Arc::clone(owner);
         self.call_control(|reply| WriterControl::FollowerHead { owner, reply }).await
+    }
+
+    /// [`WriterCore::follower_shard_heads`](crate::multi::WriterCore::follower_shard_heads).
+    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>> {
+        let owner = Arc::clone(owner);
+        self.call_control(|reply| WriterControl::FollowerShardHeads { owner, reply }).await
     }
 
     pub async fn follower_progress(&self, owner: &Arc<()>) -> Result<(Basis, u64)> {
@@ -889,5 +927,20 @@ impl WriterHandle {
 
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
         self.call_control(|reply| WriterControl::ErasuresOnlySince { after, reply }).await
+    }
+
+    pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
+        self.call_control(|reply| WriterControl::StartShardsWith { shards, reply }).await?;
+        self.sharded.store(shards.get() > 1, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    pub async fn split_shard(
+        &self,
+        giver: rtdb_format::log_record::shard::ShardId,
+        receiver: rtdb_format::log_record::shard::ShardId,
+        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
+    ) -> Result<super::super::shard::Handoff> {
+        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, reply }).await
     }
 }

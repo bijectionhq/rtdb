@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
+use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead, EngineParts};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::sharded_read::ShardCuts;
+use rtdb_fold_persisted::read::partition_share::PartitionShare;
+use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claims::Claim;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_value::{
@@ -21,12 +25,18 @@ pub struct QueryHead {
     pub head: CapturedHead,
     pub cut: Cut,
     pub key_generation: Option<u64>,
+    /// Set on a capture of a database written across shards (SHARD-v1 §4): every shard's cut at the read's version,
+    /// `head` being the primary part's and `cut` the read's own. `None` at one shard, which reads `head` alone.
+    pub shards: Option<Arc<ShardCuts>>,
 }
 
 impl QueryHead {
-    /// The read at the capture's cut with no table resident.
+    /// The read at the capture's cut with no table resident: `head`'s at one shard, every shard's part across shards.
     pub async fn unloaded(&self) -> Result<DatabaseRead> {
-        self.head.read(self.cut, &[]).await
+        match &self.shards {
+            Some(cuts) => cuts.read(&[]).await,
+            None => self.head.read(self.cut, &[]).await,
+        }
     }
 }
 
@@ -47,6 +57,21 @@ impl HeldQueryRead for QueryHead {
 
     async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
         self.head.resident(self.cut, tables).await
+    }
+
+    async fn shard_partitions(&self, tables: &[TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
+        let Some(cuts) = &self.shards else { return Ok(None) };
+        Ok(Some(rtdb_query::StatementPartitions::from(engine_reads(cuts.resident(tables).await?))))
+    }
+}
+
+/// The engine's partitions of `read` in [`engine_snapshot`]'s order: one at one shard, one per share across shards, so a
+/// statement's residency replaces each partition of a snapshot that read built and keeps its share.
+pub(crate) fn engine_reads(read: DatabaseRead) -> Vec<Read> {
+    match read.into_engine_parts() {
+        EngineParts::Whole(read) => vec![read],
+        EngineParts::Shards { placement, reads } =>
+            shared_parts(&placement, reads).into_iter().map(|(read, _)| read).collect(),
     }
 }
 
@@ -78,7 +103,21 @@ pub(crate) fn cap_database_read(read: DatabaseRead, system_time: Timestamp) -> R
     read.with_system_time_cap(Some(system_time))
 }
 
+/// The engine's snapshot of `read`: today's one partition at one shard, and across shards (SHARD-v1 §4) each shard's
+/// part serving the rows that shard owns, so no row is read twice where a split left one file in two catalogs.
 pub fn engine_snapshot(read: DatabaseRead, storage: &DatabaseFiles) -> DatabaseSnapshot {
     let files = Arc::clone(storage.engine_files());
-    DatabaseSnapshot::from_read(read.into_engine_read(), files, rtdb_query::open_source)
+    match read.into_engine_parts() {
+        EngineParts::Whole(read) => DatabaseSnapshot::from_read(read, files, rtdb_query::open_source),
+        EngineParts::Shards { placement, reads } =>
+            DatabaseSnapshot::sharded(shared_parts(&placement, reads), files, rtdb_query::open_source),
+    }
+}
+
+/// Each shard's read with the rows it serves by `placement`: one partition per share, home's being a range per gap
+/// between the other shards' ranges beside its own home tables.
+fn shared_parts(placement: &ShardPlacement, reads: Vec<(ShardId, Read)>) -> Vec<(Read, PartitionShare)> {
+    reads.into_iter().flat_map(|(shard, read)| {
+        PartitionShare::shares_of(shard, placement).into_iter().map(move |share| (read.clone(), share))
+    }).collect()
 }

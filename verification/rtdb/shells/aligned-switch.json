@@ -14,6 +14,40 @@
         "a replay read multiplexed from its opening marks the log's start": "pub\\s+fn\\s+read_multiplexed\\(&mut\\s+self,\\s*scope:\\s*FoldScope\\)\\s*\\{\\s*self\\.multiplexed\\s*=\\s*true;\\s*self\\.multiplexed_from\\.get_or_insert\\(Lsn\\(0\\)\\);\\s*self\\.scope\\s*=\\s*scope;\\s*\\}",
         "an opened replay retaining a multiplexing frame turns multiplexed at its position": "state\\.read_multiplexed_if_sharded\\(\\);\\s*if\\s+!state\\.multiplexed\\s*&&\\s*let\\s+Some\\(first\\)\\s*=\\s*decoded\\.iter\\(\\)\\.find\\(\\|decoded\\|\\s*multiplexes\\(&decoded\\.entry\\.0\\)\\)\\s*\\{\\s*state\\.multiplexed_from\\s*=\\s*Some\\(first\\.at\\);\\s*state\\.read_multiplexed\\(FoldScope::Home\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home ships every stage-2 record to the shards": "pub\\(super\\)\\s*fn\\s*ships_to_shards\\(record:\\s*&Record,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*bool\\s*\\{\\s*if\\s*matches!\\(record,\\s*Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::VersionLease\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)",
+        "home's committed globals ship through ships_to_shards": "let\\s*ships\\s*=\\s*ships_to_shards\\(&record,\\s*&sections\\);\\s*committed_globals\\s*\\|=\\s*armed\\s*\\|\\|\\s*ships;\\s*if\\s*ships\\s*\\{\\s*state\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version,\\s*record:\\s*record\\.clone\\(\\),\\s*sections:\\s*sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/topology.rs"
+      ],
+      "require": {
+        "a shard's global records are the frames home ships": "pub\\(super\\)\\s*async\\s*fn\\s*global_records\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*super::home::ships_to_shards\\(&frame\\.record,\\s*&frame\\.sections\\)\\s*\\{\\s*globals\\.push"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "every shard writer folds Prepare, Stream and VersionLease at their versions": "Record::Shard\\(stage_2\\s*@\\s*\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::VersionLease\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(rtdb_tx::replay::stage_2_effect\\(stage_2,\\s*global\\.version\\)\\?\\)\\?;",
+        "home's writer of shards folds every frame's witness after a split, as its replay of home's log does": "pub\\(crate\\)\\s*fn\\s*fold_witnessed\\(&mut\\s*self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*Some\\(lo\\)\\s*=\\s*self\\.port\\.carried_witness\\(\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*if\\s*self\\.pipeline\\.meta\\(\\)\\.witnessed_lo\\(\\)\\.is_some_and\\(\\|folded\\|\\s*folded\\s*>=\\s*lo\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.pipeline\\.fold_control\\(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed\\s*\\{\\s*lo\\s*\\}\\)\\s*\\}[\\s\\S]*?self\\.settle\\(\\)\\.await\\?;\\s*self\\.fold_witnessed\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "a root of roots folds the witnesses home's log carries and those its group's first frame carries": "fn\\s+fold_witnessed\\(home:\\s*&Home,\\s*head:\\s*HeadState\\)\\s*->\\s*Result<HeadState>\\s*\\{\\s*let\\s+lo\\s*=\\s*home\\.carried_witness\\(\\)\\.max\\(home\\.pending_witness\\(\\)\\);\\s*match\\s+lo\\s*\\{\\s*Some\\(lo\\)\\s+if\\s+head\\.meta\\.witnessed_lo\\(\\)\\.is_none_or\\(\\|folded\\|\\s*folded\\s*<\\s*lo\\)\\s*=>\\s*\\{\\s*let\\s+meta\\s*=\\s*head\\.meta\\.apply\\(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed\\s*\\{\\s*lo\\s*\\}\\)\\?;"
+      }
     }
   ]
 }

@@ -1,0 +1,770 @@
+//! The coordinator's side of a cross-shard transaction (SHARD-v1 §6.3): a shard writer that admitted a request writing
+//! rows on other shards takes a slot on each, decides reading every other shard at `v − 1`, splits the decision into
+//! shares, and settles it; a refused decision, a fenced coordinator and a reseated home each void every slot.
+
+use std::{collections::BTreeMap, sync::Mutex};
+
+use rtdb_format::log_record::shard::ShardOutcome;
+use rtdb_tx::transact::Row;
+use rtdb_value::id::PlacementClass;
+
+use super::*;
+
+/// Every test writer's read side, by shard: what a coordinator reads the other shards through.
+#[derive(Default)]
+struct Registry(Mutex<BTreeMap<ShardId, ShardReader>>);
+
+impl PeerReads for Registry {
+    fn peer(&self, shard: ShardId) -> Option<ShardReader> { self.0.lock().unwrap().get(&shard).cloned() }
+}
+
+impl Registry {
+    fn join(self: &Arc<Self>, writer: &mut ShardWriter) {
+        self.0.lock().unwrap().insert(writer.shard(), writer.reader());
+        writer.read_peers(Arc::clone(self) as Arc<dyn PeerReads>);
+    }
+}
+
+fn orders() -> TableRef { TableRef::new("public", "orders") }
+
+/// A database of `shards` shards, each owning a quarter above home's first (home keeps the rest), with `orders` placed
+/// by `_id`, and a writer of each shard reading the others, every one caught up on the declaration.
+async fn placed(shards: u32, port: impl Fn(&Database, ShardId) -> Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>)
+    -> (Database, Vec<ShardWriter>)
+{
+    let database = Database::new();
+    for (shard, first) in [(1, 0x40), (2, 0x80), (3, 0xc0)].into_iter().take(usize::try_from(shards - 1).unwrap()) {
+        database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
+    }
+    let registry = Arc::new(Registry::default());
+    let mut writers = Vec::new();
+    for shard in 0..shards {
+        let epoch = if shard == 0 { HOME_EPOCH.0 } else { 1 };
+        let mut writer = database.writer_claiming(ShardId(shard), epoch, port(&database, ShardId(shard)), Arc::clone(&claims)).await;
+        registry.join(&mut writer);
+        writers.push(writer);
+    }
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    for writer in &mut writers[1..] {
+        writer.catch_up().await.unwrap();
+    }
+    (database, writers)
+}
+
+fn home_port(database: &Database, _: ShardId) -> Arc<dyn ShardPort> { Arc::clone(&database.home) as Arc<dyn ShardPort> }
+
+/// An `orders` id whose place `shard` owns, by `writer`'s placement map.
+fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
+    let head = writer.head();
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    (0..).find(|id| head.meta.shard_placement().owner(head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)
+        .unwrap()
+}
+
+/// A put of `ids` into `orders`, anchored at `anchor`.
+fn put(key: &[u8], anchor: Place, ids: &[i64]) -> Transact {
+    Transact {
+        ops: vec![Op::Put {
+            table: orders(), if_absent: false,
+            rows: ids.iter().map(|id| Row {
+                id: EntityId::Integer(*id), valid: None, cells: Default::default(),
+            }).collect(),
+        }],
+        ..delete(key, anchor)
+    }
+}
+
+/// The cross-shard records home's log holds, as `(stream, version, record)`.
+fn cross_frames(log: &MemoryHomeLog) -> Vec<(u32, Version, ShardRecord)> {
+    log.frames().into_iter().filter_map(|(lsn, frame)| {
+        let (stream, at) = (frame.coordinates.stream.ordinal(), frame.version(lsn).unwrap());
+        match frame.record {
+            Record::Shard(record @ (ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })) => {
+                Some((stream, at, record))
+            }
+            _ => None,
+        }
+    }).collect()
+}
+
+/// The streams holding a `Slot` at `slot`, an `Apply` of it and a `Void` of it, each sorted.
+fn streams_of(log: &MemoryHomeLog, slot: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let (mut slots, mut applies, mut voids) = (Vec::new(), Vec::new(), Vec::new());
+    for (stream, _, record) in cross_frames(log) {
+        match record {
+            ShardRecord::Slot { slot: at, .. } if at == slot => slots.push(stream),
+            ShardRecord::Apply { slot: at, .. } if at == slot => applies.push(stream),
+            ShardRecord::Void { slot: at } if at == slot => voids.push(stream),
+            _ => {}
+        }
+    }
+    [&mut slots, &mut applies, &mut voids].into_iter().for_each(|streams| streams.sort_unstable());
+    (slots, applies, voids)
+}
+
+/// The first slot home's log holds.
+fn first_slot(log: &MemoryHomeLog) -> u64 {
+    cross_frames(log).into_iter().find_map(|(_, _, record)| match record {
+        ShardRecord::Slot { slot, .. } => Some(slot),
+        _ => None,
+    }).expect("a slot was opened")
+}
+
+async fn written(writer: &ShardWriter, id: i64) -> bool {
+    let memory = MemoryBudget::new(1 << 20);
+    let events = writer.read_point(&orders(), &EntityId::Integer(id), None, &memory).await.unwrap();
+    events.iter().any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_)))
+}
+
+/// Commits a put of one row on each of `shards` shards, coordinated by `coordinator`, and checks each participant
+/// folded exactly its own row at the slot's version.
+async fn commits_across(shards: u32, coordinator: usize) {
+    let (database, mut writers) = placed(shards, home_port, Arc::new(NoClaims)).await;
+    let ids: Vec<i64> = (0..shards).map(|shard| id_on(&writers[coordinator], ShardId(shard))).collect();
+    let anchor = Place::At({
+        let head = writers[coordinator].head();
+        let class = PlacementClass::PlaceBy { column: "_id".into() };
+        match head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(ids[coordinator])) {
+            Place::At(prefix) => prefix,
+            Place::Home => panic!("a placed row lies at a place"),
+        }
+    });
+    let receipt = writers[coordinator].transact(&[put(b"across", anchor, &ids)]).await.remove(0)
+        .unwrap_or_else(|error| panic!("N = {shards}: {error:?}"));
+    let slot = receipt.basis.position();
+    assert_eq!(first_slot(&database.log), slot, "N = {shards}: the receipt is the slot's version, the transaction's serialization point");
+
+    let every: Vec<u32> = (0..shards).collect();
+    let (slots, applies, voids) = streams_of(&database.log, slot);
+    assert_eq!(slots, every, "N = {shards}: every participant's stream holds the Slot");
+    assert_eq!(applies, every, "N = {shards}: every participant applies its share");
+    assert!(voids.is_empty(), "N = {shards}: nothing is voided");
+    let settles: Vec<ShardOutcome> = cross_frames(&database.log).into_iter().filter_map(|(stream, at, record)| match record {
+        ShardRecord::Settle { slot: settled, outcome, .. } if settled == slot => {
+            assert_eq!(stream, u32::try_from(coordinator).unwrap(), "the coordinator's stream holds the Settle");
+            assert_eq!(at, Version(slot + 1), "at v + 1");
+            Some(outcome)
+        }
+        _ => None,
+    }).collect();
+    assert_eq!(settles, vec![ShardOutcome::Committed]);
+
+    for (shard, writer) in writers.iter_mut().enumerate() {
+        writer.catch_up().await.unwrap();
+        for (owner, id) in ids.iter().enumerate() {
+            if owner == shard {
+                assert!(written(writer, *id).await, "N = {shards}: shard {shard} folded its own row of the transaction");
+            }
+        }
+        assert!(database.home.completeness(ShardId(u32::try_from(shard).unwrap()), Version(slot)).await.unwrap(),
+            "N = {shards}: shard {shard} is complete through the slot once its ending landed");
+    }
+    // Every shard goes on writing its own places above the slot.
+    let next = writers[coordinator].transact(&[put(b"after", anchor, &ids[coordinator..=coordinator])]).await.remove(0).unwrap();
+    assert!(next.basis.position() > slot + 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_put_on_two_shards_commits_as_one_cross_shard_transaction() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), commits_across(2, 1)).await.expect("the transaction commits in time");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_put_on_four_shards_commits_as_one_cross_shard_transaction() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), commits_across(4, 2)).await.expect("the transaction commits in time");
+}
+
+/// A fresh read on a participant begun as soon as a cross-shard transaction is answered sees it (SHARD-v1 §4, §6):
+/// home appended the participant's `Apply` on its behalf, which its writer folds only as it next catches up, so the
+/// read waits for the fold, as a reader at a version at or above an open slot waits for its `Apply` or `Void`, rather
+/// than refusing `rtdb.shard/fresh-behind`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_for_its_apply_and_sees_it() {
+    let (_database, mut writers) = placed(2, home_port, Arc::new(NoClaims)).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    let receipt = writers[1].transact(&[put(b"across", ONE, &ids)]).await.remove(0).unwrap();
+    let slot = Version(receipt.basis.position());
+    let participant = writers[0].reader();
+    assert!(participant.applied() < slot, "home's writer has not folded its share when the transaction is answered");
+
+    let mut read = Box::pin(participant.fresh(None));
+    let pending = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(pending, &mut read).await.is_err(), "the read waits for the participant's Apply");
+    writers[0].catch_up().await.unwrap();
+    let at = tokio::time::timeout(std::time::Duration::from_secs(5), read).await.expect("the fold ends the wait")
+        .unwrap_or_else(|error| panic!("the read answers once the participant folded its Apply: {error:?}"));
+    assert!(at >= slot, "the read answers at or above the transaction's version");
+    assert!(written(&writers[0], ids[0]).await, "and the participant's state holds its row of the transaction");
+}
+
+/// A decision that refuses settles its slot refused: home voids it on every participant, and no row is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participant() {
+    let (database, mut writers) = placed(2, home_port, Arc::new(NoClaims)).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    // The guard's claim no verifier opens: the decision refuses.
+    let refused = Transact {
+        guards: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))],
+        ..put(b"refused", ONE, &ids)
+    };
+    let reply = writers[1].transact(&[refused]).await.remove(0);
+    assert!(reply.as_ref().is_err() || matches!(reply.as_ref().unwrap().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }),
+        "{reply:?}");
+    let slot = first_slot(&database.log);
+    assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
+    let (slots, applies, voids) = streams_of(&database.log, slot);
+    assert_eq!(slots, vec![0, 1]);
+    assert!(applies.is_empty(), "a refused slot applies nothing");
+    assert_eq!(voids, vec![0, 1], "every participant voids its slot");
+    assert!(cross_frames(&database.log).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
+        && matches!(record, ShardRecord::Settle { outcome: ShardOutcome::Refused, .. })), "the coordinator settles it refused");
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+    }
+    assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await);
+    // Both shards go on at once: neither waits on the voided slot.
+    writers[0].transact(&[put(b"home", Place::Home, &ids[..1])]).await.remove(0).unwrap();
+    writers[1].transact(&[put(b"one", ONE, &ids[1..])]).await.remove(0).unwrap();
+}
+
+/// What a port does to home just before it submits a coordinator's `Settle`.
+#[derive(Clone, Copy)]
+enum Interpose {
+    /// Home fences the coordinator's epoch (O-M2): its installed end holds no `Settle`.
+    Fence,
+    /// Home is reseated from its log, which holds no `Settle`, and the old home is dropped from the port.
+    Reseat,
+}
+
+/// Home's port that interposes once, before the first `Settle` it submits.
+struct Interposed {
+    home: Mutex<Arc<Home>>,
+    log: Arc<MemoryHomeLog>,
+    interpose: Interpose,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+impl Interposed {
+    fn home(&self) -> Arc<Home> { Arc::clone(&self.home.lock().unwrap()) }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Interposed {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home().grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        let settle = batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Settle { .. })));
+        if settle && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            match self.interpose {
+                Interpose::Fence => { self.home().fence(batch.shard).await?; }
+                Interpose::Reseat => {
+                    let reseated = reseat_in_memory_home(&self.home(), &self.log, FoldMeta::new([1; 16]))?;
+                    *self.home.lock().unwrap() = reseated;
+                }
+            }
+        }
+        self.home().submit(batch).await
+    }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home().forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.home().stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.home().reopen(shard, epoch, home_epoch, after, owed).await
+    }
+
+    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> { self.home().grant_slot(ask).await }
+
+    async fn slot_durable(&self, slot: Version) -> Result<()> { self.home().slot_durable(slot).await }
+
+    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.home().slot_end(slot).await }
+}
+
+/// A database of two shards whose shard 1 coordinates through a port interposing `interpose` before its `Settle`.
+async fn interposed(interpose: Interpose) -> (Database, Vec<ShardWriter>, Arc<Interposed>) {
+    let ports: Arc<Mutex<Option<Arc<Interposed>>>> = Arc::default();
+    let made = Arc::clone(&ports);
+    let (database, writers) = placed(2, move |database, shard| {
+        if shard == ShardId::HOME {
+            return home_port(database, shard);
+        }
+        let port = Arc::new(Interposed {
+            home: Mutex::new(Arc::clone(&database.home)), log: Arc::clone(&database.log), interpose,
+            armed: std::sync::atomic::AtomicBool::new(true),
+        });
+        *made.lock().unwrap() = Some(Arc::clone(&port));
+        port
+    }, Arc::new(NoClaims)).await;
+    let port = ports.lock().unwrap().take().unwrap();
+    (database, writers, port)
+}
+
+/// O-M2: a coordinator fenced after every `Slot` landed and before its `Settle` loses the slot, which its fence voids
+/// on every participant; its `Settle` is refused definitely and the request is answered `Stale`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_fenced_mid_flight_voids_its_slot_on_every_participant_and_answers_stale() {
+    let (database, mut writers, _) = interposed(Interpose::Fence).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    let reply = writers[1].transact(&[put(b"fenced", ONE, &ids)]).await.remove(0);
+    let error = reply.expect_err("a fenced coordinator's transaction does not commit");
+    assert!(is_stale(&error), "{error:?}");
+    let slot = first_slot(&database.log);
+    assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
+    let (slots, applies, voids) = streams_of(&database.log, slot);
+    assert_eq!(slots, vec![0, 1]);
+    assert!(applies.is_empty());
+    assert_eq!(voids, vec![0, 1], "the fence voids the slot on every participant");
+    assert!(!cross_frames(&database.log).iter().any(|(_, _, record)| matches!(record, ShardRecord::Settle { slot: settled, .. } if *settled == slot)),
+        "no Settle of the fenced epoch lands");
+    writers[0].catch_up().await.unwrap();
+    assert!(!written(&writers[0], ids[0]).await, "home applied nothing of the voided slot");
+    writers[0].transact(&[put(b"home", Place::Home, &ids[..1])]).await.remove(0).unwrap();
+}
+
+/// A home reseated while a slot is open is its installed end (O-M2): its log holds no `Settle`, so the slot is voided,
+/// and the coordinator's `Settle` under the old home's epoch is refused. A readmission, if any, commits at a later slot
+/// and writes each row once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_home_reseated_with_an_open_slot_voids_it_and_the_transaction_commits_at_most_once_later() {
+    let (database, mut writers, port) = interposed(Interpose::Reseat).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    let reply = writers[1].transact(&[put(b"reseated", ONE, &ids)]).await.remove(0);
+    let slot = first_slot(&database.log);
+    let reseated = port.home();
+    assert!(!Arc::ptr_eq(&reseated, &database.home), "home was reseated mid-flight");
+    assert_eq!(reseated.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided, "the reseated home voids the slot its log holds no Settle for");
+    let (_, applies, _) = streams_of(&database.log, slot);
+    assert!(applies.is_empty(), "the voided slot applies nothing");
+    match reply {
+        Err(error) => assert!(is_stale(&error), "{error:?}"),
+        Ok(receipt) => {
+            assert!(receipt.basis.position() > slot + 1, "a readmission commits at a later slot");
+            let (_, applies, _) = streams_of(&database.log, receipt.basis.position());
+            assert_eq!(applies, vec![0, 1], "and applies each share once");
+        }
+    }
+    // A participant's grant from the reseated home ships the Void it owes.
+    let granted = reseated.grant(ask(ShardId::HOME, reseated.home_epoch().0, reseated.home_epoch())).await.unwrap();
+    assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Void { slot: at }) if *at == slot))
+        || streams_of(&database.log, slot).2.contains(&0), "home's own stream ends the voided slot");
+    assert!(reseated.complete_through(ShardId::HOME, Version(slot)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let keeper_clock = Arc::new(AtomicI64::new(50_000));
+    let clock_reader = Arc::clone(&keeper_clock);
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let registry = Arc::new(Registry::default());
+    let mut writers = Vec::new();
+    for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
+        let mut writer = database.writer_claiming(shard, epoch, home_port(&database, shard), Arc::new(NoClaims)).await;
+        registry.join(&mut writer);
+        writers.push(writer);
+    }
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+
+    let ids1 = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
+    let r1 = writers[0].transact(&[put(b"x1", Place::Home, &ids1)]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+    assert_ne!(r1.system_time, Timestamp(50_000), "keeper commit_ts differs from local system_time");
+    assert_eq!(writers[0].head().meta.census_fold().moment_time(), Timestamp(50_000));
+    assert_eq!(writers[1].head().meta.census_fold().moment_time(), Timestamp(50_000));
+
+    keeper_clock.store(80_000, Ordering::SeqCst);
+    let ids2 = [
+        (ids1[0] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
+            writers[0].head().snapshot.lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+        ).shard == ShardId::HOME).unwrap(),
+        (ids1[1] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
+            writers[0].head().snapshot.lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+        ).shard == ShardId(1)).unwrap(),
+    ];
+    writers[0].transact(&[put(b"x2", Place::Home, &ids2)]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+    assert_eq!(writers[0].head().meta.census_fold().moment_time(), Timestamp(80_000));
+    assert_eq!(writers[1].head().meta.census_fold().moment_time(), Timestamp(80_000));
+
+    let mut merged = rtdb_fold_persisted::census::Aggregate::empty(writers[0].head().meta.census_register().clone());
+    merged.merge(writers[0].head().meta.census_aggregate()).unwrap();
+    merged.merge(writers[1].head().meta.census_aggregate()).unwrap();
+    let ungrouped = merged.ungrouped_moments();
+    assert_eq!(ungrouped.totals.live_keys, 4);
+    assert_eq!(ungrouped.moments[0].value(), 2u128 * 50_000 + 2u128 * 80_000);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_merge() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let keeper_clock = Arc::new(AtomicI64::new(10_000));
+    let clock_reader = Arc::clone(&keeper_clock);
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
+    let home_handle = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    let database = Database { home: home_handle, log, store: Arc::new(MemoryStore::default()) };
+    let registry = Arc::new(Registry::default());
+    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, home_port(&database, ShardId::HOME), Arc::new(NoClaims)).await;
+    registry.join(&mut home);
+
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    home.transact(&[declare]).await.remove(0).unwrap();
+
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    let moved_range = PlacedRange::from(&quarter(0x40));
+    let place_of = |writer: &ShardWriter, id: i64| writer.head().snapshot.lineage_keys().place_of(&class, &EntityId::Integer(id));
+    let id_stay = (0..).find(|&id| !moved_range.holds(place_of(&home, id))).unwrap();
+    let id_move = (0..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+    let id_move2 = ((id_move + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+    let id_on_s2 = ((id_move2 + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+
+    // Write 2 rows at t = 10_000 and 1 row at t = 20_000 on Home before splitting.
+    home.transact(&[put(b"p1", Place::Home, &[id_stay, id_move])]).await.remove(0).unwrap();
+    keeper_clock.store(20_000, Ordering::SeqCst);
+    home.transact(&[put(b"p2", Place::Home, &[id_move2])]).await.remove(0).unwrap();
+
+    // Split quarter(0x40) off to ShardId(1): giver keeps its moments, receiver starts with M = 0.
+    let base = home.head().clone();
+    let frontier = home.applied_through();
+    let split_handoff = split(&database.home, &mut home, ShardId(1), vec![quarter(0x40)]).await.unwrap();
+    let receiver_head = base.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
+    let mut shard1 = ShardWriter::new(ShardWriterParts {
+        shard: ShardId(1), epoch: split_handoff.epoch, home_epoch: HOME_EPOCH,
+        durable: TransactState::new(receiver_head, MemoryBudget::new(1 << 24)),
+        unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
+        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_testkit::monotonic())),
+        port: home_port(&database, ShardId(1)),
+        claims: Arc::new(NoClaims),
+        clock: Arc::new(|| Timestamp(1_000)),
+        globals_through: frontier,
+    }).unwrap();
+    adopt(&database.home, database.log.as_ref(), &split_handoff, &mut shard1, frontier).await.unwrap();
+    registry.join(&mut shard1);
+
+    assert_eq!(home.head().meta.census_aggregate().ungrouped().live_keys, 1);
+    assert_eq!(shard1.head().meta.census_aggregate().ungrouped().live_keys, 2);
+    assert_eq!(shard1.head().meta.census_aggregate().ungrouped_moments().moments[0].value(), 0);
+    let mut after_split = rtdb_fold_persisted::census::Aggregate::empty(home.head().meta.census_register().clone());
+    after_split.merge(home.head().meta.census_aggregate()).unwrap();
+    after_split.merge(shard1.head().meta.census_aggregate()).unwrap();
+    assert_eq!(after_split.ungrouped().live_keys, 3);
+    assert_eq!(after_split.ungrouped_moments().moments[0].value(), 2u128 * 10_000 + 20_000);
+
+    // Erase both inherited rows on ShardId(1) at t = 35_000 (leaving S = 0 and wrapped-negative M != 0).
+    keeper_clock.store(35_000, Ordering::SeqCst);
+    let erase_moved = Transact {
+        ops: vec![Op::Erase {
+            table: orders(),
+            ids: vec![EntityId::Integer(id_move), EntityId::Integer(id_move2)],
+            permit_digest: None,
+        }],
+        ..delete(b"erase-s1", place_of(&shard1, id_move))
+    };
+    shard1.transact(&[erase_moved]).await.remove(0).unwrap();
+    assert_eq!(shard1.head().meta.census_aggregate().ungrouped().live_keys, 0);
+
+    // Merge ShardId(1) back into Home: Home absorbs ShardId(1)'s wrapped-negative moment even with S = 0.
+    let merge_handoff = give_back(&database.home, &mut shard1, &mut home).await.unwrap();
+    take_back(&database.home, database.log.as_ref(), &merge_handoff, &shard1, &mut home, None).await.unwrap().unwrap();
+    retire(shard1, &mut home).unwrap();
+
+    let after_merge = home.head().meta.census_aggregate().ungrouped_moments();
+    assert_eq!(after_merge.totals.live_keys, 1);
+    assert_eq!(
+        u128::from(after_merge.totals.live_keys).wrapping_mul(40_000).wrapping_sub(after_merge.moments[0].value()),
+        (40_000 - 10_000) + (35_000 - 10_000) + (35_000 - 20_000),
+    );
+
+    // Split quarter(0x40) again to ShardId(2) and perform a cross-shard row move at t = 50_000.
+    let base2 = home.head().clone();
+    let frontier2 = home.applied_through();
+    let split2 = split(&database.home, &mut home, ShardId(2), vec![quarter(0x40)]).await.unwrap();
+    let receiver2 = base2.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
+    let mut shard2 = ShardWriter::new(ShardWriterParts {
+        shard: ShardId(2), epoch: split2.epoch, home_epoch: HOME_EPOCH,
+        durable: TransactState::new(receiver2, MemoryBudget::new(1 << 24)),
+        unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
+        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_testkit::monotonic())),
+        port: home_port(&database, ShardId(2)),
+        claims: Arc::new(NoClaims),
+        clock: Arc::new(|| Timestamp(1_000)),
+        globals_through: frontier2,
+    }).unwrap();
+    adopt(&database.home, database.log.as_ref(), &split2, &mut shard2, frontier2).await.unwrap();
+    registry.join(&mut shard2);
+
+    keeper_clock.store(50_000, Ordering::SeqCst);
+    let move_row = Transact {
+        ops: vec![
+            Op::Delete { table: orders(), ids: vec![EntityId::Integer(id_stay)], valid: None },
+            Op::Put {
+                table: orders(), if_absent: false,
+                rows: vec![Row {
+                    id: EntityId::Integer(id_on_s2), valid: None, cells: Default::default(),
+                }],
+            },
+        ],
+        ..delete(b"move-row", Place::Home)
+    };
+    home.transact(&[move_row]).await.remove(0).unwrap();
+    shard2.catch_up().await.unwrap();
+
+    let mut final_merged = rtdb_fold_persisted::census::Aggregate::empty(home.head().meta.census_register().clone());
+    final_merged.merge(home.head().meta.census_aggregate()).unwrap();
+    final_merged.merge(shard2.head().meta.census_aggregate()).unwrap();
+    let final_ungrouped = final_merged.ungrouped_moments();
+    assert_eq!(final_ungrouped.totals.live_keys, 1);
+    assert_eq!(
+        u128::from(final_ungrouped.totals.live_keys).wrapping_mul(70_000).wrapping_sub(final_ungrouped.moments[0].value()),
+        (50_000 - 10_000) + (35_000 - 10_000) + (35_000 - 20_000) + (70_000 - 50_000),
+    );
+}
+
+/// A verifier that opens every claim at the basis it holds now, over one row of `orders`.
+struct AtBasis(Mutex<(rtdb_value::coord::Cut, Option<rtdb_value::id::Iid>)>);
+
+impl AtBasis {
+    fn new() -> Arc<Self> { Arc::new(Self(Mutex::new((rtdb_value::coord::Cut::new([1; 16], 0), None)))) }
+
+    fn hold(&self, database: [u8; 16], position: u64, iid: rtdb_value::id::Iid) {
+        *self.0.lock().unwrap() = (rtdb_value::coord::Cut::new(database, position), Some(iid));
+    }
+
+    /// A claim of the whole database at the basis.
+    fn whole(&self, database: [u8; 16], position: u64) {
+        *self.0.lock().unwrap() = (rtdb_value::coord::Cut::new(database, position), None);
+    }
+}
+
+impl ClaimVerifier for AtBasis {
+    fn verify(&self, _: &Claim) -> Result<rtdb_keys::claims::ClaimEvidence> {
+        let (basis, iid) = *self.0.lock().unwrap();
+        let footprint = match iid {
+            Some(iid) => rtdb_keys::claims::ClaimFootprint::from_regions(vec![rtdb_keys::claims::ClaimRegion::Row { table: orders(), iid }]),
+            None => rtdb_keys::claims::ClaimFootprint::default(),
+        };
+        Ok(rtdb_keys::claims::ClaimEvidence { scope: rtdb_keys::claims::claim_scope(basis), footprint })
+    }
+}
+
+/// The iid of `orders` row `id`, by `writer`'s lineage keys and placement.
+fn iid_of(writer: &ShardWriter, id: i64) -> rtdb_value::id::Iid {
+    let keys = writer.head().snapshot.lineage_keys();
+    let id = EntityId::Integer(id);
+    keys.table(&orders()).at(keys.place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &id), &id)
+}
+
+/// A put of `id` anchored at `anchor` that requires the claim the verifier holds to be unchanged.
+fn claimed_put(key: &[u8], anchor: Place, id: i64) -> Transact {
+    Transact { requires: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..put(key, anchor, &[id]) }
+}
+
+/// The code a request was refused with, as an error or as a refused receipt.
+fn refusal(reply: Result<Receipt>) -> String {
+    match reply {
+        Err(error) => error.code,
+        Ok(Receipt { outcome: rtdb_tx::transaction_api::settlement::Outcome::Refused { error }, .. }) => error.code,
+        Ok(receipt) => panic!("not refused: {receipt:?}"),
+    }
+}
+
+/// SHARD-v1 §13 A4: a session claim's basis is home's head, above shard 1's own. A decision reading every shard at
+/// `v − 1` accepts it there and validates it against the rows as they are at that cut: a write to the claimed row
+/// after it fails the claim. A basis at or above `v`, one far in the future, and one of another database are refused,
+/// at N = 2 and at N = 1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decision() {
+    let claims = AtBasis::new();
+    let (_database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
+    let claimed = iid_of(&writers[1], on_home);
+    let mut basis = 0;
+    for key in [b"home-1".as_slice(), b"home-2"] {
+        basis = writers[0].transact(&[put(key, Place::Home, &[on_home])]).await.remove(0).unwrap().basis.position();
+    }
+    let own = writers[1].head().cut().basis.position();
+    assert!(basis > own, "home's head {basis} lies above shard 1's {own}");
+
+    // Not yet decided (the decision's own version or later), far in the future, or of another database: refused,
+    // never validated vacuously.
+    for position in [basis + 1, basis + 1_000, u64::MAX] {
+        claims.hold([1; 16], position, claimed);
+        let code = refusal(writers[1].transact(&[claimed_put(format!("future-{position}").as_bytes(), ONE, on_one)]).await.remove(0));
+        assert_eq!(code, "rtdb/unknown-basis", "basis {position}");
+    }
+    claims.hold([9; 16], basis, claimed);
+    assert_eq!(refusal(writers[1].transact(&[claimed_put(b"foreign", ONE, on_one)]).await.remove(0)), "rtdb/unknown-basis");
+
+    // Home's head, an applied version below the decision's: the claim holds.
+    claims.hold([1; 16], basis, claimed);
+    let receipt = writers[1].transact(&[claimed_put(b"fresh", ONE, on_one)]).await.remove(0)
+        .unwrap_or_else(|error| panic!("the claim at home's head holds: {error:?}"));
+    assert!(receipt.basis.position() > basis);
+    assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
+
+    // A write to the claimed row after the basis: the claim fails against the row as shard 1 reads it at `v − 1`.
+    writers[0].transact(&[put(b"home-3", Place::Home, &[on_home])]).await.remove(0).unwrap();
+    let code = refusal(writers[1].transact(&[claimed_put(b"stale", ONE, on_one)]).await.remove(0));
+    assert_eq!(code, rtdb_tx::transaction_api::REQUIREMENT_FAILED);
+
+    // At N = 1 home's head is the database's: a basis above it is refused as before.
+    let claims = AtBasis::new();
+    let (_database, mut writers) = placed(1, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let head = writers[0].head().cut().basis.position();
+    let claimed = iid_of(&writers[0], 1);
+    for position in [head + 1, u64::MAX] {
+        claims.hold([1; 16], position, claimed);
+        let code = refusal(writers[0].transact(&[claimed_put(format!("one-{position}").as_bytes(), Place::Home, 1)]).await.remove(0));
+        assert_eq!(code, "rtdb/unknown-basis", "N = 1, basis {position}");
+    }
+}
+
+/// A home transaction of `ops`, keyed `key`.
+fn at_home(key: &[u8], ops: Vec<Op>) -> Transact { Transact { ops, ..delete(key, Place::Home) } }
+
+/// A redeclaration of `table`'s history window.
+fn redeclare(table: TableRef) -> Op { Op::Declare { table, change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) } }
+
+/// Review counterexample 1 at N = 2, on shard 1: a redeclaration of the claimed table and a change of the catalog that
+/// home makes between a claim's basis and the decision's `v − 1` fail the claim. Shard 1 folds each as a global record
+/// stamped at home's version, which a basis home issued compares with; stamped at shard 1's own head, below the basis,
+/// each read as made before it, and the claim held. Without the change the claim holds. (A custody revocation is
+/// compared the same way and stamped by the same `apply_global`; these test writers decide without row custody, so
+/// `fold_meta::tests::a_global_record_is_stamped_at_home_s_version_and_seen_at_the_shard_s_head` covers it.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_global_change_after_a_claim_s_basis_fails_the_claim_on_another_shard() {
+    for (change, changed) in [("none", false), ("redeclaration", true), ("catalog", true)] {
+        let claims = AtBasis::new();
+        let (_database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+        let database_id = writers[1].head().cut().basis.database_id();
+        let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
+        let claimed = iid_of(&writers[1], on_home);
+        let basis = writers[0].transact(&[put(b"home-1", Place::Home, &[on_home])]).await.remove(0).unwrap().basis.position();
+        let request = match change {
+            "none" => delete(b"change", Place::Home),
+            "redeclaration" => at_home(b"change", vec![redeclare(orders())]),
+            _ => at_home(b"change", vec![redeclare(TableRef::new("public", "late"))]),
+        };
+        let at = writers[0].transact(&[request]).await.remove(0).unwrap().basis.position();
+        assert!(writers[1].head().cut().basis.position() < basis && basis < at);
+        // The catalog is read only by a claim of the whole database; a redeclaration by a claim of the row.
+        if change == "catalog" { claims.whole(database_id, basis) } else { claims.hold(database_id, basis, claimed) }
+        let reply = writers[1].transact(&[claimed_put(b"claimed", ONE, on_one)]).await.remove(0);
+        if changed {
+            assert_eq!(refusal(reply), rtdb_tx::transaction_api::REQUIREMENT_FAILED, "{change}");
+        } else {
+            let receipt = reply.unwrap_or_else(|error| panic!("the claim holds without a change: {error:?}"));
+            assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
+        }
+    }
+}
+
+/// Review counterexample 2 at N = 2, on shard 1: a claim whose basis home's `Restored` undid is refused on the shard as
+/// on home. Shard 1, idle since before the cap, restores only its global replica, and records the restore among its
+/// lineage's as home does, so the basis reads as undone. The restore's own version, a basis it did not undo, holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
+    let claims = AtBasis::new();
+    let (database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let database_id = writers[1].head().cut().basis.database_id();
+    let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
+    let claimed = iid_of(&writers[1], on_home);
+    let position = writers[0].transact(&[put(b"home-1", Place::Home, &[on_home])]).await.remove(0).unwrap().basis.position();
+    let undone = writers[0].transact(&[delete(b"home-2", Place::Home)]).await.remove(0).unwrap().basis.position();
+    // Restored to `position` under a cap no shard wrote after: nothing is rolled back, and every shard restores only its
+    // global replica, while `(position, at)` reads as undone.
+    let cap = writers[0].head().cut().system_time;
+    assert!(writers[1].head().cut().system_time <= cap);
+    let census = database.persist_empty_census(cap, &[ShardId::HOME, ShardId(1)]).await;
+    let restored = rtdb_history::Entry::new(vec![
+        rtdb_format::schema::Framed::encode(&rtdb_history::lineage::Restored {
+            cap: cap.0, position: Version(position), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None,
+            scope_change: None, previous_marker: None,
+        }).unwrap().into_untyped(),
+        rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot { entries: census }).unwrap().into_untyped(),
+    ]).unwrap();
+    let at = database.home.begin_global_sections(restored).unwrap().commit().await.unwrap().through.0;
+    // As `restore` does: home's clock and census moments resume above what each shard folded.
+    database.home.raise_time(cap);
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+        let census = writer.head().meta.census_fold();
+        database.home.raise_time(census.time());
+        database.home.raise_commit_ts(census.moment_time());
+    }
+    assert!(position < undone && undone < at);
+    assert_eq!(writers[1].head().meta.last_restore_marker(), Some(at), "shard 1 records home's restore");
+
+    claims.hold(database_id, undone, claimed);
+    let code = refusal(writers[1].transact(&[claimed_put(b"undone", ONE, on_one)]).await.remove(0));
+    assert_eq!(code, rtdb_value::error::CUT_UNDONE);
+
+    claims.hold(database_id, at, claimed);
+    let receipt = writers[1].transact(&[claimed_put(b"restored", ONE, on_one)]).await.remove(0)
+        .unwrap_or_else(|error| panic!("a basis the restore did not undo holds: {error:?}"));
+    assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
+}
+
+/// Pass E-window for a cross-shard write: the coordinator judges `not_before` on the witnessed lower bound its slot's
+/// grant carries, not on its own clock (1_000, past it), so a write whose bound is before it is not yet and has no
+/// receipt; once the bound reaches it, the write commits on both shards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_lower_bound() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let lower = Arc::new(AtomicI64::new(500));
+    let database = windowed(&lower, 50_000);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let registry = Arc::new(Registry::default());
+    let mut writers = Vec::new();
+    for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
+        let mut writer = database.writer_claiming(shard, epoch, home_port(&database, shard), Arc::new(NoClaims)).await;
+        registry.join(&mut writer);
+        writers.push(writer);
+    }
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+
+    let ids = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
+    let window = Window { not_before: Some(Timestamp(800)), ..Window::default() };
+    let write = || Transact { window, ..put(b"windowed", Place::Home, &ids) };
+
+    let early = writers[0].transact(&[write()]).await.remove(0);
+    assert_eq!(early.expect_err("not yet: no receipt").code, "rtdb/window-pending");
+    assert!(cross_frames(&database.log).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Apply { .. })),
+        "no share of it was applied on either shard");
+
+    lower.store(900, Ordering::SeqCst);
+    let admitted = writers[0].transact(&[write()]).await.remove(0);
+    assert!(admitted.is_ok(), "once the witnessed lower bound reaches not_before it commits: {admitted:?}");
+    assert_eq!(writers[1].head().meta.witnessed_lo(), None, "a shard writer other than home folds no witness");
+}

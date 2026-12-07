@@ -1,0 +1,59 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "let\\s+frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|root\\|\\s*root\\.frontier\\);\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let\\s+frames\\s*=\\s*tail_across\\(sharded\\.log\\.as_ref\\(\\),\\s*log\\.as_ref\\(\\),\\s*shard,\\s*since,\\s*frontier,\\s*Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let\\s+globals\\s*=\\s*super::topology::global_records\\(sharded\\.log\\.as_ref\\(\\),\\s*frontier,\\s*globals_through\\)\\.await\\?;",
+        "the woken writer replays its stream with the global records, and home learns the replayed head": "writer\\.replay_stream\\(&frames,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*home\\.raise_time\\(writer\\.head\\(\\)\\.cut\\(\\)\\.system_time\\);\\s*home\\.raise_commit_ts\\(writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\);\\s*home\\.resumed_own\\(shard,\\s*writer\\.stream_through\\(\\)\\);",
+        "a woken root above Stream is the own gate's and one at or below it is home's log's": "Some\\(root\\)\\s+if\\s+root\\.frontier\\s*>\\s*since\\s*=>\\s*\\{\\s*gate\\.rooted\\(root\\);\\s*sharded\\.trim\\.rooted_at\\(shard,\\s*Lsn\\(end\\.0\\)\\);\\s*\\}[\\s\\S]*?Some\\(root\\)\\s*=>\\s*sharded\\.trim\\.rooted\\(root\\),",
+        "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
+        "an own log is trimmed only after the root of roots listing its root is published": "let\\s+root\\s*=\\s*self\\.flush\\.publish_roots\\(home_writer,\\s*roots\\)\\.await\\?;\\s*self\\.trim\\.rooted_at\\(ShardId::HOME,\\s*root\\.through\\);\\s*self\\.trim_own\\(\\)\\.await;\\s*Ok\\(root\\)",
+        "an own log is trimmed only through a listed root above Stream, below the own gate's replay start": "async\\s+fn\\s+trim_own\\(&self\\)\\s*\\{\\s*let\\s+Some\\(databases\\)\\s*=\\s*self\\.own\\.as_ref\\(\\)\\s*else\\s*\\{\\s*return\\s*\\};\\s*let\\s+placement\\s*=\\s*self\\.home\\.placement\\(\\);\\s*for\\s+\\(shard,\\s*\\(port,\\s*gate\\)\\)\\s+in\\s+&self\\.own_ports\\s*\\{\\s*let\\s+\\(Some\\(root\\),\\s*Some\\(stream\\)\\)\\s*=\\s*\\(self\\.roots\\.get\\(shard\\),\\s*placement\\.stream_of\\(\\*shard\\)\\)\\s*else\\s*\\{\\s*continue\\s*\\};\\s*if\\s+root\\.frontier\\s*<=\\s*Version\\(stream\\.since\\)\\s*\\|\\|\\s*root\\.through\\.0\\s*==\\s*0\\s*\\|\\|\\s*gate\\.trim\\(\\)\\.0\\s*<=\\s*root\\.through\\.0\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*databases\\.trim\\(port\\.database\\(\\),\\s*root\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "the tail across reads home's log through Stream and the own log above it, by version": "let\\s+mut\\s+frames\\s*=\\s*if\\s+after\\s*<\\s*since\\s*\\{\\s*home_log\\.tail\\(shard,\\s*after,\\s*through\\.min\\(since\\)\\)\\.await\\?\\s*\\}\\s*else\\s*\\{\\s*Vec::new\\(\\)\\s*\\};\\s*if\\s+through\\s*>\\s*since\\s*\\{\\s*frames\\.extend\\(own_log\\.stream_end\\(shard,\\s*after\\.max\\(since\\)\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*through\\)\\);\\s*\\}\\s*Ok\\(frames\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+      ],
+      "require": {
+        "a replayed stream applies every global record below a frame before it, then the rest": "for\\s+frame\\s+in\\s+frames\\s*\\{\\s*while\\s+let\\s+Some\\(global\\)\\s*=\\s*globals\\.next_if\\(\\|global\\|\\s*global\\.version\\s*<\\s*frame\\.version\\)\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}[\\s\\S]*?for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}",
+        "a copied adopted tail folds only the giver frames at or below its Place": "let\\s+\\(held,\\s*record\\)\\s*=\\s*rtdb_tx::log_entry::decode_copied\\(bytes\\)\\?;\\s*if\\s+held\\.0\\s*<=\\s*\\*place\\s*\\{\\s*self\\.fold_copied\\(held,\\s*&record\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/own.rs"
+      ],
+      "require": {
+        "resumed_own raises the stream's head to the replayed head": "pub\\(crate\\)\\s+fn\\s+resumed_own\\(&self,\\s*shard:\\s*ShardId,\\s*last:\\s*Version\\)\\s*\\{\\s*if\\s+last\\s*==\\s*Version\\(0\\)\\s*\\{\\s*return;\\s*\\}\\s*let\\s+mut\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*let\\s+head\\s*=\\s*state\\.streams\\.entry\\(shard\\)\\.or_insert\\(last\\);\\s*\\*head\\s*=\\s*\\(\\*head\\)\\.max\\(last\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*let\\s+last_time\\s*=\\s*match\\s+lease\\s*\\{\\s*Some\\(lease\\)\\s*=>\\s*Some\\(last_time\\.map_or\\(Timestamp\\(lease\\.through_micros\\),\\s*\\|time\\|\\s*time\\.max\\(Timestamp\\(lease\\.through_micros\\)\\)\\)\\),",
+        "a version of the old lease above the stream's head is not complete": "fn\\s+below_lost_lease\\(state:\\s*&HomeState,\\s*shard:\\s*ShardId,\\s*v:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*state\\.own\\.unknown_through\\.get\\(&shard\\)\\.is_some_and\\(\\|floor\\|\\s*v\\s*<=\\s*\\*floor\\)\\s*&&\\s*!state\\.streams\\.get\\(&shard\\)\\.is_some_and\\(\\|head\\|\\s*\\*head\\s*>=\\s*v\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "the trim point is the lowest replay start, at most the tail": "pub\\s+fn\\s+trim_point\\(&self\\)\\s*->\\s*Lsn\\s*\\{\\s*self\\.roots\\.keys\\(\\)\\.map\\(\\|&shard\\|\\s*self\\.replay_start\\(shard\\)\\)\\.min\\(\\)\\.unwrap_or\\(self\\.tail\\)\\.min\\(self\\.tail\\)\\s*\\}"
+      }
+    }
+  ]
+}

@@ -1997,7 +1997,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 F6: a shard's flush publishes its root only when its image is complete
 
-- status: todo (moot after d3b8d044b9 pending coordinator re-rule)
+- status: todo
 - files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`flush_shard`), `verification/rtdb/shells/shard-image.json`
 - obligation: `flush_shard` writes and returns a `ShardRoot` only if `catalog.image_complete(frontier)` holds for the catalog it writes, as home's `publish_catalog` and park do; otherwise it fails `rtdb/shard-image-incomplete` (Busy) before any root is written, leaving the shard's head unchanged. So the union theorem for exact reads across shard roots may assume every listed shard root's image complete.
 - maps-to: SHARD-v1 §0, exact reads across shard roots; `image_complete` (FL-3(a)).
@@ -2198,3 +2198,76 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: `017cb39174` replaced dead `sort/rank_cutoff.rs` and `verification/verus/rank_cutoff` with `sort/bound_cutoff.rs` and `verification/verus/bound_cutoff`, and the `20a8975672` restore re-pointed `verification/rtdb/link/areas/rank_cutoff` to `verification/rtdb/link/areas/bound_cutoff` (`may_consult`, `breaks_ties_by_iid`, `iid_before`, `row_before`). Add the matching Lean definitions (`mayConsult`, `breaksTiesByIid`, `iidBefore`, `rowBefore`, over `Comparison`) and laws in `verification/rtdb/RTDB/Query/RankCutoff.lean` so `python3 verification/rtdb/link/run.py --area bound_cutoff` proves all four equivalence theorems and kills all five controls in `verification/rtdb/link/areas/bound_cutoff/controls.json`.
 - maps-to: `017cb39174` law table, `verification/verus/bound_cutoff/`, `verification/rtdb/shells/sort-cutoff.json`, Pass K §3.6.
 - mutation-controls: `unknown_bound_iid_is_earlier`, `allows_key_ties`, `equal_iid_is_earlier`, `ignores_short_runs`, `ignores_tie_direction` (all in `verification/rtdb/link/areas/bound_cutoff/controls.json`).
+
+## SHARD-v1 restore: restore Lean production correspondence headers (`d3b8d044b9` restored)
+
+- status: todo
+- files: `verification/rtdb/RTDB/Multi/AlignedSwitch.lean`, `verification/rtdb/RTDB/Multi/GlobalStamp.lean`, `verification/rtdb/RTDB/Multi/LostOwn.lean`, `verification/rtdb/RTDB/Multi/OwnWake.lean`
+- obligation: Revert the doc-comment edits from `d3b8d044b9` now that `rust/crates/writer/src/multi/shard/**` is restored (owner ruling 2026-12-07 21:12, "(a) Keep SHARD-v1", updating `MultiDatabase` to `WriterCore` and dropping the retired `TimedGlobals::step` mention). Exact find/replace edits:
+  1. `verification/rtdb/RTDB/Multi/AlignedSwitch.lean`:
+     - Find:
+       ```text
+       - retired shard runtime (`ShardWriter::fold_witnessed`) and
+         retired shard runtime (`fold_witnessed`, with `pending_witness`).
+       - retired shard runtime (`ships_to_shards`, `TimedGlobals::step`),
+         retired shard runtime (`global_records`) and retired shard runtime
+         (`ShardWriter::apply_global`): every shard writer folds `Prepare`, `Stream` and `VersionLease` at their versions.
+       ```
+     - Replace:
+       ```text
+       - `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::fold_witnessed`) and
+         `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`fold_witnessed`, with `pending_witness`).
+       - `rust/crates/writer/src/multi/shard/home.rs` (`ships_to_shards`),
+         `writer/src/multi/shard/topology.rs` (`global_records`) and `writer/src/multi/shard/writer.rs`
+         (`ShardWriter::apply_global`): every shard writer folds `Prepare`, `Stream` and `VersionLease` at their versions.
+       ```
+  2. `verification/rtdb/RTDB/Multi/GlobalStamp.lean`:
+     - Find:
+       ```text
+         retired shard runtime (`fold_table_free_meta`), retired shard runtime
+         (`ShardWriter::apply_global`).
+       ```
+     - Replace:
+       ```text
+         `writer/src/multi/shard/exact.rs` (`fold_table_free_meta`), `writer/src/multi/shard/writer.rs`
+         (`ShardWriter::apply_global`).
+       ```
+  3. `verification/rtdb/RTDB/Multi/LostOwn.lean`:
+     - Find:
+       ```text
+       - retired shard runtime: `OwnStreams::lost_through`, `Home::{lost_own, lost_mail_own,
+         lost_floor, resolve_lost_own, landed_own}`.
+       - retired shard runtime: `Home::complete_through`, `ShardPort::completeness` for `Home`.
+       - retired shard runtime: `OwnLogPort::{recover_held, reopen}`, `fail_over_own`,
+         `copied_within`, `adopt_own`, `merge_own_into_home`.
+       ```
+     - Replace:
+       ```text
+       - `rust/crates/writer/src/multi/shard/home/own.rs`: `OwnStreams::lost_through`, `Home::{lost_own, lost_mail_own,
+         lost_floor, resolve_lost_own, landed_own}`.
+       - `rust/crates/writer/src/multi/shard/home.rs`: `Home::complete_through`, `ShardPort::completeness` for `Home`.
+       - `rust/crates/writer/src/multi/shard/own_log.rs`: `OwnLogPort::{recover_held, reopen}`, `fail_over_own`,
+         `copied_within`, `adopt_own`, `merge_own_into_home`.
+       ```
+  4. `verification/rtdb/RTDB/Multi/OwnWake.lean`:
+     - Find:
+       ```text
+       - retired shard runtime: `MultiDatabase::{start_shards, wake_own_shards}`,
+         `Sharded::{publish, flush_shard, trim_own}`.
+       - retired shard runtime: `tail_across`.
+       - retired shard runtime: `ShardWriter::{replay_stream, fold_copied}`.
+       - retired shard runtime: `Home::resumed_own`; `home.rs`: `Home::open` (lease resume),
+         `below_lost_lease`.
+       - retired shard runtime: `LogShardDatabases::trim`; `flush.rs`: `TrimGate::trim`.
+       ```
+     - Replace:
+       ```text
+       - `rust/crates/writer/src/multi/shard/sharded.rs`: `WriterCore::{start_shards, wake_own_shards}`,
+         `Sharded::{publish, flush_shard, trim_own}`.
+       - `rust/crates/writer/src/multi/shard/own_log.rs`: `tail_across`.
+       - `rust/crates/writer/src/multi/shard/writer/adoption.rs`: `ShardWriter::{replay_stream, fold_copied}`.
+       - `rust/crates/writer/src/multi/shard/home/own.rs`: `Home::resumed_own`; `home.rs`: `Home::open` (lease resume),
+         `below_lost_lease`.
+       - `rust/crates/writer/src/multi/shard/own_db.rs`: `LogShardDatabases::trim`; `flush.rs`: `TrimGate::trim`.
+       ```
+- maps-to: `verification/rtdb/shells/{aligned-switch,global-stamp,lost-own,own-wake}.json`, `verification/rtdb/SHELL-LAWS.md`.
