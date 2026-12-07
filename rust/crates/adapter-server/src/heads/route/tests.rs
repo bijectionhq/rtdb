@@ -182,6 +182,13 @@ impl Fixture {
     }
 
     fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
+        Self::with_keeper_watch(registers, root_fetch, None)
+    }
+
+    fn with_keeper_watch(
+        registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>,
+        keeper_watch: Option<Arc<dyn rtdb_cell::pool_watch::KeeperWatch>>,
+    ) -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default(), reads: Default::default() });
@@ -197,7 +204,7 @@ impl Fixture {
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(
-            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), None, Cell::new("cell"),
+            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), keeper_watch, Cell::new("cell"),
         ));
         let due_keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
@@ -778,13 +785,6 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     assert_eq!(empty.from, replay.after);
     assert!(empty.changes.is_empty());
     assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
-    let keeper = proto::KeeperFeedCursor {
-            birth: 1, successors: Vec::new(),
-        owner_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]), seq: 10,
-        interval: intervals.first().cloned(), shard: intervals.first().cloned(),
-    };
-    assert_eq!(backend.pool_head_replay(proto::PoolHeadReplayRequest { keeper_floor: Some(keeper), ..replay.clone() }).await,
-        Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "rtdb.adapter/replay-keeper-floor".into() })));
     let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
     assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
@@ -801,6 +801,161 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let std::task::Poll::Ready(Some(Ok(page))) = futures::poll!(&mut next) else { panic!("expected a page after the range signal") };
     assert_eq!(page.position.unwrap().root_set_version, 2);
     assert!(matches!(page.pool_lifecycle[0].detail, Some(proto::pool_watch_lifecycle::Detail::RootsRotated(_))));
+}
+
+#[tokio::test]
+async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_page() {
+    use logkeeper_contract::{
+        AdvanceReplayChange, AdvanceReplayPage, AdvanceReplayPoint, AdvanceRouting, AdvanceStream,
+        AdvanceVector, FeedKey, FeedKeyRange, KeeperId, OwnerCursor, OwnerRoute, ReadResult, SegmentId,
+    };
+    use rtdb_cell::{grant_roots::GrantRoots, pool_watch::{KeeperWatch, KeeperWatchPage}};
+    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct ReplayOwner {
+        stream: AdvanceStream,
+        expired: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl KeeperWatch for ReplayOwner {
+        async fn watch_routes(
+            &self, _: &logkeeper_contract::Scope, interval: &FeedKeyRange, held: &[AdvanceStream],
+        ) -> ReadResult<AdvanceRouting> {
+            assert_eq!(interval.start.as_bytes(), b"a");
+            assert!(held.is_empty() || held == std::slice::from_ref(&self.stream));
+            Ok(AdvanceRouting {
+                view: 4, routes: vec![OwnerRoute { stream: self.stream.clone(), owners: vec![KeeperId(29)], active: true }],
+            })
+        }
+
+        async fn watch_owner_tail(&self, route: &OwnerRoute, _: u64) -> ReadResult<OwnerCursor> {
+            Ok(OwnerCursor { stream: route.stream.clone(), owner: KeeperId(29), generation: 23, seq: 90 })
+        }
+
+        async fn watch_advances(
+            &self, _: &OwnerRoute, _: Option<&OwnerCursor>, _: Option<&AdvanceVector>, _: &FeedKeyRange, _: usize, _: u64,
+        ) -> ReadResult<KeeperWatchPage> { unreachable!() }
+
+        async fn watch_replay_vector(&self, _: &OwnerCursor) -> ReadResult<AdvanceVector> {
+            Ok([(AdvanceReplayPoint::new(KeeperId(31), 10, 8).source, 8)].into())
+        }
+
+        async fn watch_replay(
+            &self, route: &OwnerRoute, view: u64, interval: &FeedKeyRange, after: &AdvanceVector, through: &AdvanceVector,
+            point: Option<AdvanceReplayPoint>, _: usize,
+        ) -> ReadResult<AdvanceReplayPage> {
+            assert_eq!(view, 4);
+            assert_eq!(route.stream, self.stream);
+            assert_eq!(route.owners, [KeeperId(29)]);
+            assert_eq!(interval.start.as_bytes(), b"a");
+            assert_eq!(interval.end.as_ref().unwrap().as_bytes(), b"b");
+            let first = AdvanceReplayPoint::new(KeeperId(31), 9, 4);
+            let second = AdvanceReplayPoint::new(KeeperId(31), 10, 2);
+            assert_eq!(after, &AdvanceVector::from([(first.source, 3)]));
+            assert_eq!(through, &AdvanceVector::from([(first.source, 4), (second.source, 2)]));
+            if self.expired.load(Ordering::Relaxed) {
+                return Err(Refusal::CursorExpired {
+                    floor: OwnerCursor { stream: self.stream.clone(), owner: KeeperId(29), generation: 23, seq: 91 },
+                });
+            }
+            assert!(point.is_none() || point == Some(first));
+            Ok(AdvanceReplayPage {
+                changes: vec![AdvanceReplayChange {
+                    point: point.map_or(first, |_| second), db: logkeeper_contract::DbId(5),
+                    feed_key: FeedKey::new(b"a".to_vec()).unwrap(), segment: SegmentId(if point.is_none() { 70 } else { 71 }),
+                    committed: Lsn(if point.is_none() { 11 } else { 20 }),
+                }],
+                more: point.is_none(),
+            })
+        }
+    }
+
+    let store = Arc::new(MemoryStore::default());
+    let owner = Arc::new(ReplayOwner {
+        stream: AdvanceStream {
+            scope: logkeeper_contract::Scope { cell: cell_id(), pool: pool_id() },
+            range: FeedKeyRange::default(), birth: 3,
+        },
+        expired: AtomicBool::new(false),
+    });
+    let fixture = Fixture::with_keeper_watch(Registers::new(store.clone()), None, Some(owner.clone()));
+    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let pool = Pool::new("pool");
+    let key = NodeKey::generate().unwrap();
+    let range = Scope::FeedKey { start: b"a".to_vec(), end: b"b".to_vec() };
+    let definition = RootDefinition {
+        maximum_scope: range.clone(),
+        rule: RootRule::Single { key: PublicKey {
+            algorithm: Algorithm::EcdsaP256Sha256,
+            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
+        }},
+    };
+    roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    let now = (&watch.clock).now();
+    let due = DueSigner::new(2, &[1; 32]);
+    let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
+    chain.root_id = "range-reader".into();
+    chain.root_version = 1;
+    chain.links[0].scope = range;
+    let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
+    chain.links[0].signatures = vec![Signature { key_id: None, signature }];
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
+    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
+    let through = backend.feed_position(proto::FeedPositionRequest {
+        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
+    }).await.unwrap();
+    let mark = |generation: u128, sequence| proto::KeeperSourcePosition {
+        keeper_id: 31u128.to_be_bytes().to_vec().into(), generation: generation.to_be_bytes().to_vec().into(), sequence,
+    };
+    let mut after = through.clone();
+    let held = &mut after.keeper_streams[0];
+    held.owner_id = 17u128.to_be_bytes().to_vec().into();
+    held.generation = 19u128.to_be_bytes().to_vec().into();
+    held.seq = 90;
+    held.source_vector = Some(proto::KeeperSourceVector { positions: vec![mark(9, 3)] });
+    let mut floor = held.clone();
+    floor.owner_id = 21u128.to_be_bytes().to_vec().into();
+    floor.generation = 22u128.to_be_bytes().to_vec().into();
+    floor.seq = 7;
+    floor.source_vector = Some(proto::KeeperSourceVector { positions: vec![mark(9, 4), mark(10, 2)] });
+    let request = proto::PoolHeadReplayRequest {
+        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after), through: Some(through),
+        keeper_floor: Some(floor.clone()), continuation: None,
+    };
+
+    let first = backend.pool_head_replay(request.clone()).await.unwrap();
+    assert_eq!(first.from, request.after);
+    assert_eq!(first.through, request.through);
+    assert_eq!(first.changes[0].replay_segment_id, Some(70u128.to_be_bytes().to_vec().into()));
+    assert_eq!(first.changes[0].committed.as_ref().unwrap().position, 11);
+    assert!(first.changes[0].lifecycle.is_empty());
+    assert!(first.repaired_keeper.is_none());
+    use proto::pool_head_replay_page::Remainder;
+    let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected keeper continuation") };
+    let request = proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request };
+
+    let mut changed = request.clone();
+    changed.keeper_floor.as_mut().unwrap().source_vector.as_mut().unwrap().positions[1] = mark(11, 2);
+    assert!(backend.pool_head_replay(changed).await.is_err());
+    owner.expired.store(true, Ordering::Relaxed);
+    assert_eq!(backend.pool_head_replay(request.clone()).await, Err(Reason::PoolHeadReplayHistoryLoss(
+        proto::refusal::PoolHeadReplayHistoryLoss { interval: Some(interval), floor: Vec::new(), keeper_floor: Some(floor.clone()) },
+    )));
+    owner.expired.store(false, Ordering::Relaxed);
+
+    let last = backend.pool_head_replay(request.clone()).await.unwrap();
+    assert_eq!(last.from, request.after);
+    assert_eq!(last.through, request.through);
+    assert_eq!(last.changes[0].replay_segment_id, Some(71u128.to_be_bytes().to_vec().into()));
+    assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
+    assert_eq!(last.repaired_keeper, Some(floor));
 }
 
 #[tokio::test]

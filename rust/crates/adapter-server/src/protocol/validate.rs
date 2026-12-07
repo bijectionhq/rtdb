@@ -826,6 +826,20 @@ fn feed_covers(outer: &proto::FeedKeyInterval, inner: &proto::FeedKeyInterval) -
         && outer.end.as_ref().is_none_or(|end| inner.end.as_ref().is_some_and(|inner_end| inner_end <= end))
 }
 
+fn keeper_vector(vector: &proto::KeeperSourceVector) -> bool {
+    let mut previous = None;
+    for position in &vector.positions {
+        let address = (&position.keeper_id, &position.generation);
+        if position.keeper_id.len() != 16 || position.generation.len() != 16 || position.sequence == 0
+            || previous.is_some_and(|previous| previous >= address)
+        {
+            return false;
+        }
+        previous = Some(address);
+    }
+    true
+}
+
 pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
@@ -847,6 +861,7 @@ pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPositio
         });
         require(feed_interval(interval) && feed_interval(shard) && feed_covers(shard, interval)
             && selected && cursor.birth != 0
+            && cursor.source_vector.as_ref().is_none_or(keeper_vector)
             && cursor.owner_id.len() == 16 && cursor.generation.len() == 16
             && streams.insert((cursor.birth, &shard.start, &shard.end)),
             "invalid adapter pool watch owner cursor")?;
@@ -884,6 +899,18 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
             && position.row_databases.is_empty() && position.row_snapshot.is_none(),
             "replay requires positions for the exact pool head interval")?;
     }
+    if let Some(floor) = &request.keeper_floor {
+        let held = request.after.as_ref().and_then(|after| after.keeper_streams.iter().find(|cursor| {
+            cursor.birth == floor.birth && cursor.shard == floor.shard && cursor.interval == floor.interval
+        }));
+        require(floor.interval.as_ref() == Some(interval)
+            && floor.owner_id.len() == 16 && floor.generation.len() == 16
+            && floor.seq != 0 && floor.successors.is_empty()
+            && floor.source_vector.as_ref().is_some_and(|vector| !vector.positions.is_empty() && keeper_vector(vector))
+            && held.is_some_and(|cursor| cursor.source_vector.is_some()
+                && (cursor.owner_id != floor.owner_id || cursor.generation != floor.generation || cursor.seq < floor.seq)),
+            "keeper repair requires the exclusive floor of one held Logkeeper range")?;
+    }
     let summary = rtdb_log::head_feed::summary_cursor(&rtdb_log::feed_key::FeedInterval {
         start: interval.start.to_vec(), end: interval.end.as_ref().map(|end| end.to_vec()),
     });
@@ -911,6 +938,8 @@ pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
     }
     if let Some(position) = &request.position {
         pool_watch_position(&request.pool, position)?;
+        require(!request.row_selections.is_empty() || position.keeper_streams.iter().all(|cursor| cursor.source_vector.is_some()),
+            "adapter pool watch requires source positions on held keeper ranges")?;
         row_selections(&position.row_selections)?;
         if let Some(database_id) = &position.database_id {
             database(database_id)?;
@@ -1798,6 +1827,39 @@ mod owner_cursor_tests {
     use prost::Message as _;
 
     #[test]
+    fn keeper_replay_refuses_a_format_193_floor_without_source_positions() {
+        let selection = proto::FeedKeyInterval { start: bytes::Bytes::from_static(b"a"), end: Some(bytes::Bytes::from_static(b"b")) };
+        let held = proto::KeeperFeedCursor {
+            owner_id: vec![1; 16].into(), generation: vec![2; 16].into(), seq: 1,
+            shard: Some(selection.clone()), interval: Some(selection.clone()), birth: 1, successors: Vec::new(),
+            source_vector: Some(proto::KeeperSourceVector { positions: vec![proto::KeeperSourcePosition {
+                keeper_id: vec![3; 16].into(), generation: vec![4; 16].into(), sequence: 1,
+            }] }),
+        };
+        let position = proto::PoolWatchPosition {
+            cell: "cell".into(), pool: "pool".into(), intervals: vec![selection.clone()],
+            head_shards: vec![proto::HeadFeedCursor {
+                shard: rtdb_log::head_feed::summary_cursor(&rtdb_log::feed_key::FeedInterval {
+                    start: b"a".to_vec(), end: Some(b"b".to_vec()),
+                }),
+                sequence: 0, through: 0, replay_base: None,
+            }],
+            keeper_streams: vec![held.clone()], ..Default::default()
+        };
+        let old_floor = proto::KeeperFeedCursor { seq: 2, source_vector: None, ..held.clone() };
+        let old_floor = proto::KeeperFeedCursor::decode(old_floor.encode_to_vec().as_slice()).unwrap();
+        let mut request = proto::PoolHeadReplayRequest {
+            pool: "pool".into(), interval: Some(selection), after: Some(position.clone()), through: Some(position),
+            keeper_floor: Some(old_floor), continuation: None,
+        };
+        assert!(pool_head_replay(&request).is_err());
+        let floor = request.keeper_floor.as_mut().unwrap();
+        floor.source_vector = held.source_vector;
+        floor.source_vector.as_mut().unwrap().positions[0].sequence = 2;
+        assert!(pool_head_replay(&request).is_ok());
+    }
+
+    #[test]
     fn retired_keeper_cursor_bytes_are_refused() {
         let selection = proto::FeedKeyInterval { start: bytes::Bytes::from_static(b"a"), end: Some(bytes::Bytes::from_static(b"b")) };
         let mut bytes = vec![0x0a, 16];
@@ -1814,7 +1876,7 @@ mod owner_cursor_tests {
         assert!(pool_watch_position("pool", &position).is_err());
         position.keeper_streams = vec![proto::KeeperFeedCursor {
             owner_id: bytes::Bytes::from_static(&[1; 16]), generation: bytes::Bytes::from_static(&[2; 16]), seq: 17,
-            shard: Some(selection.clone()), interval: Some(selection), birth: 1, successors: Vec::new(),
+            shard: Some(selection.clone()), interval: Some(selection), birth: 1, successors: Vec::new(), source_vector: None,
         }];
         assert!(pool_watch_position("pool", &position).is_ok());
         position.keeper_streams[0].birth = 0;

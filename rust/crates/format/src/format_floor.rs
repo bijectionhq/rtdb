@@ -2,7 +2,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 /// The writer format this build writes, and the highest one it reads.
 /// Encoding cutovers raise it. The cutover table in `dev/doc/bounded-writer-cutover.md` records each version.
-pub const FORMAT_VERSION: u32 = 193;
+pub const FORMAT_VERSION: u32 = 194;
 
 /// The lowest format this build reads: with no backward compatibility, the one it writes.
 const MIN_READ_FORMAT_VERSION: u32 = FORMAT_VERSION;
@@ -36,6 +36,11 @@ pub fn require_format(floor: u32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn format_193_predates_keeper_replay_vectors() {
+        assert_eq!(require_format(193).unwrap_err().code, FORMAT_BELOW_FLOOR);
+    }
 
     #[test]
     fn format_192_predates_logkeeper_range_births() {

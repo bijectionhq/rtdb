@@ -208,7 +208,7 @@ impl PoolWatch {
                 read_any = true;
                 position.next_source = offset;
                 position.head_shards.clear();
-                position.keeper_streams.clear();
+                let saved_keepers = std::mem::take(&mut position.keeper_streams);
                 for source in sources {
                     match source.position() {
                         Some(Position::Head { shard, sequence, through }) => {
@@ -220,7 +220,11 @@ impl PoolWatch {
                         None => {}
                     }
                 }
-                if keeper_ranges::advance_terminals(log.scope(), &ranges, &mut position.keeper_streams) {
+                let advanced = keeper_ranges::advance_terminals(log.scope(), &ranges, &mut position.keeper_streams);
+                if database.is_none() && let Some(watch) = node.access.keeper_watch() {
+                    keeper_ranges::bind_vectors(log.scope(), watch, saved_keepers, &mut position.keeper_streams).await?;
+                }
+                if advanced {
                     full = true;
                     break;
                 }
@@ -272,11 +276,20 @@ impl PoolWatch {
                 let range = query.interval;
                 let cursor = query.cursor;
                 let page = if query.successors.is_empty() {
-                    watch.watch_advances(&query.route, cursor.as_ref(), &keeper_range(&range)?, PER_SOURCE, view)
-                        .await.map_err(|error| match error {
-                            logkeeper_contract::Refusal::CursorExpired { floor } => keeper_expired(&range, &floor),
-                            error => refusal(&keeper_refusal(error)),
-                        })?
+                    match watch.watch_advances(&query.route, cursor.as_ref(), query.delivered.as_ref(), &keeper_range(&range)?, PER_SOURCE, view).await {
+                        Ok(page) => page,
+                        Err(logkeeper_contract::Refusal::CursorExpired { floor }) => {
+                            let mut wire = keeper_ranges::wire_cursor(&range, &floor, &[]);
+                            if !for_database && prior.row_selections.is_empty() {
+                                keeper_ranges::bind_vector(watch, &floor, &mut wire, None).await.map_err(|error| {
+                                    let interval = wire.interval.as_ref().expect("addressed keeper interval");
+                                    replay::keeper_replay_refusal(interval, &wire, error)
+                                })?;
+                            }
+                            return Err(keeper_expired(wire));
+                        }
+                        Err(error) => return Err(refusal(&keeper_refusal(error))),
+                    }
                 } else {
                     rtdb_cell::pool_watch::KeeperWatchPage {
                         entries: Vec::new(), next: cursor.clone().ok_or_else(incomplete)?, successors: query.successors,
@@ -375,6 +388,7 @@ impl PoolWatch {
         changes.push(proto::PoolWatchChange {
             database_id: id, feed_key: entry.key().clone(), scope,
             committed: state.committed.clone(), cursor: Some(state), lifecycle: life.into_iter().collect(),
+            replay_segment_id: None,
         }, CHANGE_BYTES)
     }
 
@@ -657,9 +671,9 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
     }
 }
 
-fn keeper_expired(interval: &FeedInterval, floor: &OwnerCursor) -> Reason {
+fn keeper_expired(floor: proto::KeeperFeedCursor) -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired {
-        keeper_feed_floor: Some(keeper_ranges::wire_cursor(interval, floor, &[])),
+        keeper_feed_floor: Some(floor),
         ..Default::default()
     })
 }
@@ -687,7 +701,7 @@ mod page_changes_tests {
         };
         let stream = AdvanceStream { scope: scope.clone(), birth: 1, range: keeper_range(&range).unwrap() };
         let cursor = OwnerCursor { stream, owner: KeeperId(7), generation: 9, seq: 42 };
-        let refusal = keeper_expired(&range, &cursor);
+        let refusal = keeper_expired(keeper_ranges::wire_cursor(&range, &cursor, &[]));
         let Reason::CursorExpired(expired) = refusal else { panic!("expected cursor expiry") };
         assert_eq!(expired.floor, None);
         let floor = expired.keeper_feed_floor.unwrap();
@@ -708,7 +722,7 @@ mod page_changes_tests {
             birth: 1,
         };
         let floor = OwnerCursor { stream, owner: KeeperId(7), generation: 9, seq: 42 };
-        let expired = keeper_expired(&range, &floor);
+        let expired = keeper_expired(keeper_ranges::wire_cursor(&range, &floor, &[]));
         let busy = refusal(&keeper_refusal(logkeeper_contract::Refusal::Busy));
         assert_eq!(busy, Reason::Unavailable(Empty {}));
         for replies in [[expired.clone(), busy.clone()], [busy.clone(), expired.clone()]] {

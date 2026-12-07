@@ -7,7 +7,7 @@ use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs, pool_watch, registers::log::
 use rtdb_fold_persisted::placed_roots::ColdRoot;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
-use logkeeper_contract::{AdvanceRouting, AdvanceStream, CellId, FeedKeyRange, HeadReads, IdentityVerifier, OwnerCursor, OwnerRoute, PoolFeed, PoolId, ReadResult, Refusal, RootFetch, Scope, SegmentKeys};
+use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, AdvanceRouting, AdvanceStream, CellId, FeedKeyRange, HeadReads, IdentityVerifier, OwnerCursor, OwnerRoute, PoolFeed, PoolId, ReadResult, Refusal, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
@@ -233,10 +233,11 @@ impl pool_watch::KeeperWatch for LogkeeperLogs {
     }
 
     async fn watch_advances(
-        &self, route: &OwnerRoute, cursor: Option<&OwnerCursor>, interval: &FeedKeyRange, limit: usize, view: u64,
+        &self, route: &OwnerRoute, cursor: Option<&OwnerCursor>, delivered: Option<&AdvanceVector>,
+        interval: &FeedKeyRange, limit: usize, view: u64,
     ) -> ReadResult<pool_watch::KeeperWatchPage> {
         let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        let page = log.advances(&route.stream, view, &route.owners, cursor, interval, limit).await?;
+        let page = log.advances_from(&route.stream, view, &route.owners, cursor, delivered, interval, limit).await?;
         Ok(pool_watch::KeeperWatchPage {
             entries: page.entries.into_iter().map(|entry| {
                 let evidence = entry.advance.evidence;
@@ -249,6 +250,19 @@ impl pool_watch::KeeperWatch for LogkeeperLogs {
             next: page.next,
             successors: page.successors,
         })
+    }
+
+    async fn watch_replay_vector(&self, cursor: &OwnerCursor) -> ReadResult<AdvanceVector> {
+        let log = self.tier.log(&cursor.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
+        log.advance_replay_vector(cursor).await
+    }
+
+    async fn watch_replay(
+        &self, route: &OwnerRoute, view: u64, interval: &FeedKeyRange,
+        after: &AdvanceVector, through: &AdvanceVector, point: Option<AdvanceReplayPoint>, limit: usize,
+    ) -> ReadResult<AdvanceReplayPage> {
+        let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
+        log.replay_advances(&route.stream, view, &route.owners, interval, after, through, point, limit).await
     }
 }
 

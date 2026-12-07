@@ -1157,13 +1157,15 @@ message FeedPositionReply {
 
 // rtdb.adapter.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
 // Replay the retained public transitions in (after, through] for one exact interval.
+// Keeper repair also selects committed writers in the addressed Logkeeper range.
 // Through is a sampled feed_position. Omit after to establish an initial baseline.
 message PoolHeadReplayRequest {
   string pool = 1;
   FeedKeyInterval interval = 2;
   PoolWatchPosition after = 3;
   PoolWatchPosition through = 4;
-  // This build refuses keeper repair with Unsupported.
+  // The exclusive resume floor reported for one expired range of after.
+  // The cursor carries its original source vector.
   KeeperFeedCursor keeper_floor = 5;
   optional bytes continuation = 6;
 }
@@ -1185,6 +1187,9 @@ message PoolHeadReplayPage {
     Empty complete = 5;
   }
   FeedKeyInterval interval = 6;
+  // Present on completion of keeper repair. Adopt this one cursor after verifying
+  // all selected writer evidence. Keep the rest of the caller's position.
+  KeeperFeedCursor repaired_keeper = 7;
 }
 
 message PoolHeadReplayShardFloor {
@@ -1208,6 +1213,7 @@ message PoolHeadReplayContinuation {
   oneof point {
     SnapshotPoint snapshot = 4;
     TransitionPoint transition = 5;
+    KeeperSourcePosition keeper = 7;
   }
   bytes floor_digest = 6;
 }
@@ -1274,6 +1280,18 @@ message KeeperFeedCursor {
   FeedKeyInterval interval = 9;
   uint64 birth = 10;
   repeated KeeperFeedStart successors = 11;
+  // Offsets at this exact cursor in the logical range identified by shard and birth.
+  KeeperSourceVector source_vector = 12;
+}
+
+message KeeperSourceVector {
+  repeated KeeperSourcePosition positions = 1;
+}
+
+message KeeperSourcePosition {
+  bytes keeper_id = 1;
+  bytes generation = 2;
+  uint64 sequence = 3;
 }
 
 message KeeperFeedStart {
@@ -1324,6 +1342,8 @@ message PoolWatchChange {
   PoolWatchDatabaseCursor cursor = 8;
   repeated PoolWatchLifecycle lifecycle = 9;
   reserved 10 to 13;
+  // The writer segment to reconcile through committed, for a keeper replay selection.
+  optional bytes replay_segment_id = 14;
 }
 
 message PoolWatchLifecycle {
@@ -2189,6 +2209,7 @@ message Refusal {
   message PoolHeadReplayHistoryLoss {
     FeedKeyInterval interval = 1;
     repeated PoolHeadReplayShardFloor floor = 2;
+    KeeperFeedCursor keeper_floor = 3;
   }
   reserved 55;
   reserved "pool_head_replay_history_lost";

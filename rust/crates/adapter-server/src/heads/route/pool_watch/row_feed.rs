@@ -131,13 +131,19 @@ impl PoolWatch {
     ) -> Reply<proto::PoolWatchPosition> {
         let heads = log.head_tails(ranges).await.map_err(head_feed_refusal)?;
         let mut keeper_streams = Vec::new();
+        let replayable = row_selections.is_empty() && database_id.is_none();
         if let Some(watch) = node.access.keeper_watch() {
             let (view, queries) = keeper_ranges::queries(watch, log.scope(), ranges, &[]).await?;
             let mut owners = stream::iter(queries)
                 .map(|query| async move {
                     let cursor = watch.watch_owner_tail(&query.route, view).await
                         .map_err(|error| refusal(&keeper_refusal(error)))?;
-                    Ok::<_, Reason>(keeper_ranges::wire_cursor(&query.interval, &cursor, &[]))
+                    let mut wire = keeper_ranges::wire_cursor(&query.interval, &cursor, &[]);
+                    if replayable {
+                        keeper_ranges::bind_vector(watch, &cursor, &mut wire, None).await
+                            .map_err(|error| refusal(&keeper_refusal(error)))?;
+                    }
+                    Ok::<_, Reason>(wire)
                 }).buffered(IN_FLIGHT);
             while let Some(cursor) = owners.next().await { keeper_streams.push(cursor?); }
         }

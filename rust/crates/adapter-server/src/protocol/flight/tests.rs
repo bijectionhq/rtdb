@@ -2136,6 +2136,7 @@ impl HeadsBackend for ParkedHeads {
         Ok(proto::PoolHeadReplayPage {
             from: request.after, through: request.through, interval: request.interval,
             changes: Vec::new(), remainder: Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})),
+            repaired_keeper: None,
         })
     }
 }
@@ -2487,7 +2488,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
         keeper_feed_floor: Some(proto::KeeperFeedCursor {
             birth: 1, successors: Vec::new(),
             owner_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]),
-            interval: selection.intervals.first().cloned(), shard: selection.intervals.first().cloned(), seq: 17,
+            interval: selection.intervals.first().cloned(), shard: selection.intervals.first().cloned(), seq: 17, source_vector: None,
         }),
         ..Default::default()
     });

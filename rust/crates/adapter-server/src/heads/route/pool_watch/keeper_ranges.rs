@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use logkeeper_contract::{AdvanceStream, OwnerRoute};
+use logkeeper_contract::{AdvanceReplayPoint, AdvanceStream, AdvanceVector, OwnerRoute};
 use rtdb_cell::pool_watch::KeeperWatch;
 
 use super::*;
@@ -9,6 +9,7 @@ pub(super) struct RangeQuery {
     pub(super) route: OwnerRoute,
     pub(super) interval: FeedInterval,
     pub(super) cursor: Option<OwnerCursor>,
+    pub(super) delivered: Option<AdvanceVector>,
     pub(super) successors: Vec<OwnerCursor>,
 }
 
@@ -39,6 +40,9 @@ pub(super) async fn queries(
         }
     }
     let epoch = epoch.ok_or_else(incomplete)?;
+    if saved.keys().any(|stream| selected(&stream_interval(stream), selection).is_some() && !routes.contains_key(stream)) {
+        return Err(expired());
+    }
     let retired: BTreeMap<_, _> = routes.values().filter(|route| !route.active).filter_map(|route| {
         let part = selected(&stream_interval(&route.stream), selection)?;
         Some((part.start.clone(), part))
@@ -47,18 +51,18 @@ pub(super) async fn queries(
     for route in routes.into_values() {
         let Some(part) = selected(&stream_interval(&route.stream), selection) else { continue };
         if route.active && overlaps(&retired, &part) { continue; }
-        let (cursor, successors) = if let Some((cursor, wire)) = saved.get(&route.stream) {
+        let (cursor, delivered, successors) = if let Some((cursor, wire)) = saved.get(&route.stream) {
             if !wire.interval.as_ref().is_some_and(|held| super::interval(held).covers(&part)) {
                 return Err(incomplete());
             }
             let successors = wire.successors.iter().map(|start| start_cursor(scope, start).ok_or_else(incomplete))
                 .collect::<Reply<_>>()?;
-            (Some(cursor.clone()), successors)
+            (Some(cursor.clone()), source_vector(wire), successors)
         } else {
             if !route.active { return Err(incomplete()); }
-            (None, Vec::new())
+            (None, None, Vec::new())
         };
-        out.push(RangeQuery { route, interval: part, cursor, successors });
+        out.push(RangeQuery { route, interval: part, cursor, delivered, successors });
     }
     out.sort_by(|left, right| left.interval.cmp(&right.interval).then(left.route.stream.birth.cmp(&right.route.stream.birth)));
     Ok((epoch, out))
@@ -108,6 +112,7 @@ pub(super) fn wire_cursor(range: &FeedInterval, cursor: &OwnerCursor, successors
         seq: cursor.seq,
         shard: Some(wire_interval(&stream_interval(&cursor.stream))),
         birth: cursor.stream.birth,
+        source_vector: None,
         interval: Some(wire_interval(range)),
         successors: successors.iter().map(|start| proto::KeeperFeedStart {
             owner_id: Bytes::copy_from_slice(&start.owner.0.to_be_bytes()),
@@ -116,6 +121,72 @@ pub(super) fn wire_cursor(range: &FeedInterval, cursor: &OwnerCursor, successors
             birth: start.stream.birth,
         }).collect(),
     }
+}
+
+pub(super) fn wire_source(point: AdvanceReplayPoint) -> proto::KeeperSourcePosition {
+    proto::KeeperSourcePosition {
+        keeper_id: Bytes::copy_from_slice(&point.source.keeper.0.to_be_bytes()),
+        generation: Bytes::copy_from_slice(&point.source.generation().to_be_bytes()),
+        sequence: point.sequence,
+    }
+}
+
+pub(super) fn source_point(wire: &proto::KeeperSourcePosition) -> Option<AdvanceReplayPoint> {
+    (wire.sequence != 0).then_some(AdvanceReplayPoint::new(
+        KeeperId(u128_of(&wire.keeper_id)?), u128_of(&wire.generation)?, wire.sequence,
+    ))
+}
+
+pub(super) fn source_vector(wire: &proto::KeeperFeedCursor) -> Option<AdvanceVector> {
+    let mut vector = AdvanceVector::new();
+    for wire in &wire.source_vector.as_ref()?.positions {
+        let point = source_point(wire)?;
+        if vector.last_key_value().is_some_and(|(&last, _)| last >= point.source) { return None; }
+        vector.insert(point.source, point.sequence);
+    }
+    Some(vector)
+}
+
+pub(super) async fn bind_vector(
+    watch: &dyn KeeperWatch, cursor: &OwnerCursor, wire: &mut proto::KeeperFeedCursor,
+    before: Option<&proto::KeeperFeedCursor>,
+) -> logkeeper_contract::ReadResult<()> {
+    let mut vector = before.and_then(source_vector).unwrap_or_default();
+    if cursor.seq != 0 {
+        let local = watch.watch_replay_vector(cursor).await?;
+        for (source, sequence) in local {
+            vector.entry(source).and_modify(|before| *before = (*before).max(sequence)).or_insert(sequence);
+        }
+    }
+    wire.source_vector = Some(proto::KeeperSourceVector {
+        positions: vector.into_iter().map(|(source, sequence)| wire_source(AdvanceReplayPoint { source, sequence })).collect(),
+    });
+    Ok(())
+}
+
+pub(super) async fn bind_vectors(
+    scope: &Scope, watch: &dyn KeeperWatch, saved: Vec<proto::KeeperFeedCursor>, positions: &mut [proto::KeeperFeedCursor],
+) -> Reply<()> {
+    let saved: HashMap<_, _> = saved.into_iter().filter_map(|wire| {
+        let cursor = owner_cursor(scope, &wire)?;
+        Some((cursor.stream.clone(), (cursor, wire)))
+    }).collect();
+    let mut pending = stream::iter(positions).map(|wire| {
+        let saved = &saved;
+        async move {
+            let cursor = owner_cursor(scope, wire).ok_or_else(incomplete)?;
+            let previous = saved.get(&cursor.stream);
+            if let Some((_, before)) = previous.filter(|(prior, wire)| *prior == cursor && wire.source_vector.is_some()) {
+                wire.source_vector = before.source_vector.clone();
+                Ok(())
+            } else {
+                bind_vector(watch, &cursor, wire, previous.map(|(_, wire)| wire)).await
+                    .map_err(|error| refusal(&keeper_refusal(error)))
+            }
+        }
+    }).buffered(IN_FLIGHT);
+    while let Some(bound) = pending.next().await { bound?; }
+    Ok(())
 }
 
 fn wire_interval(range: &FeedInterval) -> proto::FeedKeyInterval {
@@ -220,8 +291,15 @@ mod tests {
 
         async fn watch_owner_tail(&self, _: &OwnerRoute, _: u64) -> ReadResult<OwnerCursor> { unreachable!() }
 
+        async fn watch_replay_vector(&self, _: &OwnerCursor) -> ReadResult<AdvanceVector> { unreachable!() }
+
+        async fn watch_replay(
+            &self, _: &OwnerRoute, _: u64, _: &FeedKeyRange, _: &AdvanceVector, _: &AdvanceVector,
+            _: Option<AdvanceReplayPoint>, _: usize,
+        ) -> ReadResult<logkeeper_contract::AdvanceReplayPage> { unreachable!() }
+
         async fn watch_advances(
-            &self, _: &OwnerRoute, _: Option<&OwnerCursor>, _: &FeedKeyRange, _: usize, _: u64,
+            &self, _: &OwnerRoute, _: Option<&OwnerCursor>, _: Option<&AdvanceVector>, _: &FeedKeyRange, _: usize, _: u64,
         ) -> ReadResult<KeeperWatchPage> { unreachable!() }
     }
 
