@@ -598,7 +598,7 @@ def main():
     mode.add_argument("--status", action="store_true",
                       help="print implementation status using clean, landed EG-W1-2, EG-W1-3 and EG-W1-11 evidence")
     mode.add_argument("--write-status", action="store_true",
-                      help="regenerate rust/implementation-status.json using the landed readiness evidence")
+                      help="write the readiness status JSON using the landed readiness evidence")
     parser.add_argument("workstream", choices=TARGETS, nargs="?")
     parser.add_argument("step", nargs="?")
     parser.add_argument("--range", help="git diff range for automatic checks (default: worktree since the upstream merge base)")

@@ -1331,7 +1331,6 @@ def main():
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/maintenance/src/merge/planner.rs",
         "rust/crates/format/src/trie/bucketer.rs",
-        "rust/crates/conformance/src/faults.rs",
         "rust/crates/node/tests/native.rs",
         "rust/crates/node/tests/statement.rs",
         "rust/crates/session/src/node_runtime/database.rs",

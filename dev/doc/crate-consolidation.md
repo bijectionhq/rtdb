@@ -61,7 +61,7 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-host`](../../rust/crates/multi/README.adoc) | process | Assembles placed applications, listeners, backend providers and process lifetimes. |
 | [`rtdb-identity-issuer`](../../rust/crates/identity-issuer/README.adoc) | process | Runs the certificate issuance entry point. |
 | [`rtdb-multi`](../../rust/crates/multi-cli/README.adoc) | process | Launches Multi node, worker, ingress and control processes. |
-| [`rtdb-conformance`](../../rust/crates/conformance/README.adoc) | test | Compares RTDB results with the reference implementation and SQL fixtures. |
+| [`rtdb-acceptance`](../../rust/crates/acceptance/src/lib.rs) | test | Drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, history, recovery, and ingest acceptance tiers. |
 | [`rtdb-e2e`](../../rust/crates/e2e/README.adoc) | test | Exercises deployed contracts across complete RTDB processes and providers. |
 | [`rtdb-simulation`](../../rust/crates/simulation/README.adoc) | test | Supplies deterministic schedules and checks for RTDB protocols. |
 | [`rtdb-testkit`](../../rust/crates/testkit/README.adoc) | test | Supplies shared fixtures for storage, logs and placed databases. |

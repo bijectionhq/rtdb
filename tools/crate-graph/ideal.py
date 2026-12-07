@@ -26,7 +26,7 @@ BANDS = {
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server cell-api data-api flight-sql native-api pgwire xtdb-wire',
-    'Roots': 'cloud-identity conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation source-import testkit xtdb-import',
+    'Roots': 'acceptance cloud-identity e2e ffi filesystem-observer host identity-issuer metrics multi node simulation source-import testkit xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -34,7 +34,7 @@ BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 INGEST_ADAPTERS = set()
 BACKENDS = {'azure', 'gcs', 's3', 'store-fs'} | INGEST_ADAPTERS
 TEST_SUPPORT = {'simulation', 'testkit'}
-TEST_ROOTS = {'conformance', 'e2e', 'node'}
+TEST_ROOTS = {'acceptance', 'e2e', 'node'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
@@ -87,7 +87,6 @@ USES = {
     'adapter-server': 'blob fold-persisted trust log store tx',
     'flight-sql': 'blob fold-persisted trust keys log store tx',
     'native-api': 'fold-persisted trust keys plan tx',
-    'conformance': 'host',
     'ffi': 'host',
     'filesystem-observer': 'host',
     'host': 'cloud-identity',

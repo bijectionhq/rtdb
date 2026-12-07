@@ -16,7 +16,7 @@ public class XtdbTest : IAsyncLifetime
             Host = Environment.GetEnvironmentVariable("PG_HOST") ?? "localhost",
             Port = int.Parse(Environment.GetEnvironmentVariable("PG_PORT") ?? "5439"),
             Database = Guid.NewGuid().ToString(),
-            Username = "xtdb",
+            Username = Environment.GetEnvironmentVariable("PG_USER") ?? "rtdb",
             MaxPoolSize = 1,
         };
 

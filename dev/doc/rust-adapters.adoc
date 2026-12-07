@@ -1,7 +1,7 @@
 = Native Rust adapter configuration
 
-The Rust implementation retains the pinned JVM adapter configuration names at its native boundaries.
-Source coverage and execution evidence are tracked separately in `rust/conformance/source-completeness.json` and the conformance ledger.
+The Rust implementation exposes explicit typed adapter configuration at its native boundaries.
+Acceptance coverage for external sources lives in `rtdb-acceptance`.
 The paths described here have regression sources; platform and service qualification belongs to Phase 2.
 
 == Azure credentials

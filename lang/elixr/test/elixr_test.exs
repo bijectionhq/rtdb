@@ -4,12 +4,14 @@ defmodule ElixrTest do
   setup do
     {port, _rest} = Integer.parse(System.get_env("PG_PORT", "5439"))
     host = System.get_env("PG_HOST", "localhost")
+    database = System.get_env("PG_DATABASE", "rtdb")
+    username = System.get_env("PG_USER", "rtdb")
     {:ok, pid} = Postgrex.start_link(
-      hostname: host, port: port, database: "xtdb", username: "xtdb")
+      hostname: host, port: port, database: database, username: username)
     {:ok, xt: pid}
   end
 
-  test "connection is made to XTDB", state do
+  test "connection is made to RTDB", state do
     refute state[:xt] == nil
   end
 

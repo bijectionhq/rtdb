@@ -1,0 +1,19 @@
+[package]
+name = "rtdb-acceptance"
+description = "Black-box RTDB-native acceptance suite with Active AcceptanceRun and RTDB-owned expected observations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

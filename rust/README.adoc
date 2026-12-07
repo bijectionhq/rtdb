@@ -1,11 +1,7 @@
 = RTDB Rust implementation
 
-This workspace is being implemented against XTDB commit `c84f9334eb060ceb92d28ecdd4a06e6b625932fd`.
-The reviewed design is repository commit `c995e6b35b6812aa423c8a158c4e201e27532320`.
-The JVM source, tests, fixtures, and external language clients remain the compatibility reference.
-
-Source review and native build verification are separate requirements.
-A successful build does not establish compatibility, durability, or performance parity with XTDB.
+RTDB is implemented as a Rust workspace under Cargo.
+Acceptance coverage lives in `rtdb-acceptance` with RTDB-owned expected observations across SQL/XTQL, client drivers, bitemporal history, recovery, and ingest tiers.
 Workspace editor settings disable automatic Rust checks, build scripts, and procedural macro execution.
 
 == Building
@@ -19,18 +15,15 @@ cd rust
 cargo build --locked -p rtdb-multi --features s3,aws
 cargo build --locked -p rtdb-ffi -p rtdb-filesystem-observer
 cargo build --locked -p rtdb-identity-issuer
-cargo build --locked -p rtdb-conformance
-cargo build --locked -p rtdb-conformance --example rtdb-conformance-fixtures
+cargo build --locked -p rtdb-acceptance
+cargo build --locked -p rtdb-xtdb-import
 ----
 
 The cell executable is `rust/target/debug/rtdb-multi`.
 The `s3` and `aws` features enable S3 registers and AWS Private CA identity issuance.
 Run `./target/debug/rtdb-multi --build-info` from `rust/` to check the built executable's version and protocol.
 
-See link:../dev/doc/rtdb-crates-and-test-parity.md[crate contracts] and link:../dev/doc/xtdb-rust-rewrite.md[migration and rollback contracts].
-Implementation status and evidence are tracked in link:implementation-status.json[the status manifest].
-The link:source-review.adoc[source review record] identifies concrete paths, source discrepancies, and missing production traces.
-The link:../dev/doc/rtdb-native-runtime.adoc[native runtime reference] connects the client, operational, packaging and comparison surfaces to their detailed documentation.
+See link:../dev/doc/crate-graph-target.md[crate architecture] and link:../dev/doc/rtdb-native-runtime.adoc[native runtime reference] for crate boundaries, operational surfaces, and packaging documentation.
 
 == Local development
 

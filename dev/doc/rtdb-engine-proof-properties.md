@@ -12,7 +12,7 @@ Locally checked evidence for the engine catalog is tracked in the [engine verifi
 The [verification ledger](rtdb-engine-verification-ledger.md) tracks each property by its catalog ID.
 
 The scope is exhaustive at the contract level covered by the cited engine specifications and crate map.
-Use the applicable language, format, frontend, and provider conformance inventories to enumerate individual inputs and supported versions. [Crate map and parity inventory](rtdb-crates-and-test-parity.md) · [Conformance lanes](../../rust/conformance/README.adoc)
+Use the crate architecture and acceptance suite to enumerate individual inputs and supported versions. [Crate architecture](crate-graph-target.md) · [RTDB acceptance suite](../../rust/crates/acceptance/src/lib.rs)
 
 ## 1. Bitemporal history
 

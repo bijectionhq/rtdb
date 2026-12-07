@@ -3,10 +3,6 @@ import postgres from 'postgres';
 import tjs from 'transit-js';
 import * as uuid from 'uuid';
 
-const transitReadHandlers = {
-  'time/zoned-date-time': (s) => new Date(s.replace(/\[.+\]$/, '')),
-}
-
 let sql;
 
 beforeEach (async () => {
@@ -25,7 +21,7 @@ beforeEach (async () => {
         to: 16384,
         from: [16384],
         serialize: (v) => tjs.writer('json').write(v),
-        parse: (v) => tjs.reader('json', { handlers: transitReadHandlers }).read(v)
+        parse: (v) => tjs.reader('json').read(v)
       }
     }
   })
@@ -35,7 +31,7 @@ afterEach(async () => {
   await sql.end()
 })
 
-describe("connects to XT", function() {
+describe("connects to RTDB", function() {
   it("should return the inserted row", async () => {
     const conn = await sql.reserve()
 
@@ -148,7 +144,7 @@ describe("connects to XT", function() {
   })
 })
 
-describe("XT cleans up portals correctly", function() {
+describe("RTDB cleans up portals correctly", function() {
 
   it("closes unamed portal when its rebound", async () => {
     const sql2 = await sql.reserve();

@@ -1,8 +1,7 @@
 = Native RTDB runtime
 
 The Rust implementation is in its source-writing phase.
-The commands and interfaces below have implementation and regression-test source, but no native build or execution evidence yet.
-Use link:../../rust/implementation-status.json[the implementation status] and link:../../rust/source-review.adoc[the source review] for the remaining work and the compilation gate.
+The commands and interfaces below have implementation and regression-test source in the RTDB Rust workspace.
 
 == Server and clients
 
@@ -194,9 +193,7 @@ Exporter compatibility, transport allocations and shutdown budgets remain unmeas
 The link:../../rust/release/README.adoc[release recipes] retain source revisions, feature selections, immutable image identities and extracted artifact hashes.
 Packaging records the Multi executable and its compiled build report.
 
-The link:../../rust/conformance/README.adoc[conformance runners] retain upstream case identities, selections, actual execution outcomes and precise typed mismatches.
-The link:../../rust/conformance/sql-logic.adoc[SQL logic runner] retains original record expectations and separately reports skipped, suppressed, malformed and unqualified observations.
-The assertion ledger and runtime denominator remain delivery requirements.
+The link:../../rust/crates/acceptance/src/lib.rs[RTDB acceptance suite] (`rtdb-acceptance`) drives the RTDB binary black-box against RTDB-owned expected observations across SQL/XTQL, client drivers, bitemporal history, recovery, and ingest tiers.
 
 == Reading after a durable source barrier
 

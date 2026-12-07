@@ -50,8 +50,7 @@ rust/crates/auth/**	r-w2-replication
 rust/crates/azure/**	r-w2-replication
 rust/crates/binder/**	eg-w8-access
 rust/crates/columnar/**	r-w5-compaction
-rust/crates/conformance/**	r-w2-replication
-rust/crates/conformance/src/controls.rs	r-w4-query
+rust/crates/acceptance/**	r-w2-replication
 rust/crates/db/**	eg-multi-holder
 rust/crates/e2e/**	eg-w2-sim
 rust/crates/erasure/**	r-w7-erase
@@ -193,7 +192,6 @@ rust/crates/value/src/time.rs	r-w4-temporal
 rust/crates/budget/tests/proofs.rs	r-w2-replication
 rust/crates/vector/**	r-w4-query
 rust/crates/xtql/**	r-w4-query
-rust/implementation-status.json	r-w0-infra
 rust/proto/rtdb.data.v1.proto	r-w11-adapter
 rust/proto/rtdb.cell.v1.proto	r-w11-adapter
 server/**	eg-multi-agent

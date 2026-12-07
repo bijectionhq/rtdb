@@ -3,50 +3,69 @@
 # rtdb-node, rtdb-multi and rtdb-identity-issuer currently declare no unrestricted public items.
 # rtdb-e2e has only an integration-test target.
 
-# rtdb-conformance
-rtdb-conformance	rust/crates/conformance/src/controls.rs	fn digest_file	Configures how the conformance harness drives its local node.
-rtdb-conformance	rust/crates/conformance/src/controls.rs	fn execute	Configures how the conformance harness drives its local node.
-rtdb-conformance	rust/crates/conformance/src/controls.rs	fn observe	Configures how the conformance harness drives its local node.
-rtdb-conformance	rust/crates/conformance/src/controls.rs	struct ControlExecution	Configures how the conformance harness drives its local node.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	enum Action	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	enum EventKind	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	enum GateDecision	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	enum KeyMatch	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	enum Operation	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	enum Phase	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn assert_exhausted	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn close	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn events	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn hit	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn new	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn release	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn resolve_gate	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn wait_for_rule	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultSchedule > fn wait_for_rule_completion	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	impl FaultStore > fn new	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	struct Event	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	struct FaultSchedule	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	struct FaultStore	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	struct Point	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/faults.rs	struct Rule	Provides an explicit fault-injection entry point for the harness.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	enum Comparison	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	enum DeclaredMigration	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	enum Disposition	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	enum ExpectedOutcome	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	enum Outcome	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	fn compare	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	mod faults	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseIdentity	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseMapping	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseReceipt	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct CaseReport	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Difference	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct FailureExpectation	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Ledger	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct ObservationReceipt	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Report	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct RequiredObservation	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/lib.rs	struct RunContext	Exposes the conformance harness or a scenario used by its callers.
+# rtdb-acceptance
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum AcceptanceTier	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum CaseInput	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum ClientExecutor	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum ExpectedObservation	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum IngestSource	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum MissingFieldPolicy	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum TestOutcome	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum ValidFromSource	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RunSummary > fn all_passed	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl TestOutcome > fn is_pass	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct AcceptanceCase	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct CaseResult	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct IngestMappingSpec	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct RunSummary	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn build_command	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn parse_report	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct ClientCommand	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct ServiceEndpoints	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::AcceptanceCase	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::AcceptanceTier	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::CaseInput	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::CaseResult	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ClientExecutor	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ExpectedObservation	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::IngestMappingSpec	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::IngestSource	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::MissingFieldPolicy	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::RunSummary	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::TestOutcome	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ValidFromSource	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::ClientCommand	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::ServiceEndpoints	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::build_command	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::parse_report	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::AcceptanceRun	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::BinaryConfig	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::CaseExecutor	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::RunError	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::RowSortMode	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::SltRecord	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::compare_rows	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::parse_slt	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::bitemporal_history_cases	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::client_driver_cases	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::ingest_cases	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::recovery_lifecycle_cases	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::sql_xtql_cases	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	enum RunError	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	impl<E> AcceptanceRun<E> where E: CaseExecutor, > fn new	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	impl<E> AcceptanceRun<E> where E: CaseExecutor, > fn run	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	struct AcceptanceRun	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	struct BinaryConfig	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	trait CaseExecutor	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	enum RowSortMode	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	enum SltRecord	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn compare_rows	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn parse_slt	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn bitemporal_history_cases	Supplies RTDB-owned acceptance case catalogs across all five tiers.
+rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn client_driver_cases	Supplies RTDB-owned acceptance case catalogs across all five tiers.
+rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn ingest_cases	Supplies RTDB-owned acceptance case catalogs across all five tiers.
+rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	Supplies RTDB-owned acceptance case catalogs across all five tiers.
+rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_xtql_cases	Supplies RTDB-owned acceptance case catalogs across all five tiers.
 
 # rtdb-ffi
 rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn empty	Builds or reads Arrow C ABI arguments and results.

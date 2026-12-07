@@ -203,7 +203,7 @@ A successful run against the development SHA supplies no evidence for a differen
 3. Give each entry an identity comprising source revision, relative path, qualified test name or SLT record position, and parameter/fixture identity.
    Store the original assertion or its source location, owning Rust crate, counterpart test ID, required environment and comparison method.
    Track renames with an explicit alias; duplicate names cannot silently collapse two cases.
-4. Materialize a machine-readable ledger under the proposed `rust/conformance/` tree and emit a per-suite report for each paired run.
+4. Materialize executable RTDB-owned acceptance cases in `rtdb-acceptance` (`rust/crates/acceptance/`) across the SQL/XTQL, client-driver, history, recovery, and ingest tiers.
    The collector should fail on newly discovered cases without mappings and on mappings whose Rust tests disappeared.
    A skipped cloud run or unavailable service is an unverified result.
    A permanently JVM-specific check, such as a JVM allocator lifetime test, remains separately identifiable and requires a reviewed native assertion of its resource invariant.
@@ -232,7 +232,7 @@ case: xtdb.as-of-test/erased-entity-absent-from-system-time-window-before-erase-
 source: src/test/clojure/xtdb/as_of_test.clj
 owner: rtdb-query
 counterparts:
-  - target: rtdb-conformance::as_of::historical_window_after_erase
+  - target: rtdb-acceptance::bitemporal_history_cases
     comparison: typed_rows_at_equal_durable_basis
   - target: rtdb-query::scan::erase_survives_temporal_pruning
     comparison: result_with_and_without_pruning

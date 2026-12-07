@@ -4299,6 +4299,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-acceptance"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "rtdb-adapter-api"
 version = "0.1.0"
 dependencies = [
@@ -4560,42 +4570,6 @@ dependencies = [
  "sha2 0.11.1",
  "stacker",
  "tokio",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-conformance"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "parking_lot",
- "rtdb-auth",
- "rtdb-blob",
- "rtdb-budget",
- "rtdb-cell",
- "rtdb-columnar",
- "rtdb-effects",
- "rtdb-fold-core",
- "rtdb-format",
- "rtdb-host",
- "rtdb-metrics",
- "rtdb-observe",
- "rtdb-plan",
- "rtdb-query",
- "rtdb-session",
- "rtdb-sql",
- "rtdb-store",
- "rtdb-testkit",
- "rtdb-tx",
- "rtdb-unit-store",
- "rtdb-value",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tokio-util",
  "uuid",
 ]
 
