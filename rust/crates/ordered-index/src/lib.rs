@@ -19,16 +19,12 @@ mod seek;
 mod tree;
 mod usage;
 
-use std::{collections::BTreeMap, future::Future, mem::size_of, sync::Arc};
+use std::{mem::size_of, sync::Arc};
 
-use arrow_array::RecordBatch;
-use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Relation, Scan, TemporalFilter};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
+use rtdb_query::DatabaseSnapshot;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use rtdb_value::instant_text::Instant;
-use rtdb_value::error::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -37,7 +33,6 @@ pub use effects::{
     CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue,
     MemoLoad, MemoSlot, MemoValue, OrderedIndexRuntime,
 };
-use effects::{Exclusive, Memo};
 pub use tree::DecodedPage;
 pub use lane::OrderedIndexArtefacts;
 pub use maintenance::OrderedIndexMaintenance;
@@ -46,7 +41,6 @@ pub use usage::Inventory;
 
 const LEAF_LAYOUT_VERSION: u8 = 11;
 const PAGE_LAYOUT_VERSION: u8 = 15;
-const CATALOG: (&str, &str) = ("xt", "ordered_indexes");
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Definition {
@@ -98,29 +92,20 @@ impl DefinitionSet {
         self.rows.iter()
     }
 
-    fn push_row(&mut self, batch: &RecordBatch, row: usize) -> Result<()> {
-        let cell = |column: usize| Some(ArrowCell {
-            field: batch.schema_ref().fields().get(column)?.as_ref(),
-            array: batch.columns().get(column)?.as_ref(),
-            row,
-        });
-        let text = |column| cell(column).ok_or_else(definition_text_error).and_then(definition_text);
-        let columns = || cell(3).and_then(ArrowCell::list)
-            .ok_or_else(|| format_error("Expected index columns"));
-        let version = cell(4).and_then(ArrowCell::int64)
-            .ok_or_else(|| format_error("Expected an index version"))?;
-        let (name, schema, table) = (text(0)?, text(1)?, text(2)?);
-        let bytes = definition_payload_bytes(name, schema, table, columns()?.map(definition_text))?;
+    fn push_declaration(&mut self, declaration: &rtdb_format::derived::IndexDeclaration) -> Result<()> {
+        let version = i64::try_from(declaration.generation)
+            .map_err(|_| format_error("Expected an ordered index version in i64 range"))?;
+        let bytes = definition_payload_bytes(
+            &declaration.name,
+            &declaration.table.schema,
+            &declaration.table.table,
+            declaration.columns.iter().map(|column| Ok(column.as_str())),
+        )?;
         self.reserve_row(bytes)?;
-        let columns = columns()?;
-        let mut names = Vec::with_capacity(columns.len());
-        for cell in columns {
-            names.push(definition_text(cell)?.to_owned());
-        }
         self.rows.push(Definition {
-            name: name.to_owned(),
-            table: TableRef::new(schema, table),
-            columns: names,
+            name: declaration.name.clone(),
+            table: declaration.table.clone(),
+            columns: declaration.columns.clone(),
             version,
         });
         Ok(())
@@ -158,137 +143,30 @@ fn definition_payload_bytes<'a>(
     })
 }
 
-fn definition_text(cell: ArrowCell<'_>) -> Result<&str> {
-    cell.utf8().ok_or_else(definition_text_error)
-}
-
-fn definition_text_error() -> Anomaly {
-    format_error("Expected an index name or column")
-}
-
 fn definition_allocation_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb/allocation-overflow", "Ordered index definitions exceed addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }
 
-type DefinitionEntry = Arc<Memo<DefinitionSet>>;
-
-struct DefinitionCache {
-    caches: &'static dyn CacheSynchronization,
-    tables: Exclusive<BTreeMap<(String, Instant, usize), DefinitionEntry>>,
-}
-
-impl DefinitionCache {
-    fn new(caches: &'static dyn CacheSynchronization) -> Self {
-        Self { caches, tables: Exclusive::new(caches, BTreeMap::new()) }
-    }
-
-    async fn get_or_load(
-        &self, database: &str, now: Instant, budget: &Arc<MemoryBudget>,
-        cancellation: &CancellationToken,
-        load: impl Future<Output = Result<DefinitionSet>> + Send,
-    ) -> Result<Option<Arc<DefinitionSet>>> {
-        let entry = self.tables.with(|tables| {
-            let key = (database.to_owned(), now, Arc::as_ptr(budget) as usize);
-            if !tables.contains_key(&key) && tables.len() >= 4 {
-                tables.pop_first();
-            }
-            Arc::clone(tables.entry(key).or_insert_with(|| Arc::new(Memo::new(self.caches))))
-        });
-        let loaded = entry.get_or_try_init(load);
-        match cancellation.run_until_cancelled(loaded).await.ok_or_else(maintenance::cancelled)? {
-            Ok(definitions) => Ok(Some(definitions)),
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-}
-
-/// The definitions in force in `read`, a read of one partition, as of `now` in valid time.
+/// The ordered-index declarations in force in `read`'s captured table catalog (no `DefinitionCache`, SQL query, or clock).
 async fn definitions(
-    database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>,
-    now: Instant, cancellation: &CancellationToken, caches: &'static dyn CacheSynchronization,
+    _database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>,
+    _now: Instant, cancellation: &CancellationToken, _caches: &'static dyn CacheSynchronization,
 ) -> Result<Option<Arc<DefinitionSet>>> {
     let [snapshot] = read.partitions() else {
         return Err(format_error("Ordered index definitions are read from one partition"));
     };
-    if !snapshot.contains_table(&TableRef::new(CATALOG.0, CATALOG.1)) {
+    if cancellation.is_cancelled() { return Err(maintenance::cancelled()); }
+    let mut definitions = DefinitionSet::new(memory)?;
+    for declaration in snapshot.index_declarations() {
+        if declaration.kind == plugin::ORDERED_KIND {
+            definitions.push_declaration(declaration)?;
+        }
+    }
+    if definitions.rows.is_empty() {
         return Ok(None);
     }
-    if cancellation.is_cancelled() { return Err(maintenance::cancelled()); }
-    if let Some(budget) = memory.snapshot_budget() {
-        let cache = snapshot.memo(|| DefinitionCache::new(caches));
-        let load = load_definitions(database, read, memory, budget, now, cancellation);
-        if let Some(definitions) = cache.get_or_load(database, now, budget, cancellation, load).await? {
-            return Ok(Some(definitions));
-        }
-    }
-    let load = load_definitions(database, read, memory, memory, now, cancellation);
-    let definitions = cancellation.run_until_cancelled(load).await.ok_or_else(maintenance::cancelled)??;
+    definitions.rows.sort_unstable();
     Ok(Some(Arc::new(definitions)))
-}
-
-async fn load_definitions(
-    database: &str,
-    read: &DatabaseSnapshot,
-    memory: &Arc<MemoryBudget>,
-    definition_budget: &Arc<MemoryBudget>,
-    now: Instant,
-    cancellation: &CancellationToken,
-) -> Result<DefinitionSet> {
-    let mut definitions = DefinitionSet::new(definition_budget)?;
-    let name = QualifiedTable {
-        database: database.to_owned(),
-        table: TableRef::new(CATALOG.0, CATALOG.1),
-    };
-    let catalog = CatalogSnapshot::new(
-        database,
-        BTreeMap::from([(
-            database.to_string(),
-            read.clone(),
-        )]),
-        false,
-    )?;
-    let context = QueryContext::new(
-        catalog,
-        Arc::clone(memory),
-        now,
-        "UTC",
-        QueryOptions::default(),
-        cancellation,
-    )?;
-    let table = context.catalog.table(&name)?
-        .ok_or_else(|| format_error("The ordered index catalog is absent at the captured basis"))?;
-    let columns = ["_id", "schema_name", "table_name", "columns", "version"]
-        .into_iter().enumerate().map(|(id, name)| Field {
-            id: ColumnId(id as u32),
-            name: name.to_owned(),
-            qualifier: None,
-            qualified_only: false,
-            unnamed: false,
-            data_type: table.scan_column_type(name),
-        }).collect();
-    let scan = Relation::scan(Scan {
-        table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-        clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(),
-        nullness: Default::default(),
-    })?;
-    let cursor = PreparedQuery::new_in(Arc::new(scan), memory)?
-        .execute_columns(context, Vec::new()).await?;
-    read_definitions(cursor, &mut definitions).await?;
-    Ok(definitions)
-}
-
-
-async fn read_definitions(mut cursor: rtdb_query::QueryCursor, definitions: &mut DefinitionSet) -> Result<()> {
-    let start = definitions.rows.len();
-    while let Some(batch) = cursor.next_batch().await? {
-        let batch = batch.batch();
-        for row in 0..batch.num_rows() {
-            definitions.push_row(batch, row)?;
-        }
-    }
-    definitions.rows[start..].sort_unstable();
-    Ok(())
 }
 
 fn format_error(error: impl std::fmt::Display) -> Anomaly {
@@ -298,119 +176,39 @@ fn format_error(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{logical::LogicalType, value::Value};
+    use rtdb_fold_persisted::{inventory::TrieCatalog, live::LiveIndex, read::Read, snapshot::Snapshot, table_catalog::TableCatalog};
+    use rtdb_format::derived::IndexDeclaration;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_unit_store::cache::BufferPool;
 
-    fn definition_batch() -> Result<RecordBatch> {
-        let cells = [
-            ("_id", [Value::Utf8("by_key".into()), Value::Utf8("bad_columns".into()), Value::I64(0)]),
-            ("schema_name", std::array::from_fn(|_| Value::Utf8("public".into()))),
-            ("table_name", std::array::from_fn(|_| Value::Utf8("events".into()))),
-            ("columns", [
-                Value::list(vec![Value::Utf8("key".into()), Value::Utf8("_id".into())]),
-                Value::list(vec![Value::Utf8("other".into()), Value::Null]),
-                Value::list(vec![Value::Utf8("_id".into())]),
-            ]),
-            ("version", [Value::I64(12), Value::I64(13), Value::I32(14)]),
-        ];
-        let mut fields = Vec::new();
-        let mut columns = Vec::new();
-        for (name, values) in cells {
-            let ty = LogicalType::join_all(&values.each_ref().map(Value::logical_type));
-            fields.push(rtdb_columnar::to_field(name, &ty)?);
-            columns.push(rtdb_columnar::build_array(&ty, &values)?);
-        }
-        RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns).map_err(format_error)
-    }
-
-    #[test]
-    fn ordered_definition_admits_text_and_i64_from_selected_union_legs() -> Result<()> {
-        let batch = definition_batch()?;
-        let memory = MemoryBudget::new(4096);
-        let mut definitions = DefinitionSet::new(&memory)?;
-        definitions.push_row(&batch, 0)?;
-        assert_eq!(
-            definitions.rows.as_slice(),
-            &[Definition {
-                name: "by_key".into(),
-                table: TableRef::new("public", "events"),
-                columns: vec!["key".into(), "_id".into()],
-                version: 12,
-            }],
+    #[tokio::test]
+    async fn ordered_definitions_come_directly_from_captured_snapshot_declarations() -> Result<()> {
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "events"),
+            name: "by_key".into(),
+            kind: plugin::ORDERED_KIND,
+            columns: vec!["key".into(), "_id".into()],
+            partition_columns: vec![],
+            generation: 12,
+            spec: vec![1],
+        };
+        let snapshot = Snapshot::new(
+            Arc::new(TrieCatalog::default()),
+            Arc::new(TableCatalog::default().with_index_declaration(declaration)?),
+            Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
+            rtdb_testkit::keys::lineage_keys(),
         );
-        assert!(definitions.push_row(&batch, 1).is_err());
-        assert!(definitions.push_row(&batch, 2).is_err());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn ordered_definition_caller_retains_reservation_after_memo_eviction() -> Result<()> {
-        let batch = definition_batch()?;
+        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let read = DatabaseSnapshot::from_read(Read::new(snapshot, None), pool, rtdb_query::open_source);
         let memory = MemoryBudget::new(4096);
-        let caches = crate::effects::test::RUNTIME.caches;
-        let cache = DefinitionCache::new(caches);
-        let cancellation = CancellationToken::new();
-        let load = || async {
-            let mut definitions = DefinitionSet::new(&memory)?;
-            definitions.push_row(&batch, 0)?;
-            Ok(definitions)
-        };
-        let caller = cache.get_or_load("database", rtdb_value::timestamp::Timestamp(0).into(), &memory, &cancellation, load())
+        let found = definitions("xtdb", &read, &memory, rtdb_value::timestamp::Timestamp(0).into(), &CancellationToken::new(), crate::effects::test::RUNTIME.caches)
             .await?.unwrap();
-        let charged = memory.used_bytes();
-        for micros in 1..=4 {
-            let now = rtdb_value::timestamp::Timestamp(micros).into();
-            assert!(cache.get_or_load("database", now, &memory, &cancellation, load()).await?.is_some());
-        }
-        assert_eq!(memory.used_bytes(), 5 * charged);
-        assert!(caller.rows[0].columns.iter().map(String::as_str).eq(["key", "_id"]));
-        drop(caller);
-        assert_eq!(memory.used_bytes(), 4 * charged);
-        drop(cache);
-        assert_eq!(memory.used_bytes(), 0);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn exhausted_ordered_definition_memo_does_not_publish_unfunded_rows() -> Result<()> {
-        let batch = definition_batch()?;
-        let memory = MemoryBudget::new(4096);
-        let occupied = memory.reserve(memory.limit_bytes() - 256)?;
-        let caches = crate::effects::test::RUNTIME.caches;
-        let cache = DefinitionCache::new(caches);
-        let cancellation = CancellationToken::new();
-        let now = rtdb_value::timestamp::Timestamp(0).into();
-        let load = || async {
-            let mut definitions = DefinitionSet::new(&memory)?;
-            definitions.push_row(&batch, 0)?;
-            Ok(definitions)
-        };
-        assert!(cache.get_or_load("database", now, &memory, &cancellation, load()).await?.is_none());
-        assert_eq!(memory.used_bytes(), occupied.bytes());
-        drop(occupied);
-        let caller = cache.get_or_load("database", now, &memory, &cancellation, load()).await?.unwrap();
-        assert_eq!(caller.rows[0].name, "by_key");
-        assert_eq!(memory.used_bytes(), caller.reservation.bytes());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn concurrent_definition_loads_share_one_funded_result() -> Result<()> {
-        let memory = MemoryBudget::new(4096);
-        let caches = crate::effects::test::RUNTIME.caches;
-        let cache = DefinitionCache::new(caches);
-        let cancellation = CancellationToken::new();
-        let now = rtdb_value::timestamp::Timestamp(0).into();
-        let first = cache.get_or_load("database", now, &memory, &cancellation, async {
-            tokio::task::yield_now().await;
-            DefinitionSet::new(&memory)
-        });
-        let second = cache.get_or_load("database", now, &memory, &cancellation, async {
-            Err(Anomaly::fault("test/duplicate-load", "Concurrent load initialized the same memo"))
-        });
-        let (first, second) = tokio::join!(biased; first, second);
-        let first = first?.unwrap();
-        assert!(Arc::ptr_eq(&first, &second?.unwrap()));
-        assert_eq!(memory.used_bytes(), first.reservation.bytes());
+        assert_eq!(found.rows.as_slice(), &[Definition {
+            name: "by_key".into(),
+            table: TableRef::new("public", "events"),
+            columns: vec!["key".into(), "_id".into()],
+            version: 12,
+        }]);
         Ok(())
     }
 

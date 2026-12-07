@@ -41,14 +41,10 @@ struct Builder {
 impl Builder {
     /// The definitions in force in the partition's head, read through the read law, so that a definition naming an
     /// erased entity is not read.
-    async fn read_definitions(&self, partition: &PartitionValue, cancellation: &CancellationToken) -> Result<[Definitions; 2]> {
+    async fn read_definitions(&self, partition: &PartitionValue, cancellation: &CancellationToken) -> Result<Definitions> {
         let database = &self.database;
         let read = DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage), rtdb_query::open_source);
-        let sql = definition::definitions_in(&database.name, read.clone(),
-            Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
-        let native = definition::native_definitions_in(&database.name, read,
-            Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
-        Ok([sql, native])
+        definition::definitions_in(&database.name, read, Arc::clone(&database.memory), (database.clock)(), cancellation).await
     }
 }
 
@@ -56,7 +52,7 @@ impl Builder {
 impl ArtefactBuilder<PartitionValue> for Builder {
     async fn definitions(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
         let definitions = self.read_definitions(snapshot, cancellation).await?;
-        Ok(definitions.iter().flat_map(Definitions::rows).map(|definition| definition.artefact()).collect())
+        Ok(definitions.rows().iter().map(|definition| definition.artefact()).collect())
     }
 
     async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Version,
@@ -82,7 +78,7 @@ impl Builder {
     async fn stage(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
         let mut definitions = self.read_definitions(snapshot, cancellation).await?;
         let matches = |definition: &VectorDefinition| definition.artefact() == job.definition;
-        let definition = definitions.iter_mut().find_map(|catalog| catalog.take(matches))
+        let definition = definitions.take(matches)
             .ok_or_else(|| fault("Vector definition left force before its build"))?;
         drop(definitions);
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(fault("A vector generation covers one trie")) };

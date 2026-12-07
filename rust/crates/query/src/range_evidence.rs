@@ -126,32 +126,6 @@ pub fn definition_ordinal(context: &QueryContext, key: &rtdb_fold_persisted::tab
     Ok(database.partitions().iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
 }
 
-pub async fn open_native_spatial_builds(context: Arc<QueryContext>, id: Option<&str>) -> Result<Option<QueryCursor>> {
-    let catalog = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SPATIAL_BUILD_CATALOG);
-    open_private_catalog(context, catalog, &[
-        "_id", "index_name", "schema_name", "table_name", "columns", "version",
-    ], id.map(|id| EntityId::String(id.into()))).await
-}
-
-async fn open_private_catalog(
-    context: Arc<QueryContext>, catalog: TableRef, fields: &[&str], id: Option<EntityId>,
-) -> Result<Option<QueryCursor>> {
-    let iid = id.map(|id| evidence_iids(&context, &catalog).map(|iids| iids.of(&id))).transpose()?;
-    let name = QualifiedTable { database: context.catalog.default_database().to_owned(), table: catalog };
-    let Some(table) = context.catalog.table(&name)? else { return Ok(None); };
-    let columns = fields.iter().copied().enumerate().map(|(index, name)| Field {
-            id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false,
-            unnamed: false, data_type: table.scan_column_type(name),
-        }).collect();
-    let scan = Arc::new(Relation::scan(Scan {
-        table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-        clamp_valid_time: false, access: rtdb_plan::ScanAccess::from_points(iid.map(|iid| [iid].into())),
-        predicates: Vec::new(), nullness: Default::default(),
-    })?);
-    let query = PreparedQuery::new_in(scan, &context.memory)?;
-    query.execute(context, Vec::new()).await.map(Some)
-}
-
 pub struct OwnedChangeEntry {
     pub publication: TransactionKey,
     pub through_events: i64,

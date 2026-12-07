@@ -84,9 +84,8 @@ impl SearchBuilder {
     async fn search_definitions(&self, partition: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<SearchDefinition>> {
         let now = (self.clock)();
         let read = self.read(partition)?;
-        let public = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
-        let native = crate::definitions::native_build_definitions(&self.database, read, &self.memory, now, cancellation).await?;
-        Ok(public.iter().cloned().chain(native).collect())
+        let declarations = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
+        Ok(declarations.as_ref().clone())
     }
 
     /// The partition's head, read through the read law, so that a definition naming an erased entity is not read.

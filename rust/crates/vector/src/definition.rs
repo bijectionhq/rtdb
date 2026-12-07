@@ -1,25 +1,17 @@
-use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow_array::{Float32Array, Float64Array, RecordBatch};
-use rtdb_columnar::{ArrowCell, estimate_read_value_bytes, read_execution_value};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::object_keys::ArtefactId;
 use rtdb_fold_persisted::derived::ArtefactDefinition;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, id::TableRef, value::Value};
-use rtdb_value::instant_text::Instant;
-use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
+use rtdb_format::derived::IndexDeclaration;
+use rtdb_query::{DatabaseSnapshot, QueryContext};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, instant_text::Instant};
 use tokio_util::sync::CancellationToken;
 
-use crate::shortlist::admit_growth;
+use crate::{plugin::{VECTOR_KIND, VectorSpec}, shortlist::admit_growth};
 
 /// The artefact kind of approximate vector generations (vector.allium: VectorGeneration).
 pub const KIND: &str = "vector";
-/// The catalog relation holding vector index definitions (vector.allium: VectorIndexDefinition).
-pub const DEFINITIONS: (&str, &str) = ("xt", "vector_indexes");
-const DEFINITION_FIELDS: &[&str] = &["schema_name", "table_name", "column_name", "partition_columns", "dimensions", "method", "recall", "version"];
 /// The generation file layout; it participates in every artefact address.
 pub(crate) const FILE_VERSION: u32 = 1;
 
@@ -52,9 +44,7 @@ impl Approximate {
     }
 }
 
-/// One generation of a vector index definition, as `xt.vector_indexes` holds it.
-/// The generation is the transaction that declared it, so a redeclaration after a drop has a fresh one.
-/// `ordinal` is the one the table registry gave its row; artefacts name the definition by it, never by `name`.
+/// One generation of a vector index declaration, read directly from the captured table catalog.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VectorDefinition {
     pub name: String,
@@ -68,6 +58,25 @@ pub struct VectorDefinition {
 }
 
 impl VectorDefinition {
+    pub fn from_declaration(declaration: &IndexDeclaration) -> Result<Self> {
+        if declaration.kind != VECTOR_KIND {
+            return Err(malformed("kind"));
+        }
+        let spec = VectorSpec::decode(&declaration.spec).map_err(|_| malformed("spec"))?;
+        let column = declaration.columns.first().cloned().ok_or_else(|| malformed("column_name"))?;
+        let generation = i64::try_from(declaration.generation).map_err(|_| malformed("generation"))?;
+        Ok(Self {
+            name: declaration.name.clone(),
+            ordinal: declaration.generation as u32,
+            table: declaration.table.clone(),
+            column,
+            partition: declaration.partition_columns.clone(),
+            dimensions: spec.dimensions as usize,
+            approximate: Approximate::new(spec.method, spec.recall)?,
+            generation,
+        })
+    }
+
     /// The artefact ID: the definition's ordinal, its method and the file layout.
     pub fn artefact_id(&self) -> ArtefactId {
         ArtefactId::new(self.ordinal, format!("{}f{}", self.approximate.method.name(), FILE_VERSION))
@@ -120,7 +129,7 @@ impl Definitions {
     pub fn rows(&self) -> &[CatalogDefinition] { &self.rows }
 
     fn sort(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let _sort = memory.reserve(self.rows.len().saturating_mul(size_of::<CatalogDefinition>()))?;
+        let _sort = memory.reserve(self.rows.len().saturating_mul(std::mem::size_of::<CatalogDefinition>()))?;
         self.rows.sort_by(|left, right| (&left.table, &left.name, left.generation).cmp(&(&right.table, &right.name, right.generation)));
         Ok(())
     }
@@ -131,115 +140,73 @@ impl Definitions {
     }
 }
 
-/// The definitions in force in `read`, as of `now` in valid time.
+/// The vector declarations in force in `read`'s captured table catalog (no clock or fixed-plan query).
 pub async fn definitions_in(
-    database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
+    _database: &str,
+    read: DatabaseSnapshot,
+    memory: Arc<MemoryBudget>,
+    _now: impl Into<Instant>,
     cancellation: &CancellationToken,
 ) -> Result<Definitions> {
+    if cancellation.is_cancelled() {
+        return Err(Anomaly::interrupted("rtdb.vector/cancelled", "Vector definition read cancelled"));
+    }
     let mut definitions = Definitions::new(&memory)?;
-    visit_declared_definitions(database, read, &memory, now, cancellation,
-        |row, allocation| definitions.push(row.own(allocation)?)).await?;
+    for snapshot in read.listed_partitions() {
+        for declaration in snapshot.index_declarations() {
+            if declaration.kind == VECTOR_KIND {
+                let definition = VectorDefinition::from_declaration(declaration)?;
+                let allocation = memory.reserve(definition_bytes(&definition))?;
+                definitions.push(CatalogDefinition { definition, _allocation: allocation })?;
+            }
+        }
+    }
     definitions.sort(&memory)?;
     Ok(definitions)
 }
 
-pub(crate) async fn native_definitions_in(
-    database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
-    cancellation: &CancellationToken,
-) -> Result<Definitions> {
-    let mut definitions = Definitions::new(&memory)?;
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
-    let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    if let Some(cursor) = open_native_definitions(Arc::clone(&context), None).await? {
-        visit_sql_rows(&context, cursor, &memory, |row, allocation| definitions.push(row.own(allocation)?)).await?;
-        definitions.sort(&memory)?;
-    }
-    Ok(definitions)
-}
-
 pub(crate) async fn committed_native_definition(
-    context: Arc<QueryContext>, table: &TableRef, name: &str,
+    context: Arc<QueryContext>,
+    table: &TableRef,
+    name: &str,
 ) -> Result<Option<CatalogDefinition>> {
-    let memory = Arc::clone(&context.memory);
-    let _id = memory.reserve(table.schema.len() + table.table.len() + name.len() + 64)?;
-    let id = rtdb_fold_persisted::ranked_build::ranked_build_id(table, name);
-    let Some(cursor) = open_native_definitions(Arc::clone(&context), Some(id)).await? else { return Ok(None); };
-    let mut found = None;
-    let mut count = 0;
-    visit_sql_rows(&context, cursor, &memory, |row, allocation| {
-        count += 1;
-        if count == 1 && row.schema.as_ref() == table.schema.as_str() && row.table.as_ref() == table.table.as_str()
-            && row.name.strip_suffix("~native") == Some(name)
+    let database = context.catalog.database(context.catalog.default_database())?;
+    for snapshot in database.listed_partitions() {
+        if let Some(declaration) = snapshot.table_catalog().index_declaration(table, name)
+            && declaration.kind == VECTOR_KIND
         {
-            found = Some(row.own(allocation)?);
+            let definition = VectorDefinition::from_declaration(declaration)?;
+            let allocation = context.memory.reserve(definition_bytes(&definition))?;
+            return Ok(Some(CatalogDefinition { definition, _allocation: allocation }));
         }
-        Ok(())
-    }).await?;
-    Ok(found.filter(|_| count == 1))
-}
-
-async fn open_native_definitions(context: Arc<QueryContext>, id: Option<String>) -> Result<Option<QueryCursor>> {
-    let table = TableRef::new("xt", rtdb_fold_persisted::ranked_build::VECTOR_BUILD_CATALOG);
-    if !context.catalog.database(context.catalog.default_database())?.partitions().iter()
-        .any(|snapshot| snapshot.contains_table(&table))
-    {
-        return Ok(None);
     }
-    let read = IndexDefinitionRead::Native { required: &[], by_id: id.is_some() };
-    let relation = index_definitions_relation(&context.catalog, &table, DEFINITION_FIELDS, read)?;
-    let query = PreparedQuery::new_in(relation, &context.memory)?;
-    query.execute(context, id.into_iter().map(Value::Utf8).collect()).await.map(Some)
+    Ok(None)
 }
 
 pub(crate) async fn declared_definition_for(
-    context: &rtdb_query::ScanRequest<'_>, table: &TableRef, column: &str,
+    context: &rtdb_query::ScanRequest<'_>,
+    table: &TableRef,
+    column: &str,
 ) -> Result<Option<CatalogDefinition>> {
-    let mut found: Option<CatalogDefinition> = None;
-    visit_declared_definitions(context.database, context.read.clone(), context.memory,
-        context.current_time, context.cancellation, |row, allocation| {
-            if row.schema.as_ref() == table.schema.as_str() && row.table.as_ref() == table.table.as_str()
-                && row.column.as_ref() == column && found.as_ref().is_none_or(|previous| {
-                (row.name.as_ref(), row.generation) < (previous.name.as_str(), previous.generation)
-            }) {
-                found = Some(row.own(allocation)?);
+    let mut found: Option<VectorDefinition> = None;
+    for snapshot in context.read.listed_partitions() {
+        for declaration in snapshot.table_index_declarations(table) {
+            if declaration.kind != VECTOR_KIND { continue; }
+            let definition = VectorDefinition::from_declaration(declaration)?;
+            if definition.column == column
+                && found.as_ref().is_none_or(|prev| (&definition.name, definition.generation) < (&prev.name, prev.generation))
+            {
+                found = Some(definition);
             }
-            Ok(())
-        }).await?;
-    Ok(found)
-}
-
-async fn visit_declared_definitions(
-    database: &str, read: DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: impl Into<Instant>,
-    cancellation: &CancellationToken, visit: impl FnMut(SqlRow<'_>, Arc<MemoryReservation>) -> Result<()>,
-) -> Result<()> {
-    let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
-    if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), read)]), false)?;
-    let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let relation = index_definitions_relation(&context.catalog, &table, DEFINITION_FIELDS, IndexDefinitionRead::Declared)?;
-    let cursor = PreparedQuery::new_in(relation, memory)?.execute(Arc::clone(&context), Vec::new()).await?;
-    visit_sql_rows(&context, cursor, memory, visit).await
-}
-
-/// Each row's ordinal is the one the registry at `context`'s cut gave its definition version.
-async fn visit_sql_rows(
-    context: &QueryContext, mut cursor: QueryCursor, memory: &Arc<MemoryBudget>, mut visit: impl FnMut(SqlRow<'_>, Arc<MemoryReservation>) -> Result<()>,
-) -> Result<()> {
-    while let Some(batch) = cursor.next_batch().await? {
-        let batch = batch.batch();
-        for row in 0..batch.num_rows() {
-            let mut allocation = memory.reserve(256)?;
-            let charge = Arc::get_mut(&mut allocation).expect("vector catalog row owns its allocation");
-            let mut definition = sql_row(batch, row, |cell| {
-                let bytes = estimate_read_value_bytes(cell.field, cell.array, cell.row)?;
-                charge.grow_to(charge.bytes().saturating_add(bytes.saturating_mul(2)))
-            })?;
-            let key = rtdb_fold_persisted::table_catalog::DefinitionKey { scope: "xt".into(), id: definition.row_id.clone().into_owned(), version: definition.generation };
-            definition.ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(|| malformed("ordinal"))?;
-            visit(definition, allocation)?;
         }
     }
-    Ok(())
+    match found {
+        Some(definition) => {
+            let allocation = context.memory.reserve(definition_bytes(&definition))?;
+            Ok(Some(CatalogDefinition { definition, _allocation: allocation }))
+        }
+        None => Ok(None),
+    }
 }
 
 fn definition_bytes(definition: &VectorDefinition) -> usize {
@@ -249,162 +216,8 @@ fn definition_bytes(definition: &VectorDefinition) -> usize {
         definition.table.schema.capacity(),
         definition.table.table.capacity(),
         definition.column.capacity(),
-        definition.partition.capacity().saturating_mul(size_of::<String>()),
+        definition.partition.capacity().saturating_mul(std::mem::size_of::<String>()),
     ].into_iter().chain(definition.partition.iter().map(String::capacity)).fold(0, usize::saturating_add)
-}
-
-struct SqlRow<'a> {
-    name: Cow<'a, str>,
-    schema: Cow<'a, str>,
-    table: Cow<'a, str>,
-    column: Cow<'a, str>,
-    partition: Vec<Cow<'a, str>>,
-    dimensions: usize,
-    approximate: Approximate,
-    generation: i64,
-    row_id: Cow<'a, str>,
-    ordinal: u32,
-}
-
-impl SqlRow<'_> {
-    fn into_definition(self) -> VectorDefinition {
-        VectorDefinition {
-            name: self.name.into_owned(), ordinal: self.ordinal, table: TableRef::new(self.schema, self.table), column: self.column.into_owned(),
-            partition: self.partition.into_iter().map(Cow::into_owned).collect(),
-            dimensions: self.dimensions, approximate: self.approximate, generation: self.generation,
-        }
-    }
-
-    fn own(self, mut allocation: Arc<MemoryReservation>) -> Result<CatalogDefinition> {
-        let definition = self.into_definition();
-        Arc::get_mut(&mut allocation).expect("vector definition owns its allocation").shrink_to(definition_bytes(&definition))?;
-        Ok(CatalogDefinition { definition, _allocation: allocation })
-    }
-}
-
-fn sql_row<'a>(
-    batch: &'a RecordBatch, row: usize, mut admit: impl FnMut(ArrowCell<'a>) -> Result<()>,
-) -> Result<SqlRow<'a>> {
-    let mut cell = |column| {
-        let cell = ArrowCell {
-            field: batch.schema_ref().field(column),
-            array: batch.column(column).as_ref(),
-            row,
-        };
-        admit(cell)?;
-        Ok::<_, Anomaly>(cell)
-    };
-    let partition = catalog_partition(cell(4)?)?;
-    let recall = catalog_recall(cell(7)?, true, None)?;
-    let dimensions = usize::try_from(catalog_integer(cell(5)?)?).ok().filter(|dimensions| *dimensions > 0)
-        .ok_or_else(|| malformed("dimensions"))?;
-    Ok(SqlRow {
-        name: catalog_text(cell(0)?)?,
-        schema: catalog_text(cell(1)?)?,
-        table: catalog_text(cell(2)?)?,
-        column: catalog_text(cell(3)?)?,
-        partition,
-        dimensions,
-        approximate: Approximate::new(Method::parse(&catalog_text(cell(6)?)?)?, recall)?,
-        generation: catalog_integer(cell(8)?)?,
-        row_id: catalog_text(cell(9)?)?,
-        ordinal: rtdb_columnar::object_keys::BUILT_IN_ARTEFACT_ORDINAL,
-    })
-}
-
-fn nonnull(logical: &LogicalType) -> &LogicalType {
-    match logical { LogicalType::Maybe(inner) => inner, logical => logical }
-}
-
-fn catalog_scalar(cell: ArrowCell<'_>) -> Option<(ArrowCell<'_>, ScalarType)> {
-    let (cell, logical) = cell.logical_position(None).ok()?;
-    let LogicalType::Scalar(scalar) = nonnull(&logical) else { return None; };
-    (!cell.array.is_null(cell.row) && cell.has_scalar_storage(scalar)).then(|| (cell, scalar.clone()))
-}
-
-fn decode_catalog_cell(cell: ArrowCell<'_>) -> Result<Value> {
-    read_execution_value(cell.field, cell.array, cell.row)
-}
-
-fn catalog_text(cell: ArrowCell<'_>) -> Result<Cow<'_, str>> {
-    if let Some((selected, ScalarType::Utf8)) = catalog_scalar(cell)
-        && let Some(text) = selected.utf8()
-    {
-        return Ok(Cow::Borrowed(text));
-    }
-    match decode_catalog_cell(cell)? {
-        Value::Utf8(text) => Ok(Cow::Owned(text)),
-        _ => Err(malformed(cell.field.name())),
-    }
-}
-
-fn catalog_integer(cell: ArrowCell<'_>) -> Result<i64> {
-    if let Some((selected, ScalarType::I32 | ScalarType::I64 | ScalarType::U32 | ScalarType::U64)) = catalog_scalar(cell)
-        && let Some(value) = selected.signed_integer()
-    {
-        return Ok(value);
-    }
-    match decode_catalog_cell(cell)? {
-        Value::I32(value) => Ok(i64::from(value)),
-        Value::I64(value) => Ok(value),
-        _ => Err(malformed(cell.field.name())),
-    }
-}
-
-fn catalog_recall(cell: ArrowCell<'_>, allow_f32: bool, memory: Option<&Arc<MemoryBudget>>) -> Result<f64> {
-    if let Some((selected, scalar)) = catalog_scalar(cell) {
-        let value = match scalar {
-            ScalarType::F64 => selected.array.as_any().downcast_ref::<Float64Array>()
-                .map(|array| array.value(selected.row)),
-            ScalarType::F32 if allow_f32 => selected.array.as_any().downcast_ref::<Float32Array>()
-                .map(|array| f64::from(array.value(selected.row))),
-            _ => None,
-        };
-        if let Some(value) = value { return Ok(value); }
-    }
-    let _decode = memory.map(|memory| {
-        memory.reserve(estimate_read_value_bytes(cell.field, cell.array, cell.row)?)
-    }).transpose()?;
-    match decode_catalog_cell(cell)? {
-        Value::F64(value) => Ok(value),
-        Value::F32(value) if allow_f32 => Ok(f64::from(value)),
-        _ => Err(malformed("recall")),
-    }
-}
-
-fn borrowed_partition(cell: ArrowCell<'_>) -> Option<Vec<Cow<'_, str>>> {
-    let (cell, logical) = cell.logical_position(None).ok()?;
-    if logical == LogicalType::Null || cell.array.is_null(cell.row) { return Some(Vec::new()); }
-    let LogicalType::List { kind, element } = nonnull(&logical) else { return None; };
-    if cell.sequence_kind().as_ref() != Some(kind) { return None; }
-    match kind {
-        ListKind::List | ListKind::Set => (),
-        ListKind::FixedSizeList(width) => {
-            i32::try_from(cell.row.checked_mul(usize::try_from(*width).ok()?)?).ok()?;
-        }
-        _ => return None,
-    }
-    cell.sequence()?.map(|child| {
-        let (child, logical) = child.logical_position(Some(element)).ok()?;
-        match nonnull(&logical) {
-            LogicalType::Scalar(ScalarType::Utf8) => child.utf8().map(Cow::Borrowed),
-            _ => None,
-        }
-    }).collect()
-}
-
-fn catalog_partition(cell: ArrowCell<'_>) -> Result<Vec<Cow<'_, str>>> {
-    if let Some(columns) = borrowed_partition(cell) { return Ok(columns); }
-    // A decoding error in a later element takes precedence over an earlier non-text element.
-    match decode_catalog_cell(cell)? {
-        Value::Null | Value::Undefined => Ok(Vec::new()),
-        list => {
-            let view = list.list_view().ok_or_else(|| malformed("partition_columns"))?;
-            (0..view.len())
-                .map(|index| view.utf8(index).map(|text| Cow::Owned(text.to_owned())).ok_or_else(|| malformed("partition_columns")))
-                .collect()
-        }
-    }
 }
 
 fn malformed(column: &str) -> Anomaly {
@@ -414,66 +227,34 @@ fn malformed(column: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow_array::{
-        Array, ArrayRef, ListArray, NullArray, StringArray, UInt32Array, UInt64Array,
-        builder::{ListBuilder, StringBuilder},
-    };
-    use arrow_buffer::OffsetBuffer;
-    use arrow_schema::{DataType, Field};
+    use rtdb_fold_persisted::{inventory::TrieCatalog, live::LiveIndex, read::Read, snapshot::Snapshot, table_catalog::TableCatalog};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::timestamp::Timestamp;
 
-    fn sql_definition(batch: &RecordBatch, row: usize) -> Result<VectorDefinition> {
-        sql_row(batch, row, |_| Ok(())).map(SqlRow::into_definition)
-    }
-
-    #[test]
-    fn catalog_rows_keep_partition_and_number_semantics() {
-        let mut partition = ListBuilder::new(StringBuilder::new());
-        partition.values().append_value("tenant");
-        partition.append(true);
-        partition.append(false);
-        partition.append(false);
-        partition.append(false);
-        let text = |value: &str| Arc::new(StringArray::from(vec![value; 4])) as ArrayRef;
-        let batch = RecordBatch::try_from_iter([
-            ("_id", text("idx")),
-            ("schema_name", text("public")),
-            ("table_name", text("docs")),
-            ("column_name", text("embedding")),
-            ("partition_columns", Arc::new(partition.finish())),
-            ("dimensions", Arc::new(UInt32Array::from(vec![3, 4, u32::MAX, u32::MAX]))),
-            ("method", text("IVF")),
-            ("recall", Arc::new(Float32Array::from(vec![Some(0.9), Some(1.0), None, Some(1.0)]))),
-            ("version", Arc::new(UInt64Array::from(vec![u64::MAX, 2, 3, 4]))),
-            ("row_id", text("idx")),
-        ]).unwrap();
-        let row = sql_row(&batch, 0, |_| Ok(())).unwrap();
-        assert!(matches!(&row.name, Cow::Borrowed("idx")));
-        assert!(matches!(row.partition.as_slice(), [Cow::Borrowed("tenant")]));
-        let first = row.into_definition();
-        assert_eq!(first.partition, ["tenant"]);
-        assert_eq!(first.dimensions, 3);
-        assert_eq!(first.generation, -1);
-        assert_eq!(first.approximate, Approximate { method: Method::Ivf, recall: f64::from(0.9_f32) });
-        assert!(sql_definition(&batch, 1).unwrap().partition.is_empty());
-        assert_eq!(sql_definition(&batch, 2), Err(malformed("recall")));
-        assert_eq!(sql_definition(&batch, 3), Err(malformed("dimensions")));
-
-        let absent = Field::new("partition_columns", DataType::Null, true);
-        let array = NullArray::new(1);
-        assert!(catalog_partition(ArrowCell { field: &absent, array: &array, row: 0 }).unwrap().is_empty());
-        assert_eq!(catalog_recall(ArrowCell::named(&batch, "recall", 0).unwrap(), false, None), Err(malformed("recall")));
-    }
-
-
-    #[test]
-    fn partition_decode_error_precedes_non_text_validation() {
-        let item = Arc::new(Field::new("item", DataType::Utf8, true).with_metadata(
-            [(rtdb_columnar::EXTENSION_NAME_KEY.to_owned(), "uri".to_owned())].into(),
-        ));
-        let list = ListArray::new(item, OffsetBuffer::new(vec![0, 2].into()),
-            Arc::new(StringArray::from(vec![None, Some("not a uri")])), None);
-        let field = Field::new("partition_columns", list.data_type().clone(), false);
-        let error = catalog_partition(ArrowCell { field: &field, array: &list, row: 0 }).unwrap_err();
-        assert_eq!(error.code, "xtdb/invalid-uri");
+    #[tokio::test]
+    async fn vector_definitions_come_directly_from_captured_snapshot_declarations() -> Result<()> {
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"),
+            name: "docs_emb".into(),
+            kind: VECTOR_KIND,
+            columns: vec!["embedding".into()],
+            partition_columns: vec!["tenant".into()],
+            generation: 5,
+            spec: VectorSpec { dimensions: 64, method: Method::Ivf, recall: 0.9 }.encode(),
+        };
+        let snapshot = Snapshot::new(
+            Arc::new(TrieCatalog::default()),
+            Arc::new(TableCatalog::default().with_index_declaration(declaration)?),
+            Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
+            rtdb_testkit::keys::lineage_keys(),
+        );
+        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let read = DatabaseSnapshot::from_read(Read::new(snapshot, None), pool, rtdb_query::open_source);
+        let defs = definitions_in("xtdb", read, MemoryBudget::new(1 << 20), Timestamp(0), &CancellationToken::new()).await?;
+        assert_eq!(defs.rows().len(), 1);
+        assert_eq!(defs.rows()[0].dimensions, 64);
+        assert_eq!(defs.rows()[0].partition, ["tenant"]);
+        Ok(())
     }
 }

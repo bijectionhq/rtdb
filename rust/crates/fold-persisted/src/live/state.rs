@@ -642,9 +642,7 @@ pub const DEFINITION_ORDINAL: &str = "ordinal";
 
 /// Whether `table` holds definition rows, each of whose versions the oid allocator gives an ordinal.
 pub fn holds_definitions(table: &TableRef) -> bool {
-    (table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "ranked_indexes" | "vector_indexes"
-        | crate::ranked_build::SEARCH_BUILD_CATALOG | crate::ranked_build::SPATIAL_BUILD_CATALOG | crate::ranked_build::VECTOR_BUILD_CATALOG))
-
+    table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "ranked_indexes" | "vector_indexes")
 }
 
 /// The events `tables` apply to definition rows, in the order they hold them: the order applying the write gives the

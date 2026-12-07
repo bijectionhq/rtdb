@@ -139,7 +139,6 @@ This is the function boundary recorded by `cut-query` in `73b329c932`.
 `rtdb-query` normalizes the scan at admission and selects index work against each captured partition.
 `rtdb-query-scan` receives the captured scan policy, evaluator and page source at open.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
-The search and vector plug-ins read their definition catalogs through fixed plans supplied by `rtdb-plan`.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.
 
 **Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL and XTQL syntax confined to binding and request resolution.
