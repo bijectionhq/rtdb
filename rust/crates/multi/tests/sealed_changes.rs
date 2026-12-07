@@ -27,7 +27,7 @@ use rtdb_cell::{
     head_access::{HeadAccess, SealedChangesReader},
     registers::{Registers, name::NameRecord, route::{RouteRecord, Tier}},
 };
-use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ForkCut};
+use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW, FoldMetaView as _}, placed_roots::ForkCut};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::VerifiedSeal};
 use rtdb_store::directory::{
     Cell, Db, Pool,
@@ -245,9 +245,9 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     }])).await.unwrap().basis.position();
 
     clock.store(140, Ordering::SeqCst);
-    let receipt_del = writer.writes().adapter_submit(epoch, [4; 32], submit(5, 140, vec![adapter::Op::Delete {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"receipt") },
-    }])).await.unwrap().basis.position();
+    let receipt_del = writer.writes().adapter_submit(epoch, [4; 32], submit(5, 140, vec![adapter::Op::Delete(
+        adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"receipt") },
+    )])).await.unwrap().basis.position();
 
     clock.store(150, Ordering::SeqCst);
     let tail_put = writer.writes().adapter_submit(epoch, [4; 32], submit(6, 150, vec![adapter::Op::Put {
