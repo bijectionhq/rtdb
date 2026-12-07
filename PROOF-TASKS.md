@@ -2191,7 +2191,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass K: link `bound_cutoff` (`sort/bound_cutoff.rs`) to `RTDB.Query.RankCutoff`
 
-- status: claimed RT-A 2026-12-07
+- status: written ba837a1919
 - files: `verification/rtdb/RTDB/Query/RankCutoff.lean`, `verification/rtdb/link/areas/bound_cutoff/Equivalences.lean`, `verification/rtdb/link/areas/bound_cutoff/controls.json`, `verification/rtdb/link/specs.json`, `rust/crates/query-operators/src/sort/bound_cutoff.rs`.
 - obligation: `017cb39174` replaced dead `sort/rank_cutoff.rs` and `verification/verus/rank_cutoff` with `sort/bound_cutoff.rs` and `verification/verus/bound_cutoff`, and the `20a8975672` restore re-pointed `verification/rtdb/link/areas/rank_cutoff` to `verification/rtdb/link/areas/bound_cutoff` (`may_consult`, `breaks_ties_by_iid`, `iid_before`, `row_before`). Add the matching Lean definitions (`mayConsult`, `breaksTiesByIid`, `iidBefore`, `rowBefore`, over `Comparison`) and laws in `verification/rtdb/RTDB/Query/RankCutoff.lean` so `python3 verification/rtdb/link/run.py --area bound_cutoff` proves all four equivalence theorems and kills all five controls in `verification/rtdb/link/areas/bound_cutoff/controls.json`.
 - maps-to: `017cb39174` law table, `verification/verus/bound_cutoff/`, `verification/rtdb/shells/sort-cutoff.json`, Pass K §3.6.
