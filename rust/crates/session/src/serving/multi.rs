@@ -170,7 +170,7 @@ impl MultiFollower {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, cut) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_keys());
-                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
+                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None, shards: None })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -358,11 +358,14 @@ impl Attachment {
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                if let Some(head) = self.open_sharded_head(at).await? {
+                    return Ok(head);
+                }
                 let (head, AdmittedRead { selected, custody_scan }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
                 Ok(QueryHead {
                     head: head.as_ref().clone(), cut: selected, custody_groups: BTreeSet::new(),
-                    custody_scan, key_generation: None,
+                    custody_scan, key_generation: None, shards: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -388,10 +391,7 @@ impl Attachment {
     /// scan to its places, every shard where none does.
     async fn open_sharded(&self, source: &QuerySource, track: bool) -> Result<Option<QueryView>> {
         let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
-        let home = match source.at {
-            At::Linearizable => Arc::new(self.linearizable_head().await?),
-            _ => self.handle.coalesced_head().await?,
-        };
+        let home = self.sharded_home(source.at).await?;
         let shards = cut::route(&home, &source.reads, &reads.every_shard())?;
         let cuts = sharded_read::select(&reads, &shards, &self.storage, source.at).await?;
         let tables = cut::tables(&home, &source.reads)?;
@@ -403,6 +403,32 @@ impl Attachment {
             snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
             key_generation: None,
+        }))
+    }
+
+    /// Home's head a read across shards routes and answers its catalog against: the writer's own for a linearizable
+    /// read, the coalesced one otherwise.
+    async fn sharded_home(&self, at: At) -> Result<Arc<CapturedHead>> {
+        match at {
+            At::Linearizable => Ok(Arc::new(self.linearizable_head().await?)),
+            _ => self.handle.coalesced_head().await,
+        }
+    }
+
+    /// The query head of a capture of a database this node writes across shards (SHARD-v1 §4), `None` at one shard.
+    /// A capture's statements are not known when it opens, so it holds every shard's cut at one version `v_r`, each
+    /// statement making its tables resident at every part's own cut, and its catalog answered from the primary part.
+    async fn open_sharded_head(&self, at: At) -> Result<Option<QueryHead>> {
+        let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
+        let home = self.sharded_home(at).await?;
+        let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
+        cuts.require_erasures_masked(&cut::tables(&home, &cut::Reads::Unknown)?).await?;
+        let custody_scan = CustodyScan::at(&home, self.tokens.custody_keys());
+        let head = cuts.primary().map_or_else(|| home.as_ref().clone(), |part| part.head.clone());
+        drop(home);
+        Ok(Some(QueryHead {
+            head, cut: cuts.cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None,
+            shards: Some(Arc::new(cuts)),
         }))
     }
 

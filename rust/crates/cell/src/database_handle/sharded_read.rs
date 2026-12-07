@@ -57,6 +57,17 @@ impl ShardCuts {
         DatabaseRead::sharded(self.cut, placement, parts)
     }
 
+    /// [`ShardCuts::read`] for one statement of a capture: each part's [`CapturedHead::resident`], capped at its own
+    /// cut's system time as a head read at one shard is.
+    pub async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
+        let placement = self.primary().map(|part| part.head.shard_placement().clone()).unwrap_or_default();
+        let mut parts = Vec::with_capacity(self.parts.len());
+        for part in &self.parts {
+            parts.push((part.shard, part.head.resident(part.cut, &part.held(tables)).await?));
+        }
+        DatabaseRead::sharded(self.cut, placement, parts)
+    }
+
     /// [`CapturedHead::require_erasures_masked`] on every part at its own cut.
     pub async fn require_erasures_masked(&self, tables: &[TableRef]) -> Result<()> {
         for part in &self.parts {

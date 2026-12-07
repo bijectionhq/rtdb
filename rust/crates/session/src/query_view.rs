@@ -5,6 +5,7 @@ use rtdb_log::applied_cut::Cut;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead, EngineParts};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::sharded_read::ShardCuts;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
 use rtdb_query::{DatabaseSnapshot, QueryContext};
@@ -22,6 +23,19 @@ pub struct QueryHead {
     /// Set where the head holds custody groups: a context reading `head` installs it to open the sealed rows.
     pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
+    /// Set on a capture of a database written across shards (SHARD-v1 §4): every shard's cut at the read's version,
+    /// `head` being the primary part's and `cut` the read's own. `None` at one shard, which reads `head` alone.
+    pub shards: Option<Arc<ShardCuts>>,
+}
+
+impl QueryHead {
+    /// The read at the capture's cut with no table resident: `head`'s at one shard, every shard's part across shards.
+    pub async fn unloaded(&self) -> Result<DatabaseRead> {
+        match &self.shards {
+            Some(cuts) => cuts.read(&[]).await,
+            None => self.head.read(self.cut, &[]).await,
+        }
+    }
 }
 
 pub struct QueryView {
@@ -45,6 +59,21 @@ impl HeldQueryRead for QueryHead {
 
     async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
         self.head.resident(self.cut, tables).await
+    }
+
+    async fn shard_partitions(&self, tables: &[TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
+        let Some(cuts) = &self.shards else { return Ok(None) };
+        Ok(Some(rtdb_query::StatementPartitions::from(engine_reads(cuts.resident(tables).await?))))
+    }
+}
+
+/// The engine's partitions of `read` in [`engine_snapshot`]'s order: one at one shard, one per share across shards, so a
+/// statement's residency replaces each partition of a snapshot that read built and keeps its share.
+pub(crate) fn engine_reads(read: DatabaseRead) -> Vec<Read> {
+    match read.into_engine_parts() {
+        EngineParts::Whole(read) => vec![read],
+        EngineParts::Shards { placement, reads } =>
+            shared_parts(&placement, reads).into_iter().map(|(read, _)| read).collect(),
     }
 }
 

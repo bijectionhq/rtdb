@@ -130,6 +130,9 @@ impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> {
         if database != self.database {
             return Err(Anomaly::fault("rtdb/head-residency", "The statement scans a database its context did not capture"));
         }
+        if let Some(parts) = self.read.shard_partitions(tables).await? {
+            return Ok(Some(parts));
+        }
         Ok(Some(rtdb_query::StatementPartitions::from_read(self.read.resident(tables).await?.into_engine_read())))
     }
 }

@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
 use {rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, timestamp::Timestamp}, rtdb_log::selection::At};
 
-use crate::{CaptureResidency, LogQueryCapture, connection::QueryBasis, QueryCapture, QueryHead};
+use crate::{CaptureResidency, LogQueryCapture, connection::QueryBasis, QueryCapture, QueryFiles, QueryHead};
 
 #[derive(Clone, Copy)]
 pub enum CatalogReadCut {
@@ -44,16 +44,16 @@ where
             let context = build(capture.read.clone())?;
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.groups.clone(), capture.inflight.clone());
-            return Ok(context.with_wire_snapshot_store(capture.read.clone().into_engine_read(), None, capture.current_time, clock)?
+            return Ok(QueryFiles::replace_snapshot(context, capture.read.clone(), None, capture.current_time, clock)?
                 .with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
         }
         None => Arc::new(open().await?),
     };
     let read = &log_capture.read;
-    let unloaded = read.head.read(read.cut, &[]).await?;
+    let unloaded = read.unloaded().await?;
     let context = build(unloaded.clone())?;
     let guard = delivery(log_capture.attachment.clone(), read.custody_groups.clone(), InflightBasis::of(&read.head));
-    let mut context = context.with_wire_snapshot_store(unloaded.into_engine_read(), None, read.cut.system_time, clock)?.with_delivery_guard(guard);
+    let mut context = QueryFiles::replace_snapshot(context, unloaded, None, read.cut.system_time, clock)?.with_delivery_guard(guard);
     if let Some(scan) = &read.custody_scan {
         context = scan.install(database, context)?;
     }

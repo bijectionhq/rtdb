@@ -71,8 +71,8 @@ impl StatementRead {
         deadline: Instant, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let custody = head.custody_scan.take();
-        let loaded = head.head.read(head.cut, &[]).await?;
-        let snapshot = DatabaseSnapshot::new(vec![loaded.into_engine_read()], Arc::clone(files.storage().engine_files()), open_source);
+        let loaded = head.unloaded().await?;
+        let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
         let time = head.cut.system_time;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
             .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
