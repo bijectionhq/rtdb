@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package rtdb.history;
+
+message Birth {
+  oneof origin {
+    Created created = 1;
+    Forked forked = 2;
+  }
+}
+
+message Created {
+  optional bytes database = 1;
+  optional uint64 writer_epoch = 2;
+}
+
+message Forked {
+  optional bytes child = 1;
+  oneof origin {
+    ForkPoint branch = 2;
+    SucceedsLoss succeeds_loss = 3;
+  }
+}
+
+message ForkPoint {
+  optional bytes database = 1;
+  optional uint64 version = 2;
+  optional sint64 system_time = 3;
+  optional bytes filter = 4;
+}
+
+message SucceedsLoss {
+  optional bytes lost = 1;
+  oneof start {
+    Empty empty = 2;
+    ForkPoint at = 3;
+  }
+}
+
+message Empty {}

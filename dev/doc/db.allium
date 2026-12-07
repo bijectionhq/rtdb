@@ -20,6 +20,10 @@
 -- An unclaimed section refuses the entry as a whole.
 -- The published head carries one generation of the index and host registers.
 -- A reader captures the timed cut and index from the same head generation.
+-- A fork birth names a branch point or a lost database and a durable start.
+-- A durable start is empty or names a timed cut.
+-- A filter digest belongs to the fork point it filters.
+-- The child differs from the history it continues and from the database its start cut names.
 -- Compaction job selection and the merge algorithm are compaction.allium's; the compaction message flow is here.
 --
 -- Scope: one database (e.g. "xtdb" or a secondary).

@@ -2347,3 +2347,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `fix(test): use the canonical epoch in nested fixtures` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib multi::shard::tests` and `cargo test --locked -p rtdb-adapter-server --lib protocol::flight` in the final pass.
 
 - Per commit: `refactor(trust): observe roots and the pool signer together` (mx-trust, M §3.2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib trust_roots::tests` and `cargo test --locked -p rtdb-host --lib rotating_pool_tls_leaves_dedicated_due_tickets_valid_and_refuses_tls_signed_tickets`.
+- Per commit: `refactor(history): give births typed lineage and an owner schema` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-history lineage::tests` in the final pass.

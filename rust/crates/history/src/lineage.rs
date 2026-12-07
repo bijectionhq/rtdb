@@ -1,0 +1,219 @@
+use prost::Message;
+use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_value::{
+    coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch},
+    error::{Anomaly, Result},
+    timestamp::Timestamp,
+};
+
+use crate::{proto, schemas::{BIRTH_ID, BIRTH_NAME}};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Birth {
+    Created { database: DatabaseId, writer_epoch: WriterEpoch },
+    Forked(ForkedBirth),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkedBirth {
+    child: DatabaseId,
+    origin: ForkOrigin,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ForkOrigin {
+    Branch { from: ForkPoint },
+    SucceedsLoss { lost: DatabaseId, start: LossStart },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LossStart {
+    Empty,
+    At(ForkPoint),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkPoint {
+    pub cut: TimedCut,
+    pub filter: Option<FilterDigest>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FilterDigest(pub [u8; 32]);
+
+impl Birth {
+    pub fn forked(child: DatabaseId, origin: ForkOrigin) -> Result<Self> {
+        let parent = match origin {
+            ForkOrigin::Branch { from } => from.cut.basis.database,
+            ForkOrigin::SucceedsLoss { lost, .. } => lost,
+        };
+        if child == parent || origin.point().is_some_and(|point| point.cut.basis.database == child) {
+            return Err(invalid("A fork cannot continue its own history"));
+        }
+        Ok(Self::Forked(ForkedBirth { child, origin }))
+    }
+
+    pub fn database(self) -> DatabaseId {
+        match self {
+            Self::Created { database, .. } => database,
+            Self::Forked(fork) => fork.child,
+        }
+    }
+}
+
+impl ForkedBirth {
+    pub fn child(self) -> DatabaseId { self.child }
+    pub fn origin(self) -> ForkOrigin { self.origin }
+}
+
+impl ForkOrigin {
+    pub fn point(self) -> Option<ForkPoint> {
+        match self {
+            Self::Branch { from } | Self::SucceedsLoss { start: LossStart::At(from), .. } => Some(from),
+            Self::SucceedsLoss { start: LossStart::Empty, .. } => None,
+        }
+    }
+}
+
+impl Schema for Birth {
+    const NAME: &'static str = BIRTH_NAME;
+    const ID: SchemaId = BIRTH_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::Birth::from(*self).encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::Birth::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl From<Birth> for proto::Birth {
+    fn from(birth: Birth) -> Self {
+        use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
+        let origin = match birth {
+            Birth::Created { database, writer_epoch } => Origin::Created(proto::Created {
+                database: Some(database.0.to_vec()),
+                writer_epoch: Some(writer_epoch.0),
+            }),
+            Birth::Forked(fork) => {
+                let origin = match fork.origin {
+                    ForkOrigin::Branch { from } => Fork::Branch(from.into()),
+                    ForkOrigin::SucceedsLoss { lost, start } => {
+                        let start = match start {
+                            LossStart::Empty => Start::Empty(proto::Empty {}),
+                            LossStart::At(point) => Start::At(point.into()),
+                        };
+                        Fork::SucceedsLoss(proto::SucceedsLoss {
+                            lost: Some(lost.0.to_vec()), start: Some(start),
+                        })
+                    }
+                };
+                Origin::Forked(proto::Forked { child: Some(fork.child.0.to_vec()), origin: Some(origin) })
+            }
+        };
+        Self { origin: Some(origin) }
+    }
+}
+
+impl TryFrom<proto::Birth> for Birth {
+    type Error = Anomaly;
+
+    fn try_from(record: proto::Birth) -> Result<Self> {
+        use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
+        match record.origin.ok_or_else(|| invalid("Birth origin is absent"))? {
+            Origin::Created(created) => Ok(Self::Created {
+                database: database(created.database)?,
+                writer_epoch: WriterEpoch(created.writer_epoch.ok_or_else(|| invalid("Writer epoch is absent"))?),
+            }),
+            Origin::Forked(fork) => {
+                let origin = match fork.origin.ok_or_else(|| invalid("Fork origin is absent"))? {
+                    Fork::Branch(point) => ForkOrigin::Branch { from: point.try_into()? },
+                    Fork::SucceedsLoss(loss) => {
+                        let start = match loss.start.ok_or_else(|| invalid("Durable start is absent"))? {
+                            Start::Empty(_) => LossStart::Empty,
+                            Start::At(point) => LossStart::At(point.try_into()?),
+                        };
+                        ForkOrigin::SucceedsLoss { lost: database(loss.lost)?, start }
+                    }
+                };
+                Self::forked(database(fork.child)?, origin)
+            }
+        }
+    }
+}
+
+impl From<ForkPoint> for proto::ForkPoint {
+    fn from(point: ForkPoint) -> Self {
+        Self {
+            database: Some(point.cut.basis.database.0.to_vec()),
+            version: Some(point.cut.basis.version.0),
+            system_time: Some(point.cut.system_time.0),
+            filter: point.filter.map(|filter| filter.0.to_vec()),
+        }
+    }
+}
+
+impl TryFrom<proto::ForkPoint> for ForkPoint {
+    type Error = Anomaly;
+
+    fn try_from(point: proto::ForkPoint) -> Result<Self> {
+        let basis = Cut {
+            database: database(point.database)?,
+            version: Version(point.version.ok_or_else(|| invalid("Fork version is absent"))?),
+        };
+        let system_time = Timestamp(point.system_time.ok_or_else(|| invalid("Fork system time is absent"))?);
+        let filter = point.filter.map(|bytes| {
+            bytes.try_into().map(FilterDigest).map_err(|_| invalid("Filter digest must contain 32 bytes"))
+        }).transpose()?;
+        Ok(Self { cut: TimedCut { basis, system_time }, filter })
+    }
+}
+
+fn database(bytes: Option<Vec<u8>>) -> Result<DatabaseId> {
+    bytes.and_then(|bytes| bytes.try_into().ok()).map(DatabaseId)
+        .ok_or_else(|| invalid("Database identifier must contain 16 bytes"))
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.history/invalid-birth", message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn birth_codec_preserves_branch_time_filter_and_loss_start() {
+        let child = DatabaseId([1; 16]);
+        let lost = DatabaseId([2; 16]);
+        let point = ForkPoint {
+            cut: TimedCut { basis: Cut::new([3; 16], 42), system_time: Timestamp(-7) },
+            filter: Some(FilterDigest([4; 32])),
+        };
+        let births = [
+            Birth::Created { database: child, writer_epoch: WriterEpoch(5) },
+            Birth::forked(child, ForkOrigin::Branch { from: point }).unwrap(),
+            Birth::forked(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::Empty }).unwrap(),
+            Birth::forked(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }).unwrap(),
+        ];
+        for birth in births {
+            assert_eq!(Birth::try_decode(&birth.encode().unwrap()).unwrap(), birth);
+        }
+    }
+
+    #[test]
+    fn birth_decoder_refuses_a_self_successor_and_absent_start() {
+        use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
+        let loss = |lost, start| proto::Birth { origin: Some(Origin::Forked(proto::Forked {
+            child: Some(vec![1; 16]), origin: Some(Fork::SucceedsLoss(proto::SucceedsLoss {
+                lost: Some(vec![lost; 16]), start,
+            })),
+        })) };
+        let self_successor = loss(1, Some(Start::Empty(proto::Empty {})));
+        let missing_start = loss(2, None);
+        for record in [self_successor, missing_start] {
+            assert_eq!(Birth::try_decode(&record.encode_to_vec()).unwrap_err().code, "rtdb.history/invalid-birth");
+        }
+    }
+}

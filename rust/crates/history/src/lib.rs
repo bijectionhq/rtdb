@@ -2,6 +2,7 @@
 
 pub mod admission;
 mod entry;
+pub mod lineage;
 mod register;
 
 mod proto {

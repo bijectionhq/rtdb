@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let families = [
         ("ENTRY", "entry.proto", "Entry"),
         ("ADMISSION", "admission.proto", "SchemaAdmitted"),
+        ("BIRTH", "birth.proto", "Birth"),
     ];
     let paths = families.map(|(_, file, _)| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto"])?;
