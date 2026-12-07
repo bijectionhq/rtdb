@@ -2387,3 +2387,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(azure): delete desktop/MSAL federation and drop rtdb-java-date` (hx-exit, Pass H D42). Built: no. From `rust/`, run `cargo test --locked -p rtdb-azure --lib credential` and `cargo check --locked -p rtdb-azure --all-targets`.
 
 - Per commit: `refactor(trust): move capability and root decisions into rtdb-trust` (mx-trust, M §3.1 and §3.2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-trust --lib trust_roots::tests` and `cargo test --locked -p rtdb-trust --lib capability::tests`.
+
+- Per commit: `refactor(identity): isolate AWS attestation and certificate issuance` (mx-trust, M §3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity-aws --lib issuance::tests` and `cargo test --locked -p rtdb-identity-aws --lib private_ca_refuses_a_missing_certificate_part`.

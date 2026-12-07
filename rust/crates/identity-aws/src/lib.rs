@@ -29,12 +29,11 @@ use aws_smithy_runtime_api::client::identity::Identity;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateDer;
 
-use crate::{
-    Certificate, Certified, IdentityPort, NodeKey, Subject, Trust,
-    certificate::pem,
-    issuance::{CertificateAuthority, Request, Response},
-    port::verify_client,
-};
+use rtdb_identity::{Certificate, Certified, Clock, IdentityPort, NodeKey, Subject, Trust, Usage,
+    issuance::CertificateAuthority};
+
+pub mod issuance;
+use issuance::{Request, Response};
 
 const TEMPLATE: &str = "arn:aws:acm-pca:::template/BlankEndEntityCertificate_APIPassthrough/V1";
 
@@ -94,7 +93,7 @@ impl CertificateAuthority for PrivateCa {
             .client
             .issue_certificate()
             .certificate_authority_arn(&self.authority_arn)
-            .csr(Blob::new(pem("CERTIFICATE REQUEST", csr).into_bytes()))
+            .csr(Blob::new(pem::encode(&pem::Pem::new("CERTIFICATE REQUEST", csr)).into_bytes()))
             .signing_algorithm(SigningAlgorithm::Sha256Withecdsa)
             .template_arn(TEMPLATE)
             .validity(validity)
@@ -116,9 +115,7 @@ impl CertificateAuthority for PrivateCa {
                 .await
             {
                 Ok(output) => {
-                    let leaf = output.certificate().unwrap_or_default();
-                    let chain = output.certificate_chain().unwrap_or_default();
-                    return Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes());
+                    return certificate_from_parts(output.certificate(), output.certificate_chain());
                 }
                 Err(error) if error.code() == Some("RequestInProgressException") => {
                     tokio::time::sleep(Duration::from_millis(250)).await;
@@ -133,6 +130,14 @@ impl CertificateAuthority for PrivateCa {
     }
 }
 
+fn certificate_from_parts(leaf: Option<&str>, chain: Option<&str>) -> Result<Certificate> {
+    let leaf = leaf.filter(|part| !part.trim().is_empty())
+        .ok_or_else(|| unavailable("rtdb.identity/private-ca-missing-leaf", "Missing leaf certificate"))?;
+    let chain = chain.filter(|part| !part.trim().is_empty())
+        .ok_or_else(|| unavailable("rtdb.identity/private-ca-missing-chain", "Missing issuer certificate chain"))?;
+    Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes())
+}
+
 /// The node's port: posts a CSR to the issuance function URL, signed with
 /// the task role's credentials so the function learns the caller's role.
 pub struct FunctionUrlPort {
@@ -141,6 +146,7 @@ pub struct FunctionUrlPort {
     credentials: SharedCredentialsProvider,
     http: reqwest::Client,
     trust: Trust,
+    clock: Arc<dyn Clock>,
 }
 
 impl FunctionUrlPort {
@@ -149,6 +155,7 @@ impl FunctionUrlPort {
         region: impl Into<String>,
         credentials: SharedCredentialsProvider,
         trust: Trust,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             url: url.into(),
@@ -156,11 +163,12 @@ impl FunctionUrlPort {
             credentials,
             http: reqwest::Client::new(),
             trust,
+            clock,
         }
     }
 
     /// Credentials from the ECS task role, through the default chain.
-    pub async fn from_environment(url: impl Into<String>, trust: Trust) -> Result<Arc<Self>> {
+    pub async fn from_environment(url: impl Into<String>, trust: Trust, clock: Arc<dyn Clock>) -> Result<Arc<Self>> {
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
         let region = config
             .region()
@@ -169,7 +177,7 @@ impl FunctionUrlPort {
         let credentials = config
             .credentials_provider()
             .ok_or_else(|| unavailable("rtdb.identity/issuance", "no AWS credentials configured"))?;
-        Ok(Arc::new(Self::new(url, region, credentials, trust)))
+        Ok(Arc::new(Self::new(url, region, credentials, trust, clock)))
     }
 
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
@@ -185,7 +193,7 @@ impl FunctionUrlPort {
             .identity(&identity)
             .region(&self.region)
             .name("lambda")
-            .time(SystemTime::now())
+            .time(self.clock.now())
             .settings(SigningSettings::default())
             .build()
             .map_err(|error| unavailable("rtdb.identity/issuance", error))?
@@ -241,6 +249,21 @@ impl IdentityPort for FunctionUrlPort {
     }
 
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified> {
-        verify_client(&self.trust, chain, now)
+        self.trust.verify(chain, now, Usage::Client)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_ca_refuses_a_missing_certificate_part() {
+        for missing in [None, Some(" ")] {
+            let leaf = certificate_from_parts(missing, Some("issuer")).unwrap_err();
+            assert_eq!(leaf.code, "rtdb.identity/private-ca-missing-leaf");
+            let chain = certificate_from_parts(Some("leaf"), missing).unwrap_err();
+            assert_eq!(chain.code, "rtdb.identity/private-ca-missing-chain");
+        }
     }
 }

@@ -11,7 +11,7 @@ publish.workspace = true
 default = []
 hosted = ["multi", "s3", "backup-object-holds", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-net", "dep:logkeeper-proto"]
 registers-s3 = ["hosted"]
-aws = ["hosted", "rtdb-identity/aws"]
+aws = ["hosted", "dep:rtdb-identity-aws"]
 azure = ["hosted", "dep:rtdb-azure"]
 gcs = ["hosted", "dep:rtdb-gcs"]
 checkpoint-bench = ["rtdb-session/checkpoint-bench", "rtdb-metrics/checkpoint-bench", "rtdb-store-fs?/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
@@ -71,6 +71,7 @@ rtdb-pg-source = { workspace = true, optional = true }
 rtdb-writer = { path = "../writer", optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
+rtdb-identity-aws = { workspace = true, optional = true }
 rtdb-search.workspace = true
 tempfile.workspace = true
 rtdb-tx.workspace = true

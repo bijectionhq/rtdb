@@ -17,7 +17,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history java-date observe pg-codec text value',
-    'Storage and log': 'azure gcs identity keys log s3 store store-fs tls trust unit-store',
+    'Storage and log': 'azure gcs identity identity-aws keys log s3 store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
@@ -63,6 +63,7 @@ LOWER_LAYERS = {
 USES = {
     'fold-persisted': 'fold-core',
     'identity': 'tls',
+    'identity-aws': 'identity',
     'trust': 'log',
     'store': 'log',
     'unit-store': 'keys log store trust',

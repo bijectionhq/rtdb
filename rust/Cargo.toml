@@ -41,6 +41,7 @@ rtdb-store-fs = { path = "crates/store-fs" }
 rtdb-keys = { path = "crates/keys" }
 rtdb-unit-store = { path = "crates/unit-store" }
 rtdb-identity = { path = "crates/identity" }
+rtdb-identity-aws = { path = "crates/identity-aws" }
 rtdb-testkit = { path = "crates/testkit" }
 rtdb-simulation = { path = "crates/simulation" }
 rtdb-ordered-index = { path = "crates/ordered-index" }

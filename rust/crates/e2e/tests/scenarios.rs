@@ -1818,12 +1818,6 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
 
     let subject = rtdb_identity::Subject { node: foreign.node, scope: foreign.scope.clone() };
     assert!(!subject.uris().iter().any(|uri| uri.starts_with("urn:logkeeper:role:")), "a certificate carries no role SAN");
-    // The cell's issuance function, not the fake CA the harness signs with, decides which names a node may take.
-    let issuance = rtdb_identity::issuance::Issuance::new("111122223333", support::CELL);
-    for reserved in [rtdb_identity::KEEPERS_POOL, rtdb_identity::CONTROL_POOL] {
-        let role = format!("arn:aws:sts::111122223333:assumed-role/rtdb.{}.{reserved}.node/task", support::CELL);
-        assert!(issuance.subject(&role).is_err(), "no node certificate names the pool {reserved}");
-    }
 
     let (head, version) = writer.head_version(db).await.unwrap();
     assert!(matches!(head, Head::Hot { segment: now, .. } if now == segment) && version == HeadVersion(2), "the head is unchanged");

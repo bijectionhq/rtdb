@@ -225,7 +225,7 @@ pub async fn identity(arguments: &Arguments, runtime_clock: &'static dyn rtdb_bu
 #[cfg(feature = "aws")]
 async fn issued(url: &str, trust: Trust, clock: Arc<dyn Clock>) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     use rtdb_identity::{IdentityPort, Policy, Renewal};
-    let port = rtdb_identity::aws::FunctionUrlPort::from_environment(url, trust.clone()).await?;
+    let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&clock)).await?;
     let identity = NodeIdentity::obtain(port.as_ref(), trust, clock.now()).await?;
     let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), clock);
     Ok((identity, renewal.standing(), Some(renewal)))

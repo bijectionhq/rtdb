@@ -13,7 +13,8 @@ name = "bootstrap"
 path = "src/main.rs"
 
 [dependencies]
-rtdb-identity = { workspace = true, features = ["aws"] }
+rtdb-identity.workspace = true
+rtdb-identity-aws.workspace = true
 aws-config = { version = "=1.13.0" }
 aws-sdk-acmpca = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"] }
 reqwest = { version = "=0.13.4", default-features = false, features = ["json"] }

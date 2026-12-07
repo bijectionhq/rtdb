@@ -30,7 +30,7 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
-**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-store` owns the byte-store contract, including conditional puts and tagged reads.
 A create-only put claims an absent key.
@@ -48,6 +48,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-unit-store` owns authenticated unit I/O, unit names and envelope codecs, keyring state, cache admission and storage custody ports.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns certificate identity.
+`rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client.
 `rtdb-tls` supplies TLS material and validates certificate paths.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 Filesystem and cloud adapters carry bytes.

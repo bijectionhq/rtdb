@@ -9,7 +9,6 @@
 //! a CSR over that same key.
 //!
 //! - [`IdentityPort`] is the thin port: `obtain`, `renew`, `verify`.
-//! - `aws::{PrivateCa, FunctionUrlPort}` (feature `aws`) are the adapter.
 //! - [`issuance::Issuance`] is the stateless issuance function.
 //! - [`NodeIdentity`] is the process's chain and key, with rustls client and
 //!   server configurations that follow renewals.
@@ -17,8 +16,6 @@
 //!   holdings before expiry.
 //! - Process keys implement the signing port in `rtdb-crypto`.
 
-#[cfg(feature = "aws")]
-pub mod aws;
 mod certificate;
 pub mod issuance;
 mod key;

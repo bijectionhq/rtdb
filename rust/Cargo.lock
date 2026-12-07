@@ -3358,16 +3358,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
-name = "libloading"
-version = "0.8.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
-dependencies = [
- "cfg-if",
- "windows-link",
-]
-
-[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5067,13 +5057,11 @@ dependencies = [
  "command-group",
  "futures",
  "libc",
- "libloading",
  "object_store",
  "openssl",
  "quick-xml",
  "reqwest 0.13.4",
  "rtdb-budget",
- "rtdb-java-date",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5533,7 +5521,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
- "rtdb-java-date",
  "rtdb-testkit",
  "rtdb-value",
  "serde",
@@ -5645,6 +5632,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-gcs",
  "rtdb-identity",
+ "rtdb-identity-aws",
  "rtdb-java-date",
  "rtdb-kafka",
  "rtdb-kafka-connect",
@@ -5694,29 +5682,43 @@ name = "rtdb-identity"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-config",
- "aws-credential-types",
  "aws-lc-rs",
- "aws-sdk-acmpca",
- "aws-sigv4",
- "aws-smithy-runtime-api",
  "base64 0.22.1",
  "parking_lot",
  "rcgen",
- "reqwest 0.13.4",
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-tls",
  "rtdb-value",
  "rustls 0.23.46",
  "serde",
- "serde_json",
- "sha2 0.10.9",
  "tokio",
  "tracing",
  "uuid",
  "x509-parser",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-identity-aws"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-acmpca",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
+ "base64 0.22.1",
+ "pem",
+ "reqwest 0.13.4",
+ "rtdb-identity",
+ "rtdb-value",
+ "rustls 0.23.46",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -5727,6 +5729,7 @@ dependencies = [
  "aws-sdk-acmpca",
  "reqwest 0.13.4",
  "rtdb-identity",
+ "rtdb-identity-aws",
  "serde_json",
  "tokio",
 ]
@@ -6174,7 +6177,6 @@ dependencies = [
  "async-trait",
  "rtdb-budget",
  "rtdb-columnar",
- "rtdb-java-date",
  "rtdb-observe",
  "rtdb-text",
  "rtdb-value",
@@ -6321,7 +6323,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-format",
- "rtdb-java-date",
  "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",

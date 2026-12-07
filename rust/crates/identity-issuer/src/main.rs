@@ -4,12 +4,12 @@
 //!
 //! The function sits behind a function URL with `AWS_IAM` auth, so Lambda
 //! authenticates the SigV4 request and puts the caller's assumed-role ARN in
-//! `requestContext.authorizer.iam.userArn`. `Issuance::handle` maps that ARN
+//! `requestContext.authorizer.iam.userArn`. The AWS attestation adapter maps that ARN
 //! to `{cell, pool}` (`rtdb.<cell>.<pool>.node` or `.worker` names `<pool>`,
 //! `rtdb.<cell>.control` names the control pool; no pool may be named `control` or `keepers`), takes the node id from the ECS task id, checks the
 //! CSR, and has the cell's AWS Private CA sign it for `T_cert` (24 h). The
 //! request and response bodies are `issuance::{Request, Response}`, which
-//! `aws::FunctionUrlPort` (`--identity-url`) speaks.
+//! `rtdb_identity_aws::FunctionUrlPort` (`--identity-url`) speaks.
 //!
 //! Configuration, from the environment:
 //! - `RTDB_ISSUER_ACCOUNT`: the account whose task roles may obtain certificates;
@@ -20,7 +20,8 @@
 
 use std::{process::ExitCode, time::SystemTime};
 
-use rtdb_identity::{aws::PrivateCa, issuance::Issuance, valid_name};
+use rtdb_identity::{issuance::Issuance, valid_name};
+use rtdb_identity_aws::{PrivateCa, issuance::{AwsAttestation, handle}};
 
 const RUNTIME_API_VERSION: &str = "2018-06-01";
 const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
@@ -74,7 +75,7 @@ async fn main() -> ExitCode {
             }
         };
         // Refusals are function URL responses (403 or 503), not invocation errors.
-        let response = issuance.handle(&ca, &event, SystemTime::now()).await;
+        let response = handle(&issuance, &ca, &event, SystemTime::now()).await;
         if let Err(error) = http
             .post(format!("{runtime}/invocation/{id}/response"))
             .json(&response)
@@ -86,7 +87,7 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn configure() -> Result<(Issuance, PrivateCa), String> {
+async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
     let account = variable("RTDB_ISSUER_ACCOUNT")?;
     let cell = variable("RTDB_ISSUER_CELL")?;
@@ -99,5 +100,5 @@ async fn configure() -> Result<(Issuance, PrivateCa), String> {
     }
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority);
-    Ok((Issuance::new(account, cell), ca))
+    Ok((Issuance::new(AwsAttestation::new(account, cell)), ca))
 }
