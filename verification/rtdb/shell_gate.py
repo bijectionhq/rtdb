@@ -1466,6 +1466,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_split_s_handoff_gives_the_receiver_the_giver_s_state(self):
+        shell = "split-handoff"
+        adopt_guard = ("    if receiver.adopted(handoff.place) {\n        return Ok(None);\n    }\n"
+                       "    if !home.complete_through(handoff.giver, handoff.place) {")
+        for law, original, replacement in (
+            ("a shard routes only the work whose anchor the placement map gives it",
+             "let owner = placement.owner(request.anchor);\n        if owner.shard != self.shard {",
+             "let owner = placement.owner(request.anchor);\n        if false {"),
+            ("a receiver adopts once, and only once the giver is complete through the Place",
+             adopt_guard, adopt_guard.replace("if !home.complete_through(handoff.giver, handoff.place) {", "if false {")),
+            ("the receiver takes the giver's frames in (frontier, Place] with home's global records and references them",
+             "global_records(log, frontier.max(applied), handoff.place).await?", "Vec::new()"),
+            ("a tail holding a transaction at or below the head is refused before anything is applied",
+             "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
+            ("Adopted is appended once per Place",
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let floor",
+             "        let floor"),
+            ("the reference spans the Place and every frame of the tail", "first.min(place.0)", "first"),
+            ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
