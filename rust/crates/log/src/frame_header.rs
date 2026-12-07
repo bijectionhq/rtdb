@@ -71,11 +71,18 @@ pub enum BirthRecord<'a> {
     Forked(ForkBirthRecord<'a>),
 }
 
-impl<'a> BirthRecord<'a> {
+/// Public facts supplied by the appender before committing to the opaque record payload.
+pub enum HeaderInput<'a> {
+    Genesis(BirthRecord<'a>),
+    Continuing(ContinuingTime),
+    Restored(RestoredControlFields),
+}
+
+impl<'a> HeaderInput<'a> {
     pub fn filter(&self) -> Option<&'a ForkFilter> {
         match self {
-            Self::Created(_) => None,
-            Self::Forked(fork) => fork.filter,
+            Self::Genesis(BirthRecord::Forked(fork)) => fork.filter,
+            Self::Genesis(BirthRecord::Created(_)) | Self::Continuing(_) | Self::Restored(_) => None,
         }
     }
 }

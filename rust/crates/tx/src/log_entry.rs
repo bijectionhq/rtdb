@@ -5,7 +5,7 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, ContinuingTime, FrameHeader}, rtdb_value::lineage::ForkFilter};
+use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput}, rtdb_value::lineage::ForkFilter};
 use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -49,21 +49,22 @@ impl RecordLog for SegmentLog {
         coordinates.version(lsn)?;
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
-        let time = frame_time(&entry.record)?;
-        let birth = match &entry.record {
-            Record::Created { database, history, writer_epoch } => Some(BirthRecord::Created(CreatedBirth {
+        let header = match &entry.record {
+            Record::Created { database, history, writer_epoch } => HeaderInput::Genesis(BirthRecord::Created(CreatedBirth {
                 database: *database,
                 history: *history,
                 writer_epoch: *writer_epoch,
             })),
             Record::Forked { filter, .. } => {
                 let cut = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
-                Some(BirthRecord::Forked(ForkBirthRecord { cut, filter: filter.as_ref() }))
+                HeaderInput::Genesis(BirthRecord::Forked(ForkBirthRecord { cut, filter: filter.as_ref() }))
             }
-            _ => None,
+            record => match restored_control_fields(lsn.0, record) {
+                Some(restore) => HeaderInput::Restored(restore),
+                None => HeaderInput::Continuing(frame_time(record)?),
+            },
         };
-        let restore = restored_control_fields(lsn.0, &entry.record);
-        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, birth, restore).await?;
+        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         entry.fork_filter_digest = frame.fork_filter_digest;

@@ -3,7 +3,7 @@ use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::log_record::Record;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{BirthRecord, FrameCoordinates, ContinuingTime, FrameOpening, RestoredControlFields, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{BirthRecord, ContinuingHeader, ContinuingTime, ForkBirth, FrameBirth, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
@@ -33,12 +33,11 @@ impl LogRecordProtection {
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, time: ContinuingTime, birth: Option<BirthRecord<'_>>,
-        restore: Option<RestoredControlFields>, staged_filter: Option<&[u8]>, plain: &[u8],
+        &self, at: Lsn, coordinates: FrameCoordinates, header: HeaderInput<'_>, staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
         let address = coordinates.address(at)?;
-        let (payload, sealed) = match (birth.as_ref().and_then(|birth| birth.filter()), staged_filter) {
-            (Some(filter), Some(staged)) if restore.is_none() => self.keys.seal_fork_birth(address, filter, staged, plain).await?,
+        let (payload, sealed) = match (header.filter(), staged_filter) {
+            (Some(filter), Some(staged)) => self.keys.seal_fork_birth(address, filter, staged, plain).await?,
             (None, None) => {
                 let payload = RecordPayload::new(plain)?;
                 let sealed = self.keys.seal(address, &payload).await?;
@@ -46,7 +45,31 @@ impl RecordProtection for LogRecordProtection {
             }
             _ => return Err(rtdb_log::seal_pack::malformed()),
         };
-        let (opening, restore_opening) = payload.opening_with_restore(time, coordinates, birth, restore)?;
+        let digest = payload.digest();
+        let (header, restore_opening) = match header {
+            HeaderInput::Genesis(birth) => {
+                let birth = match birth {
+                    BirthRecord::Created(created) => FrameBirth::Created(created),
+                    BirthRecord::Forked(fork) => FrameBirth::Forked(ForkBirth {
+                        cut: fork.cut,
+                        filter_digest: fork.filter.map(|filter| payload.fork_filter_digest(filter)).transpose()?.map(Into::into),
+                    }),
+                };
+                (FrameHeader::Genesis { birth, coordinates, digest }, None)
+            }
+            HeaderInput::Continuing(time) => (
+                FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest: None }),
+                None,
+            ),
+            HeaderInput::Restored(fields) => {
+                let restored = payload.restored_opening(fields)?;
+                let header = FrameHeader::Continuing(ContinuingHeader {
+                    time: ContinuingTime::Untimed, coordinates, digest, restore_digest: Some(restored.digest()?),
+                });
+                (header, Some(restored))
+            }
+        };
+        let opening = FrameOpening { header, record_leaf: payload.leaf() };
         Ok((opening, sealed, restore_opening))
     }
 
@@ -99,7 +122,7 @@ mod tests {
     use super::*;
     use rtdb_budget::kernel::LineageId;
     use rtdb_format::log_record::Record;
-    use rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, RestoredControlFields};
+    use rtdb_log::frame_header::RestoredControlFields;
     use rtdb_value::coord::{Lsn as PosLsn, Version};
     use std::sync::Arc;
     use uuid::Uuid;
@@ -134,7 +157,7 @@ mod tests {
         plain.extend_from_slice(&encoded_record);
         let fields = rtdb_tx::log_entry::restored_control_fields(5, &record).unwrap();
         let (opening, sealed, restored_opening) = protection.seal(
-            Lsn(5), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(fields), None, &plain,
+            Lsn(5), FrameCoordinates::default(), HeaderInput::Restored(fields), None, &plain,
         ).await.unwrap();
         let restored_opening = restored_opening.expect("restored opening");
         let commit = opening.commitment().unwrap();
@@ -153,7 +176,7 @@ mod tests {
         // A mismatched header.restore_digest (re-committed with wrong fields) faults the writer on open.
         let wrong_fields = RestoredControlFields { cap_position: 1, ..fields };
         let (wrong_opening, wrong_sealed, _) = protection.seal(
-            Lsn(5), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(wrong_fields), None, &plain,
+            Lsn(5), FrameCoordinates::default(), HeaderInput::Restored(wrong_fields), None, &plain,
         ).await.unwrap();
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert_eq!(
@@ -199,7 +222,7 @@ mod tests {
             restore_time_micros: None,
         };
         let (opening, sealed, _) = protection.seal(
-            Lsn(1), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(claimed), None, &plain,
+            Lsn(1), FrameCoordinates::default(), HeaderInput::Restored(claimed), None, &plain,
         ).await.unwrap();
         assert!(opening.header.restore_digest().is_some());
         let commit = opening.commitment().unwrap();
@@ -260,7 +283,7 @@ mod tests {
             restore_time_micros: None,
         };
         let (direct_opening, direct_sealed, _) = protection.seal(
-            Lsn(2), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(direct_claimed), None, &plain,
+            Lsn(2), FrameCoordinates::default(), HeaderInput::Restored(direct_claimed), None, &plain,
         ).await.unwrap();
         let direct_commit = direct_opening.commitment().unwrap();
         protection.puncture(Lsn(2), &direct_opening, &direct_sealed).await.unwrap();
