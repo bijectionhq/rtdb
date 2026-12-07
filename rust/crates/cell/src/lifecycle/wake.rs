@@ -56,7 +56,7 @@ impl CellLifecycle {
         &self, db: Db, failover: bool, require: fn(WriterAdmission, &logkeeper_contract::DbRef) -> Result<()>,
         parked_version: Option<u64>, allow_suspended_parked: bool,
     ) -> Result<Outcome> {
-        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.options.cell, db).await?;
         if let Some(writer) = self.writer(db) {
             if decide::keeps_writer(failover, writer.seat.withdrawn()) {
                 return Ok(Outcome::Writing { db });
@@ -83,7 +83,7 @@ impl CellLifecycle {
                 }
                 Ok(())
             };
-            self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
+            self.registers.control_records().require_clear_quarantine(&self.options.cell, db).await?;
             let admission = self.admission(db).await?;
             require(admission, &self.db_log(db).db)?;
             match self.seal_me(db, &current).await? {
@@ -139,7 +139,7 @@ impl CellLifecycle {
     }
 
     async fn resealing<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
-        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.options.cell, db).await?;
         let Some(writer) = self.writer(db) else { return Ok(false) };
         self.read_rolled_or_warn(db, writer.suspension.as_ref()).await;
         match decide::reseal(writer.seat.needs_reseal(), writer.seat.withdrawn()) {

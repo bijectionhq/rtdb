@@ -1,19 +1,16 @@
 use rtdb_log::segment_log::SeatedLog;
-use rtdb_store::directory::{
-    Db,
-    registers::{quarantine::{QuarantineRecord, quarantined}, suspension::WriterAdmission},
-};
+use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::request::RequestKind;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};
 
 pub(super) struct AdmissionState {
     pub(super) suspension: WriterAdmission,
-    pub(super) quarantine: Option<QuarantineRecord>,
+    pub(super) quarantined: bool,
 }
 
 impl Default for AdmissionState {
     fn default() -> Self {
-        Self { suspension: WriterAdmission::Serving { retired_through: 0 }, quarantine: None }
+        Self { suspension: WriterAdmission::Serving { retired_through: 0 }, quarantined: false }
     }
 }
 
@@ -35,7 +32,13 @@ impl Admission {
     }
 
     pub(super) fn require_clear(state: &AdmissionState, db: Db) -> Result<()> {
-        if state.quarantine.is_some() { return Err(quarantined(db)); }
+        if state.quarantined {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                WRITER_QUARANTINED,
+                format!("Database {db} is quarantined after a writer equivocation"),
+            ));
+        }
         Ok(())
     }
 }

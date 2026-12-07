@@ -114,7 +114,7 @@ impl HeadAccess {
         let db = Db(database);
         let pool = self.logs.of(&Pool::new(pool))?;
         let log = pool.database(database);
-        let quarantine = self.registers.shared().quarantines();
+        let quarantine = self.registers.control_records();
         let quarantined = || async {
             Ok::<_, Anomaly>(quarantine.quarantine(&self.cell, db).await?.is_some_and(|record| record.active()))
         };

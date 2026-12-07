@@ -1814,7 +1814,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     use rtdb_cell::head_access::FootprintInventory;
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
-    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_cell::records::{QuarantineRecord, QuarantineStatus};
 
     let fixture = Fixture::new();
     let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
@@ -1825,7 +1825,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     fixture.log.birth(&address(blank), logkeeper_contract::Birth::empty(address(blank).db, birth.root.clone())).await.unwrap();
     let quarantined = fixture.create("incident", 2).await;
     let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    fixture.registers.shared().quarantines().record(&Cell::new("cell"), quarantined, &incident).await.unwrap();
+    fixture.registers.control_records().record_quarantine(&Cell::new("cell"), quarantined, &incident).await.unwrap();
     let denied = fixture.create("private", 3).await;
     fixture.take();
 

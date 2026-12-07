@@ -8,7 +8,6 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_head
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
-    pub(crate) registers: Option<rtdb_store::directory::Registers>,
     pub(crate) incidents: std::sync::Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
 
@@ -101,20 +100,11 @@ impl RecordProtection for LogRecordProtection {
         self.keys.puncture(address, sealed).await
     }
 
-    async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) {
-        use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineRecord, QuarantineStatus}};
-        let db = Db(rtdb_log::log_address::database(&segment.genesis.db));
+    async fn fault(&self, segment: &SegmentRef, at: Lsn, _seal: BatchSeal) {
+        let db = rtdb_log::log_address::database(&segment.genesis.db);
         self.incidents.record_writer_equivocated();
         tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::WRITER_EQUIVOCATED,
             "A committed log record does not open its writer's plaintext commitment");
-        if let Some(registers) = &self.registers {
-            let mut sent = Vec::new();
-            seal.put(&mut sent);
-            let record = QuarantineRecord { genesis: segment.genesis.bytes(), held: None, sent, status: QuarantineStatus::Pending };
-            if let Err(error) = registers.quarantines().record(&Cell::new(segment.genesis.db.cell.as_str()), db, &record).await {
-                tracing::error!(target: "rtdb::incident", database = %db, %error, "The writer's quarantine could not be recorded");
-            }
-        }
     }
 }
 
@@ -139,7 +129,6 @@ mod tests {
         let db = Uuid::from_u128(1);
         let protection = LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
-            registers: None,
             incidents: Arc::default(),
         };
         let record = Record::Restored {
@@ -195,7 +184,6 @@ mod tests {
             chain_base, plain_root,
         };
         use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
-        use rtdb_store::directory::{Cell, Db, Registers, registers::quarantine::QuarantineStatus};
 
         let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
@@ -204,11 +192,10 @@ mod tests {
         let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
-        let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
+        let incidents = Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default());
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
-            registers: Some(registers.clone()),
-            incidents: Arc::default(),
+            incidents: Arc::clone(&incidents),
         });
 
         let encoded_record = Record::Beacon.encode().unwrap();
@@ -269,11 +256,7 @@ mod tests {
 
         let err = log.puncture_frame(Lsn(1), &keeper_record, &segment, &batch).await.unwrap_err();
         assert_eq!(err.code, rtdb_log::WRITER_EQUIVOCATED);
-
-        let quarantine = registers.quarantines().quarantine(&Cell::new("cell"), Db(db)).await.unwrap()
-            .expect("quarantine recorded");
-        assert_eq!(quarantine.status, QuarantineStatus::Pending);
-        assert!(quarantine.active());
+        assert_eq!(incidents.writer_equivocated(), 1);
 
         let address = opening.header.address(Lsn(1)).unwrap();
         assert!(protection.keys.open(address, &opening.header, &commit, &sealed).await.unwrap().is_none());

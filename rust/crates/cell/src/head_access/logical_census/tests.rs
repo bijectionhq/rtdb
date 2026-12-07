@@ -3,10 +3,8 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use rtdb_store::directory::registers::{
-    quarantine::{QuarantineRecord, QuarantineStatus},
-    suspension::{Resume, ScopeRef, Suspension, SuspensionRecord},
-};
+use crate::records::{QuarantineRecord, QuarantineStatus};
+use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -204,9 +202,8 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     assert_eq!(after.ungrouped(), remainder);
 
     let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    let shared = fixture.access.registers.shared();
-    let quarantine = shared.quarantines();
-    quarantine.record(&fixture.access.cell, Db(database), &incident).await.unwrap();
+    let quarantine = fixture.access.registers.control_records();
+    quarantine.record_quarantine(&fixture.access.cell, Db(database), &incident).await.unwrap();
     assert!(matches!(fixture.census(edited.version).await,
         Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined, .. })
             if version == edited.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
@@ -253,7 +250,7 @@ async fn logical_census_names_the_quarantined_head_and_cut() {
     let fixture = Fixture::new().await;
     let head = fixture.log.head().await.unwrap();
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
-    fixture.access.registers.shared().quarantines().record(&fixture.access.cell, Db(fixture.log.database()), &quarantine).await.unwrap();
+    fixture.access.registers.control_records().record_quarantine(&fixture.access.cell, Db(fixture.log.database()), &quarantine).await.unwrap();
     assert!(matches!(fixture.census(head.version).await,
         Census::At(CensusAt { version, cut, register, contents: CensusContents::WriterQuarantined, .. })
             if version == head.version.0 && cut.position == head.value.recorded().0 && cut.time_micros.is_none()

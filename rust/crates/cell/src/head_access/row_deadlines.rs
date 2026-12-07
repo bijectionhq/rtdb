@@ -65,7 +65,7 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, admit_terminal: bool,
     ) -> std::result::Result<Option<RowDeadlineRead>, SealedChangesError> {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
-        self.registers.shared().quarantines().require_clear(&self.cell, Db(database)).await?;
+        self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
         let log = self.logs.of(&reader.pool)?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,

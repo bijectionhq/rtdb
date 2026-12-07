@@ -56,7 +56,7 @@ impl HeadAccess {
             return Err(Anomaly::gone(format!("A resume retired head version {version}")));
         }
         let cut = recorded_cut(&observed);
-        let quarantine = self.registers.shared().quarantines();
+        let quarantine = self.registers.control_records();
         let quarantined = || async {
             Ok::<_, Anomaly>(quarantine.quarantine(&self.cell, db).await?.is_some_and(|record| record.active()))
         };

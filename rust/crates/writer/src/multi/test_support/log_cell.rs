@@ -210,7 +210,6 @@ impl LogCell {
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let log = self.database_log(log, db_id);
-        self.storage.require_clear_quarantine(&log).await?;
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
         let won = match current.value.clone() {

@@ -297,15 +297,6 @@ impl DomainStorage {
                 && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
     }
 
-    pub async fn require_clear_quarantine(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
-        if let Some(registers) = self.directory_registers() {
-            registers.quarantines().require_clear(
-                &rtdb_store::directory::Cell::new(log.db.cell.as_str()), rtdb_store::directory::Db(log.database()),
-            ).await?;
-        }
-        Ok(())
-    }
-
     /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it
     /// verifies history proofs with, and which reads root objects from this domain's store from now on.
     pub fn with_parent_roots(self, roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>) -> Self {
@@ -399,7 +390,7 @@ impl DomainStorage {
             erase_inflight: self.options.erase_inflight,
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
-            keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),
+            keys: self.log_record_keys(db_id, founder),
             incidents: Arc::clone(&self.incidents),
         }));
         WriterCore::open(options, db_log)
@@ -458,7 +449,7 @@ impl DomainStorage {
         let database = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let protection = crate::record_protection::LogRecordProtection {
-            keys: self.log_record_keys(database, founder), registers: self.directory_registers.clone(),
+            keys: self.log_record_keys(database, founder),
             incidents: Arc::clone(&self.incidents),
         };
         let at = birth.witness.genesis.base;

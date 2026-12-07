@@ -554,7 +554,7 @@ impl SeatStatus<'_> {
     /// must roll, in place ([`SeatLifecycle::roll`]) or by a self-seal ([`SeatLifecycle::withdraw`], then
     /// [`Withdrawn::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.database.seat.admission.quarantine.is_some() || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+        self.database.seat.admission.quarantined || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
     /// When this writer's segment comes due to roll by its age alone (`Seat::roll_due`); `None` with no seat.

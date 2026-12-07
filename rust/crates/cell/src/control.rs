@@ -169,7 +169,7 @@ impl ControlPlane {
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
                 if let Some(db) = self.bound(&pool, &name).await?
-                    && self.registers().shared().quarantines().quarantine(&self.control.cell, db).await?.is_some_and(|record| record.active())
+                    && self.registers().control_records().quarantine(&self.control.cell, db).await?.is_some_and(|record| record.active())
                 {
                     let acted = self.act(&pool, Some(db), &Act::DropQuarantined { name, db }).await?;
                     return match acted.outcome.outcome()? {
@@ -277,7 +277,7 @@ impl ControlPlane {
             Request::ReadQuarantine { name } => {
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let incident = self.registers().shared().quarantines().quarantine(&self.control.cell, db).await?;
+                let incident = self.registers().control_records().quarantine(&self.control.cell, db).await?;
                 Ok(Reply::Quarantine { db, incident })
             }
             Request::AcceptQuarantine { name, db, seal } => {

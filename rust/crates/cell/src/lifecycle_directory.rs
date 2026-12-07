@@ -172,7 +172,7 @@ impl CellLifecycle {
     }
 
     async fn dropped(&self, pool: &Pool, db: Db, origin: &DropOrigin) -> Result<Option<DropRecord>> {
-        self.registers.shared().quarantines().require_clear(&self.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
         Ok(self.registers.control_records().dropped(pool, db).await?.filter(|record| record.origin == *origin))
     }
 

@@ -38,7 +38,7 @@ impl DisposalRunner {
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
-        if self.registers.shared().quarantines().quarantine(&self.cell, db).await?.is_some_and(|record| record.active())
+        if self.registers.control_records().quarantine(&self.cell, db).await?.is_some_and(|record| record.active())
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
         {
             self.page_unfinished_drop(db.0).await;
@@ -97,7 +97,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     registers.control_records().forget_census_fence(cell, db).await?;
     rtdb_fold_persisted::ledger::masking_mark::MaskingMarkRegisters::new(shared.objects()).forget(domain.as_str(), db).await?;
     shared.suspensions().forget(cell, db).await?;
-    shared.quarantines().forget(cell, db).await?;
+    registers.control_records().forget_quarantine(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
@@ -183,8 +183,8 @@ fn disposal_retry_uses_the_collection_outcome() {
 async fn completed_storage_disposal_retires_timers_and_marks() {
     use crate::registers::due::DueMarker;
     use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
-    use crate::records::ParkedSeal;
-    use rtdb_store::directory::registers::{quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+    use crate::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
+    use rtdb_store::directory::registers::{suspension::SuspensionRegisters, terminal::TerminalRegisters};
     use rtdb_testkit::memory_store::MemoryStore;
 
     let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -197,7 +197,6 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let parks = registers.control_records();
     let marks = MaskingMarkRegisters::new(registers.shared().objects());
     let suspensions = registers.shared().suspensions();
-    let quarantines = registers.shared().quarantines();
     let objects = registers.shared().objects();
     for db in [db, other] {
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
@@ -205,7 +204,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1) }).await.unwrap();
         objects.put_if(&SuspensionRegisters::suspension_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
         objects.put_if(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
-        quarantines.record(&cell, db, &QuarantineRecord {
+        parks.record_quarantine(&cell, db, &QuarantineRecord {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
         }).await.unwrap();
         registers.timers().arm(&DueMarker {
@@ -223,8 +222,8 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());
     assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
     assert!(suspensions.suspension(&cell, db).await.unwrap().is_none());
-    assert!(quarantines.quarantine(&cell, db).await.unwrap().is_none());
-    assert!(quarantines.quarantine(&cell, other).await.unwrap().is_some());
+    assert!(parks.quarantine(&cell, db).await.unwrap().is_none());
+    assert!(parks.quarantine(&cell, other).await.unwrap().is_some());
     for (db, retained) in [(db, false), (other, true)] {
         for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db)] {
             assert_eq!(objects.get_tagged(&key.unwrap()).await.unwrap().is_some(), retained);

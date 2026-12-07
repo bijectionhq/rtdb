@@ -80,10 +80,12 @@ pub enum ControlFamily {
     ParkedSeal,
     /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
     NameIndex,
+    /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
+    Quarantine,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -105,6 +107,7 @@ impl ControlFamily {
         Self::CensusFence,
         Self::ParkedSeal,
         Self::NameIndex,
+        Self::Quarantine,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -147,6 +150,7 @@ impl ControlFamily {
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
+            Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
         }
     }
 
@@ -533,6 +537,45 @@ impl QuarantineEvidenceRecord {
     }
 }
 
+/// Evidence for the first reported equivocation of a database (`ControlFamily::Quarantine`).
+/// The byte strings use Logkeeper's canonical codecs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuarantineRecord {
+    pub genesis: Vec<u8>,
+    pub held: Option<Vec<u8>>,
+    pub sent: Vec<u8>,
+    pub status: QuarantineStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QuarantineStatus {
+    Pending,
+    Verified(QuarantineBound),
+    Accepted { bound: QuarantineBound, successor: [u8; 16] },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuarantineBound {
+    pub through: u64,
+    pub seal: Vec<u8>,
+}
+
+impl QuarantineRecord {
+    pub fn active(&self) -> bool {
+        !matches!(self.status, QuarantineStatus::Accepted { .. })
+    }
+}
+
+pub fn quarantined(db: Db) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        rtdb_value::error::WRITER_QUARANTINED,
+        format!("Database {db} is quarantined after a writer equivocation"),
+    )
+}
+
 /// Sealed member role derived from the process's certificate (Pass C §2, §3.3, T24a, I13-02).
 /// Writer keys exist ONLY on `Node` — workers carry no empty `key_digest` string.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -885,6 +928,65 @@ impl ControlRecords {
     pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
     pub fn parked_seals(&self) -> Register<ParkedSeal> { self.store.family(ControlFamily::ParkedSeal.declaration()) }
     pub fn name_indexes(&self) -> Register<()> { self.store.family(ControlFamily::NameIndex.declaration()) }
+    pub fn quarantines(&self) -> Register<QuarantineRecord> { self.store.family(ControlFamily::Quarantine.declaration()) }
+
+    pub fn quarantine_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
+        ControlFamily::Quarantine.key(cell.as_str(), &[&db.to_string()])
+    }
+
+    pub async fn quarantine(&self, cell: &Cell, db: Db) -> Result<Option<QuarantineRecord>> {
+        Ok(self.observe_quarantine(cell, db).await?.map(|record| record.value))
+    }
+
+    pub async fn observe_quarantine(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<QuarantineRecord>>> {
+        self.quarantines().read(&self.quarantine_key(cell, db)?).await
+    }
+
+    pub async fn require_clear_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
+        if self.quarantine(cell, db).await?.is_some_and(|record| record.active()) {
+            return Err(quarantined(db));
+        }
+        Ok(())
+    }
+
+    pub async fn record_quarantine(&self, cell: &Cell, db: Db, incident: &QuarantineRecord) -> Result<()> {
+        let key = self.quarantine_key(cell, db)?;
+        let reg = self.quarantines();
+        for _ in 0..DEFAULT_CAS_BUDGET {
+            let current = reg.read(&key).await?;
+            if current.as_ref().is_some_and(|current| current.value.active() || current.value.genesis == incident.genesis) {
+                return Ok(());
+            }
+            let outcome = match current.as_ref() {
+                None => reg.create(&key, incident).await?,
+                Some(current) => reg.replace(&key, &current.tag, incident).await?,
+            };
+            if let PutOutcome::Applied(_) = outcome {
+                return Ok(());
+            }
+        }
+        Err(quarantined(db))
+    }
+
+    pub async fn advance_quarantine(
+        &self,
+        cell: &Cell,
+        db: Db,
+        current: &Tagged<QuarantineRecord>,
+        status: QuarantineStatus,
+    ) -> Result<PutOutcome> {
+        self.quarantines()
+            .replace(
+                &self.quarantine_key(cell, db)?,
+                &current.tag,
+                &QuarantineRecord { status, ..current.value.clone() },
+            )
+            .await
+    }
+
+    pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&self.quarantine_key(cell, db)?).await
+    }
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
         self.route_key_str(cell, name.as_str())
@@ -1978,5 +2080,56 @@ mod tests {
         assert!(!access.admits(None));
         assert_eq!(serde_json::to_string(&access).unwrap(), wire);
         assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
+    }
+
+    #[tokio::test]
+    async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_format() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("cell");
+        let db1 = Db(Uuid::from_u128(1));
+        let db2 = Db(Uuid::from_u128(2));
+        let incident = QuarantineRecord {
+            genesis: vec![1],
+            held: Some(vec![2]),
+            sent: vec![3],
+            status: QuarantineStatus::Pending,
+        };
+        records.require_clear_quarantine(&cell, db1).await.unwrap();
+        records.record_quarantine(&cell, db1, &incident).await.unwrap();
+        records
+            .record_quarantine(&cell, db1, &QuarantineRecord { held: None, ..incident.clone() })
+            .await
+            .unwrap();
+        assert_eq!(records.quarantine(&cell, db1).await.unwrap(), Some(incident.clone()));
+        assert_eq!(
+            records.require_clear_quarantine(&cell, db1).await.unwrap_err().code,
+            rtdb_value::error::WRITER_QUARANTINED
+        );
+        records.require_clear_quarantine(&cell, db2).await.unwrap();
+
+        // Accepting prevents re-opening the same segment genesis, while a new segment re-quarantines.
+        let current = records.observe_quarantine(&cell, db1).await.unwrap().unwrap();
+        let bound = QuarantineBound { through: 3, seal: vec![2] };
+        let status = QuarantineStatus::Accepted { bound, successor: [4; 16] };
+        records.advance_quarantine(&cell, db1, &current, status.clone()).await.unwrap().applied().unwrap();
+        records.record_quarantine(&cell, db1, &incident).await.unwrap();
+        assert_eq!(records.quarantine(&cell, db1).await.unwrap().unwrap().status, status);
+        records.require_clear_quarantine(&cell, db1).await.unwrap();
+        records
+            .record_quarantine(&cell, db1, &QuarantineRecord { genesis: vec![4], ..incident })
+            .await
+            .unwrap();
+        assert_eq!(
+            records.require_clear_quarantine(&cell, db1).await.unwrap_err().code,
+            rtdb_value::error::WRITER_QUARANTINED
+        );
+
+        // Unknown format or missing status field fails closed.
+        let bad_fmt = records.quarantine_key(&cell, Db(Uuid::from_u128(9))).unwrap();
+        records.store().put_if(bad_fmt.as_str(), br#"{"format":0,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(9))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        let missing_status = records.quarantine_key(&cell, Db(Uuid::from_u128(10))).unwrap();
+        records.store().put_if(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code, "rtdb.directory/codec");
     }
 }

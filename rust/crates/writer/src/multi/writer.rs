@@ -596,7 +596,7 @@ pub(super) struct Append {
 
 pub(super) struct Authority {
     db_log: SegmentLog,
-    quarantine_registers: Option<Registers>,
+    row_deadline_registers: Option<Registers>,
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
@@ -685,10 +685,6 @@ impl Authority {
         if let Some(seat) = self.db_log.seat() {
             let cell = Cell::new(seat.log.db.cell.as_str());
             let db = Db(self.db_log.database);
-            if let Some(registers) = &self.quarantine_registers {
-                registers.quarantines().require_clear(&cell, db)
-                    .await.map_err(AttemptError::BeforeAppend)?;
-            }
             if let Some(reader) = &self.census_fence_reader
                 && let Some(fence) = reader.read(&cell, db).await.map_err(AttemptError::BeforeAppend)?
             {
@@ -2101,7 +2097,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
+            row_deadline_registers: self.database.options.domain_storage.directory_registers().cloned(),
             census_fence_reader: self.database.options.domain_storage.census_fence_reader().cloned(),
             memory: Arc::clone(&self.database.options.memory),
             obligation_sink: self.database.options.obligation_sink.clone(),

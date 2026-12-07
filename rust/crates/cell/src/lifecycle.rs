@@ -488,7 +488,7 @@ impl CellLifecycle {
     /// zeroizes its keys without fencing the segment. The writer admits what `admission`, the suspension register read
     /// before the seal, lets it.
     async fn install(&self, db: Db, sealed: Sealed, previous: Head, admission: WriterAdmission) -> Result<Outcome> {
-        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.options.cell, db).await?;
         let Sealed::Hot { head: won, writer } = sealed else {
             return Err(Anomaly::fault("rtdb.multi/wake", "A wake installed a head that is not Hot"));
         };
@@ -534,7 +534,7 @@ impl CellLifecycle {
     /// before the park drops the segments it rolled, and once more for what the park itself appended, recording each
     /// reading on the register ([`Self::record_reading`]). A failed reading stops the park before it drops anything.
     async fn park_settled(&self, db: Db) -> Result<ParkedAt> {
-        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.options.cell, db).await?;
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };

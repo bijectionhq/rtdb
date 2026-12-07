@@ -83,10 +83,10 @@ impl CellLifecycle {
         let before = self.timer(DueKind::Dispose, db, Duration::ZERO);
         self.arm(&before, None).await?;
         // Step 2: End first.
-        let quarantined = self.registers.shared().quarantines().quarantine(&self.options.cell, db).await?
+        let quarantined = self.registers.control_records().quarantine(&self.options.cell, db).await?
             .is_some_and(|record| record.active());
         if quarantined && !drop_quarantine {
-            return Err(rtdb_store::directory::registers::quarantine::quarantined(db));
+            return Err(crate::records::quarantined(db));
         }
         if quarantined
             && let Some(segment) = current.value.segment()

@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
-use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal};
-use rtdb_store::directory::registers::{quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
+use rtdb_store::directory::registers::{suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
@@ -64,8 +64,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1) }).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
-    shared.quarantines().record(&cell, db, &quarantine).await.unwrap();
-    shared.quarantines().record(&cell, neighbour, &quarantine).await.unwrap();
+    registers.control_records().record_quarantine(&cell, db, &quarantine).await.unwrap();
+    registers.control_records().record_quarantine(&cell, neighbour, &quarantine).await.unwrap();
     for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db), TerminalRegisters::terminal_key(&cell, db)] {
         objects.put_if(&key.unwrap(), vec![1_u8], Condition::Absent).await.unwrap();
     }
@@ -110,7 +110,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     restarted.fire_register_disposal(&cell, &pool, &retire.key()).await.unwrap();
     restarted.timers().settle(&work).await.unwrap();
     let after = keys(&store).await;
-    assert!(shared.quarantines().quarantine(&cell, neighbour).await.unwrap().is_some());
+    assert!(registers.control_records().quarantine(&cell, neighbour).await.unwrap().is_some());
     assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));
     assert!(before.contains(&former_name) && !after.contains(&former_name));
     assert!(before.contains(&local_name) && !after.contains(&local_name));

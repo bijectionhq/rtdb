@@ -13,7 +13,6 @@ use crate::{Condition, PutOutcome, Tag};
 pub mod fork_staging;
 pub mod terminal;
 pub mod suspension;
-pub mod quarantine;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
@@ -123,10 +122,6 @@ impl Registers {
 
     pub fn suspensions(&self) -> suspension::SuspensionRegisters<'_> {
         suspension::SuspensionRegisters { store: &self.store }
-    }
-
-    pub fn quarantines(&self) -> quarantine::QuarantineRegisters<'_> {
-        quarantine::QuarantineRegisters { store: &self.store }
     }
 }
 

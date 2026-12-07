@@ -425,7 +425,7 @@ impl Residency {
         if matches!(self.tenant_access(db).await?, Some(crate::records::TenantAccess::Hidden)) {
             return Err(Anomaly::gone("The database is hidden"));
         }
-        self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
+        self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
         let storage = self.databases.storage();
         match rtdb_erasure::recall_settled(storage.store().as_ref(), storage.domain_name(), db.0, request).await? {
             rtdb_erasure::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
@@ -447,7 +447,7 @@ impl Residency {
             return Ok(Verdict::Gone { rescope: None });
         }
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
+        self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
 
         let activation = kind.activation(self.writer_silent(db)).await;
@@ -470,7 +470,7 @@ impl Residency {
     pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         let db = Db(db_id.uuid());
-        self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
+        self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await {
             self.cell.registers().shared().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended(&self.cell.log().database(db.0).db)?;
             return verdict;

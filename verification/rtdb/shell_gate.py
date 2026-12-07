@@ -699,6 +699,24 @@ class ShellTests(unittest.TestCase):
              "SealOp::CommitStanding {\n                        expected_version: version,\n                        next_standing: resuming.clone(),\n                    },"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        forbid_check = next(
+            check for check in json.loads((RULES / "standing.json").read_text())["checks"]
+            if "the writer performs no quarantine register I/O" in check.get("forbid", {})
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in forbid_check["paths"]:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text((ROOT / path).read_text())
+            trial = root / "standing.json"
+            trial.write_text(json.dumps({"checks": [{"paths": forbid_check["paths"], "forbid": forbid_check["forbid"]}]}))
+            self.assertEqual(check_shell(root, trial), [])
+            mutated = root / "rust/crates/writer/src/multi/quarantine.rs"
+            mutated.write_text(mutated.read_text() + "\n// test: registers.quarantines()\n")
+            failures = check_shell(root, trial)
+            self.assertEqual(len(failures), 1, failures)
+            self.assertIn("forbidden the writer performs no quarantine register I/O", failures[0])
 
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"

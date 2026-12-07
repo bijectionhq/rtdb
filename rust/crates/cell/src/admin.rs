@@ -83,7 +83,7 @@ pub enum Reply {
     Resolved { name: String, db: Option<Db> },
     Quarantine {
         db: Db,
-        incident: Option<rtdb_store::directory::registers::quarantine::QuarantineRecord>,
+        incident: Option<crate::records::QuarantineRecord>,
     },
 }
 

@@ -60,7 +60,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
 
 #[tokio::test]
 async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
-    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_cell::records::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -75,7 +75,7 @@ async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
         genesis: before.value.segment().unwrap().genesis.bytes(), held: None, sent: vec![],
         status: QuarantineStatus::Pending,
     };
-    registers.shared().quarantines().record(x.lifecycle.cell(), db, &incident).await.unwrap();
+    registers.control_records().record_quarantine(x.lifecycle.cell(), db, &incident).await.unwrap();
 
     let refused = y.lifecycle.wake(db, true).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::WRITER_QUARANTINED);
@@ -85,7 +85,7 @@ async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
 
 #[tokio::test]
 async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_chain() {
-    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_cell::records::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -107,8 +107,8 @@ async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_cha
             genesis: segment.genesis.bytes(), held: Some(seal.clone()), sent: Vec::new(),
             status: QuarantineStatus::Pending,
         };
-        let quarantines = registers.shared().quarantines();
-        quarantines.record(x.lifecycle.cell(), db, &record).await.unwrap();
+        let quarantines = registers.control_records();
+        quarantines.record_quarantine(x.lifecycle.cell(), db, &record).await.unwrap();
 
         let accepted = x.lifecycle.accept_quarantine(name, db, &seal).await;
         if suffix {
@@ -122,7 +122,7 @@ async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_cha
             assert_eq!(accepted.unwrap(), Outcome::Done);
             assert_eq!(head(&x.log, db).await.value.recorded(), at);
             assert_eq!(x.lifecycle.accept_quarantine(name, db, &seal).await.unwrap(), Outcome::Done);
-            quarantines.require_clear(x.lifecycle.cell(), db).await.unwrap();
+            quarantines.require_clear_quarantine(x.lifecycle.cell(), db).await.unwrap();
         }
     }
 }

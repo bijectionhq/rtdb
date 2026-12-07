@@ -104,7 +104,7 @@
         "rust/crates/cell/src/lifecycle_directory.rs"
       ],
       "require": {
-        "a persisted drop receipt is selected only through its exact origin": "self\\.registers\\.shared\\(\\)\\.quarantines\\(\\)\\.require_clear\\(&self\\.cell, db\\)\\.await\\?;\\s*Ok\\(self\\.registers\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.filter\\(\\|record\\| record\\.origin == \\*origin\\)\\)"
+        "a persisted drop receipt is selected only through its exact origin": "self\\.registers\\.control_records\\(\\)\\.require_clear_quarantine\\(&self\\.cell, db\\)\\.await\\?;\\s*Ok\\(self\\.registers\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.filter\\(\\|record\\| record\\.origin == \\*origin\\)\\)"
       }
     },
     {

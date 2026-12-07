@@ -55,7 +55,7 @@ impl Authority {
         });
         let Some((edits, at, plain_commit)) = decisions.next().transpose().map_err(AttemptError::BeforeAppend)? else { return Ok(None); };
         if writes.len() != 1 { return Err(AttemptError::BeforeAppend(invalid_frame())); }
-        let Some(registers) = &self.quarantine_registers else {
+        let Some(registers) = &self.row_deadline_registers else {
             if edits.edits.is_empty() { return Ok(None); }
             return Err(AttemptError::BeforeAppend(timer_unavailable()));
         };

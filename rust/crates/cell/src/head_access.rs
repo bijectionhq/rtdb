@@ -197,7 +197,7 @@ impl HeadAccess {
             return Err(SealedChangesError::Read(keeper_refusal(Refusal::Unreachable)));
         }
         let db = Db(database);
-        self.registers.shared().quarantines().require_clear(&self.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
         if reader.storage.disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
@@ -275,7 +275,7 @@ impl HeadAccess {
     ) -> Result<Option<ForkFilterOpening>> {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
         let db = Db(database);
-        self.registers.shared().quarantines().require_clear(&self.cell, db).await?;
+        self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
         let pool = self.logs.of(&reader.pool)?;
         let opening = reader.storage.open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;

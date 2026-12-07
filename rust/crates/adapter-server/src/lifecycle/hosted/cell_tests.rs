@@ -1957,7 +1957,7 @@ async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
 
 #[tokio::test]
 async fn a_quarantined_drop_does_not_issue_an_erasure_receipt() {
-    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_cell::records::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let (api, local) = local(&registers);
@@ -1969,7 +1969,7 @@ async fn a_quarantined_drop_does_not_issue_an_erasure_receipt() {
         genesis: current.value.segment().unwrap().genesis.bytes(), held: None, sent: Vec::new(),
         status: QuarantineStatus::Pending,
     };
-    registers.shared().quarantines().record(local.node.lifecycle.cell(), db, &record).await.unwrap();
+    registers.control_records().record_quarantine(local.node.lifecycle.cell(), db, &record).await.unwrap();
 
     let request = delete_deployment("ledger");
     let refusal = Err(Reason::WriterQuarantined(Empty {}));
