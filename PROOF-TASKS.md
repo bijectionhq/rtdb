@@ -1699,7 +1699,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## A placed row moves as a delete at its old place and a put at its new one
 
-- status: todo
+- status: claimed RT-B 2026-12-07T21:40Z
 - files: `rust/crates/tx/src/transact/db_writer.rs` (`Reads::note_keyed`, `PlacedWrite`, `PlacedRow`, `vacated_iid`), `rust/crates/tx/src/transact/candidate.rs` (`key_placed`, `key_placed_delete`, `count`), `rust/crates/resolve/src/resolver/mutation_encoding.rs` (`stage_put`, `stage_moves`), `rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs` (`try_argument_table`), `rust/crates/sql/src/mutation.rs` (`PREVIOUS_IID`, `canonical_put_from`) (lane move).
 - obligation: within one decision a row of a column-placed table is keyed at one iid, except that a put at a new iid is admitted once, only after a delete at its keyed iid, and the row then lies at the new iid with the old one vacated; any other second iid is refused `rtdb.place/locality`; an UPDATE whose new locality value keys a row at an iid other than the one it was read at stages a delete at the old iid over the update's valid interval before its put; the decision's tallies count the vacated place's row as present before and absent after; an insert, an update keeping its locality value, and any write to a home table or a table placed by `_id` stage exactly as before (N = 1).
 - maps-to: SHARD-v1 §7 (iid row; the spec is silent on a row's identity across a move, so a move is a delete plus an insert of a new iid), §6.1 (participants from the rows written), V6.
