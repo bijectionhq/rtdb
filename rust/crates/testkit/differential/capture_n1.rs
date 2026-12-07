@@ -5,11 +5,26 @@
 //! compile-only repair it needs (the library halves of the later `fix(build)` commits 6847e9dfdc, f16e64d67d, 386c13ee4e
 //! and 067e093180, plus a handful of imports and visibilities), and `logkeeper-827288c9.patch` the two imports its
 //! Logkeeper pin lacks (`FeedKey` and `Cut` in `contract/src/verify.rs`) and the `FaultLog::retire_unborn` pass-through.
-//! Neither touches a frame, a unit or a request. To capture:
+//! Neither touches a frame, a unit or a request.
+//!
+//! `baseline-ports-490599fcea-9199ae8352.patch`, applied after the repair, ports the two later commits that are not
+//! SHARD's but change N = 1 bytes, so that the differential isolates SHARD:
+//!
+//! - `490599fcea`: a created database's first wake writes a `Created { database, history, writer_epoch }` birth record
+//!   (wire tag 52) as its log's first frame, which moves every later log position up by one. The port writes the record
+//!   and folds it as a no-op; it leaves out the header's birth tag, the scoped birth register and the adapter evidence,
+//!   which no captured byte shows (the comparison reads a frame header's kind and recorded time only).
+//! - `9199ae8352`: each resolved transaction records its batch's keeper-witnessed `commit_ts` after `admitted_at`; an
+//!   ordered decision takes it from the keepers' witnessed time (`keeper_time().upper`). The baseline has no census
+//!   moments, so the port leaves out the `max` with the census moment time, and the paths this capture never takes
+//!   (store, adapter, scan) record the cut's system time.
+//!
+//! To capture:
 //!
 //! ```text
 //! git -C <rtdb> worktree add --detach /tmp/rtdb-n1-baseline 1a6f6bab45
 //! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/testkit/differential/baseline-1a6f6bab45.patch
+//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/testkit/differential/baseline-ports-490599fcea-9199ae8352.patch
 //! git clone <logkeeper> /tmp/lk-n1-baseline && git -C /tmp/lk-n1-baseline checkout 827288c9
 //! git -C /tmp/lk-n1-baseline apply <this tree>/rust/crates/testkit/differential/logkeeper-827288c9.patch
 //! # add a [patch."https://github.com/bijectionhq/logkeeper.git"] section pointing every logkeeper crate at /tmp/lk-n1-baseline
@@ -25,6 +40,8 @@
 //! request stream; every committed frame's log position, kind, recorded time, opened plaintext and keyring unit name
 //! (`log-records/{db}/{lsn:016x}` in this build); every store unit's name and opened plaintext; and the build's
 //! `FORMAT_VERSION` (171 at the baseline), so the comparison can tell a format-version bump from any other change.
+//! A workload runs `RUNS` times and is recorded `stabilise`d: what a run draws at random (a flush cut's producer id, a
+//! salted catalog page digest, and the bytes that hold or hash them) is masked, the same way on both builds.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -40,6 +57,8 @@ use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
 const BASELINE: &str = "1a6f6bab45";
+/// The later non-SHARD commits ported onto the baseline by `baseline-ports-490599fcea-9199ae8352.patch`.
+const PORTS: &[&str] = &["490599fcea", "9199ae8352"];
 const DATABASE: Uuid = Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0001);
 const START_MICROS: i64 = 1_700_000_000_000_000;
 
@@ -49,6 +68,8 @@ enum Write {
     PutMany(&'static str, &'static [i64], &'static str),
     Delete(&'static str, i64),
     Flush,
+    /// Parks the database: its writer publishes the parked root, so the store holds data files and catalog pages.
+    Park,
 }
 
 struct Workload {
@@ -80,6 +101,13 @@ const WORKLOADS: &[Workload] = &[
             Write::PutMany("docs", &[12, 13], "tail"),
         ],
     },
+    Workload {
+        name: "parked-store-units",
+        writes: &[
+            Write::PutMany("docs", &[1, 2, 3], "first"), Write::Put("notes", 5, "five"), Write::Delete("docs", 2), Write::Flush,
+            Write::Put("docs", 1, "again"), Write::Park,
+        ],
+    },
 ];
 
 fn at(index: usize) -> i64 {
@@ -97,7 +125,7 @@ fn request(write: Write, index: usize) -> Option<Transact> {
             table: TableRef::new("public", table), rows: ids.iter().map(|&id| row(id, text)).collect(), if_absent: false,
         },
         Write::Delete(table, id) => Op::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
-        Write::Flush => return None,
+        Write::Flush | Write::Park => return None,
     };
     Some(Transact {
         custody_request_digest: None, request_memory: None, key: vec![index as u8 + 1; 16], require: vec![],
@@ -132,12 +160,16 @@ async fn capture(workload: &Workload) -> Json {
     for (index, write) in workload.writes.iter().enumerate() {
         time.store(at(index), Ordering::SeqCst);
         keepers(at(index));
-        match request(*write, index) {
-            Some(request) => {
+        match (request(*write, index), write) {
+            (Some(request), _) => {
                 requests.push(serde_json::to_value(&request).unwrap());
                 pipeline.transact(request).await.unwrap();
             }
-            None => {
+            (None, Write::Park) => {
+                requests.push(json!("park"));
+                pipeline.park().await.unwrap();
+            }
+            (None, _) => {
                 requests.push(json!("flush"));
                 pipeline.flush().await.unwrap();
             }
@@ -177,6 +209,7 @@ async fn capture(workload: &Workload) -> Json {
 
     json!({
         "baseline": BASELINE,
+        "ports": PORTS,
         "format_version": rtdb_format::FORMAT_VERSION,
         "workload": workload.name,
         "database": DATABASE.to_string(),
@@ -186,16 +219,119 @@ async fn capture(workload: &Workload) -> Json {
     })
 }
 
+/// How many times a stable capture runs a workload: a byte that differs between any two runs is drawn at random, and
+/// one that is random but agrees in all four by chance is a 1 in 2^24 event.
+pub const RUNS: usize = 4;
+
+/// A unit name with its random parts replaced by `*`: the producer id a flush cut draws for its data files
+/// (`~objects/{id}/{n}`, `FreshNames` in `writer/src/flush_cut.rs`) and the salted digest a catalog page is named by
+/// (`catalog/{db}/{n}-{digest}`, `PageWrites::SaltedDigest` in `fold-persisted/src/cow_tree.rs`).
+pub fn stable_name(name: &str) -> String {
+    let random = |part: &str, length: usize| part.len() == length && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let mut parts: Vec<String> = name.split('/').map(str::to_owned).collect();
+    match parts.first().map(String::as_str) {
+        Some("~objects") if parts.len() == 3 && random(&parts[1], 32) => parts[1] = "*".into(),
+        Some("catalog") if parts.len() == 3 => {
+            if let Some((page, digest)) = parts[2].split_once('-')
+                && random(digest, 64)
+            {
+                parts[2] = format!("{page}-*");
+            }
+        }
+        _ => {}
+    }
+    parts.join("/")
+}
+
+/// One plaintext of `runs`, with every byte that differs between them written `xx`; refuses runs that disagree on
+/// whether there is a plaintext or on its length.
+fn masked(runs: &[Option<&str>]) -> std::result::Result<Json, String> {
+    let Some(first) = runs[0] else {
+        return if runs.iter().all(Option::is_none) { Ok(Json::Null) } else { Err("a plaintext opens in one run only".into()) };
+    };
+    let texts: Vec<&str> = runs.iter().map(|run| run.ok_or("a plaintext opens in one run only")).collect::<std::result::Result<_, _>>()?;
+    if texts.iter().any(|text| text.len() != first.len() || text.len() % 2 != 0) {
+        return Err("a plaintext's length differs between runs".into());
+    }
+    let mut out = String::with_capacity(first.len());
+    for at in (0..first.len()).step_by(2) {
+        let byte = &first[at..at + 2];
+        out.push_str(if texts.iter().all(|text| &text[at..at + 2] == byte) { byte } else { "xx" });
+    }
+    Ok(Json::String(out))
+}
+
+/// One capture of `runs` of one workload by one build, with what the runs drew at random masked: unit names through
+/// `stable_name`, and every frame or unit plaintext byte that differs between runs written `xx`. Every other field
+/// must agree between the runs. Kept identical to `rtdb_testkit::shard::differential::stabilise`.
+pub fn stabilise(runs: &[Json]) -> std::result::Result<Json, String> {
+    let first = runs.first().ok_or("no run")?;
+    for run in runs {
+        for name in ["baseline", "ports", "format_version", "workload", "database", "requests"] {
+            if run.get(name) != first.get(name) {
+                return Err(format!("{name} differs between runs"));
+            }
+        }
+    }
+    let frames: Vec<&Vec<Json>> = runs.iter().map(|run| run["frames"].as_array().ok_or("a run has no frames"))
+        .collect::<std::result::Result<_, _>>()?;
+    if frames.iter().any(|run| run.len() != frames[0].len()) {
+        return Err("the frame count differs between runs".into());
+    }
+    let mut stable_frames = Vec::with_capacity(frames[0].len());
+    for (at, frame) in frames[0].iter().enumerate() {
+        let mut stable = frame.clone();
+        let object = stable.as_object_mut().ok_or("a frame is not an object")?;
+        for run in &frames[1..] {
+            let other = run[at].as_object().ok_or("a frame is not an object")?;
+            if object.keys().ne(other.keys()) || object.iter().any(|(key, value)| key != "plaintext" && other.get(key) != Some(value)) {
+                return Err(format!("frame {at} differs between runs beyond its plaintext"));
+            }
+        }
+        let plaintexts: Vec<Option<&str>> = frames.iter().map(|run| run[at]["plaintext"].as_str()).collect();
+        object.insert("plaintext".into(), masked(&plaintexts).map_err(|error| format!("frame {at}: {error}"))?);
+        stable_frames.push(stable);
+    }
+    let mut units: Vec<BTreeMap<String, String>> = Vec::with_capacity(runs.len());
+    for run in runs {
+        let mut named = BTreeMap::new();
+        for unit in run["units"].as_array().ok_or("a run has no units")? {
+            let (Some(name), Some(plaintext)) = (unit["name"].as_str(), unit["plaintext"].as_str()) else {
+                return Err("a unit has no name or plaintext".into());
+            };
+            if named.insert(stable_name(name), plaintext.to_owned()).is_some() {
+                return Err(format!("two units are named {} once their random parts are masked", stable_name(name)));
+            }
+        }
+        units.push(named);
+    }
+    if units.iter().any(|run| run.keys().ne(units[0].keys())) {
+        return Err("the unit names differ between runs".into());
+    }
+    let mut stable_units = Vec::with_capacity(units[0].len());
+    for name in units[0].keys() {
+        let plaintexts: Vec<Option<&str>> = units.iter().map(|run| run.get(name).map(String::as_str)).collect();
+        stable_units.push(json!({ "name": name, "plaintext": masked(&plaintexts).map_err(|error| format!("unit {name}: {error}"))? }));
+    }
+    let mut stable = first.clone();
+    stable["frames"] = Json::Array(stable_frames);
+    stable["units"] = Json::Array(stable_units);
+    Ok(stable)
+}
+
 #[tokio::test]
 #[ignore = "captures the N = 1 golden fixtures on the baseline checkout"]
 async fn capture_n1_fixtures() {
     let directory = std::env::var("RTDB_N1_FIXTURES").expect("RTDB_N1_FIXTURES names the fixture directory of the SHARD tree");
     std::fs::create_dir_all(&directory).unwrap();
     for workload in WORKLOADS {
-        let first = capture(workload).await;
-        assert_eq!(first, capture(workload).await, "{}: two captures of one build differ", workload.name);
+        let mut runs = Vec::with_capacity(RUNS);
+        for _ in 0..RUNS {
+            runs.push(capture(workload).await);
+        }
+        let stable = stabilise(&runs).unwrap_or_else(|error| panic!("{}: {error}", workload.name));
         let path = std::path::Path::new(&directory).join(format!("{}.json", workload.name));
-        std::fs::write(&path, serde_json::to_string_pretty(&first).unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&stable).unwrap()).unwrap();
         eprintln!("captured {}", path.display());
     }
 }

@@ -1,6 +1,7 @@
 //! SHARD-v1 §10 "Differential replay": at N = 1, today's frames, keyring unit names and store units equal those of the
 //! build before the SHARD changes, captured as golden fixtures by `rust/crates/testkit/differential/capture_n1.rs` on a
-//! checkout of `1a6f6bab45` (VERIFY-DEBT, SHARD-v1 F11).
+//! checkout of `1a6f6bab45` carrying the ports of the two later non-SHARD commits that change N = 1 bytes
+//! (`differential::BASELINE_PORTS`; VERIFY-DEBT, SHARD-v1 F11).
 
 use rtdb_testkit::shard::differential::{self, WORKLOADS};
 
@@ -11,21 +12,60 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
         let golden = differential::load(workload.name).unwrap_or_else(|error| {
             panic!("{}: {error}; capture the golden fixtures on {} first (VERIFY-DEBT, SHARD-v1 F11)", workload.name, differential::BASELINE)
         });
-        let current = differential::capture(workload).await.unwrap();
+        let current = differential::capture_stable(workload).await.unwrap();
         differences.extend(differential::compare(&golden, &current).into_iter().map(|difference| format!("{}: {difference}", workload.name)));
     }
     assert!(differences.is_empty(), "N = 1 differs from {}:\n{}", differential::BASELINE, differences.join("\n"));
 }
 
-/// Two captures of one workload by one build agree, so a difference against the baseline is the build's, not noise.
+/// Two stable captures of one workload by one build agree, so a difference against the baseline is the build's, not
+/// noise; a workload that never parks draws nothing at random, so nothing of it is masked.
 #[tokio::test]
 async fn a_capture_is_deterministic() {
     for workload in WORKLOADS {
-        let first = differential::capture(workload).await.unwrap();
-        let second = differential::capture(workload).await.unwrap();
+        let first = differential::capture_stable(workload).await.unwrap();
+        let second = differential::capture_stable(workload).await.unwrap();
         let differences = differential::compare(&first, &second);
         assert!(differences.is_empty(), "{}: two captures differ:\n{}", workload.name, differences.join("\n"));
+        if !workload.writes.iter().any(|write| matches!(write, differential::Write::Park)) {
+            assert_eq!(first, differential::capture(workload).await.unwrap(), "{}: a capture masked a byte", workload.name);
+        }
     }
+}
+
+/// The parked workload leaves store units, so the unit comparison has something to compare.
+#[tokio::test]
+async fn the_parked_workload_leaves_data_files_and_catalog_pages() {
+    let workload = WORKLOADS.iter().find(|workload| workload.name == "parked-store-units").unwrap();
+    let capture = differential::capture_stable(workload).await.unwrap();
+    let names: Vec<&str> = capture["units"].as_array().unwrap().iter().map(|unit| unit["name"].as_str().unwrap()).collect();
+    assert!(names.iter().any(|name| name.starts_with("~objects/*/")), "{names:?}");
+    assert!(names.iter().any(|name| name.starts_with("catalog/")), "{names:?}");
+}
+
+/// Masking takes exactly the bytes that differ between runs, and a random name part only.
+#[test]
+fn stabilise_masks_what_differs_between_runs_and_nothing_else() {
+    use serde_json::json;
+
+    let run = |plaintext: &str, object: &str| json!({
+        "baseline": differential::BASELINE, "requests": [], "units": [{ "name": format!("~objects/{object}/00"), "plaintext": "aabb" }],
+        "frames": [{ "lsn": 1, "kind": "Control", "plaintext": plaintext }],
+    });
+    let stable = differential::stabilise(&[
+        run("0011ff", "57a741a50b0640c4b955fbbcbcb538f9"), run("0012ff", "ad54da75772b453dbb9f6b90557a3dfc"),
+    ]).unwrap();
+    assert_eq!(stable["frames"][0]["plaintext"], json!("00xxff"));
+    assert_eq!(stable["units"][0], json!({ "name": "~objects/*/00", "plaintext": "aabb" }));
+    assert!(differential::stabilise(&[run("0011", "57a741a50b0640c4b955fbbcbcb538f9"), run("001122", "57a741a50b0640c4b955fbbcbcb538f9")]).is_err());
+    assert_eq!(differential::stable_name("catalog/db/c000000000000006-b5f9dc94402a7be02848d07f3c5461ce2ab52b99fe774cc81dba0f12d670185b"),
+        "catalog/db/c000000000000006-*");
+    assert_eq!(differential::stable_name("catalog/db/8000000000000002"), "catalog/db/8000000000000002");
+    // A masked byte agrees only with a masked byte.
+    let capture = |plaintext: &str| json!({ "baseline": differential::BASELINE, "ports": differential::BASELINE_PORTS, "requests": [],
+        "frames": [{ "lsn": 1, "kind": "Control", "plaintext": plaintext, "stream": 0, "offset": 0, "ordinal": 0 }], "units": [] });
+    assert!(differential::compare(&capture("00xxff"), &capture("00xxff")).is_empty());
+    assert!(!differential::compare(&capture("00xxff"), &capture("0011ff")).is_empty());
 }
 
 #[test]
@@ -49,7 +89,7 @@ fn a_pre_shard_frame_unit_name_maps_to_stream_0_ordinal_0_at_its_log_position() 
 async fn dump_current_captures() {
     let directory = std::env::var("RTDB_N1_CURRENT").expect("RTDB_N1_CURRENT names a directory");
     for workload in WORKLOADS {
-        let current = differential::capture(workload).await.unwrap();
+        let current = differential::capture_stable(workload).await.unwrap();
         let path = std::path::Path::new(&directory).join(format!("{}.json", workload.name));
         std::fs::write(&path, serde_json::to_string_pretty(&current).unwrap()).unwrap();
     }
@@ -95,7 +135,9 @@ fn compare_flags_a_frame_that_is_not_home_s_at_its_log_position() {
         "lsn": 1, "kind": "Batch", "recorded_micros": 7, "plaintext": "00", "unit": "log-records/db/0000000000000001",
         "stream": stream, "offset": offset, "ordinal": 0,
     });
-    let capture = |frame: serde_json::Value| json!({ "baseline": differential::BASELINE, "requests": [], "frames": [frame], "units": [] });
+    let capture = |frame: serde_json::Value| json!({
+        "baseline": differential::BASELINE, "ports": differential::BASELINE_PORTS, "requests": [], "frames": [frame], "units": [],
+    });
     assert!(differential::compare(&capture(frame(0, 0)), &capture(frame(0, 0))).is_empty());
     let shifted = differential::compare(&capture(frame(0, 0)), &capture(frame(-1, 0)));
     assert!(shifted.iter().any(|difference| difference.contains("offset is -1")), "{shifted:?}");

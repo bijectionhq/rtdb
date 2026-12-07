@@ -44,6 +44,32 @@ pub const BASELINE: &str = "1a6f6bab45";
 /// `FORMAT_VERSION` at [`BASELINE`], for a golden fixture that does not record its own.
 pub const BASELINE_FORMAT_VERSION: u64 = 171;
 
+/// The two later commits that are not SHARD's but change N = 1 bytes, ported onto [`BASELINE`] before its fixtures are
+/// captured (`rust/crates/testkit/differential/baseline-ports-490599fcea-9199ae8352.patch`), so that the differential
+/// isolates SHARD: `490599fcea` opens a created database's log with a `Created` birth record, moving every later
+/// position up by one; `9199ae8352` records each batch's keeper-witnessed `commit_ts` after its `admitted_at`.
+pub const BASELINE_PORTS: &[&str] = &["490599fcea", "9199ae8352"];
+
+/// The store units whose bytes later non-SHARD commits changed and no port reproduces, by workload and stable unit
+/// name: their bytes are not compared, but a unit named here must still exist in the current capture, and a unit not
+/// named here is compared byte for byte. Every one is the parked workload's catalog root top page, or the census page
+/// a root lists:
+///
+/// - a root top page's format moved from 13 to 22 through nine non-SHARD commits (cd53bfca0c, 94c99e6c58, 2e560bee13,
+///   830a60c6f9, 1d45382bd8, a5fa123c77, 36fb716253, 9b6a5145a2, 08e0c57204), its head gained the persisted census
+///   (`census`, `census_registers`, `filtered_birth_census`: cd53bfca0c, 1d45382bd8, 94c99e6c58, 8207bcad8a,
+///   9b6a5145a2) and the inherited lineage masks (`applied_lineage_erases`, `applied_lineage_revocations`:
+///   36fb716253), and its `next_page` counts the census page;
+/// - the census page (`8000000000000016`) is the paged census continuation (830a60c6f9).
+///
+/// An alignment of each root against the baseline's leaves no other byte different (VERIFY-DEBT, lane verify-n1b).
+pub const NON_SHARD_UNIT_DRIFT: &[(&str, &str)] = &[
+    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/c000000000000006-*"),
+    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/c00000000000000c-*"),
+    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/c00000000000000d-*"),
+    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/8000000000000016"),
+];
+
 /// The one database every workload writes.
 pub const DATABASE: Uuid = Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0001);
 
@@ -58,6 +84,8 @@ pub enum Write {
     PutMany(&'static str, &'static [i64], &'static str),
     Delete(&'static str, i64),
     Flush,
+    /// Parks the database: its writer publishes the parked root, so the store holds data files and catalog pages.
+    Park,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +119,13 @@ pub const WORKLOADS: &[Workload] = &[
             Write::PutMany("docs", &[12, 13], "tail"),
         ],
     },
+    Workload {
+        name: "parked-store-units",
+        writes: &[
+            Write::PutMany("docs", &[1, 2, 3], "first"), Write::Put("notes", 5, "five"), Write::Delete("docs", 2), Write::Flush,
+            Write::Put("docs", 1, "again"), Write::Park,
+        ],
+    },
 ];
 
 /// The clock reading of a workload's `index`-th step.
@@ -110,7 +145,7 @@ pub fn request(write: Write, index: usize) -> Option<Transact> {
             table: TableRef::new("public", table), rows: ids.iter().map(|&id| row(id, text)).collect(), if_absent: false,
         },
         Write::Delete(table, id) => Op::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
-        Write::Flush => return None,
+        Write::Flush | Write::Park => return None,
     };
     Some(Transact {
         custody_request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
@@ -185,12 +220,16 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
     for (index, write) in workload.writes.iter().enumerate() {
         time.store(at(index), Ordering::SeqCst);
         keepers(at(index));
-        match request(*write, index) {
-            Some(request) => {
+        match (request(*write, index), write) {
+            (Some(request), _) => {
                 requests.push(serde_json::to_value(&request).map_err(json_error)?);
                 pipeline.transact(request).await?;
             }
-            None => {
+            (None, Write::Park) => {
+                requests.push(json!("park"));
+                pipeline.park().await?;
+            }
+            (None, _) => {
                 requests.push(json!("flush"));
                 pipeline.flush().await?;
             }
@@ -237,6 +276,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
 
     Ok(json!({
         "baseline": BASELINE,
+        "ports": BASELINE_PORTS,
         "format_version": rtdb_format::FORMAT_VERSION,
         "workload": workload.name,
         "database": DATABASE.to_string(),
@@ -244,6 +284,115 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
         "frames": frames,
         "units": units,
     }))
+}
+
+/// How many times a stable capture runs a workload: a byte that differs between any two runs is drawn at random, and
+/// one that is random but agrees in all four by chance is a 1 in 2^24 event.
+pub const RUNS: usize = 4;
+
+/// A unit name with its random parts replaced by `*`: the producer id a flush cut draws for its data files
+/// (`~objects/{id}/{n}`, `FreshNames` in `writer/src/flush_cut.rs`) and the salted digest a catalog page is named by
+/// (`catalog/{db}/{n}-{digest}`, `PageWrites::SaltedDigest` in `fold-persisted/src/cow_tree.rs`).
+pub fn stable_name(name: &str) -> String {
+    let random = |part: &str, length: usize| part.len() == length && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let mut parts: Vec<String> = name.split('/').map(str::to_owned).collect();
+    match parts.first().map(String::as_str) {
+        Some("~objects") if parts.len() == 3 && random(&parts[1], 32) => parts[1] = "*".into(),
+        Some("catalog") if parts.len() == 3 => {
+            if let Some((page, digest)) = parts[2].split_once('-')
+                && random(digest, 64)
+            {
+                parts[2] = format!("{page}-*");
+            }
+        }
+        _ => {}
+    }
+    parts.join("/")
+}
+
+/// One plaintext of `runs`, with every byte that differs between them written `xx`; refuses runs that disagree on
+/// whether there is a plaintext or on its length.
+fn masked(runs: &[Option<&str>]) -> std::result::Result<Json, String> {
+    let Some(first) = runs[0] else {
+        return if runs.iter().all(Option::is_none) { Ok(Json::Null) } else { Err("a plaintext opens in one run only".into()) };
+    };
+    let texts: Vec<&str> = runs.iter().map(|run| run.ok_or("a plaintext opens in one run only")).collect::<std::result::Result<_, _>>()?;
+    if texts.iter().any(|text| text.len() != first.len() || text.len() % 2 != 0) {
+        return Err("a plaintext's length differs between runs".into());
+    }
+    let mut out = String::with_capacity(first.len());
+    for at in (0..first.len()).step_by(2) {
+        let byte = &first[at..at + 2];
+        out.push_str(if texts.iter().all(|text| &text[at..at + 2] == byte) { byte } else { "xx" });
+    }
+    Ok(Json::String(out))
+}
+
+/// One capture of `runs` of one workload by one build, with what the runs drew at random masked: unit names through
+/// [`stable_name`], and every frame or unit plaintext byte that differs between runs written `xx`. Every other field
+/// must agree between the runs. Kept identical to the copy in the capture tool.
+pub fn stabilise(runs: &[Json]) -> std::result::Result<Json, String> {
+    let first = runs.first().ok_or("no run")?;
+    for run in runs {
+        for name in ["baseline", "ports", "format_version", "workload", "database", "requests"] {
+            if run.get(name) != first.get(name) {
+                return Err(format!("{name} differs between runs"));
+            }
+        }
+    }
+    let frames: Vec<&Vec<Json>> = runs.iter().map(|run| run["frames"].as_array().ok_or("a run has no frames"))
+        .collect::<std::result::Result<_, _>>()?;
+    if frames.iter().any(|run| run.len() != frames[0].len()) {
+        return Err("the frame count differs between runs".into());
+    }
+    let mut stable_frames = Vec::with_capacity(frames[0].len());
+    for (at, frame) in frames[0].iter().enumerate() {
+        let mut stable = frame.clone();
+        let object = stable.as_object_mut().ok_or("a frame is not an object")?;
+        for run in &frames[1..] {
+            let other = run[at].as_object().ok_or("a frame is not an object")?;
+            if object.keys().ne(other.keys()) || object.iter().any(|(key, value)| key != "plaintext" && other.get(key) != Some(value)) {
+                return Err(format!("frame {at} differs between runs beyond its plaintext"));
+            }
+        }
+        let plaintexts: Vec<Option<&str>> = frames.iter().map(|run| run[at]["plaintext"].as_str()).collect();
+        object.insert("plaintext".into(), masked(&plaintexts).map_err(|error| format!("frame {at}: {error}"))?);
+        stable_frames.push(stable);
+    }
+    let mut units: Vec<BTreeMap<String, String>> = Vec::with_capacity(runs.len());
+    for run in runs {
+        let mut named = BTreeMap::new();
+        for unit in run["units"].as_array().ok_or("a run has no units")? {
+            let (Some(name), Some(plaintext)) = (unit["name"].as_str(), unit["plaintext"].as_str()) else {
+                return Err("a unit has no name or plaintext".into());
+            };
+            if named.insert(stable_name(name), plaintext.to_owned()).is_some() {
+                return Err(format!("two units are named {} once their random parts are masked", stable_name(name)));
+            }
+        }
+        units.push(named);
+    }
+    if units.iter().any(|run| run.keys().ne(units[0].keys())) {
+        return Err("the unit names differ between runs".into());
+    }
+    let mut stable_units = Vec::with_capacity(units[0].len());
+    for name in units[0].keys() {
+        let plaintexts: Vec<Option<&str>> = units.iter().map(|run| run.get(name).map(String::as_str)).collect();
+        stable_units.push(json!({ "name": name, "plaintext": masked(&plaintexts).map_err(|error| format!("unit {name}: {error}"))? }));
+    }
+    let mut stable = first.clone();
+    stable["frames"] = Json::Array(stable_frames);
+    stable["units"] = Json::Array(stable_units);
+    Ok(stable)
+}
+
+/// [`capture`] run [`RUNS`] times and [`stabilise`]d.
+pub async fn capture_stable(workload: &Workload) -> Result<Json> {
+    let mut runs = Vec::with_capacity(RUNS);
+    for _ in 0..RUNS {
+        runs.push(capture(workload).await?);
+    }
+    stabilise(&runs).map_err(|error| Anomaly::fault("rtdb.shard-testkit/unstable", format!("{}: {error}", workload.name)))
 }
 
 fn field<'a>(value: &'a Json, name: &str) -> &'a Json {
@@ -254,9 +403,13 @@ fn entries(value: &Json, name: &str) -> Vec<Json> {
     field(value, name).as_array().cloned().unwrap_or_default()
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
+/// The bytes of a hex plaintext, `None` for each byte [`stabilise`] masked as `xx`.
+fn unhex(text: &str) -> Option<Vec<Option<u8>>> {
     if text.len() % 2 != 0 { return None; }
-    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
+    (0..text.len()).step_by(2).map(|at| match text.get(at..at + 2)? {
+        "xx" => Some(None),
+        byte => u8::from_str_radix(byte, 16).ok().map(Some),
+    }).collect()
 }
 
 fn varint(mut value: u64) -> Vec<u8> {
@@ -272,12 +425,13 @@ fn varint(mut value: u64) -> Vec<u8> {
     }
 }
 
-fn replace_all(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+fn replace_all(bytes: &[Option<u8>], from: &[u8], to: &[u8]) -> Vec<Option<u8>> {
+    let from: Vec<Option<u8>> = from.iter().copied().map(Some).collect();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        if !from.is_empty() && bytes[at..].starts_with(from) {
-            out.extend_from_slice(to);
+        if !from.is_empty() && bytes[at..].starts_with(&from) {
+            out.extend(to.iter().copied().map(Some));
             at += from.len();
         } else {
             out.push(bytes[at]);
@@ -312,6 +466,9 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
     };
     if field(golden, "baseline") != &json!(BASELINE) {
         differences.push(format!("the golden fixture was captured on {}, not on {BASELINE}", field(golden, "baseline")));
+    }
+    if field(golden, "ports") != &json!(BASELINE_PORTS) {
+        differences.push(format!("the golden fixture's baseline carries the ports {}, not {BASELINE_PORTS:?}", field(golden, "ports")));
     }
     if field(golden, "requests") != field(current, "requests") {
         differences.push("the recorded request streams differ: the capture tool's workloads drifted from these".into());
@@ -351,15 +508,23 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
             .collect()
     };
     let (golden_units, current_units) = (units(golden), units(current));
+    let drifted = |name: &str| NON_SHARD_UNIT_DRIFT.iter()
+        .any(|(workload, unit)| field(golden, "workload").as_str() == Some(*workload) && *unit == name);
     for (name, plaintext) in &golden_units {
         match current_units.get(name) {
             None => differences.push(format!("unit {name} is gone")),
+            Some(_) if drifted(name) => {}
             Some(current) if !plaintexts_agree(plaintext, current) => differences.push(format!("unit {name} has other bytes")),
             Some(_) => {}
         }
     }
-    for name in current_units.keys().filter(|name| !golden_units.contains_key(*name)) {
+    for name in current_units.keys().filter(|name| !golden_units.contains_key(*name) && !drifted(name)) {
         differences.push(format!("unit {name} is new"));
+    }
+    for (workload, unit) in NON_SHARD_UNIT_DRIFT {
+        if field(golden, "workload").as_str() == Some(*workload) && !current_units.contains_key(*unit) {
+            differences.push(format!("unit {unit}, a known non-SHARD drift, is gone"));
+        }
     }
     differences
 }

@@ -1,0 +1,382 @@
+diff --git a/rust/crates/format/src/log_record.rs b/rust/crates/format/src/log_record.rs
+index 6f52cd2449..6a0b8502b4 100644
+--- a/rust/crates/format/src/log_record.rs
++++ b/rust/crates/format/src/log_record.rs
+@@ -93,6 +93,12 @@ pub enum Record {
+     ForkReleased {
+         child: Uuid,
+     },
++    /// PORT of 490599fcea (N = 1 differential baseline): a created database's first record.
++    Created {
++        database: Uuid,
++        history: Uuid,
++        writer_epoch: u64,
++    },
+     /// A fork child's first record: its basis is `parent`'s catalog root published at `at`, pinned by its digest `root`,
+     /// read as of the parent's system time `cap`, in microseconds, when the fork is at a cut below the root.
+     Forked {
+diff --git a/rust/crates/format/src/log_record/wire.rs b/rust/crates/format/src/log_record/wire.rs
+index 68201ff3bc..6d9441b402 100644
+--- a/rust/crates/format/src/log_record/wire.rs
++++ b/rust/crates/format/src/log_record/wire.rs
+@@ -11,7 +11,7 @@ use crate::log::proto;
+ pub(super) struct Record {
+     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
+     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
+-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42")]
++    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 52")]
+     kind: Option<Kind>,
+ }
+ 
+@@ -47,6 +47,8 @@ enum Kind {
+     HistoryWindow(HistoryWindow),
+     #[prost(message, tag = "29")]
+     ForkReleased(ForkReleased),
++    #[prost(message, tag = "52")]
++    Created(Created),
+     #[prost(message, tag = "31")]
+     FlushCut(FlushCut),
+     #[prost(message, tag = "32")]
+@@ -273,6 +275,16 @@ struct HistoryWindow {
+     micros: u64,
+ }
+ 
++#[derive(Message)]
++struct Created {
++    #[prost(bytes = "vec", tag = "1")]
++    database: Vec<u8>,
++    #[prost(bytes = "vec", tag = "2")]
++    history: Vec<u8>,
++    #[prost(uint64, tag = "3")]
++    writer_epoch: u64,
++}
++
+ #[derive(Message)]
+ struct ForkReleased {
+     #[prost(bytes, tag = "1")]
+@@ -402,6 +414,16 @@ impl TryFrom<&super::Record> for Record {
+             },
+             Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
++            Created { database, history, writer_epoch } => {
++                if database.is_nil() || history.is_nil() || *writer_epoch == 0 {
++                    return Err(invalid("A created birth record names a nonzero database, history and writer epoch"));
++                }
++                Kind::Created(self::Created {
++                    database: database.as_bytes().to_vec(),
++                    history: history.as_bytes().to_vec(),
++                    writer_epoch: *writer_epoch,
++                })
++            }
+             Forked { parent, at, root, cap, filter } => Kind::Forked(self::Forked {
+                 parent: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap,
+                 filter: filter.as_ref().map(WireForkFilter::try_from).transpose()?,
+@@ -492,6 +514,14 @@ impl TryFrom<Record> for super::Record {
+                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
+                 },
+                 Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
++                Kind::Created(created) => {
++                    let database = uuid(&created.database)?;
++                    let history = uuid(&created.history)?;
++                    if database.is_nil() || history.is_nil() || created.writer_epoch == 0 {
++                        return Err(invalid("A created birth record names a nonzero database, history and writer epoch"));
++                    }
++                    Self::Created { database, history, writer_epoch: created.writer_epoch }
++                }
+                 Kind::Forked(fork) => Self::Forked {
+                     parent: uuid(&fork.parent)?, at: fork.at,
+                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
+diff --git a/rust/crates/tx/src/log_entry.rs b/rust/crates/tx/src/log_entry.rs
+index a830833883..370f6a8fcb 100644
+--- a/rust/crates/tx/src/log_entry.rs
++++ b/rust/crates/tx/src/log_entry.rs
+@@ -152,7 +152,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
+         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
+         // A restore hides every version above its time from the cuts it reaches back over.
+         Record::Restored { .. } => true,
+-        Record::Commissioned | Record::Beacon => false,
++        Record::Commissioned | Record::Created { .. } | Record::Beacon => false,
+     })
+ }
+ 
+@@ -196,7 +196,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
+         },
+         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
+         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
+-        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::StorePurgeFloor { .. }
++        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::Created { .. } | Record::StorePurgeFloor { .. }
+         | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
+         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
+         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
+diff --git a/rust/crates/tx/src/replay.rs b/rust/crates/tx/src/replay.rs
+index b5053effc3..267e025862 100644
+--- a/rust/crates/tx/src/replay.rs
++++ b/rust/crates/tx/src/replay.rs
+@@ -619,6 +619,12 @@ impl Committed {
+                     self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: child.into_bytes(), pin })?;
+                 }
+             }
++            // PORT of 490599fcea: a created database's birth is its first record and changes no state.
++            Record::Created { database, history, writer_epoch } => {
++                if self.head != Lsn(0) || database.is_nil() || history.is_nil() || *writer_epoch == 0 {
++                    return Err(invalid("A created database's birth is its first record"));
++                }
++            }
+             Record::ForkReleased { child } => {
+                 if !self.rooted(lsn)? {
+                     self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: child.into_bytes() })?;
+diff --git a/rust/crates/tx/src/transact.rs b/rust/crates/tx/src/transact.rs
+index b3c3fd3c36..167fa6b2ef 100644
+--- a/rust/crates/tx/src/transact.rs
++++ b/rust/crates/tx/src/transact.rs
+@@ -723,6 +723,8 @@ pub struct ResolvedTransact {
+     before: Option<Timestamp>,
+     receipt_namespace: Option<[u8; 32]>,
+     admitted_at: Timestamp,
++    /// PORT of 9199ae8352: the batch's recorded keeper-witnessed commit timestamp.
++    commit_ts: Timestamp,
+     workload: Option<WorkloadFamily>,
+     workload_digest: Option<[u8; 32]>,
+     request: Option<CanonicalRequest>,
+diff --git a/rust/crates/tx/src/transact/adapter_resolve.rs b/rust/crates/tx/src/transact/adapter_resolve.rs
+index 9268879d98..798dff5775 100644
+--- a/rust/crates/tx/src/transact/adapter_resolve.rs
++++ b/rust/crates/tx/src/transact/adapter_resolve.rs
+@@ -303,7 +303,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
+         position,
+         tx: ResolvedTransact {
+             fingerprint: *batch.fingerprint(), receipt, effects, before: None, receipt_namespace: None, admitted_at: now,
+-            workload: None, workload_digest: None, request: Some(canonical_request), timed_store: None,
++            commit_ts: cut.system_time, workload: None, workload_digest: None, request: Some(canonical_request), timed_store: None,
+             adapter_frame: Some(frame),
+         },
+         cut,
+@@ -466,7 +466,7 @@ mod tests {
+                 key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
+                 replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
+             },
+-            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120),
++            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120), commit_ts: batch.time(),
+             workload: None, workload_digest: None, request: Some(request.canonical_request().unwrap()), timed_store: None,
+             adapter_frame: Some(frame),
+         }
+diff --git a/rust/crates/tx/src/transact/address_close/scan.rs b/rust/crates/tx/src/transact/address_close/scan.rs
+index ba5e8a3b70..e42565e0d1 100644
+--- a/rust/crates/tx/src/transact/address_close/scan.rs
++++ b/rust/crates/tx/src/transact/address_close/scan.rs
+@@ -548,7 +548,7 @@ impl PreparedScan {
+         candidate.execute(&ops, &key)?;
+         let receipt = Receipt { key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then,
+             replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None };
+-        let record = ResolvedTransact { fingerprint, receipt, effects: candidate.into_effects(), admitted_at: now,
++        let record = ResolvedTransact { fingerprint, receipt, effects: candidate.into_effects(), admitted_at: now, commit_ts: cut.system_time,
+             request: Some(request), receipt_namespace: Some(receipt_namespace()), before: None, timed_store: None, adapter_frame: None,
+             workload: None, workload_digest: None };
+         Ok((record, cut))
+diff --git a/rust/crates/tx/src/transact/decide.rs b/rust/crates/tx/src/transact/decide.rs
+index 0cc519f19a..d950dc322e 100644
+--- a/rust/crates/tx/src/transact/decide.rs
++++ b/rust/crates/tx/src/transact/decide.rs
+@@ -15,7 +15,7 @@ pub(super) enum Decision {
+ }
+ 
+ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
+-    let Input { request, position, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
++    let Input { request, position, commit_ts, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
+     validate_key(&request.key)?;
+     if request.contains_source_command() {
+         if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
+@@ -260,7 +260,8 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
+         return Ok(Decision::Answer(receipt));
+     }
+     let mut tx = ResolvedTransact {
+-        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, workload: family,
++        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now,
++        commit_ts: commit_ts.unwrap_or(cut.system_time), workload: family,
+         workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None,
+     };
+     if funded_terminal {
+diff --git a/rust/crates/tx/src/transact/pipeline.rs b/rust/crates/tx/src/transact/pipeline.rs
+index 83ee604d99..2dae63c84c 100644
+--- a/rust/crates/tx/src/transact/pipeline.rs
++++ b/rust/crates/tx/src/transact/pipeline.rs
+@@ -59,16 +59,21 @@ pub enum Decision {
+ pub struct Frame {
+     pub position: u64,
+     pub terminal: Option<u64>,
++    /// PORT of 9199ae8352 (N = 1 differential baseline): the batch's keeper-witnessed commit time.
++    pub commit_ts: Option<Timestamp>,
+ }
+ 
+ impl Frame {
+     /// The frame of a decision that publishes at its own position.
+-    pub fn at(position: u64) -> Self { Self { position, terminal: None } }
++    pub fn at(position: u64) -> Self { Self { position, terminal: None, commit_ts: None } }
+ 
+     /// The frame of a timed write at `position`, whose terminal record takes the next one.
+     pub fn timed(position: u64) -> Result<Self> {
+-        Ok(Self { position, terminal: Some(position.checked_add(1).ok_or_else(exhausted)?) })
++        Ok(Self { position, terminal: Some(position.checked_add(1).ok_or_else(exhausted)?), commit_ts: None })
+     }
++
++    /// This frame with the keeper-witnessed commit time recorded for its batch.
++    pub fn with_commit_ts(self, commit_ts: Timestamp) -> Self { Self { commit_ts: Some(commit_ts), ..self } }
+ }
+ 
+ /// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
+@@ -367,7 +372,7 @@ impl TransactPipeline {
+         authority: Option<ScopedTransact<'_>>,
+     ) -> Result<Decision> {
+         self.decide_with(frame, Input {
+-            request, position: 0, now, features, claims, authority, workload: None, funding: None, timed_store: None,
++            request, position: 0, commit_ts: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
+             derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
+         }, reads, None)
+     }
+@@ -376,7 +381,7 @@ impl TransactPipeline {
+     pub fn decide_workload(&mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
+                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
+         self.decide_with(frame, Input {
+-            request, position: 0, now, features, claims, authority: None, workload: Some(workload), funding: None,
++            request, position: 0, commit_ts: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
+             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
+         }, reads, None)
+     }
+@@ -389,7 +394,7 @@ impl TransactPipeline {
+     ) -> Result<Decision> {
+         let FundedDecisionInput { frame, request, now, features, authority, funding, record_limit } = input;
+         self.decide_with(frame, Input {
+-            request, position: 0, now, features, claims, authority, workload: None, funding: Some(funding),
++            request, position: 0, commit_ts: None, now, features, claims, authority, workload: None, funding: Some(funding),
+             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
+         }, reads, Some(record_limit))
+     }
+@@ -417,7 +422,7 @@ impl TransactPipeline {
+         let memory = self.durable.memory();
+         type Staged = (Decision, PreparedAppend, Arc<StagedWrite>);
+         let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
+-            let input = Input { request, position, now, features, claims, authority: None, workload: None, funding: None,
++            let input = Input { request, position, commit_ts: None, now, features, claims, authority: None, workload: None, funding: None,
+                 timed_store: timing, derive_work_capacity };
+             match state::resolve(head, Settlement::Ready, memory, self.durable.adapter_receipt_retention(), reads, input)? {
+                 Resolved::NeedReads(keys) => Ok(Err(keys)),
+@@ -476,7 +481,7 @@ impl TransactPipeline {
+         let TimedStoreDecisionInput { frame, request, now, features, cutoff, derive_work_capacity } = input;
+         self.require_store_pair_prefix()?;
+         let decision = self.decide_with(frame, Input {
+-            request, position: 0, now, features, claims, authority: None, workload: None, funding: None,
++            request, position: 0, commit_ts: None, now, features, claims, authority: None, workload: None, funding: None,
+             timed_store: Some(cutoff.into()), derive_work_capacity,
+         }, reads, None)?;
+         match decision {
+@@ -517,7 +522,7 @@ impl TransactPipeline {
+         self.require_after_decided(frame.position)?;
+         let position = frame.position;
+         let head = self.speculative()?;
+-        let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
++        let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, commit_ts: frame.commit_ts, ..input })? {
+             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
+             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
+             Resolved::Decided(prepared, write) => (prepared, write),
+@@ -975,7 +980,7 @@ mod reclaim_tests {
+ 
+     #[test]
+     fn a_timed_frame_reserves_the_position_after_its_own() {
+-        assert_eq!(Frame::timed(7).unwrap(), Frame { position: 7, terminal: Some(8) });
++        assert_eq!(Frame::timed(7).unwrap(), Frame { position: 7, terminal: Some(8), commit_ts: None });
+         assert!(Frame::timed(u64::MAX).is_err());
+     }
+ }
+diff --git a/rust/crates/tx/src/transact/state.rs b/rust/crates/tx/src/transact/state.rs
+index 7cae32a1d3..096db82fec 100644
+--- a/rust/crates/tx/src/transact/state.rs
++++ b/rust/crates/tx/src/transact/state.rs
+@@ -292,7 +292,7 @@ impl TransactState {
+         &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
+     ) -> Result<Resolved> {
+-        let input = Input { request, position, now, features, claims, authority, workload: None, funding: None,
++        let input = Input { request, position, commit_ts: None, now, features, claims, authority, workload: None, funding: None,
+             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
+         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
+     }
+@@ -624,6 +624,8 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
+ pub(super) struct Input<'a> {
+     pub(super) request: &'a Transact,
+     pub(super) position: u64,
++    /// PORT of 9199ae8352: the keeper-witnessed commit time recorded for the batch.
++    pub(super) commit_ts: Option<Timestamp>,
+     pub(super) now: Timestamp,
+     pub(super) features: &'a [&'a str],
+     pub(super) claims: &'a dyn ClaimVerifier,
+diff --git a/rust/crates/tx/src/transact/store_resolve.rs b/rust/crates/tx/src/transact/store_resolve.rs
+index 8d04a55a14..dd79542a4b 100644
+--- a/rust/crates/tx/src/transact/store_resolve.rs
++++ b/rust/crates/tx/src/transact/store_resolve.rs
+@@ -339,7 +339,7 @@ pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims:
+         tx: ResolvedTransact {
+             fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects,
+             before: timed_store.map(|timing| timing.before),
+-            receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
++            receipt_namespace: None, admitted_at: sample, commit_ts: cut.system_time, workload: None, workload_digest: None,
+             request: Some(canonical_request), timed_store, adapter_frame: None,
+         },
+         cut,
+diff --git a/rust/crates/tx/src/transact/store_writer.rs b/rust/crates/tx/src/transact/store_writer.rs
+index ad55171222..468c6935fb 100644
+--- a/rust/crates/tx/src/transact/store_writer.rs
++++ b/rust/crates/tx/src/transact/store_writer.rs
+@@ -189,7 +189,7 @@ pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<
+     let cut = Cut { basis: Basis::new(database_id, position), system_time };
+     let tx = ResolvedTransact {
+         fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,
+-        receipt_namespace: namespace, admitted_at: now, workload: None, workload_digest: None,
++        receipt_namespace: namespace, admitted_at: now, commit_ts: cut.system_time, workload: None, workload_digest: None,
+         request: Some(canonical_request), timed_store: None, adapter_frame: None,
+     };
+     Ok(decide::Decision::Append { position, tx, cut })
+diff --git a/rust/crates/writer/src/multi/pipeline.rs b/rust/crates/writer/src/multi/pipeline.rs
+index 6fb881d2ef..f79c1ef6e3 100644
+--- a/rust/crates/writer/src/multi/pipeline.rs
++++ b/rust/crates/writer/src/multi/pipeline.rs
+@@ -1567,9 +1567,11 @@ impl Writes<'_> {
+         let writer_epoch = self.database.authority()?;
+         self.database.erasure().require_armed_erasure()?;
+         let coordinates = self.database.state().coordinates;
++        let commit_ts = self.database.keeper_time().await?.upper;
+         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+         let timed = request.takes_terminal(None);
+-        let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, scope, &mut admission, decide).await?;
++        let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, scope, &mut admission,
++            |pipeline, frame, reads| decide(pipeline, frame.with_commit_ts(commit_ts), reads)).await?;
+         plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
+     }
+ 
+@@ -1589,9 +1591,10 @@ impl Writes<'_> {
+                 let mut admission = self.database.write_view().admit(request)?;
+                 let now = self.database.write_view().sample_ordering_clock(request).await;
+                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
++                let commit_ts = self.database.keeper_time().await?.upper;
+                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
+-                    pipeline.decide(frame, request, reads, now, features, claims);
++                    pipeline.decide(frame.with_commit_ts(commit_ts), request, reads, now, features, claims);
+                 let timed = request.takes_terminal(None);
+                 let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, None, &mut admission, decide).await?;
+                 plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
+diff --git a/rust/crates/writer/src/multi/seat.rs b/rust/crates/writer/src/multi/seat.rs
+index 219d57cc61..d45b44e70a 100644
+--- a/rust/crates/writer/src/multi/seat.rs
++++ b/rust/crates/writer/src/multi/seat.rs
+@@ -322,6 +322,11 @@ impl SeatLifecycle<'_> {
+         }
+         let is_fork = matches!(cold, ColdRoot::Fork(_));
+         let first = match cold {
++            // PORT of 490599fcea (N = 1 differential baseline): a created database's first wake writes its birth.
++            ColdRoot::Empty { lost: None, .. } if unwritten => {
++                let database = self.database.options.database;
++                Some(rtdb_format::log_record::Record::Created { database, history: database, writer_epoch: writer_epoch.epoch.0 })
++            }
+             ColdRoot::Fork(fork) if unwritten => {
+                 let child = self.database.options.database;
+                 let filter = self.database.options.domain_storage.open_staged_fork_filter(child, &fork).await?;
