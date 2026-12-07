@@ -181,6 +181,9 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
+        // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
+        // cut.
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => false,
         // The cross-shard protocol (SHARD-v1 §6): a slot, the coordinator's settle and a void fold no row; an apply masks
         // as the share it folds does.
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
@@ -188,8 +191,6 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
             TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
             TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
         },
-        // A database of one stream never appends one, so its masking class is never asked for.
-        Record::Shard(record) => return Err(record.unsupported()),
     })
 }
 
@@ -252,7 +253,8 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
         FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
         FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::UnbindSource => false,
-        FoldMetaEffect::PlaceShard { .. } => false,
+        FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. } | FoldMetaEffect::StreamShard { .. }
+        | FoldMetaEffect::LeaseVersions { .. } => false,
     }
 }
 
@@ -271,12 +273,12 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
         Record::Shard(ShardRecord::Apply { share, .. }) => match share_transaction(share)? {
             TransactionRecord::Tx(tx) => tx.writes_beyond_erasure(),
             TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
         },
-        Record::Shard(record) => return Err(record.unsupported()),
     })
 }
 
@@ -434,13 +436,19 @@ mod tests {
     }
 
     #[test]
-    fn a_reserved_shard_record_is_refused_before_any_frame_is_classified() {
-        use rtdb_format::log_record::shard::{SHARD_RECORD_UNSUPPORTED, ShardRecord};
-        for record in [ShardRecord::Stream { shard: rtdb_format::log_record::shard::ShardId(1), database: uuid::Uuid::from_u128(1) }, ShardRecord::VersionLease { through_version: 9, through_micros: 1 }] {
+    fn stage_2_s_records_mask_nothing_and_commit_more_than_an_erase() {
+        use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+        let database = uuid::Uuid::from_u128(1);
+        for record in [
+            ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
+            ShardRecord::VersionLease { through_version: 9, through_micros: 1 },
+        ] {
             let record = Record::Shard(record);
-            assert_eq!(masking(&record, None).unwrap_err().code, SHARD_RECORD_UNSUPPORTED, "{record:?}");
-            assert_eq!(commits_beyond_erasure(&record).unwrap_err().code, SHARD_RECORD_UNSUPPORTED, "{record:?}");
+            assert!(!masking(&record, None).unwrap(), "{record:?}");
+            assert!(commits_beyond_erasure(&record).unwrap(), "{record:?}");
         }
+        let stream = Record::Shard(ShardRecord::Stream { shard: ShardId(1), database });
+        assert!(gates_shard_grants(&stream, None).unwrap(), "a stream's move is placement, of the visible class (V6)");
     }
 
     #[test]

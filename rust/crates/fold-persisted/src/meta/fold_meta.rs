@@ -40,7 +40,10 @@ pub use fork_child::fork_depth_overflow;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
-pub use shard_placement::{Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, place_effect};
+pub use shard_placement::{
+    OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease, lease_effect, place_effect, prepare_effect,
+    stream_effect,
+};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyInventory};
@@ -386,6 +389,14 @@ pub enum FoldMetaEffect {
     /// A `Place` record at version `at`: from it, `places` belong to the shard numbered `shard` under `epoch`
     /// (SHARD-v1 §9, V9); logged, never in a transaction.
     PlaceShard { places: Vec<PlacedRange>, shard: u32, epoch: u64, at: u64 },
+    /// A `Prepare` record at version `at`: home is about to create the database `database` for the shard numbered
+    /// `shard` (SHARD-v1 §9 step 1, stage 2); logged, never in a transaction.
+    PrepareShard { shard: u32, database: [u8; 16], at: u64 },
+    /// A `Stream` record at version `at`: above it, the shard numbered `shard` writes its versions in the database
+    /// `database`, the nil id giving its stream back to home's log (SHARD-v1 §9); logged, never in a transaction.
+    StreamShard { shard: u32, database: [u8; 16], at: u64 },
+    /// A `VersionLease` record (V7, stage 2); logged, never in a transaction.
+    LeaseVersions { through_version: u64, through_micros: i64 },
 }
 
 impl FoldMetaEffect {
@@ -777,6 +788,15 @@ impl FoldMeta {
             FoldMetaEffect::UnbindSource => self.source.unbind(own)?,
             FoldMetaEffect::PlaceShard { places, shard, epoch, at } => {
                 self.shard_placement.place(&places, rtdb_format::log_record::shard::ShardId(shard), epoch, at)?;
+            }
+            FoldMetaEffect::PrepareShard { shard, database, at } => {
+                self.shard_placement.prepare(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
+            }
+            FoldMetaEffect::StreamShard { shard, database, at } => {
+                self.shard_placement.stream(rtdb_format::log_record::shard::ShardId(shard), database, at)?;
+            }
+            FoldMetaEffect::LeaseVersions { through_version, through_micros } => {
+                self.shard_placement.leased(VersionLease { through_version, through_micros });
             }
         }
         Ok(())

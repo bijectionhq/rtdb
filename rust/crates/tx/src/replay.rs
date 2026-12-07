@@ -866,6 +866,9 @@ impl Committed {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, version.0))?;
             }
+            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
+                self.transactions.fold_control(stage_2_effect(record, version)?)?;
+            }
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
                     if tx.needs_terminal() {
@@ -1122,7 +1125,7 @@ impl Committed {
         // multiplexed log.
         if let Record::Shard(record) = &entry.record
             && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
-            && !(self.multiplexed && cross_shard(record))
+            && !(self.multiplexed && (cross_shard(record) || stage_2(record)))
         {
             return Err(record.unsupported());
         }
@@ -1255,6 +1258,13 @@ impl Committed {
                     self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, frame_version.0))?;
                 }
             }
+            // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease. Only home's
+            // multiplexed log holds one, which the guard above checks.
+            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
+                if !self.rooted(frame_version) {
+                    self.transactions.fold_control(stage_2_effect(record, frame_version)?)?;
+                }
+            }
             // The adopted frames are in the log already, read where they lie (SHARD-v1 §9 step 2). A database of one
             // stream never writes one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
@@ -1277,7 +1287,6 @@ impl Committed {
                     receipt = self.transactions.apply(*slot, record)?;
                 }
             }
-            Record::Shard(record) => return Err(record.unsupported()),
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
             // It folds nothing: its masking class alone is what it carries.
@@ -1469,6 +1478,22 @@ fn cross_shard(record: &ShardRecord) -> bool {
     matches!(record, ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })
 }
 
+/// Whether `record` is one of stage 2's global records (SHARD-v1 §9, V7), which only home's multiplexed log holds.
+fn stage_2(record: &ShardRecord) -> bool {
+    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })
+}
+
+/// The placement map's fold of stage 2's global record `record` at `version`.
+pub fn stage_2_effect(record: &ShardRecord, version: Version) -> Result<FoldMetaEffect> {
+    use rtdb_fold_persisted::meta::{lease_effect, prepare_effect, stream_effect};
+    Ok(match record {
+        ShardRecord::Prepare { shard, database } => prepare_effect(*shard, *database, version.0),
+        ShardRecord::Stream { shard, database } => stream_effect(*shard, *database, version.0),
+        ShardRecord::VersionLease { through_version, through_micros } => lease_effect(*through_version, *through_micros),
+        record => return Err(record.unsupported()),
+    })
+}
+
 /// What a replay of `scope` folds of a frame of `stream`: everything while the log is not multiplexed (N = 1).
 fn folds(multiplexed: bool, scope: FoldScope, stream: FrameStream) -> Folds {
     match (multiplexed, scope, stream) {
@@ -1526,6 +1551,34 @@ mod format_floor_tests {
             rtdb_format::FORMAT_BELOW_FLOOR);
         require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();
         require_floor_before_writes([&Record::Commissioned]).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod stage_2_tests {
+    use super::*;
+
+    #[test]
+    fn stage_2_s_records_fold_into_the_placement_map() {
+        use rtdb_fold_persisted::meta::{OwnStream, VersionLease};
+        let database = Uuid::from_u128(5);
+        let records = [
+            ShardRecord::Prepare { shard: ShardId(1), database },
+            ShardRecord::Stream { shard: ShardId(1), database },
+            ShardRecord::VersionLease { through_version: 90, through_micros: 7 },
+        ];
+        let mut meta = FoldMeta::new([1; 16]);
+        for (offset, record) in records.iter().enumerate() {
+            assert!(stage_2(record));
+            meta = meta.apply(stage_2_effect(record, Version(4 + offset as u64)).unwrap()).unwrap();
+        }
+        let placement = meta.shard_placement();
+        assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));
+        assert_eq!(placement.prepared().count(), 0);
+        assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7 }));
+        assert!(!stage_2(&ShardRecord::Void { slot: 1 }));
+        assert_eq!(stage_2_effect(&ShardRecord::Void { slot: 1 }, Version(1)).unwrap_err().code,
+            rtdb_format::log_record::shard::SHARD_RECORD_UNSUPPORTED);
     }
 }
 

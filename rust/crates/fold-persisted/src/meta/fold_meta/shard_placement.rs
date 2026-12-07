@@ -2,6 +2,11 @@
 //! place, and each shard's current epoch.
 //! Only the reserved `Place` record writes it. A database of one shard folds none, and its fold metadata encodes no byte
 //! of it.
+//!
+//! Stage 2 (SHARD-v1 §9 "Moving a shard to stage 2", V7) adds three of home's global records to it: `Prepare`, the
+//! database home is about to create for a shard; `Stream`, the database whose log holds a shard's versions above the
+//! record's; and `VersionLease`, the bound below which home grants versions and times to a shard that writes its own
+//! log. A database that never moved a shard to stage 2 folds none of them, and encodes no byte of them.
 
 use std::collections::BTreeMap;
 
@@ -68,12 +73,98 @@ pub struct ShardPlacement {
     ranges: BTreeMap<u32, (u64, u32)>,
     /// Each shard's current epoch, by shard number. Home has none here.
     epochs: BTreeMap<u32, u64>,
+    /// Each shard whose stream lives in its own database (stage 2), by shard number.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    streams: BTreeMap<u32, OwnStream>,
+    /// Each database home prepared for a shard (`Prepare`) and named in no `Stream` yet, by shard number: a new home
+    /// disposes of one whose shard no `Place` names (SHARD-v1 §9 step 1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    prepared: BTreeMap<u32, OwnStream>,
+    /// The newest durable `VersionLease` (V7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lease: Option<VersionLease>,
+}
+
+/// A shard's own database (SHARD-v1 §9, stage 2): its Logkeeper database id, and the version of home's record that
+/// named it, above which the shard's versions lie in that database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnStream {
+    pub database: [u8; 16],
+    pub since: u64,
+}
+
+impl OwnStream {
+    pub fn database(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.database) }
+}
+
+/// V7: home grants no version above `through_version` and no system time above `through_micros` to a shard that writes
+/// its own log until a later lease is durable on home's log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionLease {
+    pub through_version: u64,
+    pub through_micros: i64,
 }
 
 impl ShardPlacement {
     /// A database of one shard has folded no `Place`.
     pub fn is_absent(&self) -> bool {
-        self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty()
+        self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
+            && self.lease.is_none()
+    }
+
+    /// `shard`'s own database, where its stream lives in stage 2; `None` for a shard whose stream is in home's log.
+    pub fn stream_of(&self, shard: ShardId) -> Option<OwnStream> { self.streams.get(&shard.0).copied() }
+
+    /// Every shard whose stream lives in its own database, in shard order.
+    pub fn own_streams(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ {
+        self.streams.iter().map(|(&shard, &stream)| (ShardId(shard), stream))
+    }
+
+    /// Every database home prepared and has not named in a `Stream`, by shard.
+    pub fn prepared(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ {
+        self.prepared.iter().map(|(&shard, &stream)| (ShardId(shard), stream))
+    }
+
+    /// The newest durable version lease (V7), `None` before the first.
+    pub fn lease(&self) -> Option<VersionLease> { self.lease }
+
+    /// Folds the `Prepare` at version `at`: home is about to create `database` for `shard`. Home's own stream is its
+    /// database's log, so home is never prepared.
+    pub(super) fn prepare(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
+        if shard == ShardId::HOME {
+            return Err(Anomaly::incorrect(PLACEMENT_INVALID, "Home's stream is its own database's log"));
+        }
+        self.prepared.insert(shard.0, OwnStream { database, since: at });
+        Ok(())
+    }
+
+    /// Folds the `Stream` at version `at`: above it, `shard`'s versions lie in `database`. The nil id gives the stream
+    /// back to home's log, as a shard that merged back into home leaves it.
+    pub(super) fn stream(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
+        if shard == ShardId::HOME {
+            return Err(Anomaly::incorrect(PLACEMENT_INVALID, "Home's stream is its own database's log"));
+        }
+        if self.streams.get(&shard.0).is_some_and(|current| at <= current.since) {
+            return Err(Anomaly::fault("rtdb/transaction-order", "A Stream folds above the shard's last one"));
+        }
+        self.prepared.remove(&shard.0);
+        if database == [0; 16] {
+            self.streams.remove(&shard.0);
+        } else {
+            self.streams.insert(shard.0, OwnStream { database, since: at });
+        }
+        Ok(())
+    }
+
+    /// Folds a `VersionLease`: a lease never shrinks, so an older one folded late changes nothing.
+    pub(super) fn leased(&mut self, lease: VersionLease) {
+        self.lease = Some(match self.lease {
+            Some(current) => VersionLease {
+                through_version: current.through_version.max(lease.through_version),
+                through_micros: current.through_micros.max(lease.through_micros),
+            },
+            None => lease,
+        });
     }
 
     /// The version of the last `Place` folded: the map's version, which a `Moved` refusal names.
@@ -147,6 +238,21 @@ impl ShardPlacement {
 /// The fold of the `Place` record at version `at` that gives `places` to `shard` under `epoch`.
 pub fn place_effect(places: &[PlaceRange], shard: ShardId, epoch: u64, at: u64) -> super::FoldMetaEffect {
     super::FoldMetaEffect::PlaceShard { places: places.iter().map(PlacedRange::from).collect(), shard: shard.0, epoch, at }
+}
+
+/// The fold of the `Prepare` record at version `at` (SHARD-v1 §9 step 1).
+pub fn prepare_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> super::FoldMetaEffect {
+    super::FoldMetaEffect::PrepareShard { shard: shard.0, database: database.into_bytes(), at }
+}
+
+/// The fold of the `Stream` record at version `at` (SHARD-v1 §9 "Moving a shard to stage 2").
+pub fn stream_effect(shard: ShardId, database: uuid::Uuid, at: u64) -> super::FoldMetaEffect {
+    super::FoldMetaEffect::StreamShard { shard: shard.0, database: database.into_bytes(), at }
+}
+
+/// The fold of a `VersionLease` record (V7).
+pub fn lease_effect(through_version: u64, through_micros: i64) -> super::FoldMetaEffect {
+    super::FoldMetaEffect::LeaseVersions { through_version, through_micros }
 }
 
 /// Removes `[start, end)` from `ranges`, keeping the parts of each overlapped range outside it.
@@ -247,6 +353,51 @@ mod tests {
         let decoded: FoldMeta = ciborium::from_reader(bytes.as_slice()).unwrap();
         assert_eq!(decoded.shard_placement(), placed.shard_placement());
         assert_eq!(decoded.shard_placement().owner(at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
+    }
+
+    #[test]
+    fn a_stream_moves_a_shard_to_its_own_database_and_the_nil_id_gives_it_back() {
+        let mut placement = ShardPlacement::default();
+        placement.prepare(ShardId(1), [9; 16], 3).unwrap();
+        assert_eq!(placement.prepared().collect::<Vec<_>>(), vec![(ShardId(1), OwnStream { database: [9; 16], since: 3 })]);
+        assert!(!placement.is_absent());
+        placement.stream(ShardId(1), [9; 16], 4).unwrap();
+        assert_eq!(placement.prepared().count(), 0, "a Stream names the prepared database");
+        assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: [9; 16], since: 4 }));
+        assert_eq!(placement.stream(ShardId(1), [8; 16], 4).unwrap_err().code, "rtdb/transaction-order");
+        placement.stream(ShardId(1), [0; 16], 9).unwrap();
+        assert_eq!(placement.stream_of(ShardId(1)), None, "the nil id gives the stream back to home's log");
+        assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code, PLACEMENT_INVALID);
+        assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code, PLACEMENT_INVALID);
+    }
+
+    #[test]
+    fn a_version_lease_never_shrinks() {
+        let mut placement = ShardPlacement::default();
+        placement.leased(VersionLease { through_version: 100, through_micros: 50 });
+        placement.leased(VersionLease { through_version: 90, through_micros: 70 });
+        assert_eq!(placement.lease(), Some(VersionLease { through_version: 100, through_micros: 70 }));
+    }
+
+    #[test]
+    fn fold_metadata_without_stage_2_encodes_no_stream_byte_and_round_trips_one() {
+        use super::super::{FoldMeta, FoldMetaEffect};
+        let placed = FoldMeta::new([1; 16])
+            .apply(FoldMetaEffect::PlaceShard { places: vec![prefixes(1, Some(9))], shard: 1, epoch: 1, at: 4 }).unwrap();
+        let mut bytes = Vec::new();
+        ciborium::into_writer(placed.shard_placement(), &mut bytes).unwrap();
+        let wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let ciborium::Value::Map(fields) = &wire else { panic!("the placement encodes a map") };
+        assert!(fields.iter().all(|(key, _)| !matches!(key.as_text(), Some("streams" | "prepared" | "lease"))),
+            "stage 1 writes no stage-2 byte");
+        let moved = placed.apply(stream_effect(ShardId(1), uuid::Uuid::from_u128(5), 6)).unwrap()
+            .apply(lease_effect(1_000, 2_000)).unwrap();
+        bytes.clear();
+        ciborium::into_writer(&moved, &mut bytes).unwrap();
+        let decoded: FoldMeta = ciborium::from_reader(bytes.as_slice()).unwrap();
+        assert_eq!(decoded.shard_placement(), moved.shard_placement());
+        assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
+        assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000 }));
     }
 
     #[test]
