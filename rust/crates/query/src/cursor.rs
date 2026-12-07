@@ -172,11 +172,7 @@ impl PreparedQuery {
         self.execute_with_text(context, parameters, None).await
     }
     pub async fn execute_with_text(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>) -> Result<QueryCursor> {
-        self.open(context, parameters, text, Batching::Rows).await
-    }
-    /// Opens the query with one output batch for each page delivered by its root operator.
-    pub async fn execute_pages(&self, context: Arc<QueryContext>, parameters: Vec<Value>) -> Result<QueryCursor> {
-        self.open(context, parameters, None, Batching::Pages).await
+        self.open(context, parameters, text, true).await
     }
     /// Opens the query with one output batch for each column batch where the whole plan runs a column at a time,
     /// keeping each column already in the result's layout rather than copying its cells; otherwise as `execute`.
@@ -186,11 +182,11 @@ impl PreparedQuery {
 
     /// Preserves the row client's batch boundaries while using Arrow operators for supported plans.
     pub async fn execute_column_rows(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>) -> Result<QueryCursor> {
-        self.open(context, parameters, text, Batching::ColumnRows).await
+        self.open(context, parameters, text, true).await
     }
 
     pub async fn execute_columns_with_text(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>) -> Result<QueryCursor> {
-        self.open(context, parameters, text, Batching::Columns).await
+        self.open(context, parameters, text, false).await
     }
 
     /// Opens the query with one row of a bound Arrow batch.
@@ -203,7 +199,7 @@ impl PreparedQuery {
         let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_arrow(context, batch, row, types, text, Batching::Columns, claim))
+            Box::pin(self.open_arrow(context, batch, row, types, text, false, claim))
         });
         measured_open(retention, open).await
     }
@@ -212,16 +208,7 @@ impl PreparedQuery {
         let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_arrow(context, batch, row, types, text, Batching::ColumnRows, None))
-        });
-        measured_open(retention, open).await
-    }
-
-    pub async fn execute_arrow_pages(&self, context: Arc<QueryContext>, batch: OwnedBatch, types: &[LogicalType]) -> Result<QueryCursor> {
-        let context = context.with_plaintext();
-        let retention = Arc::clone(&context);
-        let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_arrow(context, batch, 0, types, None, Batching::Pages, None))
+            Box::pin(self.open_arrow(context, batch, row, types, text, true, None))
         });
         measured_open(retention, open).await
     }
@@ -317,16 +304,16 @@ impl PreparedQuery {
             sample, trace, query_span, plan_reservation: self._plan_reservation.clone() }))
     }
 
-    async fn open(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>, batching: Batching) -> Result<QueryCursor> {
+    async fn open(&self, context: Arc<QueryContext>, parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
         let context = context.with_plaintext();
         let retention = Arc::clone(&context);
         let open = stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-            Box::pin(self.open_retained(context, parameters, text, batching))
+            Box::pin(self.open_retained(context, parameters, text, fill_row_batches))
         });
         measured_open(retention, open).await
     }
 
-    async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, batching: Batching) -> Result<QueryCursor> {
+    async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
         let context = context.reopen_sql_snapshot(&self.settings, rtdb_eval::Parameters::Values(&parameters)).await?;
         let context = context.resident_for(&dependencies(self.relation())).await?;
@@ -340,7 +327,7 @@ impl PreparedQuery {
         let arguments = rtdb_eval::Parameters::Values(&parameters);
         let context = self.expose_snapshot_token(context.apply_settings(&self.settings, arguments)?)?;
         self.record_claim_reads(&context, arguments);
-        self.open_bound(context, schema, text, batching, move |memory| {
+        self.open_bound(context, schema, text, fill_row_batches, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
             let result = BoundParameters::new(parameters, types, memory);
             drop(temporary);
@@ -349,7 +336,7 @@ impl PreparedQuery {
     }
 
     async fn open_arrow(&self, context: Arc<QueryContext>, batch: OwnedBatch, row: usize, types: &[LogicalType], text: Option<&str>,
-                        batching: Batching, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
+                        fill_row_batches: bool, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
         if types.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
         let bound = types.iter().try_fold(self.allocation_bound()?, |bytes, ty| {
             ty.retained_bytes()?.checked_mul(8).and_then(|size| bytes.checked_add(size))
@@ -367,7 +354,7 @@ impl PreparedQuery {
         let context = self.expose_snapshot_token(context.apply_settings(&self.settings, parameters.as_parameters())?)?;
         self.record_claim_reads(&context, parameters.as_parameters());
         parameters.use_execution_budget(&context.memory);
-        self.open_bound(context, schema, text, batching, |_| Ok(parameters)).await
+        self.open_bound(context, schema, text, fill_row_batches, |_| Ok(parameters)).await
     }
 
     fn expose_snapshot_token(&self, context: Arc<QueryContext>) -> Result<Arc<QueryContext>> {
@@ -405,7 +392,7 @@ impl PreparedQuery {
         Ok(())
     }
 
-    async fn open_bound(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, text: Option<&str>, batching: Batching,
+    async fn open_bound(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, text: Option<&str>, fill_row_batches: bool,
         bind: impl FnOnce(&Arc<MemoryBudget>) -> Result<BoundParameters>) -> Result<QueryCursor> {
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let context = match &query_span {
@@ -429,41 +416,33 @@ impl PreparedQuery {
         let owner = context.owner_cancellation.clone();
         let operators = Arc::clone(&runtime_schema);
         let input = owner.run_until_cancelled(cancellation.run_until_cancelled(async {
-            if !context.indexes.is_empty() && !matches!(batching, Batching::Pages)
+            if !context.indexes.is_empty()
                 && let Some(batches) = crate::operators::build_ordered_columns(
                     Arc::clone(&operators), execution.clone(), (0..operators.schema().len()).collect(),
                 ).await?
             {
                 return Ok(QueryInput::Ordered(batches));
             }
-            match batching {
-                Batching::Pages => {
-                    if let Some(batches) = crate::operators::build_column_pages(Arc::clone(&operators), execution.clone()).await? {
-                        return Ok(QueryInput::ColumnPages(batches));
+            match crate::operators::build_columns(Arc::clone(&operators), execution.clone()).await? {
+                Some(input) => {
+                    if fill_row_batches || self.compiled.fact(Fact::FillsRowBatches, || fills_row_batches(operators.relation())) {
+                        let input = Box::new(RowBatchedColumns { input, pending: None, context: Arc::clone(&context) });
+                        return Ok(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None }));
                     }
-                    Err(invalid("column-plan", "Semantic-page query could not open as Arrow"))
+                    let limit = if self.compiled.fact(Fact::UsesRowBatchLimit, || uses_row_batch_limit(operators.relation())) {
+                        context.options.batch_rows
+                    } else {
+                        usize::MAX
+                    };
+                    Ok(QueryInput::Columns(ColumnOutput { input, limit, pending: None }))
                 }
-                Batching::Rows | Batching::Columns | Batching::ColumnRows => match crate::operators::build_columns(Arc::clone(&operators), execution.clone()).await? {
-                    Some(input) => {
-                        if matches!(batching, Batching::Rows | Batching::ColumnRows) || self.compiled.fact(Fact::FillsRowBatches, || fills_row_batches(operators.relation())) {
-                            let input = Box::new(RowBatchedColumns { input, pending: None, context: Arc::clone(&context) });
-                            return Ok(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None }));
-                        }
-                        let limit = if self.compiled.fact(Fact::UsesRowBatchLimit, || uses_row_batch_limit(operators.relation())) {
-                            context.options.batch_rows
-                        } else {
-                            usize::MAX
-                        };
-                        Ok(QueryInput::Columns(ColumnOutput { input, limit, pending: None }))
-                    }
-                    None => Err(invalid("column-plan", "Query could not open as Arrow")),
-                },
+                None => Err(invalid("column-plan", "Query could not open as Arrow")),
             }
         })).await.flatten().ok_or_else(cancelled)??;
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         if let (QueryOutput::Analyze(schema), Some(analysis)) = (&self.output, analysis) {
             match input {
-                QueryInput::Columns(ColumnOutput { mut input, .. }) | QueryInput::ColumnPages(mut input) | QueryInput::Ordered(mut input) => {
+                QueryInput::Columns(ColumnOutput { mut input, .. }) | QueryInput::Ordered(mut input) => {
                     while owner.run_until_cancelled(cancellation.run_until_cancelled(input.next_batch())).await.flatten().ok_or_else(cancelled)??.is_some() {
                         context.check_cancelled()?;
                     }
@@ -707,7 +686,6 @@ enum QueryInput {
     Rows { input: ReportRows, offset: usize },
     TypedRows(Box<TypedOutputPage>),
     Columns(ColumnOutput),
-    ColumnPages(rtdb_columnar::BoxBatchCursor),
     Ordered(rtdb_columnar::BoxBatchCursor),
     Projection { batch: Option<OwnedBatch>, trace: Option<crate::trace::CursorTrace> },
 }
@@ -846,9 +824,6 @@ impl ColumnOutput {
         Ok(Some(output))
     }
 }
-
-#[derive(Clone, Copy)]
-enum Batching { Rows, Pages, Columns, ColumnRows }
 
 fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
     let spare = capacity.saturating_sub(values.len())
@@ -995,14 +970,6 @@ impl QueryCursor {
                 let batch = batch.take();
                 if let (Some(trace), Some(started)) = (trace, started) { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); }
                 return Ok(batch);
-            }
-            QueryInput::ColumnPages(input) => {
-                let Some(batch) = input.next_batch().await? else { return Ok(None); };
-                batch.validate_readable(&self.context)?;
-                let schema = self.runtime_schema.schema();
-                check_output_width(schema, &batch)?;
-                let arrow = ResultArrowSchema::cached(&mut self.result_arrow, schema, &self.context.memory)?;
-                return cached_column_batch(schema, arrow, &self.context.memory, batch).map(Some);
             }
             QueryInput::Columns(output) => {
                 return output.next(self.runtime_schema.schema(), &mut self.result_arrow, &self.context.memory, emit).await;

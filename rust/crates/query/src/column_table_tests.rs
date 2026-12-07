@@ -1,5 +1,5 @@
 use {
-    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_column_pages},
+    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_columns},
     rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation, RuntimeSchema},
     rtdb_columnar::BoxBatchCursor,
     rtdb_eval::parameters::BoundParameters,
@@ -80,7 +80,7 @@ async fn open(
         &execution.context.memory,
     )?;
     let output = emitted.output();
-    Ok((build_column_pages(emitted, execution.clone()).await?.unwrap(), output))
+    Ok((build_columns(emitted, execution.clone()).await?.unwrap(), output))
 }
 
 #[tokio::test]

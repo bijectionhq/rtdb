@@ -6,7 +6,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 use {
-    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_column_pages},
+    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_columns},
     rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation},
     rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch},
     rtdb_eval::parameters::BoundParameters,
@@ -29,7 +29,7 @@ fn series(start: i64, end: i64, step: i64, inclusive: bool) -> Expr {
 }
 async fn open(relation: Arc<Relation>, execution: &Execution) -> Result<BoxBatchCursor> {
     let runtime = EmittedRelation::derive(Arc::clone(&relation), execution.parameters.types(), &execution.context.memory)?;
-    Ok(build_column_pages(runtime, execution.clone()).await?.unwrap())
+    Ok(build_columns(runtime, execution.clone()).await?.unwrap())
 }
 fn rows(batch: &ColumnBatch) -> Vec<Vec<Value>> {
     (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect()
@@ -514,7 +514,7 @@ async fn emitted_definition_survives_its_caller_and_output_survives_the_cursor()
     let emitted = EmittedRelation::derive(Arc::clone(&relation), execution.parameters.types(), &execution.context.memory).unwrap();
     drop(relation);
     assert!(definition.upgrade().is_some());
-    let mut cursor = build_column_pages(emitted, execution.clone()).await.unwrap().unwrap();
+    let mut cursor = build_columns(emitted, execution.clone()).await.unwrap().unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     drop(cursor);
     assert!(definition.upgrade().is_none());

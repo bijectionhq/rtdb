@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::BoxBatchCursor;
 use rtdb_format::data::StoredEvent;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::TransactionKey, value::Value}, rtdb_keys::lineage::TableIids};
 
@@ -20,13 +20,7 @@ pub trait WriteTransaction: Send + Sync {
     async fn execute_sql(&mut self, sql: &str, arguments: Option<&[Value]>) -> Result<()>;
 
     /// Pins the transaction's current snapshot, including its staged writes, for the cursor.
-    async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<Box<dyn WriteQueryCursor>>;
-}
-
-/// The batches of a query over a transaction-local snapshot.
-#[async_trait]
-pub trait WriteQueryCursor: Send {
-    async fn next_batch(&mut self) -> Result<Option<OwnedBatch>>;
+    async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<BoxBatchCursor>;
 }
 
 /// Runs within the resolver's cancellable external transaction call.

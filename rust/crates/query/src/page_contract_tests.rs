@@ -236,7 +236,7 @@ async fn production_construction_keeps_set_and_top_pages_independent_of_client_b
         let relation = Arc::new(Relation::new(schema(),RelationNode::Limit { input: set,offset: Some(Expr::Literal(Value::I64(1))),fetch: Some(Expr::Literal(Value::I64(2))) }).unwrap());
         let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
         let baseline = execution.context.memory.used_bytes();
-        let mut cursor = build_column_pages(Arc::clone(&runtime),execution.clone()).await.unwrap().unwrap();
+        let mut cursor = build_columns(Arc::clone(&runtime),execution.clone()).await.unwrap().unwrap();
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[2]);
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3]);
         assert!(cursor.next_batch().await.unwrap().is_none());
@@ -289,7 +289,7 @@ fn unnest(input: Arc<Relation>,expr: Expr) -> Arc<Relation> {
 }
 async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
     let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
-    build_column_pages(Arc::clone(&runtime),execution.clone()).await.unwrap().unwrap()
+    build_columns(Arc::clone(&runtime),execution.clone()).await.unwrap().unwrap()
 }
 
 #[tokio::test]

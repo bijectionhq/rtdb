@@ -334,9 +334,8 @@ async fn external_writer_query_admits_sql_and_reads_its_own_staged_rows() {
             let staged = self.0.used_bytes();
             let mut query = transaction.open_query("SELECT v FROM docs", Vec::new()).await?;
             let page = query.next_batch().await?.unwrap();
-            let batch = page.batch();
-            assert_eq!(batch.num_rows(), 1);
-            assert_eq!(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), 0)?, Value::I64(7));
+            assert_eq!(page.len, 1);
+            assert_eq!(page.columns[0].value(0)?, Value::I64(7));
             drop(page);
             assert!(query.next_batch().await?.is_none());
             drop(query);

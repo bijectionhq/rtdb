@@ -40,7 +40,7 @@ fn join(left: Arc<Relation>,right: Arc<Relation>,kind: JoinKind,condition: Optio
 fn equal(left: &Relation,right: &Relation) -> Expr { Expr::binary(BinaryOp::Eq,left.schema().fields()[0].expression(),right.schema().fields()[0].expression()) }
 async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
     let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
-    build_column_pages(runtime,execution.clone()).await.unwrap().unwrap()
+    build_columns(runtime,execution.clone()).await.unwrap().unwrap()
 }
 fn rows(page: ColumnBatch) -> Vec<Vec<Value>> {
     (0..page.len).map(|row| page.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect()

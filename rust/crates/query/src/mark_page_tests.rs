@@ -36,7 +36,7 @@ fn mark(input: Arc<Relation>,dependent: Arc<Relation>,comparison: Expr,correlate
 }
 async fn open(relation: Arc<Relation>,execution: &Execution) -> BoxBatchCursor {
     let runtime = EmittedRelation::derive(Arc::clone(&relation),execution.parameters.types(),&execution.context.memory).unwrap();
-    build_column_pages(runtime,execution.clone()).await.unwrap().unwrap()
+    build_columns(runtime,execution.clone()).await.unwrap().unwrap()
 }
 fn inverse_equals_one(column: Expr) -> Expr { Expr::binary(BinaryOp::Eq,Expr::binary(BinaryOp::Divide,literal(1),column),literal(1)) }
 

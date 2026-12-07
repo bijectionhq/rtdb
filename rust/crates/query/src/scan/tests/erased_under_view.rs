@@ -135,7 +135,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     )?);
     let query = PreparedQuery::new(union)?;
     let mut before = query
-        .execute_pages(Arc::clone(&context), Vec::new())
+        .execute_columns(Arc::clone(&context), Vec::new())
         .await?;
     assert!(before.next_batch().await?.is_some());
 

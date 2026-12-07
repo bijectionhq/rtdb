@@ -28,7 +28,7 @@ use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveReq
 use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
 use rtdb_tx::source_failure::{self, SourceFailure};
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
+use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
 #[cfg(test)]
 use rtdb_tx::TxResolver;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, SourceTransaction, decode_arguments, table_name}};
@@ -483,7 +483,7 @@ impl WriteTransaction for OpenTransaction<'_> {
         self.sql().execute_sql(sql, arguments).await
     }
 
-    async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<Box<dyn WriteQueryCursor>> {
+    async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<rtdb_columnar::BoxBatchCursor> {
         let cursor = self.reads.open_query(&self.writes, self.decision_time(), sql, arguments).await?;
         Ok(Box::new(TransactionQueryCursor(cursor)))
     }
@@ -492,9 +492,9 @@ impl WriteTransaction for OpenTransaction<'_> {
 struct TransactionQueryCursor(QueryCursor);
 
 #[async_trait]
-impl WriteQueryCursor for TransactionQueryCursor {
-    async fn next_batch(&mut self) -> Result<Option<OwnedBatch>> {
-        self.0.next_batch().await
+impl rtdb_columnar::BatchCursor for TransactionQueryCursor {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
+        self.0.next_batch().await?.map(rtdb_columnar::ColumnBatch::from_owned).transpose()
     }
 }
 
@@ -749,7 +749,7 @@ mod tests {
 
 
     struct CapturingWriter {
-        cursor: Option<Box<dyn WriteQueryCursor>>,
+        cursor: Option<rtdb_columnar::BoxBatchCursor>,
     }
 
     #[async_trait]

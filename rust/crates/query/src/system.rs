@@ -784,7 +784,7 @@ mod tests {
             pages: rtdb_plan::LiteralArrowPages::new(vec![page]),
         })?;
         let query = crate::PreparedQuery::new_in(Arc::new(relation), &memory)?;
-        let mut cursor = query.execute_pages(context, vec![]).await?;
+        let mut cursor = query.execute_columns(context, vec![]).await?;
         let result = cursor.next_batch().await?.unwrap();
         let array = Arc::clone(result.batch().column(0));
         drop((result, cursor, query));

@@ -691,7 +691,7 @@ mod tests {
 
     async fn semantic_pages(runtime: Arc<rtdb_query_operators::EmittedRelation>, execution: Execution) -> Result<SemanticPages> {
         let memory = Arc::clone(&execution.context.memory);
-        let batches = crate::operators::build_column_pages(runtime, execution).await?.expect("Expected Arrow semantic pages");
+        let batches = crate::operators::build_columns(runtime, execution).await?.expect("Expected Arrow semantic pages");
         Ok(SemanticPages { batches, memory })
     }
 

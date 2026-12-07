@@ -150,7 +150,7 @@ mod tests {
     use rtdb_columnar::BoxBatchCursor;
     use crate::context::Execution;
     use rtdb_query_operators::expression_execution::OuterRows;
-    use crate::operators::build_column_pages;
+    use crate::operators::build_columns;
     use rtdb_query_operators::EmittedRelation;
     use super::{CursorTrace, QueryTrace, operator_evidence_enabled, operator_trace};
 
@@ -165,7 +165,7 @@ mod tests {
         let parameters = Arc::new(BoundParameters::infer(vec![], memory).unwrap());
         let runtime = EmittedRelation::derive(relation, parameters.types(), memory).unwrap();
         let execution = Execution { parameters, outer: OuterRows::empty(memory).unwrap(), context, bindings: None, analysis: None };
-        build_column_pages(runtime, execution).await.unwrap().unwrap()
+        build_columns(runtime, execution).await.unwrap().unwrap()
     }
 
     fn field(id: u32, name: &str, scalar: ScalarType) -> Field {
