@@ -22,7 +22,7 @@ import cg
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 BASELINE = 'tools/crate-graph/stale-refs.baseline'
-SCOPES = ['verification', 'allium', 'spec', 'dev/doc', 'dev/architecture', 'docs']
+SCOPES = ['verification', 'spec', 'dev/architecture', 'docs']
 ARCHIVE_ROOTS = ('verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
 TEXT = re.compile(r'\.(md|mdx|adoc|allium|txt|json|cfg|lean|tla|rs|toml|yaml|yml|sh|py|java|clj|kts|astro|ts|mjs|edn)$')
 PATH = re.compile(r'(?<![\w./@$:-])((?:\.{1,2}/)+[\w.-]+(?:/[\w.@+-]+)*/?|[A-Za-z0-9_][\w.-]*(?:/[\w.@+-]+)+/?)')
@@ -31,14 +31,7 @@ GENERATED = ('rust/target', 'target/', 'build/', 'node_modules', '.gradle', '/.a
 LINK_SUFFIXES = ('', '.md', '.mdx', '.adoc', '.astro', '.ts', '.js', '/index.md', '/index.mdx')
 MODREF = re.compile(r'\brtdb_([a-z][a-z0-9_]*)((?:::[A-Za-z_][A-Za-z0-9_]*)+)')
 DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const|static|mod|union|macro_rules!)\s+({cg.IDENT})|\bas\s+({cg.IDENT})\s*[;,}}]')
-BRANCH_REVISION = 'c57d08231a8905588b400c0d5bb8ee063f7e4c04'
-PINNED_PROJECTIONS = {
-    'verification/lean/branch_index_store_put.py': BRANCH_REVISION,
-    'verification/lean/branch_index_store_put_delete.py': BRANCH_REVISION,
-    'verification/lean/branch_index_table_generation.py': BRANCH_REVISION,
-    'verification/lean/ordered_effect_publication.py': '37da47c1d92896938e63ddea8311f7232a7fda22',
-    'verification/lean/ordered_effect_supplier.py': '4a5a8f7edb838bb89e5bd3045fdc57adeb3c5656',
-}
+PINNED_PROJECTIONS = {}
 BIJECTION_PROJECTIONS = set()
 RELATIVE_BASES = {
     # gate.py runs the oracle with the Lake project as its working directory.

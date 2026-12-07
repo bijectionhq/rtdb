@@ -539,7 +539,7 @@ impl RankScorer {
 
     /// Bounds a term independently so adding the bounds in score order preserves the bound at each rounding step.
     /// For positive weights in the admitted range, the four operations after normalization are normal binary64.
-    /// The selected padding covers rounding of both the row's score and the window's score. See verification/smt/rank-bound.smt2.
+    /// The selected padding covers rounding of both the row's score and the window's score (see spec/search.allium and Pass P4 Verus contract).
     pub fn term_bound(&self, term: usize, maximum_frequency: u32, minimum_length: u32) -> f64 {
         let idf = self.0.idfs[term];
         if idf == 0.0 || maximum_frequency == 0 { return 0.0; }

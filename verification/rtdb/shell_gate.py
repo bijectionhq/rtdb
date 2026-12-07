@@ -10,11 +10,14 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
 
-from gate import ERRORS, HERE, ROOT
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 
 RULES = HERE / "shells"
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"

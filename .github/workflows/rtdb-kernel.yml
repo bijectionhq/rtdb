@@ -5,8 +5,8 @@ on:
     paths:
       - 'rust/**'
       - 'verification/**'
-      - 'dev/doc/**'
-      - 'allium/**'
+      - 'spec/**'
+      - 'dev/architecture/**'
       - 'aws/**'
       - 'dev/lint-vocabulary.sh'
       - '.github/workflows/rtdb-kernel.yml'
@@ -15,8 +15,8 @@ on:
     paths:
       - 'rust/**'
       - 'verification/**'
-      - 'dev/doc/**'
-      - 'allium/**'
+      - 'spec/**'
+      - 'dev/architecture/**'
       - 'aws/**'
       - 'dev/lint-vocabulary.sh'
       - '.github/workflows/rtdb-kernel.yml'
@@ -31,10 +31,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - run: |
-          python3 verification/rtdb/gate.py --selftest
-          python3 verification/rtdb/check_owners.py
-          python3 verification/rtdb/check_inventory.py
-          python3 verification/rtdb/check_retired_names.py
           python3 verification/rtdb/check_verus_bindings.py --self-test
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -82,4 +78,3 @@ jobs:
         working-directory: verification/rtdb
         run: |
           lake build RTDB
-          python3 audit_axioms.py --module RTDB

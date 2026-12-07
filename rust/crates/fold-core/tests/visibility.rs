@@ -36,7 +36,7 @@ fn bounds(random: &mut Seeded) -> TemporalBounds {
 fn the_production_resolver_agrees_with_the_reference_trace() {
     let input = std::env::var_os("RTDB_TEMPORAL_TRACE")
         .map(|path| std::fs::read_to_string(path).unwrap())
-        .unwrap_or_else(|| include_str!("../../../../verification/traces/temporal.tsv").to_string());
+        .unwrap_or_else(|| include_str!("../../../../verification/rtdb/RTDB/Repr/fixtures/temporal.tsv").to_string());
     assert!(input.starts_with("temporal-v2\n"));
     replay_kernel_fixture(&input);
 }

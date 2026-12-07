@@ -4,7 +4,7 @@ use super::{TimeRefusal, TimeReq, assign};
 fn system_time_agrees_with_the_lean_reference_trace() {
     let input = match std::env::var_os("RTDB_TEMPORAL_TRACE") {
         Some(path) => std::fs::read_to_string(path).unwrap(),
-        None => include_str!("../../../../../verification/traces/temporal.tsv").to_string(),
+        None => include_str!("../../../../../verification/rtdb/RTDB/Repr/fixtures/temporal.tsv").to_string(),
     };
     assert!(input.starts_with("temporal-v2\n"));
 

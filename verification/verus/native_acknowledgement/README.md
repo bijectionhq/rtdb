@@ -6,7 +6,7 @@ Each control weakens both a shipped function and its contract, so the verifier h
 
 ## Correspondence to Lean
 
-[NativeAcknowledgement.lean](../../multi/compose/NativeAcknowledgement.lean) models one pending native transaction with an arbitrary term, optional sequence, optional fingerprint, result and error.
+The retired `NativeAcknowledgement.lean` model captured one pending native transaction with an arbitrary term, optional sequence, optional fingerprint, result and error.
 The Rust term and sequence integers map to Lean `Int`, each fingerprint maps to a list of 32 `UInt8` values, and Rust `Result<T, E>` maps to Lean `Except E T`.
 
 | Shipped decision | Lean definition and law |
