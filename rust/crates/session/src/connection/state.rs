@@ -90,8 +90,8 @@ pub struct QueryBasis<C> {
 impl<C> QueryBasis<C> {
     pub fn require_applied(&self, database: &str, applied: Option<TransactionKey>) -> Result<()> {
         let requested = self.snapshot.databases.get(database).and_then(|partitions| partitions.first()).copied().flatten();
-        if let Some(requested) = requested.filter(|requested| !rtdb_query::head_covers(applied, *requested)) {
-            return Err(rtdb_query::unindexed_tx(requested, applied));
+        if let Some(requested) = requested.filter(|requested| !head_covers(applied, *requested)) {
+            return Err(unindexed_tx(requested, applied));
         }
         Ok(())
     }
@@ -512,9 +512,6 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let token = options.await_token.as_deref().or(self.await_token.as_deref());
         let session_clock = self.clock_time;
         let has_await_floor = token.is_some();
-        if options.snapshot_token.is_some() && session_clock.is_some() {
-            return Err(snapshot_unretained());
-        }
         let applied = self.service.await_client_token(token, Duration::from_secs(60), &self.cancellation).await?;
         let explicit_clock = session_clock.or(options.clock_time);
         let current_time = match explicit_clock {
@@ -858,6 +855,32 @@ fn with_idempotency_key(metadata: Option<rtdb_tx::transaction_api::submission::U
     rtdb_tx::transaction_api::submission::UserMetadata::new(Value::Struct(fields), memory)
 }
 
-pub fn snapshot_unretained() -> Anomaly {
-    Anomaly::incorrect("rtdb/snapshot-unretained", "The SQL snapshot token cannot be redeemed here")
+fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
+    requested <= Timestamp::MIN.into() || head.is_some_and(|head| requested <= head.system_time.into())
+}
+
+fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anomaly {
+    let instant = |time: Instant| time.to_iso_string().unwrap_or_else(|_| format!("{time:?}"));
+    let latest_text = latest.map_or_else(
+        || "nil".to_owned(),
+        |key| format!("#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{}\"}}", key.tx_id.0, instant(key.system_time.into())),
+    );
+    let error = Anomaly::incorrect(
+        "xtdb/unindexed-tx",
+        format!("system-time ({}) is after the latest completed tx ({latest_text})", instant(requested)),
+    );
+    let context = || -> Result<Anomaly> {
+        let latest = match latest {
+            None => serde_json::Value::Null,
+            Some(key) => serde_json::json!({
+                "tx-id": key.tx_id.0,
+                "system-time": Instant::from(key.system_time).to_iso_string()?,
+            }),
+        };
+        Ok(error
+            .clone()
+            .with_context("latest-completed-tx", latest)
+            .with_context("system-time", serde_json::Value::String(requested.to_iso_string()?)))
+    };
+    context().unwrap_or(error)
 }

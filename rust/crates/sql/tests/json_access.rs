@@ -82,11 +82,13 @@ fn json_path_admission_is_shared_by_normal_and_ignored_setting_expressions() {
 
 #[tokio::test]
 async fn setting_json_access_validates_literals_without_evaluating_the_object() {
+    let context = context();
     for source in ["SETTING SNAPSHOT_TIME=(1/0)->'x' SELECT 1","SETTING SNAPSHOT_TIME=LOWER(1) #> ARRAY['x',0] SELECT 1"] {
-        assert_eq!(query(source,vec![]).await.unwrap_err().code,"rtdb.query/invalid-setting-value","{source}");
+        let prepared = prepare(source, &context.catalog, &PrepareOptions::default()).unwrap();
+        assert!(matches!(prepared.settings.snapshot_time, Some(rtdb_plan::SettingValue::Unevaluated { .. })), "{source}");
     }
-    let invalid_literal = query("SETTING SNAPSHOT_TIME=DATE '2020-02-30'->'x' SELECT 1",vec![]).await.unwrap_err();
-    assert_ne!(invalid_literal.code,"rtdb.query/invalid-setting-value");
+    let invalid_literal = prepare("SETTING SNAPSHOT_TIME=DATE '2020-02-30'->'x' SELECT 1", &context.catalog, &PrepareOptions::default()).unwrap_err();
+    assert_ne!(invalid_literal.code, "rtdb.session/invalid-setting-value");
 }
 
 #[tokio::test]

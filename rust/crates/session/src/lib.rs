@@ -28,8 +28,8 @@ mod visibility;
 pub use visibility::{ROW_VISIBILITY, ScopedQuery, ServingScope};
 pub use rtdb_query_scan::ReaderScope;
 
-#[cfg(test)]
-mod sql_snapshots;
+pub mod snapshot_token;
+pub mod statement_settings;
 
 mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;
@@ -51,7 +51,7 @@ pub use shared_plans::SharedPlans;
 pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query, prepare_query_at_snapshot};
 
 mod capture_context;
-pub use capture_context::{CatalogReadCut, open_captured_context};
+pub use capture_context::open_captured_context;
 
 mod capture;
 #[cfg(test)]

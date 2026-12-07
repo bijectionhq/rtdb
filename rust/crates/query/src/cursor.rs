@@ -117,6 +117,7 @@ impl PreparedQuery {
     }
     pub fn schema(&self) -> &Schema { match &self.output { QueryOutput::Rows => self.physical.schema(), QueryOutput::Plan(plan) => &plan.schema, QueryOutput::Analyze(schema) => schema } }
     pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
+    pub fn settings(&self) -> &rtdb_plan::QuerySettings { &self.settings }
 
     /// Checks the table estimates used for join ordering against a candidate bind snapshot.
     pub fn join_statistics_match(&self, catalog: &crate::CatalogSnapshot) -> Result<bool> {
@@ -242,7 +243,6 @@ impl PreparedQuery {
             || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
             return Ok(None);
         }
-        let context = context.apply_settings(&self.settings, rtdb_eval::Parameters::Values(&[]))?;
         let operator = if context.tracing.query_tracer().is_some() {
             context.operator_scope()
         } else { Arc::clone(&context) };
@@ -314,7 +314,6 @@ impl PreparedQuery {
 
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
-        let context = context.reopen_sql_snapshot(&self.settings, rtdb_eval::Parameters::Values(&parameters)).await?;
         let context = context.resident_for(&dependencies(self.relation())).await?;
         self.check_dependencies(&context)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
@@ -324,7 +323,6 @@ impl PreparedQuery {
         let schema = self.emit_result_schema(&context, &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         let arguments = rtdb_eval::Parameters::Values(&parameters);
-        let context = self.expose_snapshot_token(context.apply_settings(&self.settings, arguments)?)?;
         self.record_claim_reads(&context, arguments);
         self.open_bound(context, schema, text, fill_row_batches, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
@@ -344,34 +342,14 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
-        let context = context.reopen_sql_snapshot(&self.settings, parameters.as_parameters()).await?;
         let context = context.resident_for(&dependencies(self.relation())).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
         self.check_dependencies(&context)?;
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
-        let context = self.expose_snapshot_token(context.apply_settings(&self.settings, parameters.as_parameters())?)?;
         self.record_claim_reads(&context, parameters.as_parameters());
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, text, fill_row_batches, |_| Ok(parameters)).await
-    }
-
-    fn expose_snapshot_token(&self, context: Arc<QueryContext>) -> Result<Arc<QueryContext>> {
-        fn requests_token(relation: &Relation) -> bool {
-            relation.expressions().into_iter().any(|expression| {
-                let mut found = false;
-                expression.visit(&mut |expression| {
-                    found |= matches!(expression, Expr::Call { dispatch, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::SnapshotToken);
-                });
-                found
-            }) || relation.children().into_iter().any(|child| requests_token(child))
-        }
-        if context.snapshot_token().is_none() && context.snapshot_tokens.is_some() && self.compiled.fact(Fact::RequestsToken, || requests_token(self.relation()))
-            && let Some(token) = context.issue_snapshot_token()?
-        {
-            return context.with_exact_snapshot_token(token);
-        }
-        Ok(context)
     }
 
     fn declared(&self, width: usize, mode: EmissionMode) -> Result<Arc<[Option<LogicalType>]>> { self.compiled.declared(self.relation(), width, mode) }

@@ -4,12 +4,11 @@ use async_trait::async_trait;
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_keys::claims::Claim;
-use rtdb_query::{DatabaseSnapshot, QueryContext};
+use rtdb_query::DatabaseSnapshot;
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut},
     error::Result,
     id::TableRef,
-    instant_text::Instant,
     timestamp::Timestamp,
 };
 
@@ -69,13 +68,14 @@ impl QueryFiles {
     pub fn snapshot(&self, read: DatabaseRead) -> DatabaseSnapshot {
         engine_snapshot(read, &self.0)
     }
+}
 
-    pub fn replace_snapshot(
-        context: Arc<QueryContext>, read: DatabaseRead, files: Option<Self>, system_time: Timestamp, current_time: Instant,
-    ) -> Result<Arc<QueryContext>> {
-        let storage = files.map(|files| Arc::clone(files.0.engine_files()));
-        context.with_wire_snapshot_store(read.into_engine_read(), storage, system_time, current_time)
+/// Caps `read` at `system_time` when it holds a committed transaction basis, leaving empty databases uncapped.
+pub(crate) fn cap_database_read(read: DatabaseRead, system_time: Timestamp) -> Result<DatabaseRead> {
+    if read.tx_basis().is_none() {
+        return Ok(read);
     }
+    read.with_system_time_cap(Some(system_time))
 }
 
 pub fn engine_snapshot(read: DatabaseRead, storage: &DatabaseFiles) -> DatabaseSnapshot {

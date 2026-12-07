@@ -3,25 +3,9 @@ use std::{future::Future, sync::{Arc, Weak}};
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
-use rtdb_fold_persisted::read::ReadSelector;
-use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant};
 
-use crate::{CaptureResidency, LogQueryCapture, connection::QueryBasis, QueryCapture, QueryFiles, QueryHead};
-
-#[derive(Clone, Copy)]
-pub enum CatalogReadCut {
-    Current,
-    CurrentWriter,
-    Single,
-}
-
-impl CatalogReadCut {
-    pub fn fresh_read<C>(self, basis: &QueryBasis<C>) -> Result<(ReadSelector, Timestamp)> {
-        let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-        let at = if matches!(self, Self::CurrentWriter) { ReadSelector::linearizable() } else { ReadSelector::as_of(time) };
-        Ok((at, time))
-    }
-}
+use crate::{CaptureResidency, LogQueryCapture, QueryCapture, QueryHead, query_view::cap_database_read};
 
 /// Opens the read session from its capture or the attachment's fresh query head.
 pub async fn open_captured_context<A, Open>(
@@ -41,19 +25,19 @@ where
         }
         Some(QueryCapture::Transaction(capture)) => {
             if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
-            let context = build(capture.read.clone())?;
+            let read = cap_database_read(capture.read.clone(), capture.current_time)?;
+            let context = build(read)?.with_clock(clock, false);
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.inflight.clone());
-            return Ok(QueryFiles::replace_snapshot(context, capture.read.clone(), None, capture.current_time, clock)?
-                .with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
+            return Ok(context.with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
         }
         None => Arc::new(open().await?),
     };
     let read = &log_capture.read;
-    let unloaded = read.unloaded().await?;
-    let context = build(unloaded.clone())?;
+    let unloaded = cap_database_read(read.unloaded().await?, read.cut.system_time)?;
+    let context = build(unloaded)?.with_clock(clock, false);
     let guard = delivery(log_capture.attachment.clone(), InflightBasis::of(&read.head));
-    let mut context = QueryFiles::replace_snapshot(context, unloaded, None, read.cut.system_time, clock)?.with_delivery_guard(guard);
+    let mut context = context.with_delivery_guard(guard);
     let residency = CaptureResidency::new(Arc::clone(&log_capture), database, context.catalog.database_names());
     let catalog = &mut Arc::make_mut(&mut context).catalog;
     *catalog = catalog.clone().with_statement_residency(Arc::new(residency));

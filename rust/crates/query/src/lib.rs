@@ -2,6 +2,8 @@ mod accelerate;
 pub mod side_index;
 #[doc(hidden)]
 pub use rtdb_query_operators::sort::rank_cutoff;
+pub mod capture;
+pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;
 mod read_capture;
 pub use rtdb_query_scan::ReaderScope;
@@ -24,8 +26,6 @@ mod effect;
 pub mod catalog_relation;
 pub use catalog_relation::VirtualProviders;
 mod trace;
-mod settings;
-pub use settings::{SnapshotAdmission, SnapshotTokenIssuer, SqlSnapshotView};
 mod analysis;
 mod join_statistics;
 mod materialized;
@@ -46,7 +46,6 @@ pub use context::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryDelivery
 pub use fragment::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
-pub use settings::{head_covers, unindexed_tx};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())

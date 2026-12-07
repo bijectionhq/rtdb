@@ -395,21 +395,9 @@ impl PreparedSql {
         } else {
             arguments.slice(0, 1)?
         };
-        let selector = &self.data.snapshot_selector;
-        let context = if let Some(rtdb_plan::SettingValue::Parameter { index }) = &selector.snapshot_token {
-            let batch = arguments.batch();
-            let width = index.checked_add(1).ok_or_else(size_error)?;
-            let scratch = width.checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
-            let cell = rtdb_columnar::estimate_read_cell_bytes(batch.schema_ref().field(*index), batch.column(*index).as_ref(), 0)?;
-            let _charge = context.memory.reserve(scratch.checked_add(cell).ok_or_else(size_error)?)?;
-            let mut values = vec![Value::Null; width];
-            values[*index] = rtdb_columnar::read_execution_value(batch.schema_ref().field(*index), batch.column(*index).as_ref(), 0)?;
-            context.reopen_sql_snapshot(selector, rtdb_eval::Parameters::Values(&values)).await?
-        } else {
-            context.reopen_sql_snapshot(selector, rtdb_eval::Parameters::Values(&[])).await?
-        };
         let arguments = self.cast_arrow_arguments(arguments, types, &context)?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
+        let context = apply_arrow_settings(context, query.settings(), &arguments)?;
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let cursor = if columnar {
             query.execute_arrow_columns_with_claim(context, arguments, 0, types, Some(self.source()), claim).await?
@@ -528,8 +516,14 @@ impl PreparedSql {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
-        let context = context.reopen_sql_snapshot(&self.data.snapshot_selector, rtdb_eval::Parameters::Values(&arguments)).await?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
+        let fallback = context.current_time;
+        let context = crate::statement_settings::apply_statement_settings(
+            context,
+            query.settings(),
+            rtdb_eval::Parameters::Values(&arguments),
+            fallback,
+        )?;
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let footprint = if track { query.claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)) } else { Default::default() };
         let cursor = if columnar {
@@ -763,9 +757,82 @@ pub async fn prepare_query_at_snapshot(
 ) -> Result<(PreparedQuery, Arc<QueryContext>)> {
     let memory = Arc::clone(&context.memory);
     let parsed = one_statement(source, &memory)?;
-    let context = context.reopen_sql_snapshot(&parsed.snapshot_selector()?, rtdb_eval::Parameters::Values(arguments)).await?;
+    let fallback = context.current_time;
+    let context = crate::statement_settings::apply_statement_settings(
+        context,
+        &parsed.snapshot_selector()?,
+        rtdb_eval::Parameters::Values(arguments),
+        fallback,
+    )?;
     let prepared = parsed.bind(&context.catalog, options)?;
+    let context = crate::statement_settings::apply_statement_settings(
+        context,
+        &prepared.settings,
+        rtdb_eval::Parameters::Values(arguments),
+        fallback,
+    )?;
     Ok((PreparedQuery::from_prepared_in(prepared, &context.catalog, &memory)?, context))
+}
+
+fn apply_arrow_settings(
+    context: Arc<QueryContext>,
+    settings: &rtdb_plan::QuerySettings,
+    arguments: &OwnedBatch,
+) -> Result<Arc<QueryContext>> {
+    if settings == &rtdb_plan::QuerySettings::default() {
+        return Ok(context);
+    }
+    let fallback = context.current_time;
+    let param_indices = [
+        settings.clock_time.as_ref(),
+        settings.snapshot_time.as_ref(),
+        settings.snapshot_token.as_ref(),
+    ]
+    .into_iter()
+    .filter_map(|setting| match setting {
+        Some(rtdb_plan::SettingValue::Parameter { index }) => Some(*index),
+        _ => None,
+    })
+    .collect::<Vec<_>>();
+    if param_indices.is_empty() {
+        return crate::statement_settings::apply_statement_settings(
+            context,
+            settings,
+            rtdb_eval::Parameters::Values(&[]),
+            fallback,
+        );
+    }
+    let batch = arguments.batch();
+    let max_index = param_indices.iter().copied().max().unwrap_or(0);
+    let width = max_index.checked_add(1).ok_or_else(size_error)?;
+    let mut bytes = width.checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
+    for &index in &param_indices {
+        if index < batch.num_columns() {
+            let cell = rtdb_columnar::estimate_read_cell_bytes(
+                batch.schema_ref().field(index),
+                batch.column(index).as_ref(),
+                0,
+            )?;
+            bytes = bytes.checked_add(cell).ok_or_else(size_error)?;
+        }
+    }
+    let _charge = context.memory.reserve(bytes)?;
+    let mut values = vec![Value::Null; width];
+    for &index in &param_indices {
+        if index < batch.num_columns() {
+            values[index] = rtdb_columnar::read_execution_value(
+                batch.schema_ref().field(index),
+                batch.column(index).as_ref(),
+                0,
+            )?;
+        }
+    }
+    crate::statement_settings::apply_statement_settings(
+        context,
+        settings,
+        rtdb_eval::Parameters::Values(&values),
+        fallback,
+    )
 }
 
 pub fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOptions) -> Result<PreparedQuery> {

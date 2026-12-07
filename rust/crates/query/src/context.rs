@@ -174,24 +174,6 @@ impl DatabaseSnapshot {
         Ok(())
     }
 
-    /// Omitted token times read through the captured head, even if an earlier setting capped the partition.
-    pub(crate) fn at_token_times(&self, times: Option<&[Option<rtdb_value::instant_text::Instant>]>) -> Result<Self> {
-        let partitions = self.partitions.iter().enumerate().map(|(index, snapshot)| {
-            if snapshot.has_overlays() {
-                return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays"));
-            }
-            let Some(time) = times.and_then(|times| times.get(index)).copied().flatten() else {
-                return snapshot.clone().with_system_time_cap(snapshot.tx_basis().map(|head| head.system_time));
-            };
-            if snapshot.tx_basis().is_none_or(|head| rtdb_value::instant_text::Instant::from(head.system_time) < time) {
-                return Err(crate::unindexed_tx(time, snapshot.tx_basis()));
-            }
-            snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
-        }).collect::<Result<_>>()?;
-        Ok(Self { partitions, shares: self.shares.clone(), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory,
-            scan_source: Arc::clone(&self.scan_source) })
-    }
-
     /// The same database with each of `erasures` masking its iid through its mark in every partition.
     pub(crate) fn mask(&mut self, erasures: &[(TableRef, Iid, EraseMark)]) {
         if erasures.is_empty() { return; }
@@ -640,9 +622,7 @@ pub struct QueryContext {
     pub(crate) spill: Arc<SpillRegion>,
     pub(crate) tracing: QueryTracing,
     pub(crate) operator_root: Option<Arc<Self>>,
-    pub(crate) read_basis: Option<Arc<crate::settings::ReadBasis>>,
-    pub(crate) snapshot_admission: Option<Arc<dyn crate::settings::SnapshotAdmission>>,
-    pub(crate) snapshot_tokens: Option<Arc<crate::settings::SnapshotTokenIssuer>>,
+    pub(crate) snapshot_token: Option<Arc<str>>,
     pub(crate) indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
     pub(crate) side_indexes: Arc<crate::SideIndexes>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
@@ -706,7 +686,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, snapshot_token: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
@@ -764,6 +744,35 @@ impl QueryContext {
             self.timezone = timezone;
         }
         Ok(())
+    }
+
+    pub fn with_clock(mut self: Arc<Self>, current_time: rtdb_value::instant_text::Instant, pinned: bool) -> Arc<Self> {
+        Arc::make_mut(&mut self).set_current_time(current_time, pinned);
+        self
+    }
+
+    pub fn with_snapshot_token(mut self: Arc<Self>, token: Option<String>) -> Arc<Self> {
+        Arc::make_mut(&mut self).snapshot_token = token.map(Arc::from);
+        self
+    }
+
+    /// Lowers the system-time cap of every captured database partition; refuses below the history floor.
+    pub fn with_system_time_cap(mut self: Arc<Self>, cap: Option<Timestamp>) -> Result<Arc<Self>> {
+        let Some(cap) = cap else { return Ok(self); };
+        let context = Arc::make_mut(&mut self);
+        for (_, database) in context.catalog.database_snapshots_mut() {
+            let shared = database.is_shared();
+            for index in 0..database.partitions().len() {
+                let partition = &database.partitions()[index];
+                let effective = partition.tx_basis().map(|head| {
+                    let existing = partition.system_time_cap().unwrap_or(head.system_time);
+                    let next = existing.min(cap);
+                    if shared { next.min(head.system_time) } else { next }
+                });
+                database.set_partition_cap(index, effective)?;
+            }
+        }
+        Ok(self)
     }
 
     pub(crate) fn set_current_time(&mut self, current_time: rtdb_value::instant_text::Instant, pinned: bool) {
@@ -851,7 +860,7 @@ impl QueryContext {
     fn with_table_selection(mut self: Arc<Self>, table: QualifiedTable, selection: Option<CandidateIids>) -> Arc<Self> {
         let context = Arc::make_mut(&mut self);
         context.catalog.restricted_table = Some((table, selection));
-        context.catalog.runtime = None;
+        context.catalog.virtual_providers = crate::VirtualProviders::default();
         context.catalog.fragmenter = None;
         context.indexes = Default::default();
         self
@@ -1012,7 +1021,7 @@ impl QueryContext {
 
     pub fn spill_bytes(&self) -> u64 { self.spill.retained_bytes() }
     pub fn spill_peak_bytes(&self) -> u64 { self.spill.peak_bytes() }
-    pub fn snapshot_token(&self) -> Option<&str> { self.read_basis.as_ref().and_then(|basis| basis.token.as_deref()) }
+    pub fn snapshot_token(&self) -> Option<&str> { self.snapshot_token.as_deref() }
     pub(crate) fn execution_child(&self) -> Arc<Self> {
         self.execution_child_with_memory(self.memory.scope())
     }

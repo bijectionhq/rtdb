@@ -1035,7 +1035,7 @@ mod tests {
                 None => catalog,
             };
             QueryContext::new(catalog, Arc::clone(&memory), first.system_time, "UTC", QueryOptions::default(), &cancellation)
-                .unwrap().with_wire_cut(first.system_time, first.system_time.into()).unwrap()
+                .unwrap().with_system_time_cap(Some(first.system_time)).unwrap().with_clock(first.system_time.into(), false)
         };
         let original = context(original, None);
         let unloaded = scope.head.read(scope.cut, &[]).await.unwrap();

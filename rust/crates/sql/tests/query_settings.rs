@@ -1,4 +1,3 @@
-
 use rtdb_store::ObjectStore as _;
 use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
@@ -6,16 +5,14 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_plan::SettingValue;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_sql::{PrepareOptions};
+use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{time::Interval, error::Result, id::TableRef, position::{TimeBasis, TransactionKey, TxId}, logical::TimeUnit, timestamp::Timestamp, value::Value as V};
+use rtdb_value::{time::Interval, error::Result, id::TableRef, position::{TransactionKey, TxId}, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
-
-fn timestamp(value: i64) -> V { V::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
-fn basis(value: i64) -> TimeBasis { TimeBasis { databases: BTreeMap::from([("xtdb".into(), vec![Some(Timestamp(value).into())])]) } }
 
 fn context() -> Arc<QueryContext> {
     let memory = MemoryBudget::new(1 << 27);
@@ -58,54 +55,32 @@ async fn defaults_reach_nested_scans_and_explicit_extents_override_each_dimensio
     }
 }
 
-#[tokio::test]
-async fn snapshot_settings_keep_lexical_parameter_indices_and_the_time_ceiling() {
+#[test]
+fn snapshot_settings_keep_lexical_parameter_indices_and_validate_literals_at_bind() {
     let sql = "SETTING SNAPSHOT_TIME = ?, CLOCK_TIME = ? SELECT v,CURRENT_TIMESTAMP,? AS tail FROM foo FOR ALL VALID_TIME FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.000300Z'";
     assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(), 3);
-    assert_eq!(query(context(), sql, vec![timestamp(150), timestamp(999), V::I64(7)]).await.unwrap(),
-        [vec![V::Utf8("old".into()), timestamp(999), V::I64(7)]]);
+    let prepared = prepare(sql, &context().catalog, &PrepareOptions::default()).unwrap();
+    assert_eq!(prepared.settings.snapshot_time, Some(SettingValue::Parameter { index: 0 }));
+    assert_eq!(prepared.settings.clock_time, Some(SettingValue::Parameter { index: 1 }));
     assert!(prepare("SETTING SNAPSHOT_TIME=TIMESTAMP 'not-a-date' SELECT 1", &context().catalog, &PrepareOptions::default()).is_err());
-}
-
-#[tokio::test]
-async fn clock_literals_parameters_nulls_and_unevaluated_calls_follow_query_resolution() {
-    assert_eq!(query(context(), "SETTING CLOCK_TIME='2020-01-01Z' SELECT CURRENT_TIMESTAMP", vec![]).await.unwrap(), [vec![timestamp(1_577_836_800_000_000)]]);
-    let context = context().with_read_options(&basis(200), None, Timestamp(300)).unwrap();
-    assert_eq!(query(Arc::clone(&context), "SETTING CLOCK_TIME=NULL SELECT CURRENT_TIMESTAMP", vec![]).await.unwrap(), [vec![timestamp(25)]]);
-    assert_eq!(query(Arc::clone(&context), "SETTING CLOCK_TIME=? SELECT CURRENT_TIMESTAMP", vec![V::Null]).await.unwrap(), [vec![timestamp(300)]]);
-    assert_eq!(query(Arc::clone(&context), "SETTING CLOCK_TIME=CURRENT_TIMESTAMP SELECT 1 WHERE FALSE", vec![]).await.unwrap_err().code, "rtdb.query/invalid-setting-value");
-    assert_eq!(query(context, "SETTING CLOCK_TIME='2020-01-01Z',CLOCK_TIME='2021-01-01Z' SELECT CURRENT_TIMESTAMP", vec![]).await.unwrap(), [vec![timestamp(1_609_459_200_000_000)]]);
+    let unevaluated = prepare("SETTING CLOCK_TIME=CURRENT_TIMESTAMP SELECT 1 WHERE FALSE", &context().catalog, &PrepareOptions::default()).unwrap();
+    assert!(matches!(unevaluated.settings.clock_time, Some(SettingValue::Unevaluated { .. })));
 }
 
 #[test]
 fn settings_are_top_level_query_prefixes_and_all_duplicate_occurrences_are_planned() {
     for sql in ["SETTING CLOCK_TIME='2020-01-01Z' INSERT INTO foo (_id) VALUES (1)", "SELECT * FROM (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1) x", "SETTING CLOCK_TIME '2020-01-01Z' SELECT 1"] { assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err()); }
     assert!(prepare("SETTING CLOCK_TIME=TIMESTAMP 'invalid',CLOCK_TIME='2020-01-01Z' SELECT 1", &context().catalog, &PrepareOptions::default()).is_err());
-}
-
-#[tokio::test]
-async fn clock_settings_preserve_exact_literals_strings_parameters_and_fallback() {
-    let nanos = |value| V::Timestamp { value,unit: TimeUnit::Nanosecond,timezone: Some("UTC".into()) };
-    for literal in ["TIMESTAMP '1970-01-01T00:00:00.000000999Z'","+(TIMESTAMP '1970-01-01T00:00:00.000000999Z')","'1970-01-01T00:00:00.000000999Z'"] {
-        assert_eq!(query(context(),&format!("SETTING CLOCK_TIME={literal} SELECT CURRENT_TIMESTAMP(9),CURRENT_TIMESTAMP(6) AS test_output_2"),vec![]).await.unwrap(),[vec![nanos(999),timestamp(0)]]);
-    }
-    assert_eq!(query(context(),"SETTING CLOCK_TIME=? SELECT CURRENT_TIMESTAMP(9)",vec![nanos(-1)]).await.unwrap(),[vec![nanos(-1)]]);
-    let context = context().with_read_options(&basis(200),None,rtdb_value::instant_text::Instant::new(0,123).unwrap()).unwrap();
-    assert_eq!(query(Arc::clone(&context),"SETTING CLOCK_TIME=? SELECT CURRENT_TIMESTAMP(9)",vec![V::Null]).await.unwrap(),[vec![nanos(123)]]);
-    assert_eq!(query(context,"SETTING CLOCK_TIME=NULL SELECT CURRENT_TIMESTAMP(9)",vec![]).await.unwrap(),[vec![nanos(25_000)]]);
-}
-
-#[tokio::test]
-async fn exact_clock_is_narrowed_only_for_physical_default_valid_time() {
-    let rows = query(context(),"SETTING CLOCK_TIME=TIMESTAMP '1970-01-01T00:00:00.000025999Z' SELECT v,CURRENT_TIMESTAMP(9) FROM foo",vec![]).await.unwrap();
-    assert_eq!(rows,[vec![V::Utf8("new".into()),V::Timestamp { value: 25_999,unit: TimeUnit::Nanosecond,timezone: Some("UTC".into()) }]]);
+    let duplicate = prepare("SETTING CLOCK_TIME='2020-01-01Z',CLOCK_TIME='2021-01-01Z' SELECT CURRENT_TIMESTAMP", &context().catalog, &PrepareOptions::default()).unwrap();
+    assert_eq!(duplicate.settings.clock_time, Some(SettingValue::Literal(V::Utf8("2021-01-01Z".into()))));
 }
 
 #[tokio::test]
 async fn clock_literal_can_supply_a_calendar_date_beyond_the_microsecond_timestamp_domain() {
-    let date = rtdb_value::calendar::CivilDate::from_ymd(300_000,1,1).unwrap();
-    assert_eq!(query(context(),"SETTING CLOCK_TIME=TIMESTAMP '300000-01-01T00:00:00.000000999Z' SELECT CURRENT_DATE",vec![]).await.unwrap(),[vec![V::DateDay(date.epoch_day() as i32)]]);
-    assert_eq!(query(context(),"SETTING CLOCK_TIME=TIMESTAMP '300000-01-01T00:00:00.000000999Z' SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME",vec![]).await.unwrap().len(),2);
+    let date = rtdb_value::calendar::CivilDate::from_ymd(300_000, 1, 1).unwrap();
+    let clock = rtdb_value::sql_time::parse_sql_timestamp_instant("300000-01-01T00:00:00.000000999Z", "UTC").unwrap();
+    assert_eq!(query(context().with_clock(clock, true), "SELECT CURRENT_DATE", vec![]).await.unwrap(), [vec![V::DateDay(date.epoch_day() as i32)]]);
+    assert_eq!(query(context().with_clock(clock, true), "SELECT v FROM foo FOR ALL VALID_TIME FOR ALL SYSTEM_TIME", vec![]).await.unwrap().len(), 2);
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

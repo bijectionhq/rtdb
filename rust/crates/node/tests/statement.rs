@@ -669,7 +669,7 @@ async fn prepared_query_refuses_a_snapshot_token_without_its_owner() {
     let statement = PreparedSql::prepare("SETTING SNAPSHOT_TOKEN=? SELECT CURRENT_TIMESTAMP", &context, PrepareOptions::default()).unwrap();
     assert_eq!(statement.parameter_count(), 1);
     let failure = statement.open_query(Arc::clone(&context), vec![Value::Utf8("unavailable".into())]).await.err().unwrap();
-    assert_eq!(failure.code, "rtdb.query/snapshot-unretained");
+    assert_eq!(failure.code, "rtdb.session/invalid-snapshot-token");
 }
 
 #[test]

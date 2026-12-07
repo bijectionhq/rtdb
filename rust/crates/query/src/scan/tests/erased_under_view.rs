@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::{descriptor_scan, live_table};
 use crate::{
     AdmittedDatabase, CatalogSnapshot, DatabaseSnapshot, ErasureWitness, PreparedQuery,
-    QueryContext, QueryOptions, ReadAdmission, IndexAccess, ScanRequest, SqlSnapshotView,
+    QueryContext, QueryOptions, ReadAdmission, IndexAccess, ScanRequest,
 };
 
 struct LegacyAccelerator;
@@ -139,11 +139,15 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         .await?;
     assert!(before.next_batch().await?.is_some());
 
-    let view = SqlSnapshotView::from_admitted_databases(
-        &context,
-        BTreeMap::from([("xtdb".into(), reopened)]),
+    let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), reopened)]))?;
+    let after = QueryContext::new(
+        catalog,
+        Arc::clone(&context.memory),
+        context.current_time,
+        context.timezone.clone(),
+        context.options.clone(),
+        &CancellationToken::new(),
     )?;
-    let after = context.with_snapshot_view(view, "same-logical-cut".into())?;
     let mut unrelated = PreparedQuery::new(left)?
         .execute(Arc::clone(&after), Vec::new())
         .await?;
@@ -179,7 +183,9 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         )?,
         Value::I64(1)
     );
-    let capped = after.with_wire_cut(Timestamp(90), Timestamp(100).into())?;
+    let capped = after
+        .with_system_time_cap(Some(Timestamp(90)))?
+        .with_clock(Timestamp(100).into(), false);
     assert_eq!(
         first_column(query.execute(capped, Vec::new()).await?).await?,
         vec![Value::I64(1)],
@@ -287,7 +293,8 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         QueryOptions::default(),
         &CancellationToken::new(),
     )?
-    .with_wire_cut(Timestamp(100), Timestamp(110).into())?;
+    .with_system_time_cap(Some(Timestamp(100)))?
+    .with_clock(Timestamp(110).into(), false);
 
     for selection in [TemporalFilter::Default, TemporalFilter::All] {
         let mut scan = scan.clone();

@@ -15,12 +15,12 @@ use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
 #[derive(Default)]
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
-    facts: [OnceLock<bool>; 4],
+    facts: [OnceLock<bool>; 3],
 }
 
 /// A yes-or-no answer the relation alone decides.
 #[derive(Clone, Copy)]
-pub enum Fact { RequestsToken, FillsRowBatches, UsesRowBatchLimit, ProjectionHasComputation }
+pub enum Fact { FillsRowBatches, UsesRowBatchLimit, ProjectionHasComputation }
 
 impl CompiledQuery {
     pub fn new() -> Self {

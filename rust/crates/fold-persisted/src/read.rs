@@ -17,8 +17,10 @@
 //! The masks of filters 4 and 5 are one [`LineageErasures`], built once per fold-metadata version, erase set and table
 //! catalog, and shared by every read over them.
 
+pub mod capture;
 pub mod partition_share;
 pub mod selector;
+pub use capture::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for};
 pub use selector::{ReadPoint, ReadSelector};
 
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};

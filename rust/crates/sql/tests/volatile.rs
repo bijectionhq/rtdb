@@ -57,7 +57,10 @@ fn sql_sleep_short_circuit_and_unevaluated_settings_do_not_wait() {
     det.block_on(async move {
         let start = effects.monotonic().now();
         assert_eq!(query_with("SELECT CASE WHEN TRUE THEN 7 ELSE PG_SLEEP(60.0) END, COALESCE(9, PG_SLEEP(60.0)), PG_SLEEP(NULL)", Some(&effects)).await.unwrap(), [vec![Value::I64(7), Value::I64(9), Value::Null]]);
-        assert_eq!(query_with("SETTING SNAPSHOT_TIME=PG_SLEEP(60.0) SELECT 1", Some(&effects)).await.unwrap_err().code, "rtdb.query/invalid-setting-value");
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let prepared = prepare("SETTING SNAPSHOT_TIME=PG_SLEEP(60.0) SELECT 1", &catalog, &PrepareOptions::default()).unwrap();
+        assert!(matches!(prepared.settings.snapshot_time, Some(rtdb_plan::SettingValue::Unevaluated { .. })));
         assert_eq!(effects.monotonic().now(), start);
         assert_eq!(query_with("SELECT PG_SLEEP(-0.1)", Some(&effects)).await.unwrap_err().message.as_deref(), Some("timeout value is negative"));
         assert!(query_with("SELECT PG_SLEEP(1)", Some(&effects)).await.is_err());

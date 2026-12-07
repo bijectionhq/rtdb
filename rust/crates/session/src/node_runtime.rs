@@ -16,7 +16,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    CatalogReadCut, connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture, QueryHead,
+    connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture, QueryHead,
 };
 
 mod config;
@@ -188,6 +188,15 @@ impl Node {
         PlacedSessionHost::wire_query_context(self, database, principal, linearizable, cancellation).await.map(crate::StatementRead)
     }
 
+    pub async fn wire_query_context_at_read(
+        &self, database: &str, principal: &Principal, read: DatabaseRead,
+        cut: Timestamp, current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
+    ) -> Result<crate::StatementRead> {
+        PlacedSessionHost::wire_query_context_at_read(self, database, principal, read, cut, current_time, cancellation)
+            .await
+            .map(crate::StatementRead)
+    }
+
     pub async fn wire_await_time(
         &self, database: &str, principal: &Principal, time: Timestamp, timeout: Duration,
         cancellation: &CancellationToken,
@@ -343,12 +352,12 @@ impl PlacedSessionHost for Node {
         attachment.storage()
     }
 
-    fn build_query_context(&self, database: &str, held: &Arc<Database>, read: DatabaseRead, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
+    fn build_query_context(&self, database: &str, held: &Arc<Database>, read: DatabaseRead, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, include_virtual_providers: bool,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let snapshots = BTreeMap::from([(database.to_owned(), crate::query_view::engine_snapshot(read, &held.storage))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?;
-        if !matches!(cut, CatalogReadCut::Single) {
+        if include_virtual_providers {
             catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
                 auth: Some(Arc::new(runtime::NodeAuthVirtualRelation::new(
                     Arc::clone(&self.runtime),
@@ -362,9 +371,9 @@ impl PlacedSessionHost for Node {
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
             .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
             .with_wall(Arc::clone(&self.factory.clock));
+        let context = context.with_system_time_cap(basis.snapshot_time)?;
         Ok(context.with_indexes(Arc::clone(&self.factory.indexes))
             .with_side_indexes(Arc::clone(&self.factory.side_indexes))
-            .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
             .with_query_cpu(held.query_cpu_tracker()))
     }
 }

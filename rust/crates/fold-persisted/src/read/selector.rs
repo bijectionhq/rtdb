@@ -94,8 +94,8 @@ mod tests {
 
     #[test]
     fn constructors_encode_pass_j_selector_laws() {
-        let basis = Basis::new([1; 32], 42);
-        let floor = Basis::new([1; 32], 10);
+        let basis = Basis::new([1; 16], 42);
+        let floor = Basis::new([1; 16], 10);
         assert_eq!(ReadSelector::latest(), ReadSelector { floor: None, point: ReadPoint::Head, cap: None });
         assert_eq!(ReadSelector::at_least(floor), ReadSelector { floor: Some(floor), point: ReadPoint::Head, cap: None });
         assert_eq!(ReadSelector::exact(basis), ReadSelector { floor: None, point: ReadPoint::Exact(basis), cap: None });

@@ -71,33 +71,30 @@ impl StatementRead {
         QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(Self)
     }
 
+    pub fn from_capped_view(
+        database: &str, files: &QueryFiles, read: DatabaseRead, cut: Timestamp,
+        memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        let read = crate::query_view::cap_database_read(read, cut)?;
+        Self::from_view(database, files, Some(read), memory, clock, cancellation)
+    }
+
     pub async fn retain_head(
         database: &str, files: &QueryFiles, head: QueryHead, memory: Arc<MemoryBudget>,
         deadline: rtdb_effects::Tick, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        let loaded = head.unloaded().await?;
-        let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
         let time = head.cut.system_time;
+        let loaded = crate::query_view::cap_database_read(head.unloaded().await?, time)?;
+        let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
             .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
-        let read = Self(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?)
-            .with_wire_cut(time, time.into())?;
+        let read = Self(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?);
         read.0.retain_wire_scope(deadline).await?;
         Ok(read)
     }
 
     pub fn for_page(&self, cancellation: &CancellationToken) -> Self {
         Self(self.0.for_wire_scope_page(cancellation))
-    }
-
-    pub fn with_wire_cut(self, time: Timestamp, clock: rtdb_value::instant_text::Instant) -> Result<Self> {
-        self.0.with_wire_cut(time, clock).map(Self)
-    }
-
-    pub fn replace_snapshot(
-        self, read: DatabaseRead, files: Option<QueryFiles>, time: Timestamp, clock: rtdb_value::instant_text::Instant,
-    ) -> Result<Self> {
-        QueryFiles::replace_snapshot(self.0, read, files, time, clock).map(Self)
     }
 
     pub fn with_query_cpu(self, allowance: Option<&ReadCpuAllowance>) -> Self {

@@ -232,6 +232,35 @@ impl Service {
         Ok(context)
     }
 
+    async fn wire_context_at_read(
+        &self,
+        call: &Call,
+        database: &Arc<Database>,
+        read: rtdb_cell::database_handle::read_capture::DatabaseRead,
+        cut: rtdb_value::timestamp::Timestamp,
+        clock: rtdb_value::instant_text::Instant,
+    ) -> Result<StatementRead, Status> {
+        if matches!(call.session.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
+            return Err(error::unsupported(ROW_VISIBILITY));
+        }
+        let context = call
+            .cancellation
+            .run_until_cancelled(self.0.node.wire_query_context_at_read(
+                &call.database,
+                call.session.caller.principal.as_ref(),
+                read,
+                cut,
+                clock,
+                &call.cancellation,
+            ))
+            .await
+            .ok_or_else(rtdb_native_api::flight::error::cancelled)
+            .map_err(error::map_status)?
+            .map_err(error::anomaly)?;
+        self.check_attachment(call, database)?;
+        Ok(context)
+    }
+
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
             .map_err(error::anomaly)

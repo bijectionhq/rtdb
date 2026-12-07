@@ -381,10 +381,10 @@ impl Service {
         let cut = view.cut.system_time;
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&view.snapshot);
-        let context = StatementRead::from_view(
-            &call.database, &replica.files, Some(view.snapshot),
+        let context = StatementRead::from_capped_view(
+            &call.database, &replica.files, view.snapshot, cut,
             Arc::clone(&replica.memory), clock, &call.cancellation,
-        ).and_then(|read| read.with_wire_cut(cut, clock.into())).map_err(error::anomaly)?
+        ).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.as_ref())
             .with_reader_scope(view.reader_scope);
         let parameters = request.params_ipc.map(|bytes| {
@@ -543,17 +543,16 @@ impl Service {
             let inflight = InflightBasis::of(&view.snapshot);
             let (context, clock) = if admitted.scope().is_some() {
                 let clock = scoped_hold.as_ref().map_or_else(|| continuation.map_or(now, |page| page.clock), |hold| hold.valid_at);
-                let context = StatementRead::from_view(&call.database, &database.query_files(), Some(view.snapshot), Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?
-                    .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?;
+                let context = StatementRead::from_capped_view(&call.database, &database.query_files(), view.snapshot, cut, Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?;
                 (context, clock)
             } else {
                 let clock = if exact { cut } else { clock };
                 let context = if self.follower_only() {
-                    StatementRead::from_view(&call.database, &database.query_files(), Some(view.snapshot), Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?.with_wire_cut(cut, clock.into())
+                    StatementRead::from_capped_view(&call.database, &database.query_files(), view.snapshot, cut, Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?
                 } else {
                     shared_plans = Some(self.0.node.shared_plans());
-                    self.wire_context(call, &database, false).await?.replace_snapshot(view.snapshot, None, cut, clock.into())
-                }.map_err(error::anomaly)?;
+                    self.wire_context_at_read(call, &database, view.snapshot, cut, clock.into()).await?
+                };
                 (context, clock)
             };
             let context = context.with_reader_scope(view.reader_scope);
