@@ -12,8 +12,9 @@ use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
-    Decision, TransactPipeline, TransactState, TransactionRecord,
+    Decision, TransactState, TransactionRecord,
 };
+use crate::speculation::SpeculativeHead;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
@@ -199,7 +200,7 @@ impl LogBudget {
 
 struct Speculation {
     writer_epoch: AppendAuthority,
-    pipeline: TransactPipeline,
+    pipeline: SpeculativeHead,
     keeper_time: rtdb_log::KeeperTime,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,

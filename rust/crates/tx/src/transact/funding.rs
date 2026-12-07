@@ -89,7 +89,7 @@ impl FundingInput {
         }
     }
 
-    pub(super) fn managed_appointment_namespace(self) -> Option<[u8; 32]> {
+    pub fn managed_appointment_namespace(self) -> Option<[u8; 32]> {
         match self {
             Self::Appointment { owner, managed_until: Some(_), .. } => Some(owner),
             _ => None,

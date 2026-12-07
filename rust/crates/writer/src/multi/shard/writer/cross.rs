@@ -32,7 +32,8 @@ use rtdb_format::log_record::{Record, shard::{Hold, Share, ShardId, ShardOutcome
 use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, ReadSet, prefetch}, table_catalog::Admission};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactPipeline, TransactState, TransactionRecord, workload};
+use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactState, TransactionRecord, workload};
+use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -165,8 +166,8 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
 /// head, every other shard's exactly at the version below the decision's ([`PeerContext`]). Without peers, and at
 /// N = 1, it is `resolve_rounds` itself.
 pub(super) async fn resolve_across(
-    pipeline: &mut TransactPipeline, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, request: &Transact,
-    admission: &mut Admission, mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, request: &Transact,
+    admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let Some(peers) = peers else {
         return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;

@@ -21,7 +21,7 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, read_until, workload};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until, workload};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
@@ -51,7 +51,7 @@ use rtdb_log::segment_log::retained_charge;
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{ErasureRequest, Request, RequestKind, SourceRetry, SourceStep, erasure_admission_bytes};
-use rtdb_tx::transact::PipelineDecision;
+use crate::speculation::{SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
@@ -1554,12 +1554,12 @@ impl Planned {
 
 /// Prefetches the first-round keys of `request` within its admission and decides; a decision that names more keys prefetches them at the same cut and decides again (§2.5).
 pub(super) async fn resolve_rounds(
-    pipeline: &mut TransactPipeline,
+    pipeline: &mut SpeculativeHead,
     buffers: &Arc<BufferPool>,
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
-    decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
+    decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let head = pipeline.read_head(request)?;
     let keys = pipeline.read_keys(request, authority);
@@ -1567,12 +1567,12 @@ pub(super) async fn resolve_rounds(
 }
 
 async fn resolve_prefetched(
-    pipeline: &mut TransactPipeline,
+    pipeline: &mut SpeculativeHead,
     head: HeadState,
     buffers: &Arc<BufferPool>,
     keys: BTreeSet<ReadKey>,
     admission: &mut Admission,
-    mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
+    mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let cut = head.cut();
     let mut reads = prefetch(&head, buffers, &keys, cut, admission).await?;
@@ -1598,7 +1598,7 @@ pub(super) async fn resolve_at_next(
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
-    mut decide: impl FnMut(&mut TransactPipeline, Frame, &ReadSet) -> Result<Decision>,
+    mut decide: impl FnMut(&mut SpeculativeHead, Frame, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let decision = resolve_rounds(&mut writer.pipeline, buffers, request, authority, admission,
         |pipeline, reads| decide(pipeline, grant.frame(), reads)).await?;
@@ -2053,7 +2053,7 @@ impl Writes<'_> {
         let commit_ts = self.database.commit_time().await?.max(upper);
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
+        let decide = |pipeline: &mut SpeculativeHead, frame: Frame, reads: &ReadSet|
             pipeline.decide_workload(frame.with_commit_ts(commit_ts), &transaction, reads, now, FEATURES, &claims, &admission);
         let grant = writer.grant(stream, GrantRequest::observed(now, transaction.takes_terminal(Some(&admission))))?;
         let decision = resolve_at_next(writer, stream, grant, &buffers, &transaction, None, &mut held, decide).await?;
@@ -2463,10 +2463,10 @@ impl WriteView<'_> {
         FEATURES
     }
 
-    pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
+    pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
         let state = self.database.state();
         let durable = state.transactions.clone();
-        let mut pipeline = TransactPipeline::new(durable, CAPACITY)?;
+        let mut pipeline = SpeculativeHead::new(durable, CAPACITY)?;
         pipeline.set_lineage_erasures(self.database.ledger_reads.current());
         Ok(pipeline)
     }
@@ -2853,12 +2853,12 @@ impl WriteView<'_> {
     }
 }
 
-pub(super) fn into_tx_decision(decision: PipelineDecision) -> Result<Decision> {
+pub(super) fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
     match decision {
-        PipelineDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
-        PipelineDecision::Append { position, record } => Ok(Decision::Append { position, record }),
-        PipelineDecision::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
-        PipelineDecision::Publication(_) => Err(order_error("A transaction request produced a publication decision")),
+        SpeculationDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
+        SpeculationDecision::Append { position, record } => Ok(Decision::Append { position, record }),
+        SpeculationDecision::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
+        SpeculationDecision::Publication(_) => Err(order_error("A transaction request produced a publication decision")),
     }
 }
 

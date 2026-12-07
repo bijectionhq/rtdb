@@ -44,9 +44,10 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
-    Cell, Decision, Effect, FundedDecisionInput, FundingInput, Op, Receipt, Terminal, Transact, TransactPipeline, TransactState, TransactionRecord,
+    Cell, Decision, Effect, FundedDecisionInput, FundingInput, Op, Receipt, Terminal, Transact, TransactState, TransactionRecord,
     workload,
 };
+use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
@@ -98,7 +99,7 @@ pub struct ShardWriter {
     shard: ShardId,
     epoch: u64,
     home_epoch: WriterEpoch,
-    pipeline: TransactPipeline,
+    pipeline: SpeculativeHead,
     unpublished: Arc<UnpublishedBudget>,
     buffers: Arc<BufferPool>,
     port: Arc<dyn ShardPort>,
@@ -156,7 +157,7 @@ impl ShardWriter {
         progress.publish(durable.head(), applied);
         Ok(Self {
             shard, epoch, home_epoch,
-            pipeline: TransactPipeline::new(durable, BATCH)?,
+            pipeline: SpeculativeHead::new(durable, BATCH)?,
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
             uncertain: false,
             owed: None,

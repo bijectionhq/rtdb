@@ -36,6 +36,11 @@ impl PreparedAppend {
     pub fn position(&self) -> u64 { self.position }
     pub fn record(&self) -> &TransactionRecord { &self.record }
     pub fn into_record(self) -> TransactionRecord { self.record }
+    pub fn meta(&self) -> &Arc<FoldMeta> { &self.meta }
+    pub fn update_meta(&mut self, update: impl FnOnce(&Arc<FoldMeta>) -> Result<Arc<FoldMeta>>) -> Result<()> {
+        self.meta = update(&self.meta)?;
+        Ok(())
+    }
     /// The cut the record publishes at: its own position, or its terminal slot for a timed write.
     pub fn cut(&self) -> Cut { self.cut }
 
@@ -403,8 +408,29 @@ impl TransactState {
         super::adapter_resolve::check_record(tx, head)
     }
 
+    pub fn pending_tx(&self) -> Option<(u64, &ResolvedTransact)> {
+        self.pending.as_ref().map(|pending| (pending.position, &pending.tx))
+    }
+
+    /// Stages the refused terminal record for `original` at `position` against this durable head.
+    pub fn stage_refused_terminal(
+        &self,
+        original: &ResolvedTransact,
+        position: u64,
+    ) -> Result<(Cut, Arc<StagedWrite>, Arc<FoldMeta>)> {
+        let receipt = refused_terminal(&original.receipt, position);
+        let row = StoredReceipt::of(receipt.clone(), original).row(original.receipt_namespace)?;
+        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+        let Staged { write, meta } = stage(&self.head, cut, original.commit_ts, &[], Some(row), &self.memory, None)?;
+        Ok((cut, write, meta))
+    }
+
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
     /// reusing the write the decision staged instead of staging it again.
+    pub fn adopt_staged(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
+        self.adopt(tx, write, meta, cut)
+    }
+
     pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;
@@ -548,7 +574,7 @@ pub(crate) struct Input<'a> {
     pub(crate) position: u64,
     /// The time the grant of `position` assigned, which the decision takes as its own; `None` where no grant assigned
     /// one, and the decision assigns its time after the head's.
-    pub(crate) time: Option<super::pipeline::GrantedTime>,
+    pub(crate) time: Option<super::frame::GrantedTime>,
     /// The keeper-witnessed commit time recorded for the batch.
     pub(crate) commit_ts: Option<Timestamp>,
     pub(crate) now: Timestamp,
@@ -557,6 +583,58 @@ pub(crate) struct Input<'a> {
     pub(crate) authority: Option<ScopedTransact<'a>>,
     pub(crate) workload: Option<&'a workload::Admission>,
     pub(crate) funding: Option<FundingInput>,
+}
+
+/// Resolves a workload-admitted request at `head` through `set`.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_workload(
+    head: &HeadState,
+    memory: &Arc<MemoryBudget>,
+    adapter_receipt_retention: std::time::Duration,
+    set: &ReadSet,
+    frame: Frame,
+    request: &Transact,
+    now: Timestamp,
+    features: &[&str],
+    claims: &dyn ClaimVerifier,
+    workload: &workload::Admission,
+) -> Result<Resolved> {
+    resolve(head, Settlement::Ready, memory, adapter_receipt_retention, set, Input {
+        request,
+        position: frame.position.0,
+        time: frame.time,
+        commit_ts: frame.commit_ts,
+        now,
+        features,
+        claims,
+        authority: None,
+        workload: Some(workload),
+        funding: None,
+    })
+}
+
+/// Resolves a funded request at `head` through `set`.
+pub fn resolve_funded(
+    head: &HeadState,
+    memory: &Arc<MemoryBudget>,
+    adapter_receipt_retention: std::time::Duration,
+    set: &ReadSet,
+    input: FundedDecisionInput<'_>,
+    claims: &dyn ClaimVerifier,
+) -> Result<Resolved> {
+    let FundedDecisionInput { frame, request, now, features, authority, funding, .. } = input;
+    resolve(head, Settlement::Ready, memory, adapter_receipt_retention, set, Input {
+        request,
+        position: frame.position.0,
+        time: frame.time,
+        commit_ts: frame.commit_ts,
+        now,
+        features,
+        claims,
+        authority,
+        workload: None,
+        funding: Some(funding),
+    })
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
@@ -591,6 +669,15 @@ pub(crate) fn prepare(
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
         }
     }
+}
+
+pub fn read_keys_for_write(
+    meta: &FoldMeta,
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
+    request: &Transact,
+    authority: Option<ScopedTransact<'_>>,
+) -> BTreeSet<ReadKey> {
+    read_keys(meta, snapshot, request, authority)
 }
 
 /// The keys every decision of `request` reads before it can say anything: its receipt, the rows

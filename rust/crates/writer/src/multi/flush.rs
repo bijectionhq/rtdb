@@ -587,7 +587,7 @@ impl FlushWriter<'_> {
                 &claims,
             );
             match writer.pipeline.decide_kernel(&kernel, &rtdb_fold_persisted::persisted::ReadSet::empty(cut), context)? {
-                rtdb_tx::transact::PipelineDecision::Publication(decision) => decision,
+                crate::speculation::SpeculationDecision::Publication(decision) => decision,
                 _ => return Err(super::writer::order_error("Publication dispatch produced a non-publication decision")),
             }
         };

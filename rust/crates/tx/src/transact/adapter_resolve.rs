@@ -17,7 +17,7 @@ use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
-use super::pipeline::GrantedTime;
+use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";

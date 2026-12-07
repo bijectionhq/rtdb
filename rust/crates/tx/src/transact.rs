@@ -33,18 +33,21 @@ use rtdb_value::coord::TimedCut as Cut;
 pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
-mod pipeline;
+mod frame;
 mod publication;
 mod receipts;
 use receipts::{StoredReceipt, conflicting_key, replay, unknown_receipt, validate_key};
 pub use receipts::{InstalledReceipt, Lookup, read_until};
 pub(crate) mod state;
-pub use state::{Applied, PreparedAppend, Resolved, TransactState};
+pub use state::{
+    Applied, PreparedAppend, Resolved, TransactState, read_keys_for_write, resolve_funded,
+    resolve_workload,
+};
 pub mod system_tables;
 pub mod workload;
 use crate::transaction_api::workload::Family as WorkloadFamily;
 
-pub use pipeline::{Decision, Frame, GrantedTime, PipelineDecision, Terminal, TransactPipeline, TxKey};
+pub use frame::{Decision, Frame, GrantedTime, Terminal, TxKey};
 pub use funding::{FundedReceipt, FundingCommand, FundingInput, funding_invalid};
 pub use funding::appointment::{AppointmentCommand, appointment_invalid, appointment_unavailable};
 use funding::{FundingDecision, resolve_funding};
@@ -624,6 +627,12 @@ impl ResolvedTransact {
     }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }
+
+    pub fn tx_key(&self) -> TxKey {
+        TxKey { namespace: self.receipt_namespace, key: self.receipt.key.clone() }
+    }
+
+    pub fn into_effects(self) -> Vec<Effect> { self.effects }
 
     pub fn needs_terminal(&self) -> bool { self.before.is_some() }
 

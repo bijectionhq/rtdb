@@ -5,6 +5,7 @@ pub mod domain;
 mod multi;
 pub mod parent_roots;
 mod source_ingest;
+pub(crate) mod speculation;
 pub use source_ingest::{IngestActivity, run_source_ingest};
 
 pub use domain::{

@@ -5,9 +5,14 @@
 //! - `Erasure` in `rtdb-reclaim` (passed only `PendingEraseState`)
 //! - `Publication` in `rtdb-fold-persisted` (passed only `PublicationView`)
 
-use std::time::Duration;
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_fold_persisted::meta::FoldMetaView;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::{
+    live::StagedWrite,
+    meta::FoldMetaView,
+    persisted::{ReadKey, ReadSet},
+};
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
@@ -18,9 +23,12 @@ use rtdb_value::{
 use crate::{
     request::{PublicationDecision, PublicationView, Request},
     transact::{
-        ADAPTER_RECEIPT_RETENTION, Frame, ScopedTransact,
+        ADAPTER_RECEIPT_RETENTION, Frame, HeadState, PreparedAppend, Receipt, Resolved,
+        ScopedTransact,
+        db_writer,
         decide::{Decision as TxDecision, decide_request, erasure::decide_erasure, source::decide_source},
-        state::{Input, View},
+        frame::order_error,
+        state::{self, Input, Settlement, View},
     },
 };
 
@@ -78,6 +86,61 @@ impl<'a> DecisionContext<'a> {
             compaction_horizon,
         }
     }
+}
+
+/// The passive outcome of dispatching any closed [`Request`] through [`dispatch_request`].
+pub enum Dispatched {
+    /// Reply now: a replayed receipt or a validation answered at the durable head.
+    Answered(Receipt),
+    /// Prefetch these keys at the decision head and call [`dispatch_request`] again.
+    NeedReads(BTreeSet<ReadKey>),
+    /// Append the prepared record; `StagedWrite` is what it adds to the live index.
+    Decided(PreparedAppend, Arc<StagedWrite>),
+    /// The trie-catalog decision for a [`Request::Publication`].
+    Publication(PublicationDecision),
+}
+
+/// The first-round read keys needed to dispatch `request` at `head`.
+pub fn read_keys(
+    head: &HeadState,
+    request: &Request,
+    authority: Option<ScopedTransact<'_>>,
+) -> Result<BTreeSet<ReadKey>> {
+    match request {
+        Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, &head.snapshot, write, authority)),
+        Request::Source(step) => Ok(state::source_read_keys(head, step, &step.retry()?)),
+        Request::Erasure(erasure) => Ok(state::erasure_read_keys(head, erasure)),
+        Request::Publication(_) => Ok(BTreeSet::new()),
+    }
+}
+
+/// Dispatches any closed [`Request`] against `head` and `reads` through one exhaustive `match`.
+pub fn dispatch_request(
+    head: &HeadState,
+    memory: &Arc<MemoryBudget>,
+    reads: &ReadSet,
+    request: &Request,
+    context: DecisionContext<'_>,
+) -> Result<Dispatched> {
+    if let Request::Publication(_) = request {
+        let reads = db_writer::Reads::new(reads, head);
+        let view = View { head, cut: head.cut(), reads: &reads, settlement: Settlement::Ready };
+        return match dispatch(&view, request, context)? {
+            DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
+            DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
+        };
+    }
+    let resolved = state::prepare(head, Settlement::Ready, memory, reads, |view| {
+        match dispatch(view, request, context)? {
+            DispatchOutcome::Transaction(decision) => Ok(decision),
+            DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),
+        }
+    })?;
+    Ok(match resolved {
+        Resolved::Answered(receipt) => Dispatched::Answered(receipt),
+        Resolved::NeedReads(keys) => Dispatched::NeedReads(keys),
+        Resolved::Decided(prepared, write) => Dispatched::Decided(prepared, write),
+    })
 }
 
 /// The result of dispatching any [`Request`] through [`dispatch`].
@@ -171,8 +234,8 @@ mod tests {
     use crate::{
         request::{ErasureRequest, PublicationRequest, Request, RequestKind, SourceStep},
         transact::{
-            Cell, Declaration, HeadState, Op, PipelineDecision, Row, Transact, TransactPipeline,
-            TransactState, TransactionRecord, Window,
+            Cell, Declaration, HeadState, Op, Row, Transact, TransactState, TransactionRecord,
+            Window,
         },
         transaction_api::settlement::Outcome,
     };
@@ -185,7 +248,7 @@ mod tests {
         }
     }
 
-    fn setup() -> (Arc<dyn ObjectStore>, Arc<BufferPool>, Arc<MemoryBudget>, TransactPipeline) {
+    fn setup() -> (Arc<dyn ObjectStore>, Arc<BufferPool>, Arc<MemoryBudget>, TransactState) {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
@@ -197,25 +260,28 @@ mod tests {
             rtdb_format::trie::TrieConfig::default(),
             rtdb_testkit::keys::lineage_keys(),
         );
-        let pipeline = TransactPipeline::new(TransactState::new(head, Arc::clone(&memory)), 8).unwrap();
-        (store, buffers, memory, pipeline)
+        let state = TransactState::new(head, Arc::clone(&memory));
+        (store, buffers, memory, state)
     }
 
     async fn decide_all(
-        pipeline: &mut TransactPipeline,
+        state: &TransactState,
         buffers: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
         request: &Request,
-        context: DecisionContext<'_>,
-    ) -> Result<PipelineDecision> {
-        let (head, keys) = pipeline.read_keys_for(request, context.write.authority)?;
+        mut context: DecisionContext<'_>,
+    ) -> Result<Dispatched> {
+        context.pending_erasure = state.pending_erasure();
+        context.write.adapter_receipt_retention = state.adapter_receipt_retention();
+        let head = state.head();
+        let keys = read_keys(head, request, context.write.authority)?;
         let cut = head.cut();
         let mut admission = Admission::read(memory)?;
-        let mut reads = prefetch(&head, buffers, &keys, cut, &mut admission).await?;
+        let mut reads = prefetch(head, buffers, &keys, cut, &mut admission).await?;
         loop {
-            match pipeline.decide_kernel(request, &reads, context)? {
-                PipelineDecision::NeedReads(more) => {
-                    reads.merge(prefetch(&head, buffers, &more, cut, &mut admission).await?)?;
+            match dispatch_request(head, memory, &reads, request, context)? {
+                Dispatched::NeedReads(more) => {
+                    reads.merge(prefetch(head, buffers, &more, cut, &mut admission).await?)?;
                 }
                 decided => return Ok(decided),
             }
@@ -257,24 +323,23 @@ mod tests {
 
     #[tokio::test]
     async fn exhaustive_dispatch_handles_write_source_erasure_and_publication() {
-        let (_store, buffers, memory, mut pipeline) = setup();
+        let (_store, buffers, memory, mut state) = setup();
         let claims = NoClaims;
 
         // 1. Write arm: put a row and declare the table erasable.
         let put_req = Request::Write(Box::new(put_doc(1, 42)));
         assert_eq!(put_req.kind(), RequestKind::Write);
         let frame1 = Frame::at(Version(1)).granted(Ok(Timestamp(10))).with_commit_ts(Timestamp(10));
-        let PipelineDecision::Append { position: 1, record } =
-            decide_all(&mut pipeline, &buffers, &memory, &put_req, DecisionContext::for_write(frame1, Timestamp(10), WriteContext::new(&[], &claims, None)))
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &put_req, DecisionContext::for_write(frame1, Timestamp(10), WriteContext::new(&[], &claims, None)))
                 .await
                 .unwrap()
         else {
             panic!("write should append");
         };
-        assert!(TransactionRecord::decode(&record).is_ok());
-        let receipts = pipeline.acknowledge(1).unwrap();
-        assert_eq!(receipts.len(), 1);
-        assert_eq!(receipts[0].outcome, Outcome::Then);
+        assert_eq!(prepared.position(), 1);
+        let receipt = state.apply(1, prepared.into_record()).unwrap().unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
 
         // 2. Source arm: bind an external source.
         let bind_req = Request::Source(SourceStep::Bind {
@@ -292,16 +357,16 @@ mod tests {
         });
         assert_eq!(bind_req.kind(), RequestKind::Source);
         let frame2 = Frame::at(Version(2)).granted(Ok(Timestamp(20))).with_commit_ts(Timestamp(20));
-        let PipelineDecision::Append { position: 2, record } =
-            decide_all(&mut pipeline, &buffers, &memory, &bind_req, DecisionContext::for_kernel(frame2, Timestamp(20), Timestamp::MIN, &claims))
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &bind_req, DecisionContext::for_kernel(frame2, Timestamp(20), Timestamp::MIN, &claims))
                 .await
                 .unwrap()
         else {
             panic!("source bind should append");
         };
-        assert!(TransactionRecord::decode(&record).is_ok());
-        let receipts = pipeline.acknowledge(2).unwrap();
-        assert_eq!(receipts[0].outcome, Outcome::Then);
+        assert_eq!(prepared.position(), 2);
+        let receipt = state.apply(2, prepared.into_record()).unwrap().unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
 
         // 3. Erasure arm: non-erasable table refuses with receipted NOT_ERASABLE, then after declaring erasable it applies.
         let table = TableRef::new("public", "docs");
@@ -314,21 +379,21 @@ mod tests {
         ));
         assert_eq!(non_erasable_req.kind(), RequestKind::Erasure);
         let frame3 = Frame::at(Version(3)).granted(Ok(Timestamp(30))).with_commit_ts(Timestamp(30));
-        let PipelineDecision::Append { position: 3, record } =
-            decide_all(&mut pipeline, &buffers, &memory, &non_erasable_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp::MIN, &claims))
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &non_erasable_req, DecisionContext::for_kernel(frame3, Timestamp(30), Timestamp::MIN, &claims))
                 .await
                 .unwrap()
         else {
             panic!("non-erasable refusal should append a receipted refusal");
         };
-        assert!(TransactionRecord::decode(&record).is_ok());
-        let receipts = pipeline.acknowledge(3).unwrap();
-        assert!(matches!(&receipts[0].outcome, Outcome::Refused { error } if error.code == NOT_ERASABLE));
+        assert_eq!(prepared.position(), 3);
+        let receipt = state.apply(3, prepared.into_record()).unwrap().unwrap();
+        assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.code == NOT_ERASABLE));
 
         // Retry of the refused erase replays the durable refusal receipt, and a different body conflicts.
         let frame4_unused = Frame::at(Version(4)).granted(Ok(Timestamp(35))).with_commit_ts(Timestamp(35));
-        let PipelineDecision::Answer(replayed) =
-            decide_all(&mut pipeline, &buffers, &memory, &non_erasable_req, DecisionContext::for_kernel(frame4_unused, Timestamp(35), Timestamp::MIN, &claims))
+        let Dispatched::Answered(replayed) =
+            decide_all(&state, &buffers, &memory, &non_erasable_req, DecisionContext::for_kernel(frame4_unused, Timestamp(35), Timestamp::MIN, &claims))
                 .await
                 .unwrap()
         else {
@@ -344,7 +409,7 @@ mod tests {
             Some([7; 32]),
             true,
         ));
-        let conflict = decide_all(&mut pipeline, &buffers, &memory, &conflicting, DecisionContext::for_kernel(frame4_unused, Timestamp(35), Timestamp::MIN, &claims))
+        let conflict = decide_all(&state, &buffers, &memory, &conflicting, DecisionContext::for_kernel(frame4_unused, Timestamp(35), Timestamp::MIN, &claims))
             .await
             .unwrap_err();
         assert_eq!(conflict.code, "rtdb/idempotency-key");
@@ -357,26 +422,27 @@ mod tests {
             true,
         ));
         let frame4 = Frame::at(Version(4)).granted(Ok(Timestamp(40))).with_commit_ts(Timestamp(40));
-        let PipelineDecision::Append { position: 4, .. } =
-            decide_all(&mut pipeline, &buffers, &memory, &unknown_req, DecisionContext::for_kernel(frame4, Timestamp(40), Timestamp::MIN, &claims))
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &unknown_req, DecisionContext::for_kernel(frame4, Timestamp(40), Timestamp::MIN, &claims))
                 .await
                 .unwrap()
         else {
             panic!("unknown-table erase should append a receipted refusal");
         };
-        let receipts = pipeline.acknowledge(4).unwrap();
-        assert!(matches!(&receipts[0].outcome, Outcome::Refused { error } if error.code == UNKNOWN_TABLE));
+        let receipt = state.apply(4, prepared.into_record()).unwrap().unwrap();
+        assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.code == UNKNOWN_TABLE));
 
         // Declare erasable, then erase applies with Pending erasure receipt, and a second erase while pending is Busy.
         let decl_req = Request::Write(Box::new(declare_erasable(5)));
         let frame5 = Frame::at(Version(5)).granted(Ok(Timestamp(50))).with_commit_ts(Timestamp(50));
-        assert!(matches!(
-            decide_all(&mut pipeline, &buffers, &memory, &decl_req, DecisionContext::for_write(frame5, Timestamp(50), WriteContext::new(&[], &claims, None)))
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &decl_req, DecisionContext::for_write(frame5, Timestamp(50), WriteContext::new(&[], &claims, None)))
                 .await
-                .unwrap(),
-            PipelineDecision::Append { position: 5, .. }
-        ));
-        pipeline.acknowledge(5).unwrap();
+                .unwrap()
+        else {
+            panic!("declare erasable should append");
+        };
+        state.apply(5, prepared.into_record()).unwrap();
 
         let erase_req = Request::Erasure(ErasureRequest::entities(
             vec![6; 16],
@@ -386,17 +452,18 @@ mod tests {
             true,
         ));
         let frame6 = Frame::at(Version(6)).granted(Ok(Timestamp(60))).with_commit_ts(Timestamp(60));
-        let PipelineDecision::Append { position: 6, record } =
-            decide_all(&mut pipeline, &buffers, &memory, &erase_req, DecisionContext::for_kernel(frame6, Timestamp(60), Timestamp::MIN, &claims))
+        let Dispatched::Decided(prepared, _) =
+            decide_all(&state, &buffers, &memory, &erase_req, DecisionContext::for_kernel(frame6, Timestamp(60), Timestamp::MIN, &claims))
                 .await
                 .unwrap()
         else {
             panic!("erasable erase should append");
         };
-        assert!(TransactionRecord::decode(&record).is_ok());
-        let receipts = pipeline.acknowledge(6).unwrap();
-        assert_eq!(receipts[0].outcome, Outcome::Then);
-        assert_eq!(receipts[0].erasure, Some(rtdb_reclaim::erase::settlement::Erasure::Pending));
+        assert_eq!(prepared.position(), 6);
+        assert!(TransactionRecord::decode(&prepared.record().encode().unwrap()).is_ok());
+        let receipt = state.apply(6, prepared.into_record()).unwrap().unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
+        assert_eq!(receipt.erasure, Some(rtdb_reclaim::erase::settlement::Erasure::Pending));
 
         let blocked = Request::Erasure(ErasureRequest::entities(
             vec![7; 16],
@@ -406,7 +473,7 @@ mod tests {
             true,
         ));
         let frame7 = Frame::at(Version(7)).granted(Ok(Timestamp(70))).with_commit_ts(Timestamp(70));
-        let busy = decide_all(&mut pipeline, &buffers, &memory, &blocked, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp::MIN, &claims))
+        let busy = decide_all(&state, &buffers, &memory, &blocked, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp::MIN, &claims))
             .await
             .unwrap_err();
         assert_eq!(busy.code, "rtdb/erasure-pending");
@@ -429,7 +496,7 @@ mod tests {
         .unwrap();
         let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
         assert_eq!(pub_req.kind(), RequestKind::Publication);
-        let horizon_err = decide_all(&mut pipeline, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp(50), &claims))
+        let horizon_err = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp(50), &claims))
             .await
             .unwrap_err();
         assert_eq!(horizon_err.code, "rtdb/horizon-above-holds");

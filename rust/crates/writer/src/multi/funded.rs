@@ -11,7 +11,8 @@ use std::sync::Arc;
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::persisted::{ReadSet, prefetch};
 use rtdb_tx::{DecisionClock, funding_unsupported};
-use rtdb_tx::transact::{FundedDecisionInput, FundingCommand, FundingInput, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState, TransactionRecord, workload, Frame};
+use rtdb_tx::transact::{FundedDecisionInput, FundingCommand, FundingInput, Receipt, ScopedTransact, Transact, TransactState, TransactionRecord, workload, Frame};
+use crate::speculation::SpeculativeHead;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::writer::{
@@ -103,7 +104,7 @@ impl Writes<'_> {
             else if scope.is_some() { SCOPED_FEATURES }
             else { self.database.write_view().write_features() };
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| {
+        let decide = |pipeline: &mut SpeculativeHead, frame: Frame, reads: &ReadSet| {
             pipeline.decide_funded(FundedDecisionInput {
                 frame: frame.with_commit_ts(commit_ts), request, now, features, authority: scope, funding, record_limit,
             }, reads, &claims)
