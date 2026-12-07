@@ -15,4 +15,4 @@ pub use budget::ParseBudget;
 pub use diagnostic::{Expected, Found, ParseError, Span, SyntaxError};
 pub use lexer::{Lexer, Punct, Token, TokenKind};
 pub use lexicon::{Keyword, KeywordClass, Lexicon, fold_unquoted_ident, identifier_needs_quotes, quote_ident};
-pub use parser::{Parser, parse_expr, parse_script, parse_statement};
+pub use parser::{Parser, parse_expr, parse_script, parse_statement, parse_tokens_statement};

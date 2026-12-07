@@ -1,9 +1,26 @@
-use rtdb_plan::{Identifier, SourceSpan};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
-use std::{ops::ControlFlow, sync::Arc};
-use sqlparser::ast::VisitMut;
-use sqlparser::{ast as ast, parser::{Parser, ParserError}, tokenizer::{Location, Span, Token, TokenWithSpan, TokenizeBufferError, Tokenizer}};
-use crate::dialect::SqlDialect;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_plan::{QuerySettings, SettingValue, SourceSpan};
+use rtdb_sql_syntax::{Lexer, ParseBudget, ParseError, Punct, Span, Token, TokenKind, ast, parse_tokens_statement};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    value::Value,
+};
+
+#[derive(Clone, Debug)]
+pub(crate) struct InlineXtql {
+    pub span: Span,
+    pub query: rtdb_xtql::Query,
+    pub parameters: Vec<usize>,
+}
+
+impl InlineXtql {
+    pub fn error(&self, error: Anomaly) -> Anomaly {
+        located(error, self.span)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ParsedStatement<'input> {
@@ -12,7 +29,7 @@ pub struct ParsedStatement<'input> {
     pub(crate) tree: Arc<StatementTree<()>>,
     pub(crate) memory: Arc<MemoryBudget>,
     parameter_count: usize,
-    pub(crate) inline_xtql: Vec<crate::inline_xtql::InlineXtql>,
+    pub(crate) inline_xtql: Vec<InlineXtql>,
 }
 
 /// Resolved read syntax for a complete SQL input with its original coordinates.
@@ -25,7 +42,9 @@ pub struct CachedReadSyntax {
 }
 
 impl CachedReadSyntax {
-    pub fn source(&self) -> &str { &self.source }
+    pub fn source(&self) -> &str {
+        &self.source
+    }
 
     /// Borrows cached syntax while binding metadata is charged to the reached budget.
     pub fn parsed_in<'a>(&'a self, memory: &Arc<MemoryBudget>) -> ParsedStatement<'a> {
@@ -52,14 +71,12 @@ pub struct StatementSyntax<'input> {
 pub struct DeferredStatementSyntax<'input> {
     span: SourceSpan,
     tree: StatementTree<StatementSource<'input>>,
-    parameters: crate::inline_xtql::SourceArguments,
 }
 
 #[derive(Debug)]
 pub(super) struct RetainedStatementSyntax {
     span: SourceSpan,
     tree: StatementTree<SourceSpan>,
-    parameters: crate::inline_xtql::SourceArguments,
 }
 
 /// A sequence of syntax trees from one complete SQL input.
@@ -71,12 +88,10 @@ pub struct StatementSyntaxBatch<'input> {
 }
 
 impl<'input> StatementSyntaxBatch<'input> {
-    /// Returns the complete source supplied to the parser.
-    pub fn source(&self) -> &'input str { self.source }
+    pub fn source(&self) -> &'input str {
+        self.source
+    }
 
-    /// Resolves statements in source order using the original budget.
-    /// A different budget fails before resolution, including for empty input.
-    /// A clone of the original `Arc` shares the same budget.
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
         require_syntax_budget(&self.memory, memory)?;
         self.resolve()
@@ -91,52 +106,66 @@ impl<'input> IntoIterator for StatementSyntaxBatch<'input> {
     type Item = StatementSyntax<'input>;
     type IntoIter = std::vec::IntoIter<Self::Item>;
 
-    fn into_iter(self) -> Self::IntoIter { self.statements.into_iter() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.statements.into_iter()
+    }
 }
 
 impl<'input> StatementSyntax<'input> {
-    /// Assigns source-order argument slots and reads inline XTQL using the originating metadata budget.
     pub fn resolve(self) -> Result<ParsedStatement<'input>> {
         self.syntax.resolve(self.memory)
     }
 }
 
 impl<'input> DeferredStatementSyntax<'input> {
-    /// Returns the exact statement text from the batch.
-    pub fn source(&self) -> &'input str { self.tree.source.text() }
+    pub fn source(&self) -> &'input str {
+        self.tree.source.text()
+    }
 
-    pub fn kind(&self) -> StatementKind { self.tree.statement.kind() }
+    pub fn kind(&self) -> StatementKind {
+        statement_kind(&self.tree.statement)
+    }
 
     pub(super) fn into_retained(self) -> RetainedStatementSyntax {
         let source = self.tree.source.span();
-        RetainedStatementSyntax { span: self.span, tree: self.tree.with_source(source), parameters: self.parameters }
+        RetainedStatementSyntax { span: self.span, tree: self.tree.with_source(source) }
     }
 
-    /// Resolves the operands using the budget of the reached preparation context.
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
         self.resolve(Arc::clone(memory))
     }
 
     fn resolve(mut self, memory: Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
-        let crate::inline_xtql::ParameterAssignments { count, dynamic, inline } = self.parameters.assign(self.tree.source.input, &memory)?;
-        if !dynamic.is_empty() && let ControlFlow::Break(span) = self.tree.visit(&mut AssignParameters(&dynamic)) {
-            return Err(sql_error("Invalid anonymous parameter occurrence", self.tree.source.input, span));
-        }
+        let mut resolver = OperandResolver {
+            source: self.tree.source.input,
+            memory: &memory,
+            next_anonymous: 0,
+            count: 0,
+            inline: Vec::new(),
+        };
+        resolver.visit_statement(&mut self.tree.statement)?;
         let source = self.tree.source;
-        Ok(ParsedStatement { span: self.span, source, tree: Arc::new(self.tree.with_source(())), memory, parameter_count: count, inline_xtql: inline })
+        let parameter_count = resolver.count;
+        let inline_xtql = resolver.inline;
+        Ok(ParsedStatement {
+            span: self.span,
+            source,
+            tree: Arc::new(self.tree.with_source(())),
+            memory,
+            parameter_count,
+            inline_xtql,
+        })
     }
 }
 
 impl RetainedStatementSyntax {
-    pub(super) fn span(&self) -> SourceSpan { self.span }
+    pub(super) fn span(&self) -> SourceSpan {
+        self.span
+    }
 
     pub(super) fn with_input<'input>(&self, input: &'input str) -> DeferredStatementSyntax<'input> {
         let source = StatementSource::bounded(input, self.tree.source);
-        DeferredStatementSyntax {
-            span: self.span,
-            tree: self.tree.clone().with_source(source),
-            parameters: self.parameters.clone(),
-        }
+        DeferredStatementSyntax { span: self.span, tree: self.tree.clone().with_source(source) }
     }
 }
 
@@ -154,93 +183,103 @@ pub(crate) struct StatementSource<'input> {
 }
 
 impl<'input> StatementSource<'input> {
-    pub(super) fn full(input: &'input str) -> Self { Self { input, span: SourceSpan { start: 0, end: input.len() } } }
-
-    pub(super) fn tokens(input: &'input str, first: &TokenWithSpan, last: &TokenWithSpan) -> Self {
-        Self { input, span: source_span(input, Span::new(first.span.start, last.span.end)) }
+    pub(super) fn full(input: &'input str) -> Self {
+        Self { input, span: SourceSpan { start: 0, end: input.len() } }
     }
 
-    pub(super) fn bounded(input: &'input str, span: SourceSpan) -> Self { Self { input, span } }
-    pub(super) fn span(self) -> SourceSpan { self.span }
-    pub(super) fn text(self) -> &'input str { &self.input[self.span.start..self.span.end] }
+    pub(super) fn bounded(input: &'input str, span: SourceSpan) -> Self {
+        Self { input, span }
+    }
+
+    pub(super) fn span(self) -> SourceSpan {
+        self.span
+    }
+
+    pub(super) fn text(self) -> &'input str {
+        &self.input[self.span.start..self.span.end]
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct StatementTree<S> {
     pub(crate) source: S,
-    pub(crate) statement: Syntax,
-    pub(crate) temporal: Vec<TemporalClause>,
-    pub(crate) period_columns: std::collections::BTreeSet<String>,
-    pub(crate) settings: crate::settings::ParsedSettings,
-    pub(crate) wildcard_renames: Vec<crate::wildcard::WildcardRename>,
+    pub(crate) statement: ast::Statement,
+    pub(crate) period_columns: BTreeSet<String>,
 }
 
 impl<S> StatementTree<S> {
     fn with_source<T>(self, source: T) -> StatementTree<T> {
-        let Self { statement, temporal, period_columns, settings, wildcard_renames, .. } = self;
-        StatementTree { source, statement, temporal, period_columns, settings, wildcard_renames }
-    }
-}
-
-impl<S> VisitMut for StatementTree<S> {
-    fn visit<V: ast::VisitorMut>(&mut self, visitor: &mut V) -> ControlFlow<V::Break> {
-        match &mut self.statement {
-            Syntax::Standard(statement) => statement.visit(visitor)?,
-            Syntax::Erase(delete) => delete.visit(visitor)?,
-            Syntax::Assert(value, _) => value.visit(visitor)?,
-            Syntax::Control(control) => crate::control::visit_control_expressions(control, visitor)?,
-            Syntax::Records { records, .. } => records.visit(visitor)?,
-            Syntax::CreateTable { .. } | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. } | Syntax::GrantRole { .. } => (),
-        }
-        for clause in &mut self.temporal { clause.extent.visit(visitor)?; }
-        self.settings.visit(visitor)
-    }
-}
-
-struct AssignParameters<'a>(&'a [usize]);
-
-impl ast::VisitorMut for AssignParameters<'_> {
-    type Break = Span;
-
-    fn pre_visit_value(&mut self, value: &mut ast::ValueWithSpan) -> ControlFlow<Span> {
-        if let ast::Value::Placeholder(parameter) = &mut value.value
-            && let Some(ordinal) = parameter.strip_prefix('?') {
-            let Some(index) = ordinal.parse::<usize>().ok().and_then(|ordinal| self.0.get(ordinal)) else {
-                return ControlFlow::Break(value.span);
-            };
-            *parameter = format!("${}", index + 1);
-        }
-        ControlFlow::Continue(())
+        let Self { statement, period_columns, .. } = self;
+        StatementTree { source, statement, period_columns }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatementKind { Query, Dml, Session }
+pub enum StatementKind {
+    Query,
+    Dml,
+    Session,
+}
+
+fn statement_kind(statement: &ast::Statement) -> StatementKind {
+    match statement {
+        ast::Statement::Query(_) | ast::Statement::Explain(_) | ast::Statement::Xtql(_) => StatementKind::Query,
+        ast::Statement::Insert(_)
+        | ast::Statement::Update(_)
+        | ast::Statement::Delete(_)
+        | ast::Statement::Erase(_)
+        | ast::Statement::Patch(_)
+        | ast::Statement::Assert(_)
+        | ast::Statement::CreateTable(_)
+        | ast::Statement::CreateIndex(_)
+        | ast::Statement::DropIndex(_)
+        | ast::Statement::Grant(_)
+        | ast::Statement::Revoke(_) => StatementKind::Dml,
+        ast::Statement::Control(_)
+        | ast::Statement::Copy(_)
+        | ast::Statement::AttachDatabase(_)
+        | ast::Statement::DetachDatabase(_)
+        | ast::Statement::AlterUser(_) => StatementKind::Session,
+    }
+}
 
 impl<'input> ParsedStatement<'input> {
-    pub fn snapshot_selector(&self) -> Result<rtdb_plan::QuerySettings> {
-        self.tree.settings.snapshot_selector()
+    pub fn snapshot_selector(&self) -> Result<QuerySettings> {
+        let settings = match &self.tree.statement {
+            ast::Statement::Query(query) => query.settings.as_slice(),
+            ast::Statement::Explain(explain) => match &explain.statement {
+                ast::Statement::Query(query) => query.settings.as_slice(),
+                _ => &[],
+            },
+            _ => &[],
+        };
+        extract_snapshot_selector(settings)
     }
 
-    /// Binds this syntax against the caller's catalog using its original source and budget.
     pub fn bind(self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions) -> Result<rtdb_plan::PreparedStatement> {
         let memory = Arc::clone(&self.memory);
         crate::bind::bind(self, catalog, options, &memory)
     }
 
-    /// Binds the original syntax and source locations under `memory`.
-    pub fn bind_in(&self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<rtdb_plan::PreparedStatement> {
+    pub fn bind_in(
+        &self,
+        catalog: &dyn rtdb_plan::Catalog,
+        options: &crate::PrepareOptions,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<rtdb_plan::PreparedStatement> {
         crate::bind::bind(self, catalog, options, memory)
     }
 
-    /// Returns the original text for preparation and execution.
-    /// The span refers to the complete input supplied to the parser.
-    pub fn source(&self) -> &'input str { self.source.text() }
+    pub fn source(&self) -> &'input str {
+        self.source.text()
+    }
 
-    /// Estimates the cache charge for a complete read whose syntax is independent of its parser's budget.
     pub fn cacheable_read_bytes(&self) -> Option<usize> {
-        if self.kind() != StatementKind::Query || self.is_explain() || !self.inline_xtql.is_empty()
-            || self.source.span().start != 0 || self.source.span().end != self.source.input.len()
+        if self.kind() != StatementKind::Query
+            || self.is_explain()
+            || !self.inline_xtql.is_empty()
+            || self.source.span().start != 0
+            || self.source.span().end != self.source.input.len()
         {
             return None;
         }
@@ -248,7 +287,6 @@ impl<'input> ParsedStatement<'input> {
         len.checked_mul(4)?.checked_add(1024)
     }
 
-    /// Retains eligible syntax for the lifetime of the cache owner, if its budget can fund it.
     pub fn retain_read_syntax(&self, memory: &Arc<MemoryBudget>) -> Option<CachedReadSyntax> {
         let reservation = memory.try_reserve(self.cacheable_read_bytes()?)?;
         Some(CachedReadSyntax {
@@ -260,205 +298,79 @@ impl<'input> ParsedStatement<'input> {
         })
     }
 
-    pub fn parameter_count(&self) -> usize { self.parameter_count }
+    pub fn parameter_count(&self) -> usize {
+        self.parameter_count
+    }
+
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> {
         match &self.tree.statement {
-            Syntax::CreateOrderedIndex { .. } => Some("CREATE INDEX"),
-            Syntax::DropOrderedIndex { .. } => Some("DROP INDEX"),
+            ast::Statement::CreateIndex(index) if index.kind.is_none() => Some("CREATE INDEX"),
+            ast::Statement::DropIndex(index) if index.kind.is_none() => Some("DROP INDEX"),
             _ => None,
         }
     }
-    /// Identifies parsed reads and table mutations that cannot change database/storage configuration or execute a named prepared statement.
-    /// This is a syntax classification, not authorization, binding, or proof that referenced tables exist.
-    /// Session controls require their separate typed control parser.
+
     pub fn is_local_workload_statement(&self) -> bool {
-        fn standard(statement: &ast::Statement) -> bool {
+        fn inner(statement: &ast::Statement) -> bool {
             match statement {
-                ast::Statement::Query(_) | ast::Statement::Insert(_) | ast::Statement::Update(_) | ast::Statement::Delete(_) => true,
-                ast::Statement::Explain { statement, .. } => standard(statement),
+                ast::Statement::Query(_)
+                | ast::Statement::Xtql(_)
+                | ast::Statement::Insert(_)
+                | ast::Statement::Update(_)
+                | ast::Statement::Delete(_)
+                | ast::Statement::Erase(_)
+                | ast::Statement::Patch(_)
+                | ast::Statement::Assert(_)
+                | ast::Statement::CreateTable(_)
+                | ast::Statement::CreateIndex(_)
+                | ast::Statement::DropIndex(_) => true,
+                ast::Statement::Explain(explain) => inner(&explain.statement),
                 _ => false,
             }
         }
-        match &self.tree.statement {
-            Syntax::Standard(statement) => standard(statement),
-            Syntax::Erase(_) | Syntax::Assert(_, _) | Syntax::Records { .. } | Syntax::CreateTable { .. }
-            | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. } => true,
-            _ => false,
-        }
+        inner(&self.tree.statement)
     }
-    pub fn is_explain(&self) -> bool { matches!(&self.tree.statement, Syntax::Standard(ast::Statement::Explain { .. })) }
 
-    pub fn kind(&self) -> StatementKind { self.tree.statement.kind() }
-}
+    pub fn is_explain(&self) -> bool {
+        matches!(&self.tree.statement, ast::Statement::Explain(_))
+    }
 
-impl Syntax {
-    fn kind(&self) -> StatementKind {
-        match self {
-            Syntax::Standard(ast::Statement::Query(_) | ast::Statement::Explain { .. }) => StatementKind::Query,
-            Syntax::Records { .. } | Syntax::CreateTable { .. } | Syntax::GrantRole { .. }
-            | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. }
-            | Syntax::Erase(_) | Syntax::Assert(_, _)
-            | Syntax::Standard(ast::Statement::Insert(_) | ast::Statement::Update(_) | ast::Statement::Delete(_)) => StatementKind::Dml,
-            _ => StatementKind::Session,
-        }
+    pub fn kind(&self) -> StatementKind {
+        statement_kind(&self.tree.statement)
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) enum Syntax {
-    Standard(ast::Statement),
-    Erase(ast::Delete),
-    Assert(ast::Expr, Option<String>),
-    Records { patch: bool, table: ast::ObjectName, columns: Vec<ast::Ident>, records: Vec<ast::Expr> },
-    /// `placement` is `PLACE BY (column)`'s column and `IN GROUP name`'s group, when the statement places the table.
-    CreateTable { table: ast::ObjectName, columns: Vec<(Identifier, Option<ast::DataType>)>, placement: Option<(Identifier, Option<Identifier>)> },
-    GrantRole { user: Identifier, role: Identifier, revoke: bool },
-    CreateSearchIndex { name: Identifier, table: ast::ObjectName, columns: Vec<Identifier>, analyzer: rtdb_plan::Analyzer, history: bool, if_not_exists: bool },
-    DropSearchIndex { name: Identifier },
-    CreateOrderedIndex { name: Identifier, table: ast::ObjectName, columns: Vec<Identifier>, if_not_exists: bool },
-    DropOrderedIndex { name: Identifier },
-    CreateVectorIndex { name: Identifier, table: ast::ObjectName, column: Identifier, partition: Vec<Identifier>, dimensions: i64, method: String, recall: f64, if_not_exists: bool },
-    DropVectorIndex { name: Identifier },
-    Control(rtdb_plan::ControlStatement<ast::Expr>),
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct TemporalClause {
-    pub owner_end: Location,
-    pub system: bool,
-    pub clamp: bool,
-    pub portion: bool,
-    pub extent: TemporalExtent,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) enum TemporalExtent {
-    All,
-    At(ast::Expr),
-    FromTo(ast::Expr, Option<ast::Expr>),
-    Between(ast::Expr, ast::Expr),
-}
-
-impl VisitMut for TemporalExtent {
-    fn visit<V: ast::VisitorMut>(&mut self, visitor: &mut V) -> ControlFlow<V::Break> {
-        match self {
-            Self::All => (),
-            Self::At(value) => value.visit(visitor)?,
-            Self::FromTo(from, to) => { from.visit(visitor)?; to.visit(visitor)?; }
-            Self::Between(from, to) => { from.visit(visitor)?; to.visit(visitor)?; }
+fn extract_snapshot_selector(settings: &[ast::Setting]) -> Result<QuerySettings> {
+    fn selector(value: &ast::Expr) -> Result<SettingValue> {
+        match &value.kind {
+            ast::ExprKind::Nested(inner) | ast::ExprKind::Unary { op: ast::UnaryOp::Plus, expr: inner } => selector(inner),
+            ast::ExprKind::Parameter { index: Some(idx) } => {
+                let index = idx.checked_sub(1).ok_or_else(|| crate::bind::error("Invalid snapshot argument"))?;
+                Ok(SettingValue::Parameter { index })
+            }
+            ast::ExprKind::Literal(lit) => Ok(SettingValue::Literal(crate::types::literal(lit)?)),
+            _ => Err(crate::bind::error("The snapshot token requires a string, parameter or null")),
         }
-        ControlFlow::Continue(())
     }
-}
-
-pub(crate) fn tokenize(source: &str, memory: Option<&Arc<MemoryBudget>>) -> Result<Vec<TokenWithSpan>> {
-    let dialect = SqlDialect::default();
-    let credit = memory.map(rtdb_budget::credit::Credit::new);
-    let mut tokens = Vec::new();
-    tokenize_into(source, memory, Tokenizer::new(&dialect, source), &mut tokens, |tokens, token| {
-        if let Some(credit) = &credit {
-            let charge = std::mem::size_of::<TokenWithSpan>().saturating_add(token_heap_bytes(&token.token));
-            credit.charge(charge)?;
-        }
-        tokens.push(token);
-        Ok(())
-    })?;
-    Ok(tokens)
-}
-
-fn token_heap_bytes(token: &Token) -> usize {
-    match token {
-        Token::Word(word) => word.value.len(),
-        Token::Number(s, _)
-        | Token::SingleQuotedString(s)
-        | Token::DollarQuotedString(sqlparser::tokenizer::DollarQuotedString { value: s, .. })
-        | Token::TripleSingleQuotedString(s)
-        | Token::TripleDoubleQuotedString(s)
-        | Token::SingleQuotedByteStringLiteral(s)
-        | Token::DoubleQuotedByteStringLiteral(s)
-        | Token::TripleSingleQuotedByteStringLiteral(s)
-        | Token::TripleDoubleQuotedByteStringLiteral(s)
-        | Token::SingleQuotedRawStringLiteral(s)
-        | Token::DoubleQuotedRawStringLiteral(s)
-        | Token::TripleSingleQuotedRawStringLiteral(s)
-        | Token::TripleDoubleQuotedRawStringLiteral(s)
-        | Token::NationalStringLiteral(s)
-        | Token::EscapedStringLiteral(s)
-        | Token::UnicodeStringLiteral(s)
-        | Token::HexStringLiteral(s)
-        | Token::DoubleQuotedString(s)
-        | Token::Placeholder(s) => s.len(),
-        _ => 0,
-    }
-}
-
-fn funded_parser<'a>(
-    dialect: &'a SqlDialect,
-    tokens: Vec<TokenWithSpan>,
-    memory: Option<&Arc<MemoryBudget>>,
-) -> Parser<'a> {
-    let parser = Parser::new(dialect)
-        .with_recursion_limit(STATEMENT_RECURSION_LIMIT)
-        .with_tokens_with_locations(tokens);
-    match memory {
-        Some(memory) => {
-            let credit = rtdb_budget::credit::Credit::new(memory);
-            parser.with_allocation_budget(move |bytes| credit.charge(bytes).map_err(|error| error.to_string()))
-        }
-        None => parser,
-    }
-}
-
-pub(super) fn tokenize_boundaries_into(
-    source: &str,
-    memory: Option<&Arc<MemoryBudget>>,
-    tokens: &mut Vec<TokenWithSpan>,
-    append: impl FnMut(&mut Vec<TokenWithSpan>, TokenWithSpan) -> Result<()>,
-) -> Result<()> {
-    let dialect = SqlDialect::default();
-    let tokenizer = Tokenizer::new(&dialect, source).without_comment_text();
-    tokenize_into(source, memory, tokenizer, tokens, append)
-}
-
-fn tokenize_into(
-    source: &str,
-    memory: Option<&Arc<MemoryBudget>>,
-    mut tokenizer: Tokenizer<'_>,
-    tokens: &mut Vec<TokenWithSpan>,
-    mut append: impl FnMut(&mut Vec<TokenWithSpan>, TokenWithSpan) -> Result<()>,
-) -> Result<()> {
-    let quoted_error = |span: Span| {
-        Some(sql_error("Invalid delimited identifier", source, span))
+    let Some(token) = settings.iter().rev().find_map(|setting| match setting {
+        ast::Setting::KeyValue { key, value, .. } if key.normalized() == "snapshot_token" => Some(value),
+        _ => None,
+    }) else {
+        return Ok(QuerySettings::default());
     };
-    let mut invalid_token = None;
-    let result = tokenizer.try_tokenize_with_location_into_buf(tokens, |tokens, token| {
-        if invalid_token.is_none() {
-            invalid_token = match &token.token {
-                Token::Word(word) if word.quote_style.is_some() && word.value.contains('/') => quoted_error(token.span),
-                Token::SingleQuotedString(value) if value.contains('\n') =>
-                    Some(sql_error("A regular SQL string literal cannot contain a line feed", source, token.span)),
-                Token::ArrowAt => Some(sql_error("Invalid character in SQL source", source,
-                    Span::new(Location::new(token.span.start.line, token.span.start.column + 1), token.span.end))),
-                Token::Char(_) | Token::AtSign | Token::AtAt | Token::AtArrow | Token::AtQuestion | Token::CaretAt =>
-                    Some(sql_error("Invalid character in SQL source", source, token.span)),
-                _ => None,
-            };
-        }
-        append(tokens, token)
-    });
-    if let Some(error) = invalid_token { return Err(error); }
-    result.map_err(|error| match error {
-        TokenizeBufferError::Lexer(error) => {
-            let at = Span::new(error.location, error.location);
-            sql_error(error.to_string(), source, at)
-        }
-        TokenizeBufferError::Append(error) => error,
+    let conflict = || SettingValue::Literal(Value::Null);
+    Ok(QuerySettings {
+        snapshot_token: Some(selector(token)?),
+        clock_time: settings
+            .iter()
+            .any(|s| matches!(s, ast::Setting::KeyValue { key, .. } if key.normalized() == "clock_time"))
+            .then(conflict),
+        snapshot_time: settings
+            .iter()
+            .any(|s| matches!(s, ast::Setting::KeyValue { key, .. } if key.normalized() == "snapshot_time"))
+            .then(conflict),
     })
 }
-
-/// Nesting the reference grammar parses: its generated parser has no depth limit, and the SQLite logic corpus nests boolean predicates
-/// well beyond the vendor parser's default of 50. The vendor parser grows its stack as it recurses.
-const STATEMENT_RECURSION_LIMIT: usize = 256;
 
 /// Parses statements while charging tokenization, AST construction, and reached inline XTQL to `memory`.
 pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
@@ -469,12 +381,21 @@ pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<
 /// Resolution interprets embedded XTQL text.
 pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
     let memory_owned = Arc::clone(memory);
-    let tokens = tokenize(sql, Some(memory))?;
-    let mut tokens: Vec<_> = tokens.into_iter().filter(|token| !matches!(token.token, Token::Whitespace(_))).collect();
-    validate_common_syntax(&tokens, sql)?;
+    let mut budget = ParseBudget::new(Arc::clone(memory));
+    let mut tokens = Lexer::new(sql)
+        .tokenize(&mut budget)
+        .map_err(|err| parse_error_to_anomaly(err, sql))?;
+    if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
+        tokens.pop();
+    }
     let source = StatementSource::full(sql);
-    let trailing = tokens.last().filter(|token| token.token == Token::SemiColon).map(|token| token.span);
-    if trailing.is_some() { tokens.pop(); }
+    let trailing = tokens
+        .last()
+        .filter(|token| token.kind == TokenKind::Punct(Punct::Semi))
+        .map(|token| token.span);
+    if trailing.is_some() {
+        tokens.pop();
+    }
     let mut statements = Vec::new();
     if tokens.is_empty() {
         if let Some(trailing) = trailing {
@@ -482,546 +403,742 @@ pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> 
         }
     } else {
         let mut start = 0;
-        for slice in tokens.split(|token| token.token == Token::SemiColon) {
+        for slice in tokens.split(|token| token.kind == TokenKind::Punct(Punct::Semi)) {
             let (Some(first), Some(last)) = (slice.first(), slice.last()) else {
                 let at = tokens[start.min(tokens.len() - 1)].span;
                 return Err(sql_error("Expected an SQL statement between semicolons", sql, at));
             };
-            let span = StatementSource::tokens(sql, first, last).span();
-            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice, Some(memory))?, memory: Arc::clone(&memory_owned) });
+            let span = SourceSpan { start: first.span.start, end: last.span.end };
+            let syntax = parse_statement_syntax(source, span, slice, memory)?;
+            statements.push(StatementSyntax { syntax, memory: Arc::clone(&memory_owned) });
             start += slice.len() + 1;
         }
     }
     Ok(StatementSyntaxBatch { source: sql, memory: memory_owned, statements })
 }
 
-pub(super) fn validate_common_syntax(tokens: &[TokenWithSpan], sql: &str) -> Result<()> {
-    for pair in tokens.windows(2) {
-        if word(pair.first(),"LIMIT") && word(pair.get(1),"ALL") { return Err(sql_error("LIMIT requires an unsigned integer or parameter",sql,pair[1].span)); }
-    }
-    Ok(())
-}
-
 pub(super) fn parse_statement_syntax<'input>(
-    source: StatementSource<'input>, span: SourceSpan, slice: &[TokenWithSpan], memory: Option<&Arc<MemoryBudget>>,
+    source: StatementSource<'input>,
+    span: SourceSpan,
+    slice: &[Token],
+    memory: &Arc<MemoryBudget>,
 ) -> Result<DeferredStatementSyntax<'input>> {
-    let sql = source.input;
-    let dialect = SqlDialect::default();
-    let (prefix, returning) = crate::returning::split(slice, sql)?;
-    if let Some(returning) = returning { returning.validate(sql)?; }
-    let period_columns = prefix.iter().filter_map(|token| match &token.token {
-        Token::Word(word) => {
-            let name = if word.quote_style.is_some() { word.value.clone() } else { word.value.to_lowercase() };
-            rtdb_format::Period::from_name(name.as_str()).is_some().then_some(name)
-        }
-        _ => None,
-    }).collect();
-    let (tokens, parameters) = crate::inline_xtql::extract(prefix, sql)?;
-    let leading_explain = word(tokens.first(), "EXPLAIN");
-    let (tokens, settings) = crate::settings::extract(tokens, sql)?;
-    let (tokens, wildcard_renames) = crate::wildcard::extract(tokens, sql)?;
-    let (tokens, materialized) = crate::materialized::cte_tokens(tokens, sql)?;
-    if ["BEGIN", "START", "SET", "SHOW", "COMMIT", "ROLLBACK"].into_iter().any(|head| word(tokens.first(), head)) {
-        if !settings.is_empty() {
-            return Err(sql_error("SETTING requires a query expression", sql, slice[0].span));
-        }
-        let control = crate::control::parse_control_tree(source, &tokens)?.expect("recognized control head");
-        let mut statement = Syntax::Control(control);
-        crate::materialized::restore(&mut statement, &mut [], materialized, sql)?;
-        let tree = StatementTree { source, statement, temporal: Vec::new(), period_columns, settings, wildcard_renames };
-        return Ok(DeferredStatementSyntax { span, tree, parameters });
-    }
-    let (mut tokens, mut temporal) = extract_temporal(tokens, sql)?;
-    let mut statement = if word(tokens.first(), "PATCH") || starts_insert_records(&tokens) {
-        let patch = word(tokens.first(), "PATCH");
-        if !word(tokens.get(1), "INTO") { return Err(sql_error("Expected INTO after INSERT or PATCH", sql, slice[0].span)); }
-        let start = 2;
-        let mut parser = funded_parser(&dialect, tokens[start..].to_vec(), memory);
-        let table = parser.parse_object_name(false).map_err(|error| parser_error(error, sql, slice[0].span))?;
-        if patch {
-            let end = table.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
-            if temporal.iter().any(|clause| Some(clause.owner_end) == end && (clause.system || clause.clamp || !matches!(clause.extent, TemporalExtent::FromTo(_, _)))) {
-                return Err(sql_error("PATCH valid time requires FROM with an optional TO", sql, slice[0].span));
+    let period_columns = slice
+        .iter()
+        .filter_map(|token| match &token.kind {
+            TokenKind::Word { raw, .. } => {
+                let name = raw.to_ascii_lowercase();
+                is_period_or_archive_column(&name).then_some(name)
             }
-        }
-        let mut columns = Vec::new();
-        if !patch && parser.consume_token(&Token::LParen) {
-            loop {
-                let next = parser.next_token();
-                let Token::Word(name) = next.token else {
-                    return Err(sql_error("Expected an INSERT column name", sql, next.span));
-                };
-                if name.quote_style.is_none() && !rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&name.value) {
-                    return Err(sql_error("Expected an INSERT column name", sql, next.span));
-                }
-                columns.push(name.to_ident(next.span));
-                if parser.consume_token(&Token::RParen) { break; }
-                parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-            }
-        }
-        if !word(Some(&parser.next_token()), "RECORDS") { return Err(sql_error("Expected RECORDS after mutation target", sql, slice[0].span)); }
-        let records = dialect.checked(parser.parse_comma_separated(|parser| parser.parse_expr())).map_err(|error| parser_error(error, sql, slice[0].span))?;
-        if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after RECORDS", sql, parser.peek_token().span)); }
-        Syntax::Records { patch, table, columns, records }
-    } else if word(tokens.first(), "CREATE") && (word(tokens.get(1), "TABLE") || (word(tokens.get(1), "OR") && word(tokens.get(2), "ALTER") && word(tokens.get(3), "TABLE"))) {
-        let start = if word(tokens.get(1), "TABLE") { 2 } else { 4 };
-        let mut parser = funded_parser(&dialect, tokens[start..].to_vec(), memory);
-        let table = parser.parse_object_name(false).map_err(|error| parser_error(error, sql, slice[0].span))?;
-        let mut columns = Vec::new();
-        if parser.consume_token(&Token::LParen) {
-            loop {
-                let name = grammar_identifier_token(&parser.next_token(), sql)?;
-                let ty = match parser.peek_token().token {
-                    Token::Comma | Token::RParen => None,
-                    _ => Some(dialect.checked(parser.parse_data_type()).map_err(|error| parser_error(error, sql, parser.peek_token().span))?),
-                };
-                columns.push((name, ty));
-                if parser.consume_token(&Token::RParen) { break; }
-                parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-            }
-        }
-        let placement = create_table_placement(&mut parser, sql)?;
-        if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after CREATE TABLE", sql, parser.peek_token().span)); }
-        Syntax::CreateTable { table, columns, placement }
-    } else if word(tokens.first(), "CREATE") && word(tokens.get(1), "VECTOR") && word(tokens.get(2), "INDEX") {
-        create_vector_index(&dialect, &tokens[3..], sql, slice[0].span)?
-    } else if word(tokens.first(), "DROP") && word(tokens.get(1), "VECTOR") && word(tokens.get(2), "INDEX") {
-        if tokens.len() != 4 { return Err(sql_error("Expected one index name", sql, slice[0].span)); }
-        Syntax::DropVectorIndex { name: identifier_token(&tokens[3])? }
-    } else if word(tokens.first(), "CREATE")
-        && (word(tokens.get(1), "INDEX") || (word(tokens.get(1), "SEARCH") && word(tokens.get(2), "INDEX"))) {
-        let search = word(tokens.get(1), "SEARCH");
-        let first = if search { 3 } else { 2 };
-        let mut parser = funded_parser(&dialect, tokens[first..].to_vec(), memory);
-        let if_not_exists = word(tokens.get(first), "IF")
-            && word(tokens.get(first + 1), "NOT") && word(tokens.get(first + 2), "EXISTS");
-        if if_not_exists {
-            for _ in 0..3 { parser.next_token(); }
-        }
-        let name = identifier_token(&parser.next_token())?;
-        if !word(Some(&parser.next_token()), "ON") { return Err(sql_error("Expected ON after the index name", sql, slice[0].span)); }
-        let table = parser.parse_object_name(false).map_err(|error| parser_error(error, sql, slice[0].span))?;
-        parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-        let mut columns = Vec::new();
-        loop {
-            columns.push(identifier_token(&parser.next_token())?);
-            if parser.consume_token(&Token::RParen) { break; }
-            parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-        }
-        let (mut history, mut analyzer) = (None, None);
-        if search && word(Some(&parser.peek_token()), "WITH") {
-            parser.next_token();
-            parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-            loop {
-                let option = parser.next_token();
-                parser.expect_token(&Token::Eq).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-                let value = parser.next_token();
-                if word(Some(&option), "HISTORY") && history.is_none() {
-                    history = Some(if word(Some(&value), "TRUE") { true } else if word(Some(&value), "FALSE") { false }
-                        else { return Err(sql_error("Expected TRUE or FALSE for history", sql, value.span)) });
-                } else if word(Some(&option), "ANALYZER") && analyzer.is_none() {
-                    let Token::SingleQuotedString(name) = &value.token else { return Err(sql_error("Expected a quoted analyzer name", sql, value.span)); };
-                    analyzer = Some(rtdb_text::Analyzer::require(name).map_err(|error| sql_error(error.message.unwrap_or_default(), sql, value.span))?);
-                } else {
-                    return Err(sql_error("Search index options are history and analyzer, each given once", sql, option.span));
-                }
-                if parser.consume_token(&Token::RParen) { break; }
-                parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-            }
-        }
-        let (history, analyzer) = (history.unwrap_or(true), analyzer.unwrap_or_default());
-        if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after index definition", sql, parser.peek_token().span)); }
-        if search { Syntax::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } }
-        else { Syntax::CreateOrderedIndex { name, table, columns, if_not_exists } }
-    } else if word(tokens.first(), "DROP")
-        && (word(tokens.get(1), "INDEX") || (word(tokens.get(1), "SEARCH") && word(tokens.get(2), "INDEX"))) {
-        let search = word(tokens.get(1), "SEARCH");
-        let first = if search { 3 } else { 2 };
-        if tokens.len() != first + 1 { return Err(sql_error("Expected one index name", sql, slice[0].span)); }
-        let name = identifier_token(&tokens[first])?;
-        if search { Syntax::DropSearchIndex { name } }
-        else { Syntax::DropOrderedIndex { name } }
-    } else if word(tokens.first(), "GRANT") || word(tokens.first(), "REVOKE") {
-        let revoke = word(tokens.first(), "REVOKE");
-        if tokens.len() != 4 || !word(tokens.get(2), if revoke { "FROM" } else { "TO" }) { return Err(sql_error("Expected one role and one user", sql, slice[0].span)); }
-        Syntax::GrantRole { role: grammar_identifier_token(&tokens[1], sql)?, user: grammar_identifier_token(&tokens[3], sql)?, revoke }
-    } else if word(tokens.first(), "ERASE") {
-        let replacement = Tokenizer::new(&dialect, "DELETE").tokenize().map_err(|error| Anomaly::fault("rtdb.sql/lexer", error.to_string()))?;
-        tokens[0].token = replacement.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.sql/lexer", "Missing DELETE token"))?;
-        let statement = standard(tokens, sql, memory)?;
-        let ast::Statement::Delete(delete) = statement else { return Err(sql_error("ERASE must target a table", sql, slice[0].span)); };
-        Syntax::Erase(delete)
-    } else if word(tokens.first(), "ASSERT") {
-        let mut parser = funded_parser(&dialect, tokens[1..].to_vec(), memory);
-        let expression = dialect.checked(parser.parse_expr()).map_err(|error| parser_error(error, sql, slice[0].span))?;
-        let message = if parser.consume_token(&Token::Comma) {
-            match parser.next_token().token { Token::SingleQuotedString(message) => Some(message), _ => return Err(sql_error("ASSERT message must be a string", sql, slice[0].span)) }
-        } else { None };
-        if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after ASSERT", sql, parser.peek_token().span)); }
-        Syntax::Assert(expression, message)
-    } else { Syntax::Standard(standard(tokens, sql, memory)?) };
-    if !settings.is_empty() && !(matches!(&statement, Syntax::Standard(ast::Statement::Query(_)))
-        || (leading_explain && matches!(&statement, Syntax::Standard(ast::Statement::Explain { .. }))))
-    {
-        return Err(sql_error("SETTING requires a query expression", sql, slice[0].span));
-    }
-    crate::materialized::restore(&mut statement, &mut temporal, materialized, sql)?;
-    let tree = StatementTree { source, statement, temporal, period_columns, settings, wildcard_renames };
-    Ok(DeferredStatementSyntax { span, tree, parameters })
+            TokenKind::QuotedIdent(raw) => is_period_or_archive_column(raw).then(|| raw.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut budget = ParseBudget::new(Arc::clone(memory));
+    let parsed = parse_tokens_statement(slice.to_vec(), &mut budget)
+        .map_err(|err| parse_error_to_anomaly(err, source.input))?;
+    let tree = StatementTree { source, statement: parsed.statement, period_columns };
+    Ok(DeferredStatementSyntax { span, tree })
 }
 
-fn standard(tokens: Vec<TokenWithSpan>, source: &str, memory: Option<&Arc<MemoryBudget>>) -> Result<ast::Statement> {
-    let at = tokens.first().map(|token| token.span).unwrap_or_else(Span::empty);
-    let dialect = SqlDialect::default();
-    let mut statements = dialect.checked(funded_parser(&dialect, tokens, memory).parse_statements()).map_err(|error| parser_error(error, source, at))?;
-    if statements.len() != 1 { return Err(sql_error("Expected one SQL statement", source, at)); }
-    Ok(statements.remove(0))
+fn is_period_or_archive_column(name: &str) -> bool {
+    rtdb_format::Period::from_name(name).is_some()
 }
 
-fn starts_insert_records(tokens: &[TokenWithSpan]) -> bool {
-    if !word(tokens.first(), "INSERT") { return false; }
-    let target = if word(tokens.get(1), "INTO") { 2 } else { 1 };
-    let Some((name, mut source)) = tokens.get(target..).and_then(|tokens| tokens.split_first()) else { return false; };
-    if !matches!(name.token, Token::Word(_)) { return false; }
-    while let [period, name, rest @ ..] = source {
-        if period.token != Token::Period || !matches!(name.token, Token::Word(_)) { break; }
-        source = rest;
-    }
-    if source.first().is_some_and(|token| token.token == Token::LParen) {
-        let Some(close) = source.iter().position(|token| token.token == Token::RParen) else { return false; };
-        source = &source[close + 1..];
-    }
-    word(source.first(), "RECORDS")
-}
-
-pub(crate) fn extract_temporal(tokens: Vec<TokenWithSpan>, source: &str) -> Result<(Vec<TokenWithSpan>, Vec<TemporalClause>)> {
-    let mut output: Vec<TokenWithSpan> = Vec::new();
-    let mut temporal = Vec::new();
-    let mut index = 0;
-    while index < tokens.len() {
-        if !word(tokens.get(index), "FOR") { output.push(tokens[index].clone()); index += 1; continue; }
-        let start = index;
-        let mut at = index + 1;
-        let leading_all = word(tokens.get(at), "ALL");
-        if leading_all { at += 1; }
-        let portion = word(tokens.get(at), "PORTION");
-        if portion {
-            at += 1;
-            if !word(tokens.get(at), "OF") { return Err(sql_error("Expected OF after PORTION", source, tokens[start].span)); }
-            at += 1;
-        }
-        let system = word(tokens.get(at), "SYSTEM_TIME");
-        if !system && !word(tokens.get(at), "VALID_TIME") { output.push(tokens[index].clone()); index += 1; continue; }
-        at += 1;
-        if leading_all && portion {
-            return Err(sql_error("FOR ALL cannot be combined with PORTION OF", source, tokens[start].span));
-        }
-        if portion && system {
-            return Err(sql_error("FOR PORTION OF only applies to VALID_TIME", source, tokens[start].span));
-        }
-        let starts_extent = word(tokens.get(at), "ALL")
-            || word(tokens.get(at), "ONLY")
-            || (word(tokens.get(at), "AS") && word(tokens.get(at + 1), "OF"))
-            || word(tokens.get(at), "FROM")
-            || word(tokens.get(at), "BETWEEN");
-        if !leading_all && !portion && !starts_extent {
-            output.push(tokens[index].clone());
-            index += 1;
-            continue;
-        }
-        let owner_end = output.last().filter(|token| matches!(token.token, Token::Word(_))).map(|token| token.span.end).ok_or_else(|| sql_error("Temporal clause must follow a table name", source, tokens[start].span))?;
-        let clamp = word(tokens.get(at), "ONLY");
-        if clamp {
-            if leading_all || portion || system {
-                return Err(sql_error("ONLY only applies to FOR VALID_TIME FROM ... TO ...", source, tokens[start].span));
-            }
-            at += 1;
-        }
-        let extent = if leading_all { TemporalExtent::All }
-        else if word(tokens.get(at), "ALL") { at += 1; TemporalExtent::All }
-        else if word(tokens.get(at), "AS") && word(tokens.get(at + 1), "OF") {
-            at += 2;
-            let (expr, used) = expression(&tokens[at..], source, 0)?; at += used;
-            TemporalExtent::At(expr)
-        } else if word(tokens.get(at), "FROM") {
-            at += 1;
-            let (from, used) = expression(&tokens[at..], source, 0)?; at += used;
-            let to = if word(tokens.get(at), "TO") { at += 1; let (to, used) = expression(&tokens[at..], source, 0)?; at += used; Some(to) } else { None };
-            TemporalExtent::FromTo(from, to)
-        } else if word(tokens.get(at), "BETWEEN") {
-            at += 1;
-            let (from, used) = expression(&tokens[at..], source, 20)?; at += used;
-            if !word(tokens.get(at), "AND") { return Err(sql_error("BETWEEN requires AND", source, tokens[start].span)); }
-            at += 1;
-            let (to, used) = expression(&tokens[at..], source, 20)?; at += used;
-            TemporalExtent::Between(from, to)
-        } else { return Err(sql_error("Invalid temporal extent", source, tokens[start].span)); };
-        if clamp && !matches!(extent, TemporalExtent::FromTo(_, Some(_))) {
-            return Err(sql_error("FOR VALID_TIME ONLY requires FROM ... TO ...", source, tokens[start].span));
-        }
-        if portion && !matches!(extent, TemporalExtent::FromTo(_, _)) {
-            return Err(sql_error("FOR PORTION OF VALID_TIME requires FROM ... [TO ...]", source, tokens[start].span));
-        }
-        if temporal.iter().any(|previous: &TemporalClause| previous.owner_end == owner_end && previous.system == system) { return Err(sql_error("Duplicate temporal dimension", source, tokens[start].span)); }
-        temporal.push(TemporalClause { owner_end, system, clamp, portion, extent });
-        index = at;
-    }
-    Ok((output, temporal))
-}
-
-pub(crate) fn expression(tokens: &[TokenWithSpan], source: &str, precedence: u8) -> Result<(ast::Expr, usize)> {
-    let dialect = SqlDialect::default();
-    let mut parser = Parser::new(&dialect).with_recursion_limit(STATEMENT_RECURSION_LIMIT).with_tokens_with_locations(tokens.to_vec());
-    let expression = dialect.checked(parser.parse_subexpr(precedence)).map_err(|error| parser_error(error, source, parser.peek_token().span))?;
-    Ok((expression, parser.index()))
-}
-
-/// `CREATE TABLE`'s optional placement clause after its columns: `PLACE BY (column) [IN GROUP name]` (SHARD-v1 §7).
-fn create_table_placement(parser: &mut Parser<'_>, sql: &str) -> Result<Option<(Identifier, Option<Identifier>)>> {
-    if !word(Some(&parser.peek_token()), "PLACE") { return Ok(None); }
-    parser.next_token();
-    let by = parser.next_token();
-    if !word(Some(&by), "BY") { return Err(sql_error("Expected BY after PLACE", sql, by.span)); }
-    parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-    let column = grammar_identifier_token(&parser.next_token(), sql)?;
-    parser.expect_token(&Token::RParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-    if !word(Some(&parser.peek_token()), "IN") { return Ok(Some((column, None))); }
-    parser.next_token();
-    let group = parser.next_token();
-    if !word(Some(&group), "GROUP") { return Err(sql_error("Expected GROUP after IN", sql, group.span)); }
-    Ok(Some((column, Some(grammar_identifier_token(&parser.next_token(), sql)?))))
-}
-
-pub(crate) fn word(token: Option<&TokenWithSpan>, expected: &str) -> bool {
-    token.is_some_and(|token| matches!(&token.token, Token::Word(word) if word.quote_style.is_none() && word.value.eq_ignore_ascii_case(expected)))
-}
-
-/// `CREATE VECTOR INDEX [IF NOT EXISTS] name ON table (column) [PARTITION BY (column, ...)] WITH (dimensions = n, method = 'ivf', recall = r)`.
-fn create_vector_index(dialect: &SqlDialect, tokens: &[TokenWithSpan], sql: &str, at: Span) -> Result<Syntax> {
-    let mut parser = Parser::new(dialect).with_tokens_with_locations(tokens.to_vec());
-    let if_not_exists = word(tokens.first(), "IF") && word(tokens.get(1), "NOT") && word(tokens.get(2), "EXISTS");
-    if if_not_exists { for _ in 0..3 { parser.next_token(); } }
-    let name = identifier_token(&parser.next_token())?;
-    if !word(Some(&parser.next_token()), "ON") { return Err(sql_error("Expected ON after the index name", sql, at)); }
-    let table = parser.parse_object_name(false).map_err(|error| parser_error(error, sql, at))?;
-    parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-    let column = identifier_token(&parser.next_token())?;
-    parser.expect_token(&Token::RParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-    let mut partition = Vec::new();
-    if word(Some(&parser.peek_token()), "PARTITION") {
-        parser.next_token();
-        if !word(Some(&parser.next_token()), "BY") { return Err(sql_error("Expected BY after PARTITION", sql, at)); }
-        parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-        loop {
-            partition.push(identifier_token(&parser.next_token())?);
-            if parser.consume_token(&Token::RParen) { break; }
-            parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-        }
-    }
-    let (mut dimensions, mut method, mut recall) = (None, None, None);
-    if !word(Some(&parser.next_token()), "WITH") { return Err(sql_error("A vector index requires WITH (dimensions, method, recall)", sql, at)); }
-    parser.expect_token(&Token::LParen).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-    loop {
-        let option = parser.next_token();
-        parser.expect_token(&Token::Eq).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-        let value = parser.next_token();
-        let number = || match &value.token { Token::Number(text, _) => Some(text.clone()), _ => None };
-        if word(Some(&option), "DIMENSIONS") && dimensions.is_none() {
-            dimensions = Some(number().and_then(|text| text.parse::<i64>().ok()).filter(|dimensions| *dimensions > 0)
-                .ok_or_else(|| sql_error("Vector dimensions are a positive integer", sql, value.span))?);
-        } else if word(Some(&option), "METHOD") && method.is_none() {
-            let Token::SingleQuotedString(text) = &value.token else { return Err(sql_error("The approximate method is a string", sql, value.span)); };
-            method = Some(text.clone());
-        } else if word(Some(&option), "RECALL") && recall.is_none() {
-            recall = Some(number().and_then(|text| text.parse::<f64>().ok()).filter(|recall| recall.is_finite() && *recall > 0.0 && *recall <= 1.0)
-                .ok_or_else(|| sql_error("The recall target is a number in (0, 1]", sql, value.span))?);
-        } else {
-            return Err(sql_error("The vector index options are dimensions, method and recall, each once", sql, option.span));
-        }
-        if parser.consume_token(&Token::RParen) { break; }
-        parser.expect_token(&Token::Comma).map_err(|error| parser_error(error, sql, parser.peek_token().span))?;
-    }
-    if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after index definition", sql, parser.peek_token().span)); }
-    let (Some(dimensions), Some(method), Some(recall)) = (dimensions, method, recall) else {
-        return Err(sql_error("A vector index requires dimensions, method and recall", sql, at));
-    };
-    Ok(Syntax::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists })
-}
-
-fn identifier_token(token: &TokenWithSpan) -> Result<Identifier> {
-    match &token.token {
-        Token::Word(word) => Ok(Identifier { text: word.value.clone(), quoted: word.quote_style.is_some() }),
-        _ => Err(Anomaly::incorrect("xtdb/sql-error", "Expected an identifier")),
-    }
-}
-
-fn grammar_identifier_token(token: &TokenWithSpan, source: &str) -> Result<Identifier> {
-    match &token.token {
-        Token::Word(word) if word.quote_style.is_some() || rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&word.value) =>
-            identifier_token(token),
-        _ => Err(sql_error("Expected an identifier", source, token.span)),
-    }
-}
-
-pub(crate) fn source_span(source: &str, span: Span) -> SourceSpan {
-    let offset = |location: Location| {
-        if location.line == 0 { return 0; }
-        let start: usize = source.split_inclusive('\n').take(location.line.saturating_sub(1) as usize).map(str::len).sum();
-        start + source[start.min(source.len())..].chars().take(location.column.saturating_sub(1) as usize).map(char::len_utf8).sum::<usize>()
-    };
-    SourceSpan { start: offset(span.start), end: offset(span.end) }
-}
-
-pub(crate) fn parser_error(error: ParserError, source: &str, at: Span) -> Anomaly {
+pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomaly {
     match error {
-        ParserError::TypeModifierNotAllowed(span) =>
-            sql_error(format!("Errors parsing SQL statement:\n  - line {}:{} mismatched input '('",
-                span.start.line, span.start.column.saturating_sub(1)), source, span),
-        ParserError::AllocationFailed(message) =>
-            Anomaly::incorrect("rtdb/memory-budget-exceeded", message)
-                .with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted),
-        error => sql_error(error.to_string(), source, at),
+        ParseError::Budget(anomaly) => anomaly,
+        ParseError::Syntax(err) => {
+            let span = err.span;
+            let message = match err.detail.as_deref() {
+                Some(
+                    msg @ ("Invalid character in SQL source"
+                    | "LIMIT requires an unsigned integer or parameter"
+                    | "A regular SQL string literal cannot contain a line feed"
+                    | "Expected an SQL statement before the semicolon"
+                    | "Expected an SQL statement between semicolons"
+                    | "USING requires CHARACTERS or OCTETS"),
+                ) => msg.to_owned(),
+                _ => format!("Errors parsing SQL statement:\n  - {err}"),
+            };
+            Anomaly::incorrect("xtdb/sql-error", message)
+                .with_context("position", serde_json::json!(span.start + 1))
+                .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
+        }
     }
 }
 
-pub(crate) fn sql_error(message: impl Into<String>, source: &str, span: Span) -> Anomaly {
-    let span = source_span(source, span);
-    Anomaly::incorrect("xtdb/sql-error", message).with_context("position", serde_json::json!(span.start + 1)).with_context("span", serde_json::json!({"start":span.start,"end":span.end}))
+pub(crate) fn sql_error(message: impl Into<String>, _source: &str, span: Span) -> Anomaly {
+    Anomaly::incorrect("xtdb/sql-error", message)
+        .with_context("position", serde_json::json!(span.start + 1))
+        .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sqlparser::dialect::GenericDialect;
+fn located(error: Anomaly, span: Span) -> Anomaly {
+    error
+        .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
+        .with_context("position", serde_json::json!(span.start + 1))
+}
 
-    #[test]
-    fn length_units_keep_lexical_parameter_occurrences_and_spans() {
-        use sqlparser::ast::Spanned;
+pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
+    match statement {
+        ast::Statement::Query(s) => s.span,
+        ast::Statement::Insert(s) => s.span,
+        ast::Statement::Update(s) => s.span,
+        ast::Statement::Delete(s) => s.span,
+        ast::Statement::Erase(s) => s.span,
+        ast::Statement::Patch(s) => s.span,
+        ast::Statement::Assert(s) => s.span,
+        ast::Statement::CreateTable(s) => s.span,
+        ast::Statement::CreateIndex(s) => s.span,
+        ast::Statement::DropIndex(s) => s.span,
+        ast::Statement::Grant(s) => s.span,
+        ast::Statement::Revoke(s) => s.span,
+        ast::Statement::AttachDatabase(s) => s.span,
+        ast::Statement::DetachDatabase(s) => s.span,
+        ast::Statement::AlterUser(s) => s.span,
+        ast::Statement::Control(c) => match c {
+            ast::ControlStatement::Begin { span, .. }
+            | ast::ControlStatement::SetTransaction { span, .. }
+            | ast::ControlStatement::SetSessionCharacteristics { span, .. }
+            | ast::ControlStatement::SetRole { span, .. }
+            | ast::ControlStatement::Commit { span, .. }
+            | ast::ControlStatement::Rollback { span }
+            | ast::ControlStatement::SetClockTime { span, .. }
+            | ast::ControlStatement::SetTimeZone { span, .. }
+            | ast::ControlStatement::SetAwaitToken { span, .. }
+            | ast::ControlStatement::SetGeneric { span, .. }
+            | ast::ControlStatement::ShowTransactionIsolationLevel { span }
+            | ast::ControlStatement::Show { span, .. }
+            | ast::ControlStatement::Discard { span, .. }
+            | ast::ControlStatement::Prepare { span, .. }
+            | ast::ControlStatement::Execute { span, .. } => *span,
+        },
+        ast::Statement::Explain(s) => s.span,
+        ast::Statement::Copy(s) => s.span,
+        ast::Statement::Xtql(s) => s.span,
+    }
+}
 
-        let memory = MemoryBudget::new(1 << 20);
-        let source = "SELECT 'é', CHAR_LENGTH(? USING CHARACTERS), CHARACTER_LENGTH($2 USING OCTETS), ?";
-        let parsed = parse_in(source, &memory).unwrap();
-        let [statement] = parsed.as_slice() else { panic!("one statement") };
-        assert_eq!(statement.parameter_count(), 2);
-        let Syntax::Standard(ast::Statement::Query(query)) = &statement.tree.statement else { panic!("query") };
-        let ast::SetExpr::Select(select) = query.body.as_ref() else { panic!("select") };
-        for (index, spelling, parameter, parameter_text, units) in [
-            (1, "CHAR_LENGTH", "$1", "?", "CHARACTERS"),
-            (2, "CHARACTER_LENGTH", "$2", "$2", "OCTETS"),
-        ] {
-            let ast::SelectItem::UnnamedExpr(ast::Expr::Function(function)) = &select.projection[index] else { panic!("function") };
-            let ast::FunctionArguments::List(arguments) = &function.args else { panic!("argument list") };
-            let [ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Value(value)))] = arguments.args.as_slice() else { panic!("parameter argument") };
-            let [ast::FunctionArgumentClause::UsingCharacterLengthUnits(unit)] = arguments.clauses.as_slice() else { panic!("unit clause") };
-            assert_eq!(value.value, ast::Value::Placeholder(parameter.into()));
-            for (span, expected) in [(function.name.span(), spelling), (value.span, parameter_text), (unit.span(), units)] {
-                let span = source_span(source, span);
-                assert_eq!(&source[span.start..span.end], expected);
+/// Assigns source-order anonymous parameters (`?` -> `$1`, `$2`, ...) inside a control statement.
+pub(crate) fn assign_statement_params_simple(statement: &mut ast::Statement, next: &mut usize) {
+    let mut assign_expr = |expr: &mut ast::Expr| assign_expr_simple(expr, next);
+    match statement {
+        ast::Statement::Control(control) => match control {
+            ast::ControlStatement::Begin { modes, .. } | ast::ControlStatement::SetTransaction { modes, .. } => {
+                for mode in modes {
+                    assign_tx_mode_simple(mode, next);
+                }
+            }
+            ast::ControlStatement::SetClockTime { value: ast::ClockTimeSetting::Expr(e), .. }
+            | ast::ControlStatement::SetTimeZone { value: ast::TimeZoneSetting::Expr(e), .. }
+            | ast::ControlStatement::SetAwaitToken { value: e, .. } => assign_expr(e),
+            ast::ControlStatement::SetGeneric { values, .. } | ast::ControlStatement::Execute { args: values, .. } => {
+                for e in values {
+                    assign_expr(e);
+                }
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+fn assign_tx_mode_simple(mode: &mut ast::TransactionMode, next: &mut usize) {
+    match mode {
+        ast::TransactionMode::ReadOnlyWith(opts) | ast::TransactionMode::ReadWriteWith(opts) => {
+            for opt in opts {
+                assign_tx_mode_simple(opt, next);
             }
         }
-        let ast::SelectItem::UnnamedExpr(ast::Expr::Value(last)) = &select.projection[3] else { panic!("last parameter") };
-        assert_eq!(last.value, ast::Value::Placeholder("$2".into()));
-        assert_eq!(source_span(source, last.span).start, source.rfind('?').unwrap());
-        assert!(Parser::parse_sql(&GenericDialect {}, source).is_err());
+        ast::TransactionMode::SnapshotTime(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::SnapshotToken(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::ClockTime(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::AwaitToken(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::TimeZone(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::SystemTime(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::Metadata(ast::ControlOptionValue::Expr(e))
+        | ast::TransactionMode::Async(ast::ControlOptionValue::Expr(e)) => assign_expr_simple(e, next),
+        _ => {}
     }
+}
 
-    #[test]
-    fn substring_bare_operands_retain_parameter_slots_and_byte_spans() {
-        for source in [
-            "SELECT 'é', SUBSTRING(? FROM $2 ?), ?",
-            "SELECT 'é', SUBSTRING(? $2 ?), ?",
-        ] {
-            assert_substring_parameter_slots_and_byte_spans(source);
+fn assign_expr_simple(expr: &mut ast::Expr, next: &mut usize) {
+    match &mut expr.kind {
+        ast::ExprKind::Parameter { index } if index.is_none() => {
+            *index = Some(*next);
+            *next += 1;
         }
-    }
-
-    fn assert_substring_parameter_slots_and_byte_spans(source: &str) {
-        let memory = MemoryBudget::new(1 << 20);
-        let mut ordinary = parse_in(source, &memory).unwrap();
-        assert_eq!(ordinary.len(), 1);
-
-        let mut batch = crate::parse_statement_batch(source, &memory).unwrap();
-        let crate::BatchStatement { command, allocation: _allocation, .. } = batch.next().unwrap();
-        assert!(batch.next().is_none());
-        let crate::ExecutableSyntax::Sql(deferred) = command else { panic!("SQL statement") };
-
-        let mut positions = source.match_indices('?').map(|(position, _)| position);
-        let source_argument = positions.next().unwrap();
-        let start_argument = source.find("$2").unwrap();
-        let length_argument = positions.next().unwrap();
-        let last_argument = positions.next().unwrap();
-        for statement in [ordinary.remove(0), deferred.resolve_in(&memory).unwrap()] {
-            assert_eq!(statement.parameter_count(), 3);
-            let Syntax::Standard(ast::Statement::Query(query)) = &statement.tree.statement else { panic!("query") };
-            let ast::SetExpr::Select(select) = query.body.as_ref() else { panic!("select") };
-            let [
-                _,
-                ast::SelectItem::UnnamedExpr(ast::Expr::Substring {
-                    expr,
-                    substring_from: Some(start),
-                    substring_for: Some(length),
-                    special: false,
-                    shorthand: false,
-                }),
-                ast::SelectItem::UnnamedExpr(last),
-            ] = select.projection.as_slice() else { panic!("substring and trailing parameter") };
-            for (operand, assigned, original, at) in [
-                (expr.as_ref(), "$1", "?", source_argument),
-                (start.as_ref(), "$2", "$2", start_argument),
-                (length.as_ref(), "$2", "?", length_argument),
-                (last, "$3", "?", last_argument),
-            ] {
-                let ast::Expr::Value(value) = operand else { panic!("parameter expression") };
-                assert_eq!(value.value, ast::Value::Placeholder(assigned.into()));
-                let span = source_span(source, value.span);
-                assert_eq!(span.start, at);
-                assert_eq!(&source[span.start..span.end], original);
+        ast::ExprKind::Nested(e)
+        | ast::ExprKind::Unary { expr: e, .. }
+        | ast::ExprKind::IsTest { expr: e, .. }
+        | ast::ExprKind::Cast { expr: e, .. }
+        | ast::ExprKind::Extract { expr: e, .. }
+        | ast::ExprKind::FieldAccess { expr: e, .. } => assign_expr_simple(e, next),
+        ast::ExprKind::Binary { left, right, .. }
+        | ast::ExprKind::Quantified { left, right, .. }
+        | ast::ExprKind::IsDistinctFrom { left, right, .. }
+        | ast::ExprKind::PeriodPredicate { left, right, .. }
+        | ast::ExprKind::AtTimeZone { expr: left, zone: right }
+        | ast::ExprKind::Position { needle: left, haystack: right, .. }
+        | ast::ExprKind::Subscript { expr: left, index: right }
+        | ast::ExprKind::Period { from: left, to: right } => {
+            assign_expr_simple(left, next);
+            assign_expr_simple(right, next);
+        }
+        ast::ExprKind::Between { expr, low, high, .. } => {
+            assign_expr_simple(expr, next);
+            assign_expr_simple(low, next);
+            assign_expr_simple(high, next);
+        }
+        ast::ExprKind::InList { expr, list, .. } => {
+            assign_expr_simple(expr, next);
+            for item in list {
+                assign_expr_simple(item, next);
             }
         }
-    }
-
-    #[test]
-    fn values_row_ast_retains_scalar_and_tuple_syntax() {
-        use sqlparser::ast::Spanned;
-        let source = "VALUES 1, (2, 3), ROW(), ()";
-        let parsed = Parser::parse_sql(&SqlDialect::default(), source).unwrap();
-        let [ast::Statement::Query(query)] = parsed.as_slice() else { panic!("VALUES query") };
-        let ast::SetExpr::Values(values) = query.body.as_ref() else { panic!("VALUES constructor") };
-        assert_eq!(values.to_string(), source);
-        assert!(matches!(values.rows[0], ast::ValuesRow::Scalar(_)));
-        for (row, expected) in values.rows.iter().zip(["1", "(2, 3)", "ROW()", "()"]) {
-            let span = source_span(source, row.span());
-            assert_eq!(&source[span.start..span.end], expected);
+        ast::ExprKind::Like { expr, pattern, escape, .. } => {
+            assign_expr_simple(expr, next);
+            assign_expr_simple(pattern, next);
+            if let Some(esc) = escape {
+                assign_expr_simple(esc, next);
+            }
         }
-        assert!(Parser::parse_sql(&GenericDialect {}, "VALUES 1").is_err());
+        ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => {
+            assign_expr_simple(expr, next);
+            assign_expr_simple(pattern, next);
+            if let Some(f) = flag {
+                assign_expr_simple(f, next);
+            }
+        }
+        ast::ExprKind::Case { operand, branches, otherwise } => {
+            if let Some(op) = operand {
+                assign_expr_simple(op, next);
+            }
+            for (c, r) in branches {
+                assign_expr_simple(c, next);
+                assign_expr_simple(r, next);
+            }
+            if let Some(el) = otherwise {
+                assign_expr_simple(el, next);
+            }
+        }
+        ast::ExprKind::Call { args, order_by, within_group, filter, .. } => {
+            for arg in args {
+                if let ast::CallArg::Expr(e) = arg {
+                    assign_expr_simple(e, next);
+                }
+            }
+            for o in order_by {
+                assign_expr_simple(&mut o.expr, next);
+            }
+            for o in within_group {
+                assign_expr_simple(&mut o.expr, next);
+            }
+            if let Some(f) = filter {
+                assign_expr_simple(f, next);
+            }
+        }
+        ast::ExprKind::Substring { expr, from, length, .. } => {
+            assign_expr_simple(expr, next);
+            if let Some(f) = from {
+                assign_expr_simple(f, next);
+            }
+            if let Some(l) = length {
+                assign_expr_simple(l, next);
+            }
+        }
+        ast::ExprKind::Overlay { expr, placing, from, length, .. } => {
+            assign_expr_simple(expr, next);
+            assign_expr_simple(placing, next);
+            assign_expr_simple(from, next);
+            if let Some(l) = length {
+                assign_expr_simple(l, next);
+            }
+        }
+        ast::ExprKind::Trim { chars, expr, .. } => {
+            if let Some(c) = chars {
+                assign_expr_simple(c, next);
+            }
+            assign_expr_simple(expr, next);
+        }
+        ast::ExprKind::Array(items) | ast::ExprKind::Tuple(items) => {
+            for item in items {
+                assign_expr_simple(item, next);
+            }
+        }
+        ast::ExprKind::Record(fields) => {
+            for (_, v) in fields {
+                assign_expr_simple(v, next);
+            }
+        }
+        _ => {}
     }
+}
 
-    #[test]
-    fn both_tokenizer_paths_keep_quoted_identifier_spelling_and_literal_unescaping() {
-        let source = r#""é""😀", `a````b`, 'x''y'"#;
-        let full = tokenize(source, None).unwrap();
-        let mut boundary = Vec::new();
-        tokenize_boundaries_into(source, None, &mut boundary, |tokens, token| {
-            tokens.push(token);
-            Ok(())
-        }).unwrap();
-        assert_eq!(full, boundary);
-        let identifier = |index: usize, text: &str, delimiter: char| {
-            let TokenWithSpan { token: Token::Word(word), span } = &full[index] else { panic!("quoted identifier") };
-            assert_eq!(word.value, text);
-            assert_eq!(word.quote_style, Some(delimiter));
-            let span = source_span(source, *span);
-            assert_eq!(&source[span.start + 1..span.end - 1], text);
+struct OperandResolver<'a> {
+    source: &'a str,
+    memory: &'a Arc<MemoryBudget>,
+    next_anonymous: usize,
+    count: usize,
+    inline: Vec<InlineXtql>,
+}
+
+impl OperandResolver<'_> {
+    fn claim_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
+        let index = match slot {
+            None => {
+                let idx = self.next_anonymous;
+                self.next_anonymous = idx
+                    .checked_add(1)
+                    .ok_or_else(|| sql_error("SQL parameter count overflow", self.source, span))?;
+                idx
+            }
+            Some(one_based) => one_based
+                .checked_sub(1)
+                .ok_or_else(|| sql_error("SQL parameters use ? or a positive $n index", self.source, span))?,
         };
-        identifier(0, "é\"\"😀", '"');
-        identifier(3, "a````b", '`');
-        assert!(matches!(&full[6].token, Token::SingleQuotedString(text) if text == "x'y"));
+        self.count = self.count.max(index + 1);
+        Ok(index)
+    }
 
-        let dialect = GenericDialect {};
-        let vendor_default = Tokenizer::new(&dialect, source).tokenize_with_location().unwrap();
-        assert_eq!(vendor_default[0].span, full[0].span);
-        assert!(matches!(&vendor_default[0].token, Token::Word(word) if word.value == "é\"😀"));
-        assert!(matches!(&vendor_default[3].token, Token::Word(word) if word.value == "a``b"));
-        assert_eq!(vendor_default[6], full[6]);
+    fn resolve_xtql(&mut self, xtql: &ast::EmbeddedXtql) -> Result<()> {
+        let query = rtdb_xtql::read(&xtql.text)
+            .and_then(|form| rtdb_xtql::parse_query_in(&form, self.memory))
+            .map_err(|err| located(err, xtql.literal_span))?;
+        let arity = match &query {
+            rtdb_xtql::Query::Function { parameters, .. } => Some(parameters.len()),
+            _ => None,
+        };
+        let mut parameters: Vec<usize> = match &xtql.args {
+            Some(args) => args
+                .iter()
+                .map(|&(slot, span)| self.claim_param(slot, span))
+                .collect::<Result<_>>()?,
+            None => {
+                let end = self
+                    .next_anonymous
+                    .checked_add(arity.unwrap_or(0))
+                    .ok_or_else(|| sql_error("SQL parameter count overflow", self.source, xtql.span))?;
+                let params = (self.next_anonymous..end).collect();
+                self.next_anonymous = end;
+                params
+            }
+        };
+        if let Some(arity) = arity {
+            if arity != parameters.len() {
+                return Err(located(
+                    Anomaly::incorrect(
+                        "xtql/fn-arity-error",
+                        format!("XTQL fn expects {arity} argument(s), got {}", parameters.len()),
+                    ),
+                    xtql.span,
+                ));
+            }
+            if let Some(&max_idx) = parameters.iter().max() {
+                self.count = self.count.max(max_idx + 1);
+            }
+        } else {
+            parameters.clear();
+        }
+        self.inline.push(InlineXtql { span: xtql.span, query, parameters });
+        Ok(())
+    }
+
+    fn visit_statement(&mut self, statement: &mut ast::Statement) -> Result<()> {
+        match statement {
+            ast::Statement::Query(query) => self.visit_query(query),
+            ast::Statement::Xtql(xtql) => self.resolve_xtql(xtql),
+            ast::Statement::Insert(insert) => match &mut insert.source {
+                ast::InsertSource::Query(query) => self.visit_query(query),
+                ast::InsertSource::Records(records) => {
+                    for e in records {
+                        self.visit_expr(e)?;
+                    }
+                    Ok(())
+                }
+            },
+            ast::Statement::Update(update) => {
+                for clause in &mut update.temporal {
+                    self.visit_temporal(&mut clause.spec)?;
+                }
+                for a in &mut update.assignments {
+                    self.visit_expr(&mut a.value)?;
+                }
+                for t in &mut update.from {
+                    self.visit_table_with_joins(t)?;
+                }
+                if let Some(sel) = &mut update.selection {
+                    self.visit_expr(sel)?;
+                }
+                Ok(())
+            }
+            ast::Statement::Delete(delete) => {
+                for clause in &mut delete.temporal {
+                    self.visit_temporal(&mut clause.spec)?;
+                }
+                if let Some(sel) = &mut delete.selection {
+                    self.visit_expr(sel)?;
+                }
+                Ok(())
+            }
+            ast::Statement::Erase(erase) => {
+                for clause in &mut erase.temporal {
+                    self.visit_temporal(&mut clause.spec)?;
+                }
+                if let Some(sel) = &mut erase.selection {
+                    self.visit_expr(sel)?;
+                }
+                Ok(())
+            }
+            ast::Statement::Patch(patch) => {
+                for clause in &mut patch.temporal {
+                    self.visit_temporal(&mut clause.spec)?;
+                }
+                match &mut patch.source {
+                    ast::InsertSource::Query(query) => self.visit_query(query),
+                    ast::InsertSource::Records(records) => {
+                        for e in records {
+                            self.visit_expr(e)?;
+                        }
+                        Ok(())
+                    }
+                }
+            }
+            ast::Statement::Assert(assert) => self.visit_expr(&mut assert.expr),
+            ast::Statement::Explain(explain) => self.visit_statement(&mut explain.statement),
+            ast::Statement::Control(control) => self.visit_control(control),
+            _ => Ok(()),
+        }
+    }
+
+    fn visit_control(&mut self, control: &mut ast::ControlStatement) -> Result<()> {
+        match control {
+            ast::ControlStatement::Begin { modes, .. } | ast::ControlStatement::SetTransaction { modes, .. } => {
+                for mode in modes {
+                    self.visit_tx_mode(mode)?;
+                }
+            }
+            ast::ControlStatement::SetClockTime { value: ast::ClockTimeSetting::Expr(e), .. }
+            | ast::ControlStatement::SetTimeZone { value: ast::TimeZoneSetting::Expr(e), .. }
+            | ast::ControlStatement::SetAwaitToken { value: e, .. } => self.visit_expr(e)?,
+            ast::ControlStatement::SetGeneric { values, .. } | ast::ControlStatement::Execute { args: values, .. } => {
+                for e in values {
+                    self.visit_expr(e)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn visit_tx_mode(&mut self, mode: &mut ast::TransactionMode) -> Result<()> {
+        match mode {
+            ast::TransactionMode::ReadOnlyWith(opts) | ast::TransactionMode::ReadWriteWith(opts) => {
+                for opt in opts {
+                    self.visit_tx_mode(opt)?;
+                }
+            }
+            ast::TransactionMode::SnapshotTime(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::SnapshotToken(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::ClockTime(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::AwaitToken(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::TimeZone(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::SystemTime(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::Metadata(ast::ControlOptionValue::Expr(e))
+            | ast::TransactionMode::Async(ast::ControlOptionValue::Expr(e)) => self.visit_expr(e)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn visit_query(&mut self, query: &mut ast::Query) -> Result<()> {
+        for setting in &mut query.settings {
+            match setting {
+                ast::Setting::KeyValue { value, .. } => self.visit_expr(value)?,
+                ast::Setting::DefaultTemporal { spec, .. } => self.visit_temporal(spec)?,
+            }
+        }
+        if let Some(with) = &mut query.with {
+            for cte in &mut with.ctes {
+                self.visit_query(&mut cte.query)?;
+            }
+        }
+        self.visit_query_body(&mut query.body)?;
+        for order in &mut query.order_by {
+            self.visit_expr(&mut order.expr)?;
+        }
+        if let Some(limit) = &mut query.limit {
+            self.visit_expr(limit)?;
+        }
+        if let Some(offset) = &mut query.offset {
+            self.visit_expr(offset)?;
+        }
+        if let Some(fetch) = &mut query.fetch
+            && let Some(count) = &mut fetch.count
+        {
+            self.visit_expr(count)?;
+        }
+        Ok(())
+    }
+
+    fn visit_query_body(&mut self, body: &mut ast::QueryBody) -> Result<()> {
+        match body {
+            ast::QueryBody::Select(select) => self.visit_select(select),
+            ast::QueryBody::FromPipeline(pipeline) => {
+                for t in &mut pipeline.from {
+                    self.visit_table_with_joins(t)?;
+                }
+                for tail in &mut pipeline.tails {
+                    match tail {
+                        ast::FromPipelineTail::Where(e) => self.visit_expr(e)?,
+                        ast::FromPipelineTail::Select(s) => self.visit_select(s)?,
+                    }
+                }
+                Ok(())
+            }
+            ast::QueryBody::Values(values) => {
+                for row in &mut values.rows {
+                    match row {
+                        ast::ValuesRow::Tuple { exprs, .. } => {
+                            for e in exprs {
+                                self.visit_expr(e)?;
+                            }
+                        }
+                        ast::ValuesRow::Scalar(e) => self.visit_expr(e)?,
+                    }
+                }
+                Ok(())
+            }
+            ast::QueryBody::Records(records) => {
+                for e in records {
+                    self.visit_expr(e)?;
+                }
+                Ok(())
+            }
+            ast::QueryBody::SetOperation { left, right, .. } => {
+                self.visit_query_body(left)?;
+                self.visit_query_body(right)
+            }
+            ast::QueryBody::Parenthesized(q) => self.visit_query(q),
+            ast::QueryBody::Xtql(xtql) => self.resolve_xtql(xtql),
+        }
+    }
+
+    fn visit_select(&mut self, select: &mut ast::Select) -> Result<()> {
+        for item in &mut select.projection {
+            if let ast::SelectItem::Expr { expr, .. } = item {
+                self.visit_expr(expr)?;
+            }
+        }
+        for table in &mut select.from {
+            self.visit_table_with_joins(table)?;
+        }
+        if let Some(sel) = &mut select.selection {
+            self.visit_expr(sel)?;
+        }
+        for group in &mut select.group_by {
+            self.visit_expr(group)?;
+        }
+        if let Some(having) = &mut select.having {
+            self.visit_expr(having)?;
+        }
+        for w in &mut select.named_windows {
+            for p in &mut w.spec.partition_by {
+                self.visit_expr(p)?;
+            }
+            for o in &mut w.spec.order_by {
+                self.visit_expr(&mut o.expr)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_table_with_joins(&mut self, table: &mut ast::TableWithJoins) -> Result<()> {
+        self.visit_table_factor(&mut table.relation)?;
+        for join in &mut table.joins {
+            self.visit_table_factor(&mut join.relation)?;
+            if let ast::JoinConstraint::On(e) = &mut join.constraint {
+                self.visit_expr(e)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_table_factor(&mut self, factor: &mut ast::TableFactor) -> Result<()> {
+        match factor {
+            ast::TableFactor::Table { temporal, .. } => {
+                for clause in temporal {
+                    self.visit_temporal(&mut clause.spec)?;
+                }
+                Ok(())
+            }
+            ast::TableFactor::Derived { subquery, .. } => self.visit_query(subquery),
+            ast::TableFactor::Unnest { expr, .. } | ast::TableFactor::ExpressionDerived { expr, .. } => {
+                self.visit_expr(expr)
+            }
+            ast::TableFactor::TableFunction { args, .. } => {
+                for arg in args {
+                    self.visit_expr(arg)?;
+                }
+                Ok(())
+            }
+            ast::TableFactor::NestedJoin { inner, .. } => self.visit_table_with_joins(inner),
+            ast::TableFactor::Xtql { xtql, .. } => self.resolve_xtql(xtql),
+        }
+    }
+
+    fn visit_temporal(&mut self, spec: &mut ast::TemporalSpec) -> Result<()> {
+        match spec {
+            ast::TemporalSpec::All => Ok(()),
+            ast::TemporalSpec::AsOf(e) => self.visit_expr(e),
+            ast::TemporalSpec::FromTo { from, to } => {
+                self.visit_expr(from)?;
+                if let Some(to) = to {
+                    self.visit_expr(to)?;
+                }
+                Ok(())
+            }
+            ast::TemporalSpec::Between { start, end } => {
+                self.visit_expr(start)?;
+                self.visit_expr(end)
+            }
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
+        let span = expr.span;
+        match &mut expr.kind {
+            ast::ExprKind::Parameter { index } => {
+                let claimed = self.claim_param(*index, span)?;
+                *index = Some(claimed + 1);
+            }
+            ast::ExprKind::Nested(e)
+            | ast::ExprKind::Unary { expr: e, .. }
+            | ast::ExprKind::IsTest { expr: e, .. }
+            | ast::ExprKind::Cast { expr: e, .. }
+            | ast::ExprKind::Extract { expr: e, .. }
+            | ast::ExprKind::FieldAccess { expr: e, .. } => self.visit_expr(e)?,
+            ast::ExprKind::Binary { left, right, .. }
+            | ast::ExprKind::Quantified { left, right, .. }
+            | ast::ExprKind::IsDistinctFrom { left, right, .. }
+            | ast::ExprKind::PeriodPredicate { left, right, .. }
+            | ast::ExprKind::AtTimeZone { expr: left, zone: right }
+            | ast::ExprKind::Position { needle: left, haystack: right, .. }
+            | ast::ExprKind::Subscript { expr: left, index: right }
+            | ast::ExprKind::Period { from: left, to: right } => {
+                self.visit_expr(left)?;
+                self.visit_expr(right)?;
+            }
+            ast::ExprKind::Between { expr, low, high, .. } => {
+                self.visit_expr(expr)?;
+                self.visit_expr(low)?;
+                self.visit_expr(high)?;
+            }
+            ast::ExprKind::InList { expr, list, .. } => {
+                self.visit_expr(expr)?;
+                for item in list {
+                    self.visit_expr(item)?;
+                }
+            }
+            ast::ExprKind::InSubquery { expr, subquery, .. } => {
+                self.visit_expr(expr)?;
+                self.visit_query(subquery)?;
+            }
+            ast::ExprKind::Like { expr, pattern, escape, .. } => {
+                self.visit_expr(expr)?;
+                self.visit_expr(pattern)?;
+                if let Some(esc) = escape {
+                    self.visit_expr(esc)?;
+                }
+            }
+            ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => {
+                self.visit_expr(expr)?;
+                self.visit_expr(pattern)?;
+                if let Some(f) = flag {
+                    self.visit_expr(f)?;
+                }
+            }
+            ast::ExprKind::Case { operand, branches, otherwise } => {
+                if let Some(op) = operand {
+                    self.visit_expr(op)?;
+                }
+                for (c, r) in branches {
+                    self.visit_expr(c)?;
+                    self.visit_expr(r)?;
+                }
+                if let Some(el) = otherwise {
+                    self.visit_expr(el)?;
+                }
+            }
+            ast::ExprKind::Call { args, order_by, within_group, filter, over, .. } => {
+                for arg in args {
+                    if let ast::CallArg::Expr(e) = arg {
+                        self.visit_expr(e)?;
+                    }
+                }
+                for o in order_by {
+                    self.visit_expr(&mut o.expr)?;
+                }
+                for o in within_group {
+                    self.visit_expr(&mut o.expr)?;
+                }
+                if let Some(f) = filter {
+                    self.visit_expr(f)?;
+                }
+                if let Some(ast::WindowRef::Inline(spec)) = over {
+                    for p in &mut spec.partition_by {
+                        self.visit_expr(p)?;
+                    }
+                    for o in &mut spec.order_by {
+                        self.visit_expr(&mut o.expr)?;
+                    }
+                }
+            }
+            ast::ExprKind::Substring { expr, from, length, .. } => {
+                self.visit_expr(expr)?;
+                if let Some(f) = from {
+                    self.visit_expr(f)?;
+                }
+                if let Some(l) = length {
+                    self.visit_expr(l)?;
+                }
+            }
+            ast::ExprKind::Overlay { expr, placing, from, length, .. } => {
+                self.visit_expr(expr)?;
+                self.visit_expr(placing)?;
+                self.visit_expr(from)?;
+                if let Some(l) = length {
+                    self.visit_expr(l)?;
+                }
+            }
+            ast::ExprKind::Trim { chars, expr, .. } => {
+                if let Some(c) = chars {
+                    self.visit_expr(c)?;
+                }
+                self.visit_expr(expr)?;
+            }
+            ast::ExprKind::Array(items) | ast::ExprKind::Tuple(items) => {
+                for item in items {
+                    self.visit_expr(item)?;
+                }
+            }
+            ast::ExprKind::Record(fields) => {
+                for (_, v) in fields {
+                    self.visit_expr(v)?;
+                }
+            }
+            ast::ExprKind::Subquery(q)
+            | ast::ExprKind::Exists { subquery: q, .. }
+            | ast::ExprKind::NestOne(q)
+            | ast::ExprKind::NestMany(q)
+            | ast::ExprKind::ArraySubquery(q) => self.visit_query(q)?,
+            ast::ExprKind::Literal(_)
+            | ast::ExprKind::BinaryString { .. }
+            | ast::ExprKind::Ident(_)
+            | ast::ExprKind::CompoundIdent(_)
+            | ast::ExprKind::Niladic(_) => {}
+        }
+        Ok(())
     }
 }

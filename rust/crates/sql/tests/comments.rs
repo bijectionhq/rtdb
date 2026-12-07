@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
-use rtdb_sql::{PrepareOptions, split_statements};
+use rtdb_sql::PrepareOptions;
 use rtdb_value::error::Result;
 
 struct EmptyCatalog;
@@ -37,7 +37,6 @@ fn comment_only_input_has_no_query_control_or_protocol_statement() {
     for source in ["/*! SELECT $99; */", "/*+ BEGIN; */", "/* /*! COMMIT */ SELECT ?; */", "--+ ROLLBACK\n"] {
         assert!(parse(source).unwrap().is_empty(), "{source}");
         assert!(parse_control(source, &PrepareOptions::default()).unwrap().is_none(), "{source}");
-        assert!(split_statements(source).unwrap().is_empty(), "{source}");
     }
 }
 
@@ -57,13 +56,11 @@ fn control_commands_ignore_executable_comment_spelling() {
 #[test]
 fn comment_semicolons_and_multiline_text_preserve_real_statement_spans() {
     let source = "/*! SELECT $99;\n */ SELECT /*+ ; ? */ 1; /* /*! COMMIT; */ */ COMMIT;";
-    let spans = split_statements(source).unwrap();
-    let statements: Vec<_> = spans.iter().map(|span| &source[span.start..span.end]).collect();
-    assert_eq!(statements, ["SELECT /*+ ; ? */ 1", "COMMIT"]);
     let parsed = parse(source).unwrap();
     assert_eq!(parsed.len(), 2);
-    for (statement, span) in parsed.iter().zip(&spans) {
-        assert_eq!(statement.span, *span);
+    let statements: Vec<_> = parsed.iter().map(|s| &source[s.span.start..s.span.end]).collect();
+    assert_eq!(statements, ["SELECT /*+ ; ? */ 1", "COMMIT"]);
+    for statement in &parsed {
         assert_eq!(statement.parameter_count(), 0);
     }
 }
@@ -72,10 +69,10 @@ fn comment_semicolons_and_multiline_text_preserve_real_statement_spans() {
 fn comment_delimiters_in_strings_and_quoted_identifiers_are_literal() {
     let options = PrepareOptions::default();
     for source in ["SELECT '/*! ?; */' AS v", "SELECT $$/*+ ?; */$$ AS v", "SELECT 1 AS \"-- ?;\""] {
-        assert_eq!(parse(source).unwrap()[0].parameter_count(), 0);
-        let spans = split_statements(source).unwrap();
-        assert_eq!(spans.len(), 1);
-        assert_eq!(&source[spans[0].start..spans[0].end], source);
+        let parsed = parse(source).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].parameter_count(), 0);
+        assert_eq!(&source[parsed[0].span.start..parsed[0].span.end], source);
         assert!(prepare(source, &EmptyCatalog, &options).is_ok(), "{source}");
     }
 }
@@ -87,14 +84,12 @@ fn nested_hint_spelling_is_consumed_as_one_nested_comment() {
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].parameter_count(), 0);
     assert_eq!(&source[parsed[0].span.start..parsed[0].span.end], "SELECT 1");
-    assert_eq!(split_statements(&source).unwrap().len(), 1);
 }
 
 #[test]
 fn unterminated_comments_fail_at_every_public_lexical_entry() {
     let source = "SELECT 1 /*! unfinished";
     assert_eq!(parse(source).unwrap_err().code, "xtdb/sql-error");
-    assert_eq!(split_statements(source).unwrap_err().code, "xtdb/sql-error");
     assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code, "xtdb/sql-error");
 }
 

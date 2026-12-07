@@ -34,6 +34,20 @@ pub fn parse_statement(source: &str, budget: &mut ParseBudget) -> Result<Spanned
     Ok(statements.remove(0))
 }
 
+/// Parses a single pre-tokenized SQL statement (with optional trailing `Eof`) under `budget`.
+pub fn parse_tokens_statement(mut tokens: Vec<Token>, budget: &mut ParseBudget) -> Result<SpannedStatement, ParseError> {
+    if !matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
+        let end = tokens.last().map_or(0, |t| t.span.end);
+        tokens.push(Token { kind: TokenKind::Eof, span: Span::empty(end) });
+    }
+    let mut parser = Parser::new(tokens, budget);
+    let stmt = parser.parse_spanned_statement()?;
+    if !parser.is_eof() {
+        return Err(parser.unexpected(Expected::Token("end of input")));
+    }
+    Ok(stmt)
+}
+
 /// Parses a single SQL expression under `budget`.
 pub fn parse_expr(source: &str, budget: &mut ParseBudget) -> Result<Expr, ParseError> {
     let tokens = Lexer::new(source).tokenize(budget)?;
@@ -226,6 +240,7 @@ impl<'b> Parser<'b> {
         if self.is_kw("BEGIN") || self.is_kw("START") || self.is_kw("COMMIT")
             || self.is_kw("ROLLBACK") || self.is_kw("SET") || self.is_kw("RESET")
             || self.is_kw("SHOW") || self.is_kw("DISCARD")
+            || self.is_kw("PREPARE") || self.is_kw("EXECUTE")
         {
             return self.parse_control().map(Statement::Control);
         }
@@ -283,19 +298,67 @@ impl<'b> Parser<'b> {
 
     fn parse_control(&mut self) -> Result<ControlStatement, ParseError> {
         let start = self.current().span;
+        if self.eat_kw("PREPARE") {
+            let name = self.parse_ident()?;
+            self.expect_kw("AS")?;
+            let statement = self.parse_statement()?;
+            return Ok(ControlStatement::Prepare {
+                name,
+                statement: Box::new(statement),
+                span: start.merge(self.prev_span()),
+            });
+        }
+        if self.eat_kw("EXECUTE") {
+            let name = self.parse_ident()?;
+            let mut args = Vec::new();
+            if self.eat_punct(Punct::LParen) {
+                if self.is_punct(Punct::RParen) {
+                    return Err(self.detail_error(self.current().span, "EXECUTE parentheses require an argument"));
+                }
+                loop {
+                    args.push(self.parse_expr_bp(0)?);
+                    if !self.eat_punct(Punct::Comma) {
+                        break;
+                    }
+                }
+                self.expect_punct(Punct::RParen)?;
+            }
+            return Ok(ControlStatement::Execute {
+                name,
+                args,
+                span: start.merge(self.prev_span()),
+            });
+        }
         if self.eat_kw("BEGIN") {
-            return self.parse_begin_rest(start);
+            let _ = self.eat_kw("TRANSACTION");
+            let modes = self.parse_transaction_modes(true)?;
+            return Ok(ControlStatement::Begin {
+                modes,
+                span: start.merge(self.prev_span()),
+            });
         }
         if self.eat_kw("START") {
             self.expect_kw("TRANSACTION")?;
-            return self.parse_begin_rest(start);
+            let modes = self.parse_transaction_modes(true)?;
+            return Ok(ControlStatement::Begin {
+                modes,
+                span: start.merge(self.prev_span()),
+            });
         }
         if self.eat_kw("COMMIT") {
-            let _ = self.eat_kw("TRANSACTION");
-            return Ok(ControlStatement::Commit { span: start.merge(self.prev_span()) });
+            let mode = if self.eat_kw("SYNC") {
+                Some(CommitMode::Sync)
+            } else if self.eat_kw("ASYNC") {
+                Some(CommitMode::Async)
+            } else {
+                None
+            };
+            return Ok(ControlStatement::Commit {
+                mode,
+                span: start.merge(self.prev_span()),
+            });
         }
         if self.eat_kw("ROLLBACK") {
-            let _ = self.eat_kw("TRANSACTION");
             return Ok(ControlStatement::Rollback { span: start.merge(self.prev_span()) });
         }
         if self.eat_kw("DISCARD") {
@@ -316,56 +379,109 @@ impl<'b> Parser<'b> {
             });
         }
         if self.eat_kw("SHOW") {
+            if self.eat_kw("TRANSACTION") {
+                self.expect_kw("ISOLATION")?;
+                self.expect_kw("LEVEL")?;
+                return Ok(ControlStatement::ShowTransactionIsolationLevel {
+                    span: start.merge(self.prev_span()),
+                });
+            }
+            if self.is_kw("TIME") && self.is_kw_at(1, "ZONE") {
+                let a = self.advance().span;
+                let b = self.advance().span;
+                let name = ObjectName {
+                    parts: vec![Ident { value: "timezone".into(), quoted: false, span: a.merge(b) }],
+                    span: a.merge(b),
+                };
+                return Ok(ControlStatement::Show {
+                    name,
+                    is_time_zone: true,
+                    span: start.merge(self.prev_span()),
+                });
+            }
             let name = self.parse_control_param_name()?;
             return Ok(ControlStatement::Show {
                 name,
+                is_time_zone: false,
                 span: start.merge(self.prev_span()),
             });
         }
         if self.eat_kw("RESET") {
-            if self.eat_kw("CLOCK_TIME") {
-                return Ok(ControlStatement::SetClockTime {
-                    value: ClockTimeSetting::Default,
-                    span: start.merge(self.prev_span()),
-                });
-            }
-            if (self.is_kw("TIME") && self.is_kw_at(1, "ZONE")) || self.is_kw("TIMEZONE") {
-                if self.eat_kw("TIME") {
-                    self.expect_kw("ZONE")?;
-                } else {
-                    self.advance();
-                }
-                return Ok(ControlStatement::SetTimeZone {
-                    local: false,
-                    value: TimeZoneSetting::Default,
-                    span: start.merge(self.prev_span()),
-                });
-            }
-            let name = self.parse_control_param_name()?;
-            return Ok(ControlStatement::SetGeneric {
-                local: false,
-                name,
-                values: Vec::new(),
-                is_default: true,
+            self.expect_kw("CLOCK_TIME")?;
+            return Ok(ControlStatement::SetClockTime {
+                value: ClockTimeSetting::Default,
                 span: start.merge(self.prev_span()),
             });
         }
         // SET ...
         self.expect_kw("SET")?;
-        let local = self.eat_kw("LOCAL");
-        if !local {
-            let _ = self.eat_kw("SESSION");
+        if self.eat_kw("TRANSACTION") {
+            let modes = self.parse_transaction_modes(false)?;
+            return Ok(ControlStatement::SetTransaction {
+                modes,
+                span: start.merge(self.prev_span()),
+            });
         }
-        if self.eat_kw("CLOCK_TIME") {
-            if !self.eat_punct(Punct::Equal) {
-                let _ = self.eat_kw("TO");
+        if self.is_kw("ROLE") && !self.is_set_separator_at(1) {
+            self.advance();
+            let role = if self.eat_kw("NONE") {
+                None
+            } else {
+                Some(self.parse_ident()?)
+            };
+            return Ok(ControlStatement::SetRole {
+                role,
+                span: start.merge(self.prev_span()),
+            });
+        }
+        let local = self.eat_kw("LOCAL");
+        let session = !local && self.eat_kw("SESSION");
+        if session && self.eat_kw("CHARACTERISTICS") {
+            self.expect_kw("AS")?;
+            self.expect_kw("TRANSACTION")?;
+            let mut access = None;
+            loop {
+                if self.eat_kw("ISOLATION") {
+                    let _ = self.parse_isolation_level()?;
+                } else {
+                    self.expect_kw("READ")?;
+                    access = Some(if self.eat_kw("ONLY") {
+                        AccessMode::ReadOnly
+                    } else {
+                        self.expect_kw("WRITE")?;
+                        AccessMode::ReadWrite
+                    });
+                }
+                if !self.eat_punct(Punct::Comma) {
+                    break;
+                }
+                let _ = self.eat_kw("TRANSACTION");
+            }
+            return Ok(ControlStatement::SetSessionCharacteristics {
+                access,
+                span: start.merge(self.prev_span()),
+            });
+        }
+        if !session && !local && self.eat_kw("CLOCK_TIME") {
+            if !self.eat_punct(Punct::Equal) && !self.eat_kw("TO") {
+                return Err(self.unexpected(Expected::Token("=")));
             }
             let value = if self.eat_kw("DEFAULT") {
                 ClockTimeSetting::Default
             } else {
-                ClockTimeSetting::Expr(self.parse_expr_bp(0)?)
+                ClockTimeSetting::Expr(self.parse_control_expr()?)
             };
             return Ok(ControlStatement::SetClockTime {
+                value,
+                span: start.merge(self.prev_span()),
+            });
+        }
+        if !session && !local && self.eat_kw("AWAIT_TOKEN") {
+            if !self.eat_punct(Punct::Equal) && !self.eat_kw("TO") {
+                return Err(self.unexpected(Expected::Token("=")));
+            }
+            let value = self.parse_control_expr()?;
+            return Ok(ControlStatement::SetAwaitToken {
                 value,
                 span: start.merge(self.prev_span()),
             });
@@ -379,7 +495,7 @@ impl<'b> Parser<'b> {
             } else if self.eat_kw("LOCAL") {
                 TimeZoneSetting::Local
             } else {
-                TimeZoneSetting::Expr(self.parse_expr_bp(0)?)
+                TimeZoneSetting::Expr(self.parse_control_expr()?)
             };
             return Ok(ControlStatement::SetTimeZone {
                 local,
@@ -387,14 +503,14 @@ impl<'b> Parser<'b> {
                 span: start.merge(self.prev_span()),
             });
         }
-        if self.eat_kw("TIMEZONE") {
-            let _ = self.eat_punct(Punct::Equal) || self.eat_kw("TO");
+        if self.is_kw("TIMEZONE") && !self.is_set_separator_at(1) {
+            self.advance();
             let value = if self.eat_kw("DEFAULT") {
                 TimeZoneSetting::Default
             } else if self.eat_kw("LOCAL") {
                 TimeZoneSetting::Local
             } else {
-                TimeZoneSetting::Expr(self.parse_expr_bp(0)?)
+                TimeZoneSetting::Expr(self.parse_control_expr()?)
             };
             return Ok(ControlStatement::SetTimeZone {
                 local,
@@ -409,9 +525,9 @@ impl<'b> Parser<'b> {
         let (values, is_default) = if self.eat_kw("DEFAULT") {
             (Vec::new(), true)
         } else {
-            let mut vals = vec![self.parse_expr_bp(0)?];
+            let mut vals = vec![self.parse_control_expr()?];
             while self.eat_punct(Punct::Comma) {
-                vals.push(self.parse_expr_bp(0)?);
+                vals.push(self.parse_control_expr()?);
             }
             (vals, false)
         };
@@ -424,93 +540,131 @@ impl<'b> Parser<'b> {
         })
     }
 
-    fn parse_begin_rest(&mut self, start: Span) -> Result<ControlStatement, ParseError> {
-        let mut modes = Vec::new();
-        let _ = self.eat_kw("TRANSACTION");
-        loop {
-            if self.eat_kw("READ") {
-                if self.eat_kw("ONLY") {
-                    modes.push(TransactionMode::ReadOnly);
-                } else if self.eat_kw("WRITE") {
-                    modes.push(TransactionMode::ReadWrite);
-                } else {
-                    return Err(self.unexpected(Expected::Keyword("ONLY or WRITE")));
-                }
-            } else if self.eat_kw("ISOLATION") {
-                self.expect_kw("LEVEL")?;
-                let level = if self.eat_kw("SERIALIZABLE") {
-                    IsolationLevel::Serializable
-                } else if self.eat_kw("REPEATABLE") {
-                    self.expect_kw("READ")?;
-                    IsolationLevel::RepeatableRead
-                } else if self.eat_kw("READ") {
-                    if self.eat_kw("COMMITTED") {
-                        IsolationLevel::ReadCommitted
-                    } else if self.eat_kw("UNCOMMITTED") {
-                        IsolationLevel::ReadUncommitted
-                    } else {
-                        return Err(self.unexpected(Expected::Keyword("COMMITTED or UNCOMMITTED")));
-                    }
-                } else {
-                    return Err(self.unexpected(Expected::Rule("isolation level")));
-                };
-                modes.push(TransactionMode::IsolationLevel(level));
-            } else if self.eat_kw("WITH") {
-                self.expect_punct(Punct::LParen)?;
-                loop {
-                    if self.eat_kw("SNAPSHOT_TIME") {
-                        self.expect_punct(Punct::Equal)?;
-                        modes.push(TransactionMode::SnapshotTime(self.parse_expr_bp(0)?));
-                    } else if self.eat_kw("SNAPSHOT_TOKEN") {
-                        self.expect_punct(Punct::Equal)?;
-                        modes.push(TransactionMode::SnapshotToken(self.parse_expr_bp(0)?));
-                    } else if self.eat_kw("CLOCK_TIME") {
-                        self.expect_punct(Punct::Equal)?;
-                        modes.push(TransactionMode::ClockTime(self.parse_expr_bp(0)?));
-                    } else if self.eat_kw("AWAIT_TOKEN") {
-                        self.expect_punct(Punct::Equal)?;
-                        modes.push(TransactionMode::AwaitToken(self.parse_expr_bp(0)?));
-                    } else if self.eat_kw("TIMEZONE") || (self.is_kw("TIME") && self.is_kw_at(1, "ZONE")) {
-                        if self.is_kw("TIME") {
-                            self.advance();
-                            self.advance();
-                        }
-                        self.expect_punct(Punct::Equal)?;
-                        modes.push(TransactionMode::TimeZone(self.parse_expr_bp(0)?));
-                    } else {
-                        return Err(self.unexpected(Expected::Rule("transaction option")));
-                    }
-                    if !self.eat_punct(Punct::Comma) {
-                        break;
-                    }
-                }
-                self.expect_punct(Punct::RParen)?;
+    fn is_set_separator_at(&self, offset: usize) -> bool {
+        self.peek(offset).kind == TokenKind::Punct(Punct::Equal) || self.is_kw_at(offset, "TO")
+    }
+
+    fn parse_control_expr(&mut self) -> Result<Expr, ParseError> {
+        let start = self.current().span;
+        if self.eat_kw("ON") {
+            return Ok(Expr { kind: ExprKind::Literal(Literal::Bool(true)), span: start });
+        }
+        if self.eat_kw("OFF") {
+            return Ok(Expr { kind: ExprKind::Literal(Literal::Bool(false)), span: start });
+        }
+        self.parse_expr_bp(0)
+    }
+
+    fn parse_control_option_value(&mut self) -> Result<ControlOptionValue, ParseError> {
+        let _ = self.eat_punct(Punct::Equal);
+        if self.eat_kw("DEFAULT") {
+            Ok(ControlOptionValue::Default)
+        } else {
+            Ok(ControlOptionValue::Expr(self.parse_control_expr()?))
+        }
+    }
+
+    fn parse_isolation_level(&mut self) -> Result<IsolationLevel, ParseError> {
+        self.expect_kw("LEVEL")?;
+        if self.eat_kw("SERIALIZABLE") {
+            Ok(IsolationLevel::Serializable)
+        } else if self.eat_kw("REPEATABLE") {
+            self.expect_kw("READ")?;
+            Ok(IsolationLevel::RepeatableRead)
+        } else if self.eat_kw("READ") {
+            if self.eat_kw("COMMITTED") {
+                Ok(IsolationLevel::ReadCommitted)
+            } else if self.eat_kw("UNCOMMITTED") {
+                Ok(IsolationLevel::ReadUncommitted)
             } else {
-                break;
+                Err(self.unexpected(Expected::Keyword("COMMITTED or UNCOMMITTED")))
+            }
+        } else {
+            Err(self.unexpected(Expected::Rule("isolation level")))
+        }
+    }
+
+    fn parse_transaction_option(&mut self) -> Result<TransactionMode, ParseError> {
+        if self.eat_kw("SNAPSHOT_TIME") {
+            Ok(TransactionMode::SnapshotTime(self.parse_control_option_value()?))
+        } else if self.eat_kw("SNAPSHOT_TOKEN") {
+            Ok(TransactionMode::SnapshotToken(self.parse_control_option_value()?))
+        } else if self.eat_kw("CLOCK_TIME") {
+            Ok(TransactionMode::ClockTime(self.parse_control_option_value()?))
+        } else if self.eat_kw("AWAIT_TOKEN") {
+            Ok(TransactionMode::AwaitToken(self.parse_control_option_value()?))
+        } else if self.eat_kw("SYSTEM_TIME") {
+            Ok(TransactionMode::SystemTime(self.parse_control_option_value()?))
+        } else if self.eat_kw("METADATA") {
+            Ok(TransactionMode::Metadata(self.parse_control_option_value()?))
+        } else if self.eat_kw("ASYNC") {
+            Ok(TransactionMode::Async(self.parse_control_option_value()?))
+        } else if self.eat_kw("TIMEZONE") {
+            Ok(TransactionMode::TimeZone(self.parse_control_option_value()?))
+        } else if self.is_kw("TIME") && self.is_kw_at(1, "ZONE") {
+            self.advance();
+            self.advance();
+            Ok(TransactionMode::TimeZone(self.parse_control_option_value()?))
+        } else {
+            Err(self.unexpected(Expected::Rule("transaction option")))
+        }
+    }
+
+    fn parse_transaction_modes(&mut self, allow_empty: bool) -> Result<Vec<TransactionMode>, ParseError> {
+        if self.is_eof() || self.is_punct(Punct::Semi) {
+            if allow_empty {
+                return Ok(Vec::new());
+            }
+            return Err(self.detail_error(self.current().span, "SET TRANSACTION requires transaction characteristics"));
+        }
+        let mut modes = Vec::new();
+        loop {
+            if self.eat_kw("ISOLATION") {
+                modes.push(TransactionMode::IsolationLevel(self.parse_isolation_level()?));
+            } else if self.eat_kw("READ") {
+                let read_only = if self.eat_kw("ONLY") {
+                    true
+                } else {
+                    self.expect_kw("WRITE")?;
+                    false
+                };
+                if allow_empty && self.eat_kw("WITH") {
+                    self.expect_punct(Punct::LParen)?;
+                    let mut opts = Vec::new();
+                    while !self.is_punct(Punct::RParen) {
+                        if self.eat_punct(Punct::Comma) {
+                            continue;
+                        }
+                        opts.push(self.parse_transaction_option()?);
+                        if self.is_punct(Punct::RParen) {
+                            break;
+                        }
+                        self.expect_punct(Punct::Comma)?;
+                    }
+                    self.expect_punct(Punct::RParen)?;
+                    modes.push(if read_only {
+                        TransactionMode::ReadOnlyWith(opts)
+                    } else {
+                        TransactionMode::ReadWriteWith(opts)
+                    });
+                } else {
+                    modes.push(if read_only { TransactionMode::ReadOnly } else { TransactionMode::ReadWrite });
+                }
+            } else {
+                modes.push(self.parse_transaction_option()?);
             }
             if !self.eat_punct(Punct::Comma) {
                 break;
             }
         }
-        Ok(ControlStatement::Begin {
-            modes,
-            span: start.merge(self.prev_span()),
-        })
+        Ok(modes)
     }
 
     fn parse_control_param_name(&mut self) -> Result<ObjectName, ParseError> {
         let start = self.current().span;
-        if self.is_kw("TIME") && self.is_kw_at(1, "ZONE") {
-            let a = self.advance().span;
-            let b = self.advance().span;
-            return Ok(ObjectName {
-                parts: vec![Ident { value: "timezone".into(), quoted: false, span: a.merge(b) }],
-                span: a.merge(b),
-            });
-        }
-        let mut parts = vec![self.parse_any_ident()?];
+        let mut parts = vec![self.parse_ident()?];
         while self.eat_punct(Punct::Dot) {
-            parts.push(self.parse_any_ident()?);
+            parts.push(self.parse_ident()?);
         }
         Ok(ObjectName {
             span: start.merge(self.prev_span()),
@@ -557,10 +711,17 @@ impl<'b> Parser<'b> {
 
     fn parse_copy(&mut self) -> Result<CopyStatement, ParseError> {
         let start = self.expect_kw("COPY")?;
-        let target = if self.eat_punct(Punct::LParen) {
+        let target = if self.is_punct(Punct::LParen) {
+            let open_paren_end = self.advance().span.end;
+            let q_start = self.current().span;
             let query = self.parse_query()?;
+            let query_span = q_start.merge(self.prev_span());
             self.expect_punct(Punct::RParen)?;
-            CopyTarget::Query(Box::new(query))
+            CopyTarget::Query {
+                query: Box::new(query),
+                open_paren_end,
+                query_span,
+            }
         } else {
             let name = self.parse_object_name()?;
             let columns = if self.eat_punct(Punct::LParen) {
@@ -576,39 +737,62 @@ impl<'b> Parser<'b> {
             self.expect_kw("STDIN")?;
             CopyDirection::FromStdin
         } else if self.eat_kw("TO") {
-            let _ = self.parse_any_ident()?;
+            self.expect_kw("STDOUT")?;
             CopyDirection::ToStdout
         } else {
             return Err(self.unexpected(Expected::Keyword("FROM or TO")));
         };
-        let mut format = None;
-        if self.eat_kw("WITH") {
-            self.expect_punct(Punct::LParen)?;
-            while !self.is_punct(Punct::RParen) {
-                let key = self.parse_any_ident()?;
-                let val = self.parse_any_ident()?;
-                if key.normalized() == "format" {
-                    format = Some(val);
-                }
-                if !self.eat_punct(Punct::Comma) {
-                    break;
-                }
+        let mut formats = Vec::new();
+        self.expect_kw("WITH")?;
+        self.expect_punct(Punct::LParen)?;
+        while !self.is_punct(Punct::RParen) {
+            if self.eat_punct(Punct::Comma) {
+                continue;
             }
-            self.expect_punct(Punct::RParen)?;
+            self.expect_kw("FORMAT")?;
+            let _ = self.eat_punct(Punct::Equal);
+            formats.push(self.parse_string_value()?);
+            if self.is_punct(Punct::RParen) {
+                break;
+            }
+            self.expect_punct(Punct::Comma)?;
         }
+        self.expect_punct(Punct::RParen)?;
         Ok(CopyStatement {
             target,
             direction,
-            format,
+            formats,
             span: start.merge(self.prev_span()),
         })
     }
 
     fn parse_embedded_xtql(&mut self) -> Result<EmbeddedXtql, ParseError> {
         let start = self.expect_kw("XTQL")?;
+        let explicit = self.eat_punct(Punct::LParen);
+        let literal_span = self.current().span;
         let text = self.parse_string_value()?;
+        let args = if explicit {
+            let mut params = Vec::new();
+            while self.eat_punct(Punct::Comma) {
+                let p_span = self.current().span;
+                if let TokenKind::PositionalParam(idx) = self.current().kind {
+                    self.advance();
+                    params.push((Some(idx), p_span));
+                } else if self.eat_punct(Punct::Question) {
+                    params.push((None, p_span));
+                } else {
+                    return Err(self.detail_error(p_span, "XTQL arguments must be SQL parameters"));
+                }
+            }
+            self.expect_punct(Punct::RParen)?;
+            Some(params)
+        } else {
+            None
+        };
         Ok(EmbeddedXtql {
             text,
+            literal_span,
+            args,
             span: start.merge(self.prev_span()),
         })
     }
@@ -631,29 +815,42 @@ impl<'b> Parser<'b> {
             loop {
                 let s_start = self.current().span;
                 if self.eat_kw("DEFAULT") {
-                    let period = if self.eat_kw("VALID_TIME") {
-                        TemporalPeriod::ValidTime
+                    let axis = if self.eat_kw("VALID_TIME") {
+                        TemporalAxis::ValidTime
                     } else if self.eat_kw("SYSTEM_TIME") {
-                        TemporalPeriod::SystemTime
+                        TemporalAxis::SystemTime
                     } else {
                         return Err(self.unexpected(Expected::Keyword("VALID_TIME or SYSTEM_TIME")));
                     };
+                    let _ = self.eat_kw("TO");
                     let spec = if self.eat_kw("ALL") {
                         TemporalSpec::All
                     } else if self.eat_kw("AS") {
                         self.expect_kw("OF")?;
                         TemporalSpec::AsOf(self.parse_expr_bp(0)?)
+                    } else if self.eat_kw("FROM") {
+                        let from = self.parse_expr_bp(0)?;
+                        self.expect_kw("TO")?;
+                        let to = self.parse_expr_bp(0)?;
+                        TemporalSpec::FromTo { from, to: Some(to) }
+                    } else if self.eat_kw("BETWEEN") {
+                        let s = self.parse_expr_bp(21)?;
+                        self.expect_kw("AND")?;
+                        let e = self.parse_expr_bp(21)?;
+                        TemporalSpec::Between { start: s, end: e }
                     } else {
-                        return Err(self.unexpected(Expected::Keyword("ALL or AS OF")));
+                        return Err(self.unexpected(Expected::Keyword("ALL, AS OF, FROM, or BETWEEN")));
                     };
                     settings.push(Setting::DefaultTemporal {
-                        period,
+                        axis,
                         spec,
                         span: s_start.merge(self.prev_span()),
                     });
                 } else {
                     let key = self.parse_any_ident()?;
-                    let _ = self.eat_punct(Punct::Equal) || self.eat_kw("TO");
+                    if !self.eat_punct(Punct::Equal) && !self.eat_kw("TO") {
+                        return Err(self.unexpected(Expected::Token("=")));
+                    }
                     let value = self.parse_expr_bp(0)?;
                     settings.push(Setting::KeyValue {
                         key,
@@ -687,6 +884,10 @@ impl<'b> Parser<'b> {
 
         loop {
             if self.eat_kw("LIMIT") {
+                if self.is_kw("ALL") {
+                    let span = self.current().span;
+                    return Err(self.detail_error(span, "LIMIT requires an unsigned integer or parameter"));
+                }
                 limit = Some(self.parse_expr_bp(0)?);
             } else if self.eat_kw("OFFSET") {
                 offset = Some(self.parse_expr_bp(0)?);
@@ -700,16 +901,14 @@ impl<'b> Parser<'b> {
                     None
                 };
                 let _ = self.eat_kw("ROW") || self.eat_kw("ROWS");
-                let with_ties = if self.eat_kw("WITH") {
+                if self.eat_kw("WITH") {
                     self.expect_kw("TIES")?;
-                    true
-                } else {
-                    self.expect_kw("ONLY")?;
-                    false
-                };
+                    return Err(self.detail_error(self.prev_span(), "FETCH WITH TIES is not supported"));
+                }
+                self.expect_kw("ONLY")?;
                 fetch = Some(Fetch {
                     count,
-                    with_ties,
+                    with_ties: false,
                     span: f_start.merge(self.prev_span()),
                 });
             } else {
@@ -773,12 +972,33 @@ impl<'b> Parser<'b> {
         })
     }
 
+    fn starts_query_body(&self) -> bool {
+        self.is_kw("SELECT")
+            || self.is_kw("FROM")
+            || self.is_kw("VALUES")
+            || self.is_kw("RECORDS")
+            || self.is_kw("WITH")
+            || self.is_kw("SETTING")
+            || self.is_kw("XTQL")
+    }
+
     fn parse_query_body(&mut self, min_prec: u8) -> Result<QueryBody, ParseError> {
         let start = self.current().span;
         let mut left = if self.is_kw("SELECT") {
             QueryBody::Select(Box::new(self.parse_select()?))
+        } else if self.is_kw("FROM") {
+            QueryBody::FromPipeline(Box::new(self.parse_from_pipeline()?))
         } else if self.is_kw("VALUES") {
             QueryBody::Values(self.parse_values()?)
+        } else if self.eat_kw("RECORDS") {
+            let mut records = Vec::new();
+            loop {
+                records.push(self.parse_expr_bp(0)?);
+                if !self.eat_punct(Punct::Comma) {
+                    break;
+                }
+            }
+            QueryBody::Records(records)
         } else if self.is_kw("XTQL") {
             QueryBody::Xtql(self.parse_embedded_xtql()?)
         } else if self.eat_punct(Punct::LParen) {
@@ -786,7 +1006,7 @@ impl<'b> Parser<'b> {
             self.expect_punct(Punct::RParen)?;
             QueryBody::Parenthesized(Box::new(inner))
         } else {
-            return Err(self.unexpected(Expected::Rule("SELECT, VALUES, or parenthesized query")));
+            return Err(self.unexpected(Expected::Rule("SELECT, FROM, VALUES, RECORDS, or parenthesized query")));
         };
 
         loop {
@@ -819,22 +1039,111 @@ impl<'b> Parser<'b> {
         Ok(left)
     }
 
+    fn parse_from_pipeline(&mut self) -> Result<FromPipeline, ParseError> {
+        let start = self.expect_kw("FROM")?;
+        let from = self.parse_from_list()?;
+        let mut tails = Vec::new();
+        loop {
+            if self.eat_kw("WHERE") {
+                tails.push(FromPipelineTail::Where(self.parse_expr_bp(0)?));
+            } else if self.is_kw("SELECT") {
+                tails.push(FromPipelineTail::Select(Box::new(self.parse_select_tail()?)));
+            } else {
+                break;
+            }
+        }
+        Ok(FromPipeline {
+            from,
+            tails,
+            span: start.merge(self.prev_span()),
+        })
+    }
+
+    fn parse_select_tail(&mut self) -> Result<Select, ParseError> {
+        let start = self.expect_kw("SELECT")?;
+        let distinct = self.eat_kw("DISTINCT");
+        if !distinct {
+            let _ = self.eat_kw("ALL");
+        }
+        let projection = self.parse_select_items()?;
+        let mut group_by = Vec::new();
+        if self.eat_kw("GROUP") {
+            self.expect_kw("BY")?;
+            loop {
+                group_by.push(self.parse_group_by_item()?);
+                if !self.eat_punct(Punct::Comma) {
+                    break;
+                }
+            }
+        }
+        let having = if self.eat_kw("HAVING") {
+            Some(self.parse_expr_bp(0)?)
+        } else {
+            None
+        };
+        let mut named_windows = Vec::new();
+        if self.eat_kw("WINDOW") {
+            loop {
+                let w_start = self.current().span;
+                let name = self.parse_ident()?;
+                self.expect_kw("AS")?;
+                let spec = self.parse_window_spec()?;
+                named_windows.push(NamedWindow {
+                    name,
+                    spec,
+                    span: w_start.merge(self.prev_span()),
+                });
+                if !self.eat_punct(Punct::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok(Select {
+            distinct,
+            projection,
+            from: Vec::new(),
+            selection: None,
+            group_by,
+            having,
+            named_windows,
+            span: start.merge(self.prev_span()),
+        })
+    }
+
     fn parse_values(&mut self) -> Result<Values, ParseError> {
         let start = self.expect_kw("VALUES")?;
         let mut rows = Vec::new();
         loop {
-            self.expect_punct(Punct::LParen)?;
-            let mut row = Vec::new();
-            if !self.is_punct(Punct::RParen) {
-                loop {
-                    row.push(self.parse_expr_bp(0)?);
-                    if !self.eat_punct(Punct::Comma) {
-                        break;
+            let row_start = self.current().span;
+            if self.is_kw("ROW") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
+                self.advance();
+                self.expect_punct(Punct::LParen)?;
+                let mut exprs = Vec::new();
+                if !self.is_punct(Punct::RParen) {
+                    loop {
+                        exprs.push(self.parse_expr_bp(0)?);
+                        if !self.eat_punct(Punct::Comma) {
+                            break;
+                        }
                     }
                 }
+                let end = self.expect_punct(Punct::RParen)?;
+                rows.push(ValuesRow::Tuple { exprs, span: row_start.merge(end) });
+            } else if self.eat_punct(Punct::LParen) {
+                let mut exprs = Vec::new();
+                if !self.is_punct(Punct::RParen) {
+                    loop {
+                        exprs.push(self.parse_expr_bp(0)?);
+                        if !self.eat_punct(Punct::Comma) {
+                            break;
+                        }
+                    }
+                }
+                let end = self.expect_punct(Punct::RParen)?;
+                rows.push(ValuesRow::Tuple { exprs, span: row_start.merge(end) });
+            } else {
+                rows.push(ValuesRow::Scalar(self.parse_expr_bp(0)?));
             }
-            self.expect_punct(Punct::RParen)?;
-            rows.push(row);
             if !self.eat_punct(Punct::Comma) {
                 break;
             }
@@ -843,6 +1152,15 @@ impl<'b> Parser<'b> {
             rows,
             span: start.merge(self.prev_span()),
         })
+    }
+
+    fn parse_group_by_item(&mut self) -> Result<Expr, ParseError> {
+        if self.is_punct(Punct::LParen) && self.peek(1).kind == TokenKind::Punct(Punct::RParen) {
+            let start = self.advance().span;
+            let end = self.advance().span;
+            return Ok(Expr { kind: ExprKind::Tuple(Vec::new()), span: start.merge(end) });
+        }
+        self.parse_expr_bp(0)
     }
 
     fn parse_select(&mut self) -> Result<Select, ParseError> {
@@ -868,7 +1186,7 @@ impl<'b> Parser<'b> {
         if self.eat_kw("GROUP") {
             self.expect_kw("BY")?;
             loop {
-                group_by.push(self.parse_expr_bp(0)?);
+                group_by.push(self.parse_group_by_item()?);
                 if !self.eat_punct(Punct::Comma) {
                     break;
                 }
@@ -1080,8 +1398,10 @@ impl<'b> Parser<'b> {
                 let cols = self.parse_ident_list()?;
                 self.expect_punct(Punct::RParen)?;
                 JoinConstraint::Using(cols)
-            } else {
+            } else if kind == JoinKind::Cross || natural {
                 JoinConstraint::None
+            } else {
+                return Err(self.unexpected(Expected::Keyword("ON or USING")));
             };
             joins.push(Join {
                 kind,
@@ -1124,9 +1444,7 @@ impl<'b> Parser<'b> {
             });
         }
         if self.eat_punct(Punct::LParen) {
-            if self.is_kw("SELECT") || self.is_kw("VALUES") || self.is_kw("WITH")
-                || self.is_kw("SETTING") || self.is_kw("XTQL")
-            {
+            if self.starts_query_body() {
                 let subquery = self.parse_query()?;
                 self.expect_punct(Punct::RParen)?;
                 let alias = self.parse_optional_table_alias()?;
@@ -1137,11 +1455,35 @@ impl<'b> Parser<'b> {
                     span: start.merge(self.prev_span()),
                 });
             }
-            let inner = self.parse_table_with_joins()?;
+            // Distinguish `(table_with_joins)` vs `(<expr>) [WITH ORDINALITY] [AS alias]`.
+            // Per XTDB SQL (`an_aliased_parenthesized_name_resolves_as_an_expression`):
+            // `(docs) AS d` is an ExpressionDerived (scalar table), while `(docs AS d)` or
+            // `(docs JOIN d2 ON ...)` is a NestedJoin!
+            let save = self.pos;
+            if let Ok(inner) = self.parse_table_with_joins()
+                && self.eat_punct(Punct::RParen)
+            {
+                let has_alias_after = self.is_kw("AS") || self.can_start_table_alias()
+                    || (self.is_kw("WITH") && self.is_kw_at(1, "ORDINALITY"));
+                let is_simple_unaliased_table = inner.joins.is_empty()
+                    && matches!(&inner.relation, TableFactor::Table { alias: None, temporal, .. } if temporal.is_empty());
+                if !(has_alias_after && is_simple_unaliased_table) {
+                    let alias = self.parse_optional_table_alias()?;
+                    return Ok(TableFactor::NestedJoin {
+                        inner: Box::new(inner),
+                        alias,
+                        span: start.merge(self.prev_span()),
+                    });
+                }
+            }
+            self.pos = save;
+            let expr = self.parse_expr_bp(0)?;
             self.expect_punct(Punct::RParen)?;
+            let with_ordinality = self.eat_with_ordinality()?;
             let alias = self.parse_optional_table_alias()?;
-            return Ok(TableFactor::NestedJoin {
-                inner: Box::new(inner),
+            return Ok(TableFactor::ExpressionDerived {
+                expr: Box::new(expr),
+                with_ordinality,
                 alias,
                 span: start.merge(self.prev_span()),
             });
@@ -1192,50 +1534,74 @@ impl<'b> Parser<'b> {
 
     fn parse_temporal_clauses(&mut self) -> Result<Vec<TemporalClause>, ParseError> {
         let mut clauses = Vec::new();
-        while self.is_kw("FOR") && (self.is_kw_at(1, "VALID_TIME") || self.is_kw_at(1, "SYSTEM_TIME") || self.is_kw_at(1, "ALL")) {
+        while self.is_kw("FOR")
+            && (self.is_kw_at(1, "VALID_TIME")
+                || self.is_kw_at(1, "SYSTEM_TIME")
+                || self.is_kw_at(1, "ALL")
+                || self.is_kw_at(1, "PORTION"))
+        {
             let start = self.expect_kw("FOR")?;
-            if self.eat_kw("ALL") {
-                let axis = if self.eat_kw("VALID_TIME") {
-                    TemporalAxis::ValidTime
-                } else if self.eat_kw("SYSTEM_TIME") {
-                    TemporalAxis::SystemTime
-                } else {
-                    return Err(self.unexpected(Expected::Keyword("VALID_TIME or SYSTEM_TIME")));
-                };
-                clauses.push(TemporalClause {
-                    axis,
-                    spec: TemporalSpec::All,
-                    span: start.merge(self.prev_span()),
-                });
-                continue;
-            }
+            let leading_all = self.eat_kw("ALL");
+            let portion = if self.eat_kw("PORTION") {
+                self.expect_kw("OF")?;
+                true
+            } else {
+                false
+            };
             let axis = if self.eat_kw("VALID_TIME") {
                 TemporalAxis::ValidTime
-            } else {
-                self.expect_kw("SYSTEM_TIME")?;
+            } else if self.eat_kw("SYSTEM_TIME") {
                 TemporalAxis::SystemTime
+            } else {
+                return Err(self.unexpected(Expected::Keyword("VALID_TIME or SYSTEM_TIME")));
             };
-            let spec = if self.eat_kw("ALL") {
+            if leading_all && portion {
+                return Err(self.detail_error(start, "FOR ALL cannot be combined with PORTION OF"));
+            }
+            if portion && axis == TemporalAxis::SystemTime {
+                return Err(self.detail_error(start, "FOR PORTION OF only applies to VALID_TIME"));
+            }
+            let clamp = self.eat_kw("ONLY");
+            if clamp && (leading_all || portion || axis == TemporalAxis::SystemTime) {
+                return Err(self.detail_error(start, "ONLY only applies to FOR VALID_TIME FROM ... TO ..."));
+            }
+            let spec = if leading_all {
+                TemporalSpec::All
+            } else if self.eat_kw("ALL") {
                 TemporalSpec::All
             } else if self.eat_kw("AS") {
                 self.expect_kw("OF")?;
                 TemporalSpec::AsOf(self.parse_expr_bp(0)?)
             } else if self.eat_kw("FROM") {
                 let from = self.parse_expr_bp(0)?;
-                self.expect_kw("TO")?;
-                let to = self.parse_expr_bp(0)?;
+                let to = if self.eat_kw("TO") {
+                    Some(self.parse_expr_bp(0)?)
+                } else {
+                    None
+                };
                 TemporalSpec::FromTo { from, to }
             } else if self.eat_kw("BETWEEN") {
-                let s = self.parse_expr_bp(0)?;
+                let s = self.parse_expr_bp(21)?;
                 self.expect_kw("AND")?;
-                let e = self.parse_expr_bp(0)?;
+                let e = self.parse_expr_bp(21)?;
                 TemporalSpec::Between { start: s, end: e }
             } else {
                 return Err(self.unexpected(Expected::Rule("temporal specification (AS OF, FROM..TO, BETWEEN..AND, ALL)")));
             };
+            if clamp && !matches!(spec, TemporalSpec::FromTo { to: Some(_), .. }) {
+                return Err(self.detail_error(start, "FOR VALID_TIME ONLY requires FROM ... TO ..."));
+            }
+            if portion && !matches!(spec, TemporalSpec::FromTo { .. }) {
+                return Err(self.detail_error(start, "FOR PORTION OF VALID_TIME requires FROM ... [TO ...]"));
+            }
+            if clauses.iter().any(|prev: &TemporalClause| prev.axis == axis) {
+                return Err(self.detail_error(start, "Duplicate temporal dimension"));
+            }
             clauses.push(TemporalClause {
                 axis,
                 spec,
+                clamp,
+                portion,
                 span: start.merge(self.prev_span()),
             });
         }
@@ -1248,11 +1614,7 @@ impl<'b> Parser<'b> {
         if !has_as && !self.can_start_table_alias() {
             return Ok(None);
         }
-        let name = if has_as {
-            self.parse_any_ident()?
-        } else {
-            self.parse_ident()?
-        };
+        let name = self.parse_ident()?;
         let columns = if self.eat_punct(Punct::LParen) {
             let cols = self.parse_ident_list()?;
             self.expect_punct(Punct::RParen)?;
@@ -1322,42 +1684,12 @@ impl<'b> Parser<'b> {
         Ok(InsertSource::Query(Box::new(self.parse_query()?)))
     }
 
-    fn parse_portion_clause(&mut self) -> Result<Option<PortionClause>, ParseError> {
-        if !(self.is_kw("FOR") && self.is_kw_at(1, "PORTION")) {
-            return Ok(None);
-        }
-        let start = self.expect_kw("FOR")?;
-        self.expect_kw("PORTION")?;
-        self.expect_kw("OF")?;
-        self.expect_kw("VALID_TIME")?;
-        let (from, to) = if self.eat_kw("FROM") {
-            let from = self.parse_expr_bp(0)?;
-            let to = if self.eat_kw("TO") {
-                Some(self.parse_expr_bp(0)?)
-            } else {
-                None
-            };
-            (Some(from), to)
-        } else if self.eat_kw("TO") {
-            (None, Some(self.parse_expr_bp(0)?))
-        } else if self.eat_kw("ALL") {
-            (None, None)
-        } else {
-            return Err(self.unexpected(Expected::Keyword("FROM, TO, or ALL")));
-        };
-        Ok(Some(PortionClause {
-            from,
-            to,
-            span: start.merge(self.prev_span()),
-        }))
-    }
-
     fn parse_update(&mut self) -> Result<Update, ParseError> {
         let start = self.expect_kw("UPDATE")?;
         let table = self.parse_object_name()?;
-        let portion = self.parse_portion_clause()?;
+        let temporal = self.parse_temporal_clauses()?;
         let alias = if self.eat_kw("AS") {
-            Some(self.parse_any_ident()?)
+            Some(self.parse_ident()?)
         } else if !self.is_kw("SET") && self.can_start_table_alias() {
             Some(self.parse_ident()?)
         } else {
@@ -1392,7 +1724,7 @@ impl<'b> Parser<'b> {
         let returning = self.parse_optional_returning()?;
         Ok(Update {
             table,
-            portion,
+            temporal,
             alias,
             assignments,
             from,
@@ -1406,9 +1738,9 @@ impl<'b> Parser<'b> {
         let start = self.expect_kw("DELETE")?;
         self.expect_kw("FROM")?;
         let table = self.parse_object_name()?;
-        let portion = self.parse_portion_clause()?;
+        let temporal = self.parse_temporal_clauses()?;
         let alias = if self.eat_kw("AS") {
-            Some(self.parse_any_ident()?)
+            Some(self.parse_ident()?)
         } else if !self.is_kw("WHERE") && !self.is_kw("RETURNING") && self.can_start_table_alias() {
             Some(self.parse_ident()?)
         } else {
@@ -1422,7 +1754,7 @@ impl<'b> Parser<'b> {
         let returning = self.parse_optional_returning()?;
         Ok(Delete {
             table,
-            portion,
+            temporal,
             alias,
             selection,
             returning,
@@ -1434,8 +1766,9 @@ impl<'b> Parser<'b> {
         let start = self.expect_kw("ERASE")?;
         self.expect_kw("FROM")?;
         let table = self.parse_object_name()?;
+        let temporal = self.parse_temporal_clauses()?;
         let alias = if self.eat_kw("AS") {
-            Some(self.parse_any_ident()?)
+            Some(self.parse_ident()?)
         } else if !self.is_kw("WHERE") && !self.is_kw("RETURNING") && self.can_start_table_alias() {
             Some(self.parse_ident()?)
         } else {
@@ -1449,6 +1782,7 @@ impl<'b> Parser<'b> {
         let returning = self.parse_optional_returning()?;
         Ok(Erase {
             table,
+            temporal,
             alias,
             selection,
             returning,
@@ -1460,12 +1794,13 @@ impl<'b> Parser<'b> {
         let start = self.expect_kw("PATCH")?;
         self.expect_kw("INTO")?;
         let table = self.parse_object_name()?;
-        let portion = self.parse_portion_clause()?;
+        let temporal = self.parse_temporal_clauses()?;
         let source = self.parse_insert_source()?;
         let returning = self.parse_optional_returning()?;
         Ok(Patch {
             table,
-            portion,
+            temporal,
+            columns: Vec::new(),
             source,
             returning,
             span: start.merge(self.prev_span()),
@@ -1474,18 +1809,28 @@ impl<'b> Parser<'b> {
 
     fn parse_assert(&mut self) -> Result<Assert, ParseError> {
         let start = self.expect_kw("ASSERT")?;
-        if self.is_kw("EXISTS") || (self.is_kw("NOT") && self.is_kw_at(1, "EXISTS")) {
+        let expr = if (self.is_kw("EXISTS") && self.peek(1).kind != TokenKind::Punct(Punct::LParen))
+            || (self.is_kw("NOT") && self.is_kw_at(1, "EXISTS") && self.peek(2).kind != TokenKind::Punct(Punct::LParen))
+        {
+            let e_start = self.current().span;
             let negated = self.eat_kw("NOT");
             self.expect_kw("EXISTS")?;
             let query = self.parse_query()?;
-            return Ok(Assert {
-                kind: AssertKind::Exists { query: Box::new(query), negated },
-                span: start.merge(self.prev_span()),
-            });
-        }
-        let condition = self.parse_expr_bp(0)?;
+            Expr {
+                span: e_start.merge(self.prev_span()),
+                kind: ExprKind::Exists { subquery: Box::new(query), negated },
+            }
+        } else {
+            self.parse_expr_bp(0)?
+        };
+        let message = if self.eat_punct(Punct::Comma) {
+            Some(self.parse_string_value()?)
+        } else {
+            None
+        };
         Ok(Assert {
-            kind: AssertKind::Condition(Box::new(condition)),
+            expr,
+            message,
             span: start.merge(self.prev_span()),
         })
     }
@@ -1504,58 +1849,75 @@ impl<'b> Parser<'b> {
 
     fn parse_create(&mut self) -> Result<Statement, ParseError> {
         let start = self.expect_kw("CREATE")?;
+        let or_alter = if self.eat_kw("OR") {
+            self.expect_kw("ALTER")?;
+            true
+        } else {
+            false
+        };
         if self.eat_kw("TABLE") {
             let if_not_exists = self.eat_if_not_exists()?;
             let name = self.parse_object_name()?;
             let mut columns = Vec::new();
             if self.eat_punct(Punct::LParen) {
-                if !self.is_punct(Punct::RParen) {
+                if self.is_punct(Punct::RParen) {
+                    return Err(self.detail_error(self.current().span, "CREATE TABLE column list cannot be empty"));
+                }
+                loop {
+                    let col_start = self.current().span;
+                    let col_name = self.parse_ident()?;
+                    let data_type = if !self.is_punct(Punct::Comma)
+                        && !self.is_punct(Punct::RParen)
+                        && !self.is_kw("PRIMARY")
+                        && !self.is_kw("NOT")
+                        && !self.is_kw("NULL")
+                    {
+                        Some(self.parse_data_type()?)
+                    } else {
+                        None
+                    };
+                    let mut primary_key = false;
+                    let mut nullable = None;
                     loop {
-                        let col_start = self.current().span;
-                        let col_name = self.parse_any_ident()?;
-                        let data_type = if !self.is_punct(Punct::Comma)
-                            && !self.is_punct(Punct::RParen)
-                            && !self.is_kw("PRIMARY")
-                            && !self.is_kw("NOT")
-                            && !self.is_kw("NULL")
-                        {
-                            Some(self.parse_data_type()?)
+                        if self.eat_kw("PRIMARY") {
+                            self.expect_kw("KEY")?;
+                            primary_key = true;
+                        } else if self.eat_kw("NOT") {
+                            self.expect_kw("NULL")?;
+                            nullable = Some(false);
+                        } else if self.eat_kw("NULL") {
+                            nullable = Some(true);
                         } else {
-                            None
-                        };
-                        let mut primary_key = false;
-                        let mut nullable = None;
-                        loop {
-                            if self.eat_kw("PRIMARY") {
-                                self.expect_kw("KEY")?;
-                                primary_key = true;
-                            } else if self.eat_kw("NOT") {
-                                self.expect_kw("NULL")?;
-                                nullable = Some(false);
-                            } else if self.eat_kw("NULL") {
-                                nullable = Some(true);
-                            } else {
-                                break;
-                            }
-                        }
-                        columns.push(ColumnDef {
-                            name: col_name,
-                            data_type,
-                            primary_key,
-                            nullable,
-                            span: col_start.merge(self.prev_span()),
-                        });
-                        if !self.eat_punct(Punct::Comma) {
                             break;
                         }
+                    }
+                    columns.push(ColumnDef {
+                        name: col_name,
+                        data_type,
+                        primary_key,
+                        nullable,
+                        span: col_start.merge(self.prev_span()),
+                    });
+                    if !self.eat_punct(Punct::Comma) {
+                        break;
                     }
                 }
                 self.expect_punct(Punct::RParen)?;
             }
             let placement = if self.eat_kw("PLACE") {
                 self.expect_kw("BY")?;
-                let column = self.parse_ident()?;
-                if self.eat_kw("GROUP") {
+                let column = if self.eat_punct(Punct::LParen) {
+                    let col = self.parse_ident()?;
+                    self.expect_punct(Punct::RParen)?;
+                    col
+                } else {
+                    self.parse_ident()?
+                };
+                if self.eat_kw("IN") {
+                    self.expect_kw("GROUP")?;
+                    let group = self.parse_ident()?;
+                    Some(PlacementSpec::Group { name: group, column })
+                } else if self.eat_kw("GROUP") {
                     let group = self.parse_ident()?;
                     Some(PlacementSpec::Group { name: group, column })
                 } else {
@@ -1565,6 +1927,7 @@ impl<'b> Parser<'b> {
                 None
             };
             return Ok(Statement::CreateTable(Box::new(CreateTable {
+                or_alter,
                 if_not_exists,
                 name,
                 columns,
@@ -1572,8 +1935,11 @@ impl<'b> Parser<'b> {
                 span: start.merge(self.prev_span()),
             })));
         }
+        if or_alter {
+            return Err(self.unexpected(Expected::Keyword("TABLE")));
+        }
 
-        // Generic `CREATE [<kind>] INDEX [IF NOT EXISTS] name ON table (cols) [WITH (k = lit, ...)]` (Pass I D3)
+        // Generic `CREATE [<kind>] INDEX [IF NOT EXISTS] name ON table (cols) [PARTITION BY (...)] [WITH (k = lit, ...)]` (Pass I D3)
         let kind = if !self.is_kw("INDEX") {
             Some(self.parse_any_ident()?)
         } else {
@@ -1593,6 +1959,13 @@ impl<'b> Parser<'b> {
             }
         }
         self.expect_punct(Punct::RParen)?;
+        let mut partition_by = Vec::new();
+        if self.eat_kw("PARTITION") {
+            self.expect_kw("BY")?;
+            self.expect_punct(Punct::LParen)?;
+            partition_by = self.parse_ident_list()?;
+            self.expect_punct(Punct::RParen)?;
+        }
         let options = if self.eat_kw("WITH") {
             self.parse_literal_options()?
         } else {
@@ -1604,6 +1977,7 @@ impl<'b> Parser<'b> {
             name,
             table,
             columns,
+            partition_by,
             options,
             span: start.merge(self.prev_span()),
         })))
@@ -1678,11 +2052,14 @@ impl<'b> Parser<'b> {
     fn parse_grant(&mut self) -> Result<Grant, ParseError> {
         let start = self.expect_kw("GRANT")?;
         let privileges = self.parse_ident_list()?;
-        self.expect_kw("ON")?;
-        let _ = self.eat_kw("TABLE");
-        let target = self.parse_object_name()?;
+        let target = if self.eat_kw("ON") {
+            let _ = self.eat_kw("TABLE");
+            Some(self.parse_object_name()?)
+        } else {
+            None
+        };
         self.expect_kw("TO")?;
-        let grantee = self.parse_any_ident()?;
+        let grantee = self.parse_ident()?;
         Ok(Grant {
             privileges,
             target,
@@ -1694,11 +2071,14 @@ impl<'b> Parser<'b> {
     fn parse_revoke(&mut self) -> Result<Revoke, ParseError> {
         let start = self.expect_kw("REVOKE")?;
         let privileges = self.parse_ident_list()?;
-        self.expect_kw("ON")?;
-        let _ = self.eat_kw("TABLE");
-        let target = self.parse_object_name()?;
+        let target = if self.eat_kw("ON") {
+            let _ = self.eat_kw("TABLE");
+            Some(self.parse_object_name()?)
+        } else {
+            None
+        };
         self.expect_kw("FROM")?;
-        let grantee = self.parse_any_ident()?;
+        let grantee = self.parse_ident()?;
         Ok(Revoke {
             privileges,
             target,
@@ -1976,7 +2356,7 @@ impl<'b> Parser<'b> {
                 }
             }
 
-            // Binary infix operators
+            // Binary infix operators (and quantified comparisons `= ANY/SOME/ALL (...)`)
             let Some((op, l_bp, r_bp)) = self.peek_infix_op() else {
                 break;
             };
@@ -1984,6 +2364,35 @@ impl<'b> Parser<'b> {
                 break;
             }
             self.advance();
+            if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
+                && (self.is_kw("ANY") || self.is_kw("SOME") || self.is_kw("ALL"))
+            {
+                let all = self.eat_kw("ALL");
+                if !all {
+                    self.advance();
+                }
+                let q_start = self.expect_punct(Punct::LParen)?;
+                let right = if self.starts_query_body() {
+                    let q = self.parse_query()?;
+                    let end = self.expect_punct(Punct::RParen)?;
+                    Expr { kind: ExprKind::Subquery(Box::new(q)), span: q_start.merge(end) }
+                } else {
+                    let e = self.parse_expr_bp(0)?;
+                    let end = self.expect_punct(Punct::RParen)?;
+                    Expr { span: q_start.merge(end), ..e }
+                };
+                let span = lhs.span.merge(right.span);
+                lhs = Expr {
+                    kind: ExprKind::Quantified {
+                        left: Box::new(lhs),
+                        op,
+                        all,
+                        right: Box::new(right),
+                    },
+                    span,
+                };
+                continue;
+            }
             let rhs = self.parse_expr_bp(r_bp)?;
             let span = lhs.span.merge(rhs.span);
             lhs = Expr {
@@ -2221,35 +2630,43 @@ impl<'b> Parser<'b> {
             });
         }
 
-        // POSITION (needle IN haystack) — charged through ParseBudget (M2)
-        if self.eat_kw("POSITION") {
+        // POSITION (needle IN haystack [USING CHARACTERS|OCTETS]) — charged through ParseBudget (M2)
+        if self.is_kw("POSITION") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
+            self.advance();
             self.budget.charge_work(8)?;
             self.expect_punct(Punct::LParen)?;
-            let needle = self.parse_expr_bp(46)?;
-            self.expect_kw("IN")?;
-            let haystack = self.parse_expr_bp(0)?;
+            let (needle, haystack, units) = self.parse_position_args()?;
             let end = self.expect_punct(Punct::RParen)?;
             return Ok(Expr {
-                kind: ExprKind::Position { needle: Box::new(needle), haystack: Box::new(haystack) },
+                kind: ExprKind::Position {
+                    needle: Box::new(needle),
+                    haystack: Box::new(haystack),
+                    units,
+                },
                 span: start.merge(end),
             });
         }
 
-        // SUBSTRING (expr [FROM x] [FOR y]) or SUBSTRING(a, b, c)
+        // SUBSTRING (expr [FROM x] [FOR y] [USING unit]) or SUBSTRING(a, b[, c]) or bare operands
         if self.is_kw("SUBSTRING") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
             self.advance();
             self.expect_punct(Punct::LParen)?;
             let expr = self.parse_expr_bp(0)?;
-            let (from, length) = if self.eat_kw("FROM") {
+            let (from, length, units) = if self.eat_kw("FROM") {
                 let f = Some(Box::new(self.parse_expr_bp(0)?));
                 let l = if self.eat_kw("FOR") {
+                    Some(Box::new(self.parse_expr_bp(0)?))
+                } else if !self.is_punct(Punct::RParen) && !self.is_kw("USING") && !self.is_punct(Punct::Comma) {
                     Some(Box::new(self.parse_expr_bp(0)?))
                 } else {
                     None
                 };
-                (f, l)
+                let units = self.parse_optional_using_units()?;
+                (f, l, units)
             } else if self.eat_kw("FOR") {
-                (None, Some(Box::new(self.parse_expr_bp(0)?)))
+                let l = Some(Box::new(self.parse_expr_bp(0)?));
+                let units = self.parse_optional_using_units()?;
+                (None, l, units)
             } else if self.eat_punct(Punct::Comma) {
                 let f = Some(Box::new(self.parse_expr_bp(0)?));
                 let l = if self.eat_punct(Punct::Comma) {
@@ -2257,18 +2674,29 @@ impl<'b> Parser<'b> {
                 } else {
                     None
                 };
-                (f, l)
+                (f, l, None)
+            } else if !self.is_punct(Punct::RParen) && !self.is_kw("USING") {
+                let f = Some(Box::new(self.parse_expr_bp(0)?));
+                let l = if self.eat_kw("FOR") {
+                    Some(Box::new(self.parse_expr_bp(0)?))
+                } else if !self.is_punct(Punct::RParen) && !self.is_kw("USING") && !self.is_punct(Punct::Comma) {
+                    Some(Box::new(self.parse_expr_bp(0)?))
+                } else {
+                    None
+                };
+                let units = self.parse_optional_using_units()?;
+                (f, l, units)
             } else {
-                (None, None)
+                (None, None, None)
             };
             let end = self.expect_punct(Punct::RParen)?;
             return Ok(Expr {
-                kind: ExprKind::Substring { expr: Box::new(expr), from, length },
+                kind: ExprKind::Substring { expr: Box::new(expr), from, length, units },
                 span: start.merge(end),
             });
         }
 
-        // OVERLAY (expr PLACING repl FROM start [FOR len])
+        // OVERLAY (expr PLACING repl FROM start [FOR len] [USING unit])
         if self.is_kw("OVERLAY") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
             self.advance();
             self.expect_punct(Punct::LParen)?;
@@ -2282,6 +2710,7 @@ impl<'b> Parser<'b> {
             } else {
                 None
             };
+            let units = self.parse_optional_using_units()?;
             let end = self.expect_punct(Punct::RParen)?;
             return Ok(Expr {
                 kind: ExprKind::Overlay {
@@ -2289,12 +2718,13 @@ impl<'b> Parser<'b> {
                     placing: Box::new(placing),
                     from: Box::new(from),
                     length,
+                    units,
                 },
                 span: start.merge(end),
             });
         }
 
-        // TRIM ([LEADING|TRAILING|BOTH] [chars] FROM expr) or TRIM(expr [, chars])
+        // TRIM ([LEADING|TRAILING|BOTH] [chars] FROM expr) or TRIM(expr)
         if self.is_kw("TRIM") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
             self.advance();
             self.expect_punct(Punct::LParen)?;
@@ -2313,8 +2743,6 @@ impl<'b> Parser<'b> {
                 let first = self.parse_expr_bp(0)?;
                 if self.eat_kw("FROM") {
                     (Some(Box::new(first)), self.parse_expr_bp(0)?)
-                } else if self.eat_punct(Punct::Comma) {
-                    (Some(Box::new(self.parse_expr_bp(0)?)), first)
                 } else {
                     (None, first)
                 }
@@ -2340,8 +2768,16 @@ impl<'b> Parser<'b> {
             });
         }
 
-        // ARRAY[...] or [...]
+        // ARRAY[...] or ARRAY (SELECT ...) or [...]
         if self.eat_kw("ARRAY") {
+            if self.eat_punct(Punct::LParen) {
+                let subquery = self.parse_query()?;
+                let end = self.expect_punct(Punct::RParen)?;
+                return Ok(Expr {
+                    kind: ExprKind::ArraySubquery(Box::new(subquery)),
+                    span: start.merge(end),
+                });
+            }
             self.expect_punct(Punct::LBracket)?;
             let items = self.parse_expr_list_until(Punct::RBracket)?;
             return Ok(Expr {
@@ -2357,8 +2793,8 @@ impl<'b> Parser<'b> {
             });
         }
 
-        // Record literal `{a: 1, b: 2}` or `OBJECT(a: 1, b: 2)`
-        if self.is_kw("OBJECT") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
+        // Record literal `{a: 1, b: 2}`, `OBJECT(a: 1, b: 2)`, or `RECORD(a: 1, b: 2)`
+        if (self.is_kw("OBJECT") || self.is_kw("RECORD")) && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
             self.advance();
             self.expect_punct(Punct::LParen)?;
             let mut fields = Vec::new();
@@ -2399,11 +2835,32 @@ impl<'b> Parser<'b> {
             });
         }
 
+        // Contiguous XTDB binary literal `X('hex')` (no space between X, '(', string, ')')
+        if let TokenKind::Word { raw, .. } = &self.current().kind
+            && raw.eq_ignore_ascii_case("x")
+            && self.peek(1).kind == TokenKind::Punct(Punct::LParen)
+            && self.current().span.end == self.peek(1).span.start
+            && matches!(&self.peek(2).kind, TokenKind::SingleQuotedString(s) if s.bytes().all(|b| b.is_ascii_hexdigit()))
+            && self.peek(1).span.end == self.peek(2).span.start
+            && self.peek(3).kind == TokenKind::Punct(Punct::RParen)
+            && self.peek(2).span.end == self.peek(3).span.start
+        {
+            let prefix = raw.clone();
+            let TokenKind::SingleQuotedString(hex) = self.peek(2).kind.clone() else { unreachable!() };
+            let end = self.peek(3).span;
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            return Ok(Expr {
+                kind: ExprKind::BinaryString { prefix, hex },
+                span: start.merge(end),
+            });
+        }
+
         // Parenthesized expression, tuple, or scalar subquery
         if self.eat_punct(Punct::LParen) {
-            if self.is_kw("SELECT") || self.is_kw("VALUES") || self.is_kw("WITH")
-                || self.is_kw("SETTING") || self.is_kw("XTQL")
-            {
+            if self.starts_query_body() {
                 let subquery = self.parse_query()?;
                 let end = self.expect_punct(Punct::RParen)?;
                 return Ok(Expr {
@@ -2428,7 +2885,7 @@ impl<'b> Parser<'b> {
             }
             let end = self.expect_punct(Punct::RParen)?;
             return Ok(Expr {
-                kind: first.kind,
+                kind: ExprKind::Nested(Box::new(first)),
                 span: start.merge(end),
             });
         }
@@ -2492,14 +2949,121 @@ impl<'b> Parser<'b> {
         self.peek(idx).kind == TokenKind::Punct(Punct::LParen)
     }
 
+    fn parse_optional_using_units(&mut self) -> Result<Option<Ident>, ParseError> {
+        if !self.eat_kw("USING") {
+            return Ok(None);
+        }
+        let tok = self.current().clone();
+        match &tok.kind {
+            TokenKind::Word { raw, .. }
+                if raw.eq_ignore_ascii_case("CHARACTERS") || raw.eq_ignore_ascii_case("OCTETS") =>
+            {
+                self.advance();
+                Ok(Some(Ident { value: raw.clone(), quoted: false, span: tok.span }))
+            }
+            _ => Err(self.detail_error(tok.span, "USING requires CHARACTERS or OCTETS")),
+        }
+    }
+
+    /// Parses `needle IN haystack [USING CHARACTERS|OCTETS]` inside `POSITION(...)`.
+    /// Scans top-level `IN` tokens (outside parens and `CASE..END`) so predicate needles like
+    /// `TRUE = TRUE` and `TRUE IN (TRUE)` work in linear time.
+    fn parse_position_args(&mut self) -> Result<(Expr, Expr, Option<Ident>), ParseError> {
+        let start_pos = self.pos;
+        let mut paren_depth = 0usize;
+        let mut case_depth = 0usize;
+        let mut in_positions = Vec::new();
+        let mut scan = start_pos;
+        while scan < self.tokens.len() {
+            match &self.tokens[scan].kind {
+                TokenKind::Punct(Punct::LParen) => paren_depth += 1,
+                TokenKind::Punct(Punct::RParen) => {
+                    if paren_depth == 0 {
+                        break;
+                    }
+                    paren_depth -= 1;
+                }
+                TokenKind::Word { keyword: Some(kw), .. } if paren_depth == 0 && kw.canonical == "CASE" => {
+                    case_depth += 1;
+                }
+                TokenKind::Word { keyword: Some(kw), .. } if paren_depth == 0 && kw.canonical == "END" => {
+                    case_depth = case_depth.saturating_sub(1);
+                }
+                TokenKind::Word { keyword: Some(kw), .. }
+                    if paren_depth == 0 && case_depth == 0 && kw.canonical == "IN" =>
+                {
+                    in_positions.push(scan);
+                }
+                TokenKind::Eof => break,
+                _ => {}
+            }
+            scan += 1;
+        }
+        if in_positions.is_empty() {
+            return Err(self.unexpected(Expected::Keyword("IN")));
+        }
+        let close_pos = scan;
+        // Try candidate top-level `IN` splits from right to left (bounded by ParseBudget work).
+        let mut last_err = None;
+        for &in_pos in in_positions.iter().rev() {
+            self.budget.charge_work(1)?;
+            let needle_tokens: Vec<Token> = {
+                let mut v = self.tokens[start_pos..in_pos].to_vec();
+                let end = v.last().map_or(0, |t| t.span.end);
+                v.push(Token { kind: TokenKind::Eof, span: Span::empty(end) });
+                v
+            };
+            let mut sub = Parser::new(needle_tokens, self.budget);
+            let needle = match sub.parse_expr_bp(0) {
+                Ok(expr) if sub.is_eof() => expr,
+                Ok(_) => {
+                    last_err = Some(sub.unexpected(Expected::Keyword("IN")));
+                    continue;
+                }
+                Err(ParseError::Budget(b)) => return Err(ParseError::Budget(b)),
+                Err(e) => {
+                    last_err = Some(e);
+                    continue;
+                }
+            };
+            self.pos = in_pos + 1;
+            let haystack = match self.parse_expr_bp(0) {
+                Ok(h) => h,
+                Err(ParseError::Budget(b)) => return Err(ParseError::Budget(b)),
+                Err(e) => {
+                    last_err = Some(e);
+                    continue;
+                }
+            };
+            let units = match self.parse_optional_using_units() {
+                Ok(u) => u,
+                Err(ParseError::Budget(b)) => return Err(ParseError::Budget(b)),
+                Err(e) => {
+                    last_err = Some(e);
+                    continue;
+                }
+            };
+            if self.pos == close_pos {
+                return Ok((needle, haystack, units));
+            }
+            last_err = Some(self.unexpected(Expected::Token(")")));
+        }
+        self.pos = start_pos;
+        Err(last_err.unwrap_or_else(|| self.unexpected(Expected::Keyword("IN"))))
+    }
+
     fn parse_call(&mut self, name: ObjectName, start: Span) -> Result<Expr, ParseError> {
         self.expect_punct(Punct::LParen)?;
-        let distinct = self.eat_kw("DISTINCT");
-        if !distinct {
-            let _ = self.eat_kw("ALL");
-        }
+        let distinct = if self.eat_kw("DISTINCT") {
+            Some(true)
+        } else if self.eat_kw("ALL") {
+            Some(false)
+        } else {
+            None
+        };
         let mut args = Vec::new();
         let mut order_by = Vec::new();
+        let mut units = None;
         if !self.is_punct(Punct::RParen) {
             loop {
                 if self.eat_punct(Punct::Asterisk) {
@@ -2514,6 +3078,8 @@ impl<'b> Parser<'b> {
             if self.eat_kw("ORDER") {
                 self.expect_kw("BY")?;
                 order_by = self.parse_order_by_list()?;
+            } else if self.is_kw("USING") {
+                units = self.parse_optional_using_units()?;
             }
         }
         self.expect_punct(Punct::RParen)?;
@@ -2538,6 +3104,16 @@ impl<'b> Parser<'b> {
             None
         };
 
+        let null_treatment = if self.eat_kw("IGNORE") {
+            self.expect_kw("NULLS")?;
+            Some(NullTreatment::Ignore)
+        } else if self.eat_kw("RESPECT") {
+            self.expect_kw("NULLS")?;
+            Some(NullTreatment::Respect)
+        } else {
+            None
+        };
+
         let over = if self.eat_kw("OVER") {
             if self.is_punct(Punct::LParen) {
                 Some(WindowRef::Inline(self.parse_window_spec()?))
@@ -2553,9 +3129,11 @@ impl<'b> Parser<'b> {
                 name,
                 distinct,
                 args,
+                units,
                 order_by,
                 within_group,
                 filter,
+                null_treatment,
                 over,
             },
             span: start.merge(self.prev_span()),
@@ -2771,27 +3349,58 @@ impl<'b> Parser<'b> {
                 self.advance();
                 return Ok(Some(Literal::String(s)));
             }
-            TokenKind::HexString(h) => {
-                let h = h.clone();
-                self.advance();
-                return Ok(Some(Literal::HexBytes(h)));
-            }
             _ => {}
         }
 
-        // INTERVAL '...' [field [TO field]]
-        if self.eat_kw("INTERVAL") {
+        // INTERVAL [+-] '...' [field [(prec)] [TO field [(prec)]]]
+        if self.is_kw("INTERVAL") && (
+            matches!(
+                self.peek(1).kind,
+                TokenKind::SingleQuotedString(_)
+                    | TokenKind::EscapedString(_)
+                    | TokenKind::DollarQuotedString { .. }
+            ) || (matches!(self.peek(1).kind, TokenKind::Punct(Punct::Plus | Punct::Minus))
+                && matches!(
+                    self.peek(2).kind,
+                    TokenKind::SingleQuotedString(_)
+                        | TokenKind::EscapedString(_)
+                        | TokenKind::DollarQuotedString { .. }
+                ))
+        ) {
+            self.advance();
+            let negative = if self.eat_punct(Punct::Minus) {
+                true
+            } else {
+                let _ = self.eat_punct(Punct::Plus);
+                false
+            };
+            let value_span = self.current().span;
             let value = self.parse_string_value()?;
             let leading = self.try_parse_datetime_field();
-            let trailing = if leading.is_some() && self.eat_kw("TO") {
-                Some(self.parse_datetime_field()?)
+            let leading_precision = if leading.is_some() {
+                self.parse_optional_type_len()?
             } else {
                 None
             };
-            return Ok(Some(Literal::Interval { value, leading, trailing }));
+            let (trailing, fractional_precision) = if leading.is_some() && self.eat_kw("TO") {
+                let t = self.parse_datetime_field()?;
+                let p = self.parse_optional_type_len()?;
+                (Some(t), p)
+            } else {
+                (None, None)
+            };
+            return Ok(Some(Literal::Interval {
+                value,
+                value_span,
+                negative,
+                leading,
+                leading_precision,
+                trailing,
+                fractional_precision,
+            }));
         }
 
-        // Typed string literals: DATE '...', TIME '...', TIMESTAMP '...', TIMESTAMPTZ '...', DURATION '...', UUID '...', URI '...', KEYWORD '...'
+        // Typed string literals: DATE '...', TIME '...', TIMESTAMP [WITH|WITHOUT TIME ZONE] '...', DURATION '...', UUID '...', URI '...', KEYWORD '...'
         let save = self.pos;
         if self.is_typed_literal_head() {
             let data_type = self.parse_data_type()?;
@@ -2801,8 +3410,9 @@ impl<'b> Parser<'b> {
                     | TokenKind::EscapedString(_)
                     | TokenKind::DollarQuotedString { .. }
             ) {
+                let value_span = self.current().span;
                 let value = self.parse_string_value()?;
-                return Ok(Some(Literal::TypedString { data_type, value }));
+                return Ok(Some(Literal::TypedString { data_type, value, value_span }));
             }
             self.pos = save;
         }
@@ -2863,10 +3473,12 @@ impl<'b> Parser<'b> {
             DataType::BigInt
         } else if self.eat_kw("REAL") || self.eat_kw("FLOAT4") {
             DataType::Real
+        } else if self.eat_kw("FLOAT") {
+            DataType::Float(self.parse_optional_type_len()?)
         } else if self.eat_kw("DOUBLE") {
             let _ = self.eat_kw("PRECISION");
             DataType::Double
-        } else if self.eat_kw("FLOAT") || self.eat_kw("FLOAT8") {
+        } else if self.eat_kw("FLOAT8") {
             DataType::Double
         } else if self.eat_kw("DECIMAL") || self.eat_kw("DEC") || self.eat_kw("NUMERIC") {
             let (precision, scale) = if self.eat_punct(Punct::LParen) {
@@ -2885,33 +3497,43 @@ impl<'b> Parser<'b> {
         } else if self.eat_kw("TEXT") {
             DataType::Text
         } else if self.eat_kw("VARCHAR") {
-            DataType::Varchar(self.parse_optional_type_len()?)
-        } else if self.eat_kw("CHAR") || self.eat_kw("CHARACTER") || self.eat_kw("BPCHAR") {
+            DataType::Varchar
+        } else if self.eat_kw("CHAR") {
             if self.is_word_ci("VARYING") {
                 self.advance();
-                DataType::Varchar(self.parse_optional_type_len()?)
+                DataType::Varchar
             } else {
-                DataType::Char(self.parse_optional_type_len()?)
+                DataType::Char
             }
+        } else if self.eat_kw("BPCHAR") {
+            DataType::BpChar
+        } else if self.eat_kw("NAME") {
+            DataType::Name
         } else if self.eat_kw("BYTEA") || self.eat_kw("VARBINARY") {
             DataType::Bytea
         } else if self.eat_kw("DATE") {
             DataType::Date
         } else if self.eat_kw("TIMESTAMPTZ") {
-            let precision = self.parse_optional_type_len()?;
-            DataType::Timestamp { precision, with_time_zone: true }
+            DataType::Timestamp { precision: None, with_time_zone: true, is_timestamptz: true }
         } else if self.eat_kw("TIMESTAMP") {
             let precision = self.parse_optional_type_len()?;
             let with_time_zone = self.eat_with_or_without_time_zone()?;
-            DataType::Timestamp { precision, with_time_zone }
+            DataType::Timestamp { precision, with_time_zone, is_timestamptz: false }
         } else if self.eat_kw("TIME") {
             let precision = self.parse_optional_type_len()?;
             let with_time_zone = self.eat_with_or_without_time_zone()?;
             DataType::Time { precision, with_time_zone }
         } else if self.eat_kw("INTERVAL") {
-            DataType::Interval
+            let leading = self.try_parse_datetime_field();
+            let trailing = if leading.is_some() && self.eat_kw("TO") {
+                Some(self.parse_datetime_field()?)
+            } else {
+                None
+            };
+            let precision = self.parse_optional_type_len()?;
+            DataType::Interval { leading, trailing, precision }
         } else if self.eat_kw("DURATION") {
-            DataType::Duration
+            DataType::Duration(self.parse_optional_type_len()?)
         } else if self.eat_kw("UUID") {
             DataType::Uuid
         } else if self.eat_kw("URI") {
@@ -2930,10 +3552,16 @@ impl<'b> Parser<'b> {
             DataType::Custom(self.parse_object_name()?)
         };
 
-        while self.is_punct(Punct::LBracket) && self.peek(1).kind == TokenKind::Punct(Punct::RBracket) {
-            self.advance();
-            self.advance();
-            ty = DataType::Array(Box::new(ty));
+        loop {
+            if self.is_punct(Punct::LBracket) && self.peek(1).kind == TokenKind::Punct(Punct::RBracket) {
+                self.advance();
+                self.advance();
+                ty = DataType::Array(Box::new(ty));
+            } else if self.eat_kw("ARRAY") {
+                ty = DataType::Array(Box::new(ty));
+            } else {
+                break;
+            }
         }
         Ok(ty)
     }
@@ -3083,9 +3711,9 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_ident_list(&mut self) -> Result<Vec<Ident>, ParseError> {
-        let mut out = vec![self.parse_any_ident()?];
+        let mut out = vec![self.parse_ident()?];
         while self.eat_punct(Punct::Comma) {
-            out.push(self.parse_any_ident()?);
+            out.push(self.parse_ident()?);
         }
         Ok(out)
     }
@@ -3094,7 +3722,7 @@ impl<'b> Parser<'b> {
         let start = self.current().span;
         let mut parts = vec![self.parse_ident()?];
         while self.eat_punct(Punct::Dot) {
-            parts.push(self.parse_any_ident()?);
+            parts.push(self.parse_ident()?);
         }
         Ok(ObjectName {
             span: start.merge(self.prev_span()),
@@ -3186,7 +3814,7 @@ mod tests {
         assert_eq!(t1.columns.len(), 3);
 
         let ct2 = parse_statement(
-            "CREATE TABLE t1 (a1 INTEGER PRIMARY KEY, b1 INTEGER NOT NULL, x1 VARCHAR(40)) PLACE BY a1",
+            "CREATE TABLE t1 (a1 INTEGER PRIMARY KEY, b1 INTEGER NOT NULL, x1 VARCHAR) PLACE BY (a1)",
             &mut budget(),
         )
         .unwrap();
@@ -3205,7 +3833,7 @@ mod tests {
         let Statement::Query(q1) = q1.statement else { panic!("expected Query") };
         assert!(matches!(
             q1.settings.as_slice(),
-            [Setting::DefaultTemporal { period: TemporalPeriod::ValidTime, spec: TemporalSpec::All, .. }]
+            [Setting::DefaultTemporal { axis: TemporalAxis::ValidTime, spec: TemporalSpec::All, .. }]
         ));
 
         let q2 = parse_statement(
@@ -3216,7 +3844,7 @@ mod tests {
         let Statement::Query(q2) = q2.statement else { panic!("expected Query") };
         assert!(matches!(
             q2.settings.as_slice(),
-            [Setting::DefaultTemporal { period: TemporalPeriod::ValidTime, spec: TemporalSpec::AsOf(_), .. }]
+            [Setting::DefaultTemporal { axis: TemporalAxis::ValidTime, spec: TemporalSpec::AsOf(_), .. }]
         ));
 
         // OBJECT(k: v, ...) constructor (object-array.test)
@@ -3226,9 +3854,9 @@ mod tests {
 
         // ASSERT <expr> and ASSERT [NOT] EXISTS <query>
         let a1 = parse_statement("ASSERT CURRENT_TIMESTAMP < TIMESTAMP '2030-01-01T00:00:00Z'", &mut budget()).unwrap();
-        assert!(matches!(a1.statement, Statement::Assert(a) if matches!(a.kind, AssertKind::Condition(_))));
+        assert!(matches!(a1.statement, Statement::Assert(_)));
         let a2 = parse_statement("ASSERT NOT EXISTS SELECT 1 FROM docs", &mut budget()).unwrap();
-        assert!(matches!(a2.statement, Statement::Assert(a) if matches!(a.kind, AssertKind::Exists { negated: true, .. })));
+        assert!(matches!(a2.statement, Statement::Assert(a) if matches!(a.expr.kind, ExprKind::Exists { negated: true, .. })));
 
         // RESET CLOCK_TIME
         let reset = parse_statement("RESET CLOCK_TIME", &mut budget()).unwrap();

@@ -80,14 +80,18 @@ pub struct SpannedStatement {
     pub span: Span,
 }
 
-/// Embedded XTQL text (`XTQL $$...$$` or `XTQL '...'`), parsed by `rtdb-xtql`.
+/// Embedded XTQL text (`XTQL $$...$$`, `XTQL '...'`, or `XTQL($$...$$, ?, $2)`), parsed by `rtdb-xtql`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmbeddedXtql {
     pub text: String,
+    pub literal_span: Span,
+    /// Optional explicit SQL parameter argument list `XTQL($$...$$, ?, $2)`.
+    /// Each entry is `(Option<1-based $n index>, Span)`.
+    pub args: Option<Vec<(Option<usize>, Span)>>,
     pub span: Span,
 }
 
-/// `SETTING <key> = <value>, ...` or `SETTING DEFAULT VALID_TIME|SYSTEM_TIME <spec>` query prefix.
+/// `SETTING <key> = <value>, ...` or `SETTING DEFAULT VALID_TIME|SYSTEM_TIME [TO] <spec>` query prefix.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setting {
     KeyValue {
@@ -96,7 +100,7 @@ pub enum Setting {
         span: Span,
     },
     DefaultTemporal {
-        period: TemporalPeriod,
+        axis: TemporalAxis,
         spec: TemporalSpec,
         span: Span,
     },
@@ -111,25 +115,43 @@ pub struct ExplainStatement {
     pub span: Span,
 }
 
-/// `COPY ... FROM STDIN` / `COPY (query) TO ...`.
+/// `COPY ... FROM STDIN` / `COPY (query) TO STDOUT`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CopyStatement {
     pub target: CopyTarget,
     pub direction: CopyDirection,
-    pub format: Option<Ident>,
+    pub formats: Vec<String>,
     pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CopyTarget {
     Table { name: ObjectName, columns: Vec<Ident> },
-    Query(Box<Query>),
+    Query { query: Box<Query>, open_paren_end: usize, query_span: Span },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyDirection {
     FromStdin,
     ToStdout,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessMode {
+    ReadOnly,
+    ReadWrite,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitMode {
+    Sync,
+    Async,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ControlOptionValue {
+    Default,
+    Expr(Expr),
 }
 
 /// Control statements parsed directly under the single [`ParseBudget`](crate::budget::ParseBudget) (Pass I §3.1, M3).
@@ -139,7 +161,20 @@ pub enum ControlStatement {
         modes: Vec<TransactionMode>,
         span: Span,
     },
+    SetTransaction {
+        modes: Vec<TransactionMode>,
+        span: Span,
+    },
+    SetSessionCharacteristics {
+        access: Option<AccessMode>,
+        span: Span,
+    },
+    SetRole {
+        role: Option<Ident>,
+        span: Span,
+    },
     Commit {
+        mode: Option<CommitMode>,
         span: Span,
     },
     Rollback {
@@ -155,6 +190,10 @@ pub enum ControlStatement {
         value: TimeZoneSetting,
         span: Span,
     },
+    SetAwaitToken {
+        value: Expr,
+        span: Span,
+    },
     SetGeneric {
         local: bool,
         name: ObjectName,
@@ -162,12 +201,26 @@ pub enum ControlStatement {
         is_default: bool,
         span: Span,
     },
+    ShowTransactionIsolationLevel {
+        span: Span,
+    },
     Show {
         name: ObjectName,
+        is_time_zone: bool,
         span: Span,
     },
     Discard {
         target: DiscardTarget,
+        span: Span,
+    },
+    Prepare {
+        name: Ident,
+        statement: Box<Statement>,
+        span: Span,
+    },
+    Execute {
+        name: Ident,
+        args: Vec<Expr>,
         span: Span,
     },
 }
@@ -197,12 +250,17 @@ pub enum DiscardTarget {
 pub enum TransactionMode {
     ReadOnly,
     ReadWrite,
+    ReadOnlyWith(Vec<TransactionMode>),
+    ReadWriteWith(Vec<TransactionMode>),
     IsolationLevel(IsolationLevel),
-    SnapshotTime(Expr),
-    SnapshotToken(Expr),
-    ClockTime(Expr),
-    AwaitToken(Expr),
-    TimeZone(Expr),
+    SnapshotTime(ControlOptionValue),
+    SnapshotToken(ControlOptionValue),
+    ClockTime(ControlOptionValue),
+    AwaitToken(ControlOptionValue),
+    TimeZone(ControlOptionValue),
+    SystemTime(ControlOptionValue),
+    Metadata(ControlOptionValue),
+    Async(ControlOptionValue),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,7 +310,9 @@ pub struct Fetch {
 #[derive(Clone, Debug, PartialEq)]
 pub enum QueryBody {
     Select(Box<Select>),
+    FromPipeline(Box<FromPipeline>),
     Values(Values),
+    Records(Vec<Expr>),
     SetOperation {
         op: SetOperator,
         all: bool,
@@ -264,6 +324,19 @@ pub enum QueryBody {
     Xtql(EmbeddedXtql),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct FromPipeline {
+    pub from: Vec<TableWithJoins>,
+    pub tails: Vec<FromPipelineTail>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FromPipelineTail {
+    Where(Expr),
+    Select(Box<Select>),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetOperator {
     Union,
@@ -273,8 +346,30 @@ pub enum SetOperator {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Values {
-    pub rows: Vec<Vec<Expr>>,
+    pub rows: Vec<ValuesRow>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ValuesRow {
+    Tuple { exprs: Vec<Expr>, span: Span },
+    Scalar(Expr),
+}
+
+impl ValuesRow {
+    pub fn exprs(&self) -> &[Expr] {
+        match self {
+            Self::Tuple { exprs, .. } => exprs,
+            Self::Scalar(expr) => std::slice::from_ref(expr),
+        }
+    }
+
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Tuple { span, .. } => *span,
+            Self::Scalar(expr) => expr.span,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -344,6 +439,12 @@ pub enum TableFactor {
         alias: Option<TableAlias>,
         span: Span,
     },
+    ExpressionDerived {
+        expr: Box<Expr>,
+        with_ordinality: bool,
+        alias: Option<TableAlias>,
+        span: Span,
+    },
     NestedJoin {
         inner: Box<TableWithJoins>,
         alias: Option<TableAlias>,
@@ -399,13 +500,15 @@ pub enum TemporalAxis {
 pub struct TemporalClause {
     pub axis: TemporalAxis,
     pub spec: TemporalSpec,
+    pub clamp: bool,
+    pub portion: bool,
     pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TemporalSpec {
     AsOf(Expr),
-    FromTo { from: Expr, to: Expr },
+    FromTo { from: Expr, to: Option<Expr> },
     Between { start: Expr, end: Expr },
     All,
 }
@@ -494,16 +597,9 @@ pub struct Assignment {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct PortionClause {
-    pub from: Option<Expr>,
-    pub to: Option<Expr>,
-    pub span: Span,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Update {
     pub table: ObjectName,
-    pub portion: Option<PortionClause>,
+    pub temporal: Vec<TemporalClause>,
     pub alias: Option<Ident>,
     pub assignments: Vec<Assignment>,
     pub from: Vec<TableWithJoins>,
@@ -515,7 +611,7 @@ pub struct Update {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Delete {
     pub table: ObjectName,
-    pub portion: Option<PortionClause>,
+    pub temporal: Vec<TemporalClause>,
     pub alias: Option<Ident>,
     pub selection: Option<Expr>,
     pub returning: Vec<SelectItem>,
@@ -525,6 +621,7 @@ pub struct Delete {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Erase {
     pub table: ObjectName,
+    pub temporal: Vec<TemporalClause>,
     pub alias: Option<Ident>,
     pub selection: Option<Expr>,
     pub returning: Vec<SelectItem>,
@@ -534,24 +631,17 @@ pub struct Erase {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
     pub table: ObjectName,
-    pub portion: Option<PortionClause>,
+    pub temporal: Vec<TemporalClause>,
+    pub columns: Vec<Ident>,
     pub source: InsertSource,
     pub returning: Vec<SelectItem>,
     pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum AssertKind {
-    Exists {
-        query: Box<Query>,
-        negated: bool,
-    },
-    Condition(Box<Expr>),
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Assert {
-    pub kind: AssertKind,
+    pub expr: Expr,
+    pub message: Option<String>,
     pub span: Span,
 }
 
@@ -570,6 +660,7 @@ pub struct ColumnDef {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreateTable {
+    pub or_alter: bool,
     pub if_not_exists: bool,
     pub name: ObjectName,
     pub columns: Vec<ColumnDef>,
@@ -583,7 +674,7 @@ pub enum PlacementSpec {
     Group { name: Ident, column: Ident },
 }
 
-/// Generic `CREATE [<kind>] INDEX [IF NOT EXISTS] name ON table (cols) [WITH (k = lit, ...)]` (Pass I D3).
+/// Generic `CREATE [<kind>] INDEX [IF NOT EXISTS] name ON table (cols) [PARTITION BY (...)] [WITH (k = lit, ...)]` (Pass I D3).
 /// The parser rejects duplicate option keys in `WITH (...)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreateIndex {
@@ -592,6 +683,7 @@ pub struct CreateIndex {
     pub name: Ident,
     pub table: ObjectName,
     pub columns: Vec<Expr>,
+    pub partition_by: Vec<Ident>,
     pub options: Vec<(Ident, Literal)>,
     pub span: Span,
 }
@@ -609,7 +701,7 @@ pub struct DropIndex {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Grant {
     pub privileges: Vec<Ident>,
-    pub target: ObjectName,
+    pub target: Option<ObjectName>,
     pub grantee: Ident,
     pub span: Span,
 }
@@ -617,7 +709,7 @@ pub struct Grant {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Revoke {
     pub privileges: Vec<Ident>,
-    pub target: ObjectName,
+    pub target: Option<ObjectName>,
     pub grantee: Ident,
     pub span: Span,
 }
@@ -652,12 +744,15 @@ pub enum Literal {
     Bool(bool),
     Number(String),
     String(String),
-    HexBytes(String),
-    TypedString { data_type: DataType, value: String },
+    TypedString { data_type: DataType, value: String, value_span: Span },
     Interval {
         value: String,
+        value_span: Span,
+        negative: bool,
         leading: Option<DateTimeField>,
+        leading_precision: Option<u64>,
         trailing: Option<DateTimeField>,
+        fractional_precision: Option<u64>,
     },
 }
 
@@ -693,17 +788,24 @@ pub enum DataType {
     Int,
     BigInt,
     Real,
+    Float(Option<u64>),
     Double,
     Decimal { precision: Option<u64>, scale: Option<i64> },
     Text,
-    Varchar(Option<u64>),
-    Char(Option<u64>),
+    Varchar,
+    Char,
+    BpChar,
+    Name,
     Bytea,
     Date,
     Time { precision: Option<u64>, with_time_zone: bool },
-    Timestamp { precision: Option<u64>, with_time_zone: bool },
-    Interval,
-    Duration,
+    Timestamp { precision: Option<u64>, with_time_zone: bool, is_timestamptz: bool },
+    Interval {
+        leading: Option<DateTimeField>,
+        trailing: Option<DateTimeField>,
+        precision: Option<u64>,
+    },
+    Duration(Option<u64>),
     Uuid,
     Uri,
     Keyword,
@@ -794,6 +896,12 @@ pub enum PeriodPredicateKind {
     ImmediatelyLeads,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NullTreatment {
+    Ignore,
+    Respect,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -803,6 +911,11 @@ pub struct Expr {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExprKind {
     Literal(Literal),
+    BinaryString {
+        prefix: String,
+        hex: String,
+    },
+    Nested(Box<Expr>),
     Ident(Ident),
     CompoundIdent(Vec<Ident>),
     Parameter { index: Option<usize> },
@@ -814,6 +927,12 @@ pub enum ExprKind {
     Binary {
         op: BinaryOp,
         left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Quantified {
+        left: Box<Expr>,
+        op: BinaryOp,
+        all: bool,
         right: Box<Expr>,
     },
     IsTest {
@@ -875,11 +994,14 @@ pub enum ExprKind {
     },
     Call {
         name: ObjectName,
-        distinct: bool,
+        /// `Some(true)` = `DISTINCT`, `Some(false)` = `ALL`, `None` = omitted.
+        distinct: Option<bool>,
         args: Vec<CallArg>,
+        units: Option<Ident>,
         order_by: Vec<OrderByExpr>,
         within_group: Vec<OrderByExpr>,
         filter: Option<Box<Expr>>,
+        null_treatment: Option<NullTreatment>,
         over: Option<WindowRef>,
     },
     Extract {
@@ -889,17 +1011,20 @@ pub enum ExprKind {
     Position {
         needle: Box<Expr>,
         haystack: Box<Expr>,
+        units: Option<Ident>,
     },
     Substring {
         expr: Box<Expr>,
         from: Option<Box<Expr>>,
         length: Option<Box<Expr>>,
+        units: Option<Ident>,
     },
     Overlay {
         expr: Box<Expr>,
         placing: Box<Expr>,
         from: Box<Expr>,
         length: Option<Box<Expr>>,
+        units: Option<Ident>,
     },
     Trim {
         side: TrimSide,
@@ -915,6 +1040,7 @@ pub enum ExprKind {
         field: Ident,
     },
     Array(Vec<Expr>),
+    ArraySubquery(Box<Query>),
     Record(Vec<(Ident, Expr)>),
     Tuple(Vec<Expr>),
     Subquery(Box<Query>),

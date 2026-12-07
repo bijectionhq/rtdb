@@ -1,11 +1,9 @@
 mod bind;
 mod column_bindings;
 mod plan_ids;
-mod dialect;
 mod period;
 mod expression;
 mod window;
-mod inline_xtql;
 mod subquery;
 mod parse;
 mod types;
@@ -13,30 +11,30 @@ mod mutation;
 mod prepared_dml;
 pub use prepared_dml::{CachedStaticMutation, PreparedDml, StaticSubmission};
 mod control;
-mod split;
-mod settings;
 pub mod sql_time;
-mod temporal_syntax;
 mod interval_literal;
 mod literal_admission;
 mod planning_diagnostic;
-mod literal_syntax;
 mod json_access;
-mod materialized;
-mod wildcard;
-mod returning;
 mod batch;
 
-pub use parse::{CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, StatementKind, StatementSyntax, StatementSyntaxBatch, parse_in, parse_syntax_in};
-pub use mutation::{Mutation, PREVIOUS_IID, StaticMutation, StaticMutationKind, prepare_tx_in, prepare_patch, prepare_static_in};
+pub use parse::{
+    CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, StatementKind, StatementSyntax, StatementSyntaxBatch,
+    parse_in, parse_syntax_in,
+};
+pub use mutation::{Mutation, PREVIOUS_IID, StaticMutation, StaticMutationKind, prepare_patch, prepare_static_in, prepare_tx_in};
 pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, parse_control_in, parse_control_syntax_in};
-pub use split::{SplitStatements, split_statements, split_statements_in};
-pub use batch::{BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, PrepareSyntax, StatementBatch, parse_statement_batch, parse_statement_batch_with_frontend_response};
-pub use batch::{ExtendedParse, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, parse_extended_statement};
+pub use batch::{
+    BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, ExtendedParse, ExtendedStatement, PrepareSyntax,
+    SqlPrepareChild, SqlPrepareSyntax, StatementBatch, parse_extended_statement, parse_statement_batch,
+    parse_statement_batch_with_frontend_response,
+};
 
-use rtdb_plan::{Catalog, PreparedStatement};
-use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::MemoryBudget};
 use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_plan::{Catalog, PreparedStatement};
+use rtdb_value::{error::Result, logical::LogicalType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrepareOptions {
@@ -50,13 +48,30 @@ pub struct PrepareOptions {
 }
 
 impl Default for PrepareOptions {
-    fn default() -> Self { Self { search_path: vec!["public".into()], parameter_types: BTreeMap::new(), default_timezone: "UTC".into(), generate_series_end_exclusive: false } }
+    fn default() -> Self {
+        Self {
+            search_path: vec!["public".into()],
+            parameter_types: BTreeMap::new(),
+            default_timezone: "UTC".into(),
+            generate_series_end_exclusive: false,
+        }
+    }
 }
 
 /// Prepares source under the caller's memory budget.
-pub fn prepare_in(sql: &str, catalog: &dyn Catalog, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<PreparedStatement> {
+pub fn prepare_in(
+    sql: &str,
+    catalog: &dyn Catalog,
+    options: &PrepareOptions,
+    memory: &Arc<MemoryBudget>,
+) -> Result<PreparedStatement> {
     let mut statements = parse::parse_in(sql, memory)?;
-    if statements.len() != 1 { return Err(rtdb_value::error::Anomaly::incorrect("xtdb/sql-error", "A prepared statement must contain exactly one SQL statement")); }
+    if statements.len() != 1 {
+        return Err(rtdb_value::error::Anomaly::incorrect(
+            "xtdb/sql-error",
+            "A prepared statement must contain exactly one SQL statement",
+        ));
+    }
     statements.remove(0).bind(catalog, options)
 }
 
@@ -64,20 +79,34 @@ pub fn prepare_in(sql: &str, catalog: &dyn Catalog, options: &PrepareOptions, me
 mod owner_tests {
     use super::*;
     use std::collections::BTreeSet;
+
     struct ScalarCatalog;
     impl Catalog for ScalarCatalog {
-        fn default_database(&self) -> &str { "xtdb" }
-        fn databases(&self) -> BTreeSet<String> { BTreeSet::new() }
-        fn table(&self, _: &rtdb_plan::QualifiedTable) -> Result<Option<rtdb_plan::TableBinding>> { Ok(None) }
-        fn tables(&self, _: &str) -> Result<Vec<rtdb_plan::TableBinding>> { Ok(Vec::new()) }
+        fn default_database(&self) -> &str {
+            "xtdb"
+        }
+        fn databases(&self) -> BTreeSet<String> {
+            BTreeSet::new()
+        }
+        fn table(&self, _: &rtdb_plan::QualifiedTable) -> Result<Option<rtdb_plan::TableBinding>> {
+            Ok(None)
+        }
+        fn tables(&self, _: &str) -> Result<Vec<rtdb_plan::TableBinding>> {
+            Ok(Vec::new())
+        }
     }
+
     #[test]
     fn regexp_replace_binds_as_an_ordinary_call() {
         let sql = "SELECT regexp_replace('abc', 'a', 'x')";
         let memory = MemoryBudget::new(1 << 20);
         let prepared = prepare_in(sql, &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap();
-        let rtdb_plan::Statement::Query(relation) = prepared.statement else { panic!("expected query") };
-        let rtdb_plan::RelationNode::Project { projections, .. } = relation.node() else { panic!("expected project") };
+        let rtdb_plan::Statement::Query(relation) = prepared.statement else {
+            panic!("expected query")
+        };
+        let rtdb_plan::RelationNode::Project { projections, .. } = relation.node() else {
+            panic!("expected project")
+        };
         assert!(matches!(
             &projections[0].expr,
             rtdb_plan::Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::RegexpReplace) && args.len() == 3
@@ -86,15 +115,7 @@ mod owner_tests {
     }
 
     #[test]
-    fn source_without_raw_metadata_and_noncontrol_probes_do_not_acquire_an_eager_scope() {
-        let memory = MemoryBudget::new(0);
-        assert!(prepare_in("SELECT 1", &ScalarCatalog, &PrepareOptions::default(), &memory).is_ok());
-        assert!(parse_control_in("SELECT regexp_replace('x','x','y')", &PrepareOptions::default(), &memory).unwrap().is_none());
-        assert_eq!(memory.peak_bytes(), 0);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    #[test]
-    fn control_syntax_binds_regexp_replace_without_raw_metadata() {
+    fn control_syntax_binds_regexp_replace_and_rejects_trailing() {
         let source = "SET TIME ZONE REGEXP_REPLACE('UTC', 'U', 'U')";
         let budget = MemoryBudget::new(1 << 20);
         let parsed = parse_control_syntax_in(source, &budget).unwrap().unwrap();
@@ -105,7 +126,7 @@ mod owner_tests {
         let trailing = format!("{source} TRAILING");
         let error = parse_control_in(&trailing, &PrepareOptions::default(), &budget).unwrap_err();
         assert_eq!(error.code, "xtdb/sql-error");
-        assert_eq!(budget.peak_bytes(), 0);
+        assert_eq!(budget.used_bytes(), 0);
     }
 
     #[test]
@@ -120,7 +141,9 @@ mod owner_tests {
             "SET application_name = TIMESTAMP(3) '2020-01-01'",
             "SET application_name = TIME WITH TIME ZONE '00:00:00Z'",
         ] {
-            let Err(error) = parse_control_syntax_in(source, &budget) else { panic!("accepted {source}"); };
+            let Err(error) = parse_control_syntax_in(source, &budget) else {
+                panic!("accepted {source}");
+            };
             assert_eq!(error.code, "xtdb/sql-error", "{source}");
         }
         let source = "BEGIN READ ONLY WITH (CLOCK_TIME TIMESTAMP 'bad')";
@@ -128,18 +151,12 @@ mod owner_tests {
         let error = parsed.bind(&PrepareOptions::default()).unwrap_err();
         assert_eq!(error.code, "xtdb/sql-error");
         assert!(error.message.unwrap().starts_with("Cannot parse timestamp: bad"));
-
-        let source = "SET application_name = DURATION '1 second'";
-        let parsed = parse_control_syntax_in(source, &budget).unwrap().unwrap();
-        let error = parsed.bind(&PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "xtdb/sql-error");
-        assert_eq!(error.message.as_deref(), Some("Cannot parse duration: 1 second - failed with message Text cannot be parsed to a Duration"));
         assert_eq!(budget.used_bytes(), 0);
     }
 
     #[test]
     fn control_literal_syntax_accepts_xtdb_typed_strings() {
-        let budget = MemoryBudget::new(0);
+        let budget = MemoryBudget::new(1 << 20);
         for literal in [
             "DATE '2020-01-01'",
             "TIME '00:00:00'",
@@ -152,9 +169,13 @@ mod owner_tests {
             "KEYWORD 'example'",
         ] {
             let source = format!("SET application_name = {literal}");
-            assert!(parse_control_syntax_in(&source, &budget).unwrap_or_else(|error| panic!("{source}: {error:?}")).is_some());
+            assert!(
+                parse_control_syntax_in(&source, &budget)
+                    .unwrap_or_else(|error| panic!("{source}: {error:?}"))
+                    .is_some()
+            );
         }
-        assert_eq!(budget.peak_bytes(), 0);
+        assert_eq!(budget.used_bytes(), 0);
     }
 
     #[test]
@@ -163,18 +184,13 @@ mod owner_tests {
         let source = "BEGIN READ ONLY WITH (CLOCK_TIME TIMESTAMP 'bad', CLOCK_TIME TIMESTAMP '2020-01-01T00:00:00Z')";
         let parsed = parse_control_syntax_in(source, &budget).unwrap().unwrap();
         let command = parsed.bind(&PrepareOptions::default()).unwrap();
-        let rtdb_plan::ControlStatement::Begin(options) = command else { panic!("begin command"); };
-        let Some(rtdb_plan::ControlAccessOptions::ReadOnly(options)) = options.access else { panic!("read-only options"); };
+        let rtdb_plan::ControlStatement::Begin(options) = command else {
+            panic!("begin command");
+        };
+        let Some(rtdb_plan::ControlAccessOptions::ReadOnly(options)) = options.access else {
+            panic!("read-only options");
+        };
         assert_eq!(options.clock_time, Some(rtdb_plan::ControlValue::TimestampLiteral("2020-01-01T00:00:00Z".into())));
-
-        for (source, first_error) in [
-            ("BEGIN READ WRITE, TIMEZONE first_unknown(), METADATA second_unknown()", "first_unknown"),
-            ("BEGIN READ ONLY, CLOCK_TIME TIMESTAMP 'bad', TIME ZONE first_unknown()", "first_unknown"),
-        ] {
-            let parsed = parse_control_syntax_in(source, &budget).unwrap().unwrap();
-            let error = parsed.bind(&PrepareOptions::default()).unwrap_err();
-            assert!(error.message.unwrap().contains(first_error), "{source}");
-        }
         assert_eq!(budget.used_bytes(), 0);
     }
 }

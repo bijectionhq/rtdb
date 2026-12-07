@@ -2,18 +2,24 @@ use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::*;
-use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType, id::TableRef, value::Value}, rtdb_budget::memory::MemoryBudget};
-use sqlparser::ast as ast;
+use rtdb_sql_syntax::ast;
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::TableRef,
+    logical::LogicalType,
+    value::Value,
+};
 
 use crate::PrepareOptions;
 use crate::expression::{ExpressionBinder, ExpressionState};
-use crate::parse::{ParsedStatement, Syntax, TemporalClause};
+use crate::parse::{InlineXtql, ParsedStatement};
 use crate::planning_diagnostic::PlanningDiagnostic;
 
 mod query;
 
-use self::query::{QueryBinder, QueryBindings};
+use self::query::{QueryBinder, QueryBindings, TemporalDefaults};
 
 /// What one statement is bound against, fixed for the whole bind.
 #[derive(Clone, Copy)]
@@ -24,15 +30,13 @@ struct BindInput<'a> {
     catalog: &'a dyn Catalog,
     options: &'a PrepareOptions,
     cast_timezone: Option<&'a str>,
-    temporal: &'a [TemporalClause],
-    inline_xtql: &'a [crate::inline_xtql::InlineXtql],
-    wildcard_renames: &'a [crate::wildcard::WildcardRename],
+    inline_xtql: &'a [InlineXtql],
     period_columns: &'a BTreeSet<String>,
 }
 
 impl<'a> BindInput<'a> {
     fn expression_state(&self, next_parameter: usize) -> ExpressionState<'a> {
-        ExpressionState::new(self.source, self.cast_timezone, self.options, self.temporal, next_parameter)
+        ExpressionState::new(self.source, self.cast_timezone, self.options, next_parameter)
     }
 }
 
@@ -42,16 +46,61 @@ struct StatementBinder<'bind, 'input> {
     expressions: &'bind mut ExpressionState<'input>,
 }
 
-pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Expr> {
+pub(crate) fn clock_timestamp_literal(expression: &ast::Expr) -> Result<Option<String>> {
+    if let ast::ExprKind::Nested(inner)
+    | ast::ExprKind::Unary { op: ast::UnaryOp::Plus, expr: inner } = &expression.kind
+    {
+        return clock_timestamp_literal(inner);
+    }
+    let ast::ExprKind::Literal(ast::Literal::TypedString {
+        data_type: ast::DataType::Timestamp { .. },
+        value,
+        ..
+    }) = &expression.kind
+    else {
+        return Ok(None);
+    };
+    crate::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
+        error(format!(
+            "Cannot parse timestamp: {value} - failed with message {}",
+            failure.message.as_deref().unwrap_or("null")
+        ))
+    })?;
+    Ok(Some(value.clone()))
+}
+
+pub(crate) fn control_expression(
+    source: &str,
+    expression: &ast::Expr,
+    options: &PrepareOptions,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Expr> {
     struct ScalarCatalog;
     impl Catalog for ScalarCatalog {
-        fn default_database(&self) -> &str { "xtdb" }
-        fn databases(&self) -> BTreeSet<String> { BTreeSet::new() }
-        fn table(&self, _: &QualifiedTable) -> Result<Option<TableBinding>> { Err(error("Control expression cannot read a table")) }
-        fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Err(error("Control expression cannot read a table")) }
+        fn default_database(&self) -> &str {
+            "xtdb"
+        }
+        fn databases(&self) -> BTreeSet<String> {
+            BTreeSet::new()
+        }
+        fn table(&self, _: &QualifiedTable) -> Result<Option<TableBinding>> {
+            Err(error("Control expression cannot read a table"))
+        }
+        fn tables(&self, _: &str) -> Result<Vec<TableBinding>> {
+            Err(error("Control expression cannot read a table"))
+        }
     }
     let period_columns = BTreeSet::new();
-    let input = BindInput { memory, is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, temporal: &[], inline_xtql: &[], wildcard_renames: &[], period_columns: &period_columns };
+    let input = BindInput {
+        memory,
+        is_explain_plan: false,
+        source,
+        catalog: &ScalarCatalog,
+        options,
+        cast_timezone: None,
+        inline_xtql: &[],
+        period_columns: &period_columns,
+    };
     let mut queries = QueryBindings::new(input);
     let mut expressions = input.expression_state(0);
     expressions.literals.admit_expression_literals(expression)?;
@@ -62,14 +111,14 @@ pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: 
 }
 
 pub(crate) fn bind<'input>(
-    parsed: impl Borrow<ParsedStatement<'input>>, catalog: &dyn Catalog, options: &PrepareOptions, memory: &Arc<MemoryBudget>,
+    parsed: impl Borrow<ParsedStatement<'input>>,
+    catalog: &dyn Catalog,
+    options: &PrepareOptions,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<PreparedStatement> {
     let source = parsed.borrow().source();
     bind_using(parsed, catalog, options, memory, |context, statement, settings| {
-        let statement = context.statement(statement).and_then(|statement| {
-            context.queries.check_temporal_clauses()?;
-            Ok(statement)
-        });
+        let statement = context.statement(statement);
         Ok(PreparedStatement {
             statement: context.check_bound(statement)?,
             parameter_types: context.expressions.ids.parameter_types().clone(),
@@ -81,12 +130,21 @@ pub(crate) fn bind<'input>(
 }
 
 /// Whether `parsed` is a statement `bind_static_document_source` binds at all: records, or an INSERT of plain VALUES with named columns.
-/// Any other statement has no static source, whatever the catalog and options.
 pub(crate) fn has_static_document_shape(parsed: &ParsedStatement<'_>) -> bool {
     match &parsed.tree.statement {
-        Syntax::Records { .. } => true,
-        Syntax::Standard(ast::Statement::Insert(insert)) => !insert.columns.is_empty() && insert.source.as_ref().is_some_and(|query|
-            matches!(query.body.as_ref(), ast::SetExpr::Values(_)) && query.with.is_none() && query.order_by.is_none() && query.limit_clause.is_none()),
+        ast::Statement::Patch(patch) => matches!(patch.source, ast::InsertSource::Records(_)),
+        ast::Statement::Insert(insert) => match &insert.source {
+            ast::InsertSource::Records(_) => true,
+            ast::InsertSource::Query(query) => {
+                !insert.columns.is_empty()
+                    && matches!(query.body, ast::QueryBody::Values(_))
+                    && query.with.is_none()
+                    && query.order_by.is_empty()
+                    && query.limit.is_none()
+                    && query.offset.is_none()
+                    && query.fetch.is_none()
+            }
+        },
         _ => false,
     }
 }
@@ -97,24 +155,35 @@ pub(crate) fn bind_static_document_source(
     options: &PrepareOptions,
 ) -> Result<Option<crate::StaticMutation>> {
     use crate::{StaticMutation, StaticMutationKind};
-    if !has_static_document_shape(&parsed) { return Ok(None); }
+    if !has_static_document_shape(&parsed) {
+        return Ok(None);
+    }
     let memory = Arc::clone(&parsed.memory);
     bind_using(parsed, catalog, options, &memory, |context, statement, _settings| {
-        if context.expressions.literals.has_errors() { return Ok(None); }
+        if context.expressions.literals.has_errors() {
+            return Ok(None);
+        }
         let result = match statement {
-            Syntax::Records { patch, table, columns, records } => context.record_rows(*patch, table, columns, records).map(Some),
-            Syntax::Standard(ast::Statement::Insert(insert)) => {
-                match context.insert_rows(insert) {
+            ast::Statement::Patch(patch) => {
+                let ast::InsertSource::Records(records) = &patch.source else {
+                    return Ok(None);
+                };
+                context
+                    .record_rows(true, &patch.table, &patch.columns, &patch.temporal, records)
+                    .map(Some)
+            }
+            ast::Statement::Insert(insert) => match &insert.source {
+                ast::InsertSource::Records(records) => context
+                    .record_rows(false, &insert.table, &insert.columns, &[], records)
+                    .map(Some),
+                ast::InsertSource::Query(_) => match context.insert_rows(insert) {
                     Ok(InsertRows { table, input }) => Ok(Some(StaticMutation { table, input, kind: StaticMutationKind::Put })),
                     Err(InsertRowsError::Projection { .. }) => Ok(None),
                     Err(InsertRowsError::Other(error)) => Err(error),
-                }
-            }
+                },
+            },
             _ => return Ok(None),
-        }.and_then(|mutation| {
-            if mutation.is_some() { context.queries.check_temporal_clauses()?; }
-            Ok(mutation)
-        });
+        };
         context.check_bound(result)
     })
 }
@@ -124,18 +193,12 @@ fn bind_using<'input, T>(
     catalog: &dyn Catalog,
     options: &PrepareOptions,
     memory: &Arc<MemoryBudget>,
-    bind: impl FnOnce(&mut StatementBinder<'_, '_>, &Syntax, QuerySettings) -> Result<T>,
+    bind: impl FnOnce(&mut StatementBinder<'_, '_>, &ast::Statement, QuerySettings) -> Result<T>,
 ) -> Result<T> {
     let syntax = parsed.borrow();
-    let (input, span) = (syntax.source.input, syntax.span);
     let result = bind_parsed(syntax, catalog, options, memory, bind);
-    // Consuming binds release inline syntax charges before admitting a grammar report.
     drop(parsed);
-    result.map_err(|error| grammar_report(error, input, span, memory))
-}
-
-fn grammar_report(error: Anomaly, _input: &str, _span: SourceSpan, _memory: &Arc<MemoryBudget>) -> Anomaly {
-    error
+    result
 }
 
 fn bind_parsed<T>(
@@ -143,21 +206,129 @@ fn bind_parsed<T>(
     catalog: &dyn Catalog,
     options: &PrepareOptions,
     memory: &Arc<MemoryBudget>,
-    bind: impl FnOnce(&mut StatementBinder<'_, '_>, &Syntax, QuerySettings) -> Result<T>,
+    bind: impl FnOnce(&mut StatementBinder<'_, '_>, &ast::Statement, QuerySettings) -> Result<T>,
 ) -> Result<T> {
     let next_parameter = parsed.parameter_count();
-    let crate::parse::StatementTree { statement, temporal, period_columns, settings, wildcard_renames, .. } = parsed.tree.as_ref();
+    let crate::parse::StatementTree { statement, period_columns, .. } = parsed.tree.as_ref();
     let scoped_catalog = TransactionCatalog(catalog);
-    let catalog: &dyn Catalog = if matches!(statement, Syntax::Records { .. } | Syntax::CreateTable { .. } | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. } | Syntax::GrantRole { .. } | Syntax::Erase(_) | Syntax::Assert(_, _) | Syntax::Standard(ast::Statement::Insert(_) | ast::Statement::Update(_) | ast::Statement::Delete(_))) { &scoped_catalog } else { catalog };
-    let is_explain_plan = matches!(statement, Syntax::Standard(ast::Statement::Explain { analyze: false, .. }));
-    let input = BindInput { memory, is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), temporal, inline_xtql: &parsed.inline_xtql, wildcard_renames, period_columns };
+    let is_mutation = matches!(
+        statement,
+        ast::Statement::Insert(_)
+            | ast::Statement::Update(_)
+            | ast::Statement::Delete(_)
+            | ast::Statement::Erase(_)
+            | ast::Statement::Patch(_)
+            | ast::Statement::Assert(_)
+            | ast::Statement::CreateTable(_)
+            | ast::Statement::CreateIndex(_)
+            | ast::Statement::DropIndex(_)
+            | ast::Statement::Grant(_)
+            | ast::Statement::Revoke(_)
+    );
+    let catalog: &dyn Catalog = if is_mutation { &scoped_catalog } else { catalog };
+    let is_explain_plan = matches!(statement, ast::Statement::Explain(e) if !e.analyze);
+    let input = BindInput {
+        memory,
+        is_explain_plan,
+        source: parsed.source.input,
+        catalog,
+        options,
+        cast_timezone: Some(&options.default_timezone),
+        inline_xtql: &parsed.inline_xtql,
+        period_columns,
+    };
     let mut queries = QueryBindings::new(input);
     let mut expressions = input.expression_state(next_parameter);
     let mut context = StatementBinder { input, queries: &mut queries, expressions: &mut expressions };
-    let (settings, defaults) = settings.bind(&mut context.expression_binder())?;
+    let query_settings = match statement {
+        ast::Statement::Query(q) => q.settings.as_slice(),
+        ast::Statement::Explain(e) => match &e.statement {
+            ast::Statement::Query(q) => q.settings.as_slice(),
+            _ => &[],
+        },
+        _ => &[],
+    };
+    let (settings, defaults) = bind_query_settings(query_settings, &mut context.expression_binder())?;
     context.queries.set_temporal_defaults(defaults);
     context.expressions.literals.admit_statement_literals(statement)?;
     bind(&mut context, statement, settings)
+}
+
+fn bind_query_settings(
+    entries: &[ast::Setting],
+    expressions: &mut ExpressionBinder<'_, '_>,
+) -> Result<(QuerySettings, TemporalDefaults)> {
+    let mut settings = QuerySettings::default();
+    let (mut valid, mut system) = (None, None);
+    for entry in entries {
+        match entry {
+            ast::Setting::DefaultTemporal { axis, spec, .. } => {
+                validate_setting_temporal(expressions, spec)?;
+                match axis {
+                    ast::TemporalAxis::ValidTime => valid = Some(spec.clone()),
+                    ast::TemporalAxis::SystemTime => system = Some(spec.clone()),
+                }
+            }
+            ast::Setting::KeyValue { key, value, .. } => match key.normalized().as_str() {
+                "clock_time" => {
+                    settings.clock_time = Some(match clock_timestamp_literal(value)? {
+                        Some(text) => SettingValue::TimestampLiteral(text),
+                        None => bind_setting_value(expressions, value)?,
+                    });
+                }
+                "snapshot_token" => {
+                    settings.snapshot_token = Some(bind_setting_value(expressions, value)?);
+                }
+                "snapshot_time" => {
+                    settings.snapshot_time = Some(match clock_timestamp_literal(value)? {
+                        Some(text) => SettingValue::TimestampLiteral(text),
+                        None => bind_setting_value(expressions, value)?,
+                    });
+                }
+                _ => return Err(error("Unknown query setting")),
+            },
+        }
+    }
+    Ok((settings, TemporalDefaults { valid, system }))
+}
+
+fn validate_setting_temporal(expressions: &mut ExpressionBinder<'_, '_>, spec: &ast::TemporalSpec) -> Result<()> {
+    match spec {
+        ast::TemporalSpec::All => Ok(()),
+        ast::TemporalSpec::AsOf(e) => {
+            let _ = bind_setting_value(expressions, e)?;
+            Ok(())
+        }
+        ast::TemporalSpec::FromTo { from, to } => {
+            let _ = bind_setting_value(expressions, from)?;
+            if let Some(to) = to {
+                let _ = bind_setting_value(expressions, to)?;
+            }
+            Ok(())
+        }
+        ast::TemporalSpec::Between { start, end } => {
+            let _ = bind_setting_value(expressions, start)?;
+            let _ = bind_setting_value(expressions, end)?;
+            Ok(())
+        }
+    }
+}
+
+fn bind_setting_value(expressions: &mut ExpressionBinder<'_, '_>, expr: &ast::Expr) -> Result<SettingValue> {
+    let bound = expressions.expr(expr, &Schema::default(), &BTreeMap::new())?;
+    match bound {
+        Expr::Literal(value) => Ok(SettingValue::Literal(value)),
+        Expr::Parameter { index, .. } => Ok(SettingValue::Parameter { index }),
+        other => {
+            let mut max_param = 0usize;
+            other.visit(&mut |e| {
+                if let Expr::Parameter { index, .. } = e {
+                    max_param = max_param.max(*index + 1);
+                }
+            });
+            Ok(SettingValue::Unevaluated { parameter_count: max_param })
+        }
+    }
 }
 
 pub(crate) struct InsertRows {
@@ -171,7 +342,9 @@ enum InsertRowsError {
 }
 
 impl From<Anomaly> for InsertRowsError {
-    fn from(error: Anomaly) -> Self { Self::Other(error) }
+    fn from(error: Anomaly) -> Self {
+        Self::Other(error)
+    }
 }
 
 fn insert_missing_id() -> PlanningDiagnostic {
@@ -181,17 +354,27 @@ fn insert_missing_id() -> PlanningDiagnostic {
 struct TransactionCatalog<'a>(&'a dyn Catalog);
 
 impl Catalog for TransactionCatalog<'_> {
-    fn default_database(&self) -> &str { self.0.default_database() }
-    fn databases(&self) -> BTreeSet<String> { BTreeSet::from([self.default_database().to_owned()]) }
+    fn default_database(&self) -> &str {
+        self.0.default_database()
+    }
+    fn databases(&self) -> BTreeSet<String> {
+        BTreeSet::from([self.default_database().to_owned()])
+    }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-        if name.database != self.default_database() { return Ok(None); }
+        if name.database != self.default_database() {
+            return Ok(None);
+        }
         self.0.table(name)
     }
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
-        if database != self.default_database() { return Ok(Vec::new()); }
+        if database != self.default_database() {
+            return Ok(Vec::new());
+        }
         self.0.tables(database)
     }
-    fn transaction_scoped(&self) -> bool { true }
+    fn transaction_scoped(&self) -> bool {
+        true
+    }
 }
 
 impl<'input> StatementBinder<'_, 'input> {
@@ -210,167 +393,20 @@ impl<'input> StatementBinder<'_, 'input> {
         Ok(value)
     }
 
-    fn statement(&mut self, statement: &Syntax) -> Result<Statement> {
+    fn statement(&mut self, statement: &ast::Statement) -> Result<Statement> {
         match statement {
-            Syntax::Standard(statement) => self.standard(statement),
-            Syntax::Erase(delete) => self.delete(delete, true),
-            Syntax::CreateTable { table, columns, placement } => {
-                let mut seen = BTreeSet::new();
-                let columns = columns.iter().map(|(name, ty)| {
-                    let name = name.normalized();
-                    if !seen.insert(name.clone()) { return Err(error("CREATE TABLE repeats a column")); }
-                    if name.starts_with('_') && name != "_id" { return Err(error("CREATE TABLE cannot declare internal columns")); }
-                    let ty = ty.as_ref().map(crate::types::data_type).transpose()?.map_or(LogicalType::Nothing, LogicalType::maybe);
-                    Ok((name, ty))
-                }).collect::<Result<_>>()?;
-                let placement = match placement {
-                    None => rtdb_value::id::PlacementClass::Home,
-                    Some((column, None)) => rtdb_value::id::PlacementClass::PlaceBy { column: column.normalized() },
-                    Some((column, Some(group))) =>
-                        rtdb_value::id::PlacementClass::Group { name: group.normalized(), column: column.normalized() },
-                };
-                placement.validate()?;
-                Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(table)?, columns, placement }))
-            }
-            Syntax::GrantRole { user, role, revoke } => Ok(Statement::Ddl(Ddl::GrantRole { user: user.normalized(), role: role.normalized(), revoke: *revoke })),
-            Syntax::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
-                let columns: Vec<_> = columns.iter().map(Identifier::normalized).collect();
-                if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() { return Err(error("CREATE SEARCH INDEX repeats a column")); }
-                if columns.iter().any(|name| name.starts_with('_')) { return Err(error("CREATE SEARCH INDEX cannot index internal columns")); }
-                Ok(Statement::Ddl(Ddl::CreateSearchIndex { name: name.normalized(), table: self.target(table)?, columns, analyzer: *analyzer, history: *history, if_not_exists: *if_not_exists }))
-            }
-            Syntax::DropSearchIndex { name } => Ok(Statement::Ddl(Ddl::DropSearchIndex { name: name.normalized() })),
-            Syntax::CreateOrderedIndex { name, table, columns, if_not_exists } => {
-                let columns: Vec<_> = columns.iter().map(Identifier::normalized).collect();
-                if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() { return Err(error("CREATE INDEX repeats a column")); }
-                if columns.iter().any(|name| name.starts_with('_') && name != "_id") { return Err(error("CREATE INDEX cannot index internal columns")); }
-                Ok(Statement::Ddl(Ddl::CreateOrderedIndex { name: name.normalized(), table: self.target(table)?, columns, if_not_exists: *if_not_exists }))
-            }
-            Syntax::DropOrderedIndex { name } => Ok(Statement::Ddl(Ddl::DropOrderedIndex { name: name.normalized() })),
-            Syntax::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
-                let column = column.normalized();
-                let partition: Vec<_> = partition.iter().map(Identifier::normalized).collect();
-                if column.starts_with('_') || partition.iter().any(|name| name.starts_with('_')) { return Err(error("CREATE VECTOR INDEX cannot index internal columns")); }
-                if partition.iter().collect::<BTreeSet<_>>().len() != partition.len() || partition.contains(&column) {
-                    return Err(error("CREATE VECTOR INDEX requires distinct partition columns other than the vector column"));
-                }
-                Ok(Statement::Ddl(Ddl::CreateVectorIndex { name: name.normalized(), table: self.target(table)?, column, partition,
-                    dimensions: *dimensions, method: method.clone(), recall: *recall, if_not_exists: *if_not_exists }))
-            }
-            Syntax::DropVectorIndex { name } => Ok(Statement::Ddl(Ddl::DropVectorIndex { name: name.normalized() })),
-            Syntax::Records { patch, table, columns, records } => {
-                use crate::{StaticMutation, StaticMutationKind};
-                let StaticMutation { table, input, kind } = self.record_rows(*patch, table, columns, records)?;
-                Ok(Statement::Dml(match kind {
-                    StaticMutationKind::Put => {
-                        self.validate_insert_columns(&input)?;
-                        Dml::Insert { table, input }
-                    }
-                    StaticMutationKind::Patch(valid_time) => {
-                        if !input.schema().fields().iter().any(|field| field.name == "_id") {
-                            return Err(error("RECORDS requires an _id column"));
-                        }
-                        let forbidden: Vec<_> = input.schema().fields().iter().map(|field| field.name.as_str())
-                            .filter(|name| name.starts_with('_') && *name != "_id").collect();
-                        if !forbidden.is_empty() {
-                            return Err(self.expressions.report.failure(PlanningDiagnostic::new(format!("Cannot PATCH ({}) column", forbidden.join(" ")))));
-                        }
-                        Dml::Patch { table, input, valid_time }
-                    }
-                }))
-            }
-            Syntax::Control(control) => self.control(control),
-            Syntax::Assert(expression, message) => {
-                let mut input = Arc::new(Relation::unit());
-                let predicate = self.expression_binder().relational_expr(expression, &mut input, &BTreeMap::new())?;
-                Ok(Statement::Dml(Dml::Assert { input: Arc::new(input.filter(predicate)?), message: message.clone() }))
-            }
-        }
-    }
-
-    fn control(&mut self, syntax: &ControlStatement<ast::Expr>) -> Result<Statement> {
-        let control = crate::control::bind_control_expressions(syntax.clone(), self.input.source, self.input.options, self.input.memory)?;
-        for expression in control.expressions() {
-            expression.visit(&mut |expression| {
-                if let Expr::Parameter { index, data_type } = expression {
-                    self.expressions.ids.parameter(*index, data_type.clone());
-                }
-            });
-        }
-        Ok(Statement::Control(Box::new(control)))
-    }
-
-    fn record_rows(&mut self, patch: bool, table: &ast::ObjectName, columns: &[ast::Ident], records: &[ast::Expr]) -> Result<crate::StaticMutation> {
-        let columns = columns.iter().map(|column| identifier(column).normalized()).collect::<Vec<_>>();
-        if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() { return Err(error("INSERT repeats a column")); }
-        let input = self.query_binder().record_values(records, columns)?;
-        let target = self.target(table)?;
-        let (valid_time, system_time, clamp) = self.query_binder().temporal_filters(table, patch)?;
-        if system_time != TemporalFilter::Default || clamp || (!patch && valid_time != TemporalFilter::Default)
-            || (patch && !matches!(valid_time, TemporalFilter::Default | TemporalFilter::FromTo { .. }))
-        {
-            return Err(error("Invalid temporal clause for RECORDS"));
-        }
-        if patch && matches!(valid_time, TemporalFilter::At(_) | TemporalFilter::Between { .. } | TemporalFilter::All) {
-            return Err(grammar_rejected("PATCH valid time other than FROM/TO"));
-        }
-        let kind = if patch { crate::StaticMutationKind::Patch(valid_time) } else { crate::StaticMutationKind::Put };
-        Ok(crate::StaticMutation { table: target, input, kind })
-    }
-
-    fn insert_rows(&mut self, insert: &ast::Insert) -> std::result::Result<InsertRows, InsertRowsError> {
-        if insert.returning.is_some() { return Err(unsupported("INSERT RETURNING").into()); }
-        if !insert.into || insert.has_table_keyword || insert.priority.is_some() || insert.partitioned.is_some()
-            || insert.insert_alias.is_some() || insert.table_alias.is_some() || insert.settings.is_some() || insert.format_clause.is_some()
-            || insert.on.is_some() || insert.overwrite || insert.ignore || insert.replace_into || insert.or.is_some() || !insert.assignments.is_empty() || insert.output.is_some()
-        {
-            return Err(grammar_rejected("An INSERT modifier").into());
-        }
-        let ast::TableObject::TableName(name) = &insert.table else { return Err(grammar_rejected("A dynamic INSERT target").into()); };
-        let names = insert.columns.iter().map(|name| grammar_column_name(name, "INSERT column"))
-            .collect::<Result<Vec<_>>>()?;
-        let table = self.target(name)?;
-        let source = insert.source.as_ref().ok_or_else(|| grammar_rejected("INSERT DEFAULT VALUES"))?;
-        let expected = names.len();
-        if let ast::SetExpr::Values(values) = source.body.as_ref() {
-            if expected == 0 {
-                return Err(PlanningDiagnostic::new("INSERT with VALUES needs column name list").into_anomaly([insert_missing_id()]).into());
-            }
-            let given = values.rows.iter().map(|row| row.expressions().len())
-                .filter(|width| *width != expected).collect::<Vec<_>>();
-            if !given.is_empty() {
-                let declares_id = names.iter().any(|name| name == "_id");
-                return Err(InsertRowsError::Projection { expected, given, declares_id });
-            }
-        }
-        let mut input = self.query_binder().query(source)?;
-        if expected != 0 {
-            if expected != input.schema().len() {
-                return Err(InsertRowsError::Projection { expected, given: vec![input.schema().len()], declares_id: false });
-            }
-            if names.iter().collect::<BTreeSet<_>>().len() != names.len() { return Err(error("INSERT repeats a column").into()); }
-            input = self.query_binder().rename(input, None, Some(names))?;
-        }
-        Ok(InsertRows { table, input })
-    }
-
-    fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
-        if !input.schema().fields().iter().any(|field| field.name == "_id") {
-            self.expressions.report.push(insert_missing_id());
-        }
-        for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
-            if name.starts_with('_') && !["_id", "_valid_from", "_valid_to"].contains(&name) {
-                self.expressions.report.push(PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
-                    .with_detail("col", serde_json::Value::String(name.into())));
-            }
-        }
-        Ok(())
-    }
-
-    fn standard(&mut self, statement: &ast::Statement) -> Result<Statement> {
-        Ok(match statement {
-            ast::Statement::Query(query) => Statement::Query(self.query_binder().query(query)?),
+            ast::Statement::Query(query) => Ok(Statement::Query(self.query_binder().query(query)?)),
+            ast::Statement::Xtql(xtql) => Ok(Statement::Query(self.query_binder().inline_xtql(xtql)?)),
             ast::Statement::Insert(insert) => {
+                if !insert.returning.is_empty() {
+                    return Err(unsupported("INSERT RETURNING"));
+                }
+                if let ast::InsertSource::Records(records) = &insert.source {
+                    let crate::StaticMutation { table, input, .. } =
+                        self.record_rows(false, &insert.table, &insert.columns, &[], records)?;
+                    self.validate_insert_columns(&input)?;
+                    return Ok(Statement::Dml(Dml::Insert { table, input }));
+                }
                 let InsertRows { table, input } = match self.insert_rows(insert) {
                     Ok(rows) => rows,
                     Err(InsertRowsError::Other(error)) => return Err(error),
@@ -386,56 +422,470 @@ impl<'input> StatementBinder<'_, 'input> {
                     }
                 };
                 self.validate_insert_columns(&input)?;
-                Statement::Dml(Dml::Insert { table, input })
+                Ok(Statement::Dml(Dml::Insert { table, input }))
+            }
+            ast::Statement::Patch(patch) => {
+                if !patch.returning.is_empty() {
+                    return Err(unsupported("PATCH RETURNING"));
+                }
+                let ast::InsertSource::Records(records) = &patch.source else {
+                    return Err(grammar_rejected("PATCH without RECORDS"));
+                };
+                let crate::StaticMutation { table, input, kind } =
+                    self.record_rows(true, &patch.table, &patch.columns, &patch.temporal, records)?;
+                let crate::StaticMutationKind::Patch(valid_time) = kind else {
+                    unreachable!("patch record_rows yields Patch kind");
+                };
+                if !input.schema().fields().iter().any(|field| field.name == "_id") {
+                    return Err(error("RECORDS requires an _id column"));
+                }
+                let forbidden: Vec<_> = input
+                    .schema()
+                    .fields()
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .filter(|name| name.starts_with('_') && *name != "_id")
+                    .collect();
+                if !forbidden.is_empty() {
+                    return Err(self.expressions.report.failure(PlanningDiagnostic::new(format!(
+                        "Cannot PATCH ({}) column",
+                        forbidden.join(" ")
+                    ))));
+                }
+                Ok(Statement::Dml(Dml::Patch { table, input, valid_time }))
             }
             ast::Statement::Update(update) => {
-                if update.returning.is_some() { return Err(unsupported("UPDATE RETURNING")); }
-                if update.from.is_some() || update.output.is_some() || update.or.is_some() || !update.order_by.is_empty() || update.limit.is_some() || !update.table.joins.is_empty() { return Err(grammar_rejected("UPDATE FROM, a conflict clause, a joined target or ordering")); }
-                let assignments = update.assignments.iter().map(|assignment| {
-                    let ast::AssignmentTarget::ColumnName(name) = &assignment.target else { return Err(grammar_rejected("A tuple assignment")); };
-                    Ok((grammar_column_name(name, "UPDATE assignment target")?, &assignment.value))
-                }).collect::<Result<Vec<_>>>()?;
-                let mut input = self.query_binder().mutation_table(&update.table.relation, false)?;
+                if !update.returning.is_empty() {
+                    return Err(unsupported("UPDATE RETURNING"));
+                }
+                if !update.from.is_empty() {
+                    return Err(grammar_rejected("UPDATE FROM"));
+                }
+                let assignments = update
+                    .assignments
+                    .iter()
+                    .map(|a| Ok((identifier(&a.column).normalized(), &a.value)))
+                    .collect::<Result<Vec<_>>>()?;
+                let alias = update.alias.as_ref().map(|a| ast::TableAlias {
+                    name: a.clone(),
+                    columns: Vec::new(),
+                    span: a.span,
+                });
+                let mut input = self
+                    .query_binder()
+                    .mutation_base_table(&update.table, &update.temporal, alias.as_ref(), false)?;
                 let (target, valid_time) = scan_target(&input)?;
-                let target_columns = input.schema().fields().iter().filter(|field| !matches!(field.name.as_str(), "_valid_time" | "_system_time")).map(|field| field.id).collect();
-                if let Some(predicate) = &update.selection { let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?; input = Arc::new(input.filter(predicate)?); }
-                let assignments = assignments.into_iter().map(|(name, value)| {
-                    if name.starts_with('_') { return Err(error(format!("Cannot UPDATE {name} column"))); }
-                    Ok((name, self.expression_binder().relational_expr(value, &mut input, &BTreeMap::new())?))
-                }).collect::<Result<Vec<_>>>()?;
-                if assignments.iter().map(|(name, _)| name).collect::<BTreeSet<_>>().len() != assignments.len() { return Err(error("UPDATE repeats an assignment")); }
-                Statement::Dml(Dml::Update { table: target, input, target_columns, assignments, valid_time })
+                let target_columns = input
+                    .schema()
+                    .fields()
+                    .iter()
+                    .filter(|field| !matches!(field.name.as_str(), "_valid_time" | "_system_time"))
+                    .map(|field| field.id)
+                    .collect();
+                if let Some(predicate) = &update.selection {
+                    let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
+                    input = Arc::new(input.filter(predicate)?);
+                }
+                let assignments = assignments
+                    .into_iter()
+                    .map(|(name, value)| {
+                        if name.starts_with('_') {
+                            return Err(error(format!("Cannot UPDATE {name} column")));
+                        }
+                        Ok((name, self.expression_binder().relational_expr(value, &mut input, &BTreeMap::new())?))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                if assignments.iter().map(|(name, _)| name).collect::<BTreeSet<_>>().len() != assignments.len() {
+                    return Err(error("UPDATE repeats an assignment"));
+                }
+                Ok(Statement::Dml(Dml::Update { table: target, input, target_columns, assignments, valid_time }))
             }
-            ast::Statement::Delete(delete) => return self.delete(delete, false),
-            ast::Statement::Explain { statement, analyze, describe_alias, verbose, query_plan, estimate, format, options } => {
-                if *describe_alias != ast::DescribeAlias::Explain || *verbose || *query_plan || *estimate || format.is_some() || options.is_some() { return Err(grammar_rejected("An EXPLAIN option other than ANALYZE")); }
-                let Statement::Query(relation) = self.standard(statement)? else { return Err(error("EXPLAIN requires a query expression")); };
-                Statement::Explain { relation, mode: if *analyze { ExplainMode::Analyze } else { ExplainMode::Plan } }
+            ast::Statement::Delete(delete) => {
+                if !delete.returning.is_empty() {
+                    return Err(unsupported("DELETE RETURNING"));
+                }
+                self.bind_delete(&delete.table, &delete.temporal, delete.alias.as_ref(), delete.selection.as_ref(), false)
             }
-            ast::Statement::Copy { .. } | ast::Statement::Prepare { .. } | ast::Statement::Execute { .. } | ast::Statement::Discard { .. }
-            | ast::Statement::AttachDatabase { .. } | ast::Statement::AttachDuckDBDatabase { .. } | ast::Statement::DetachDuckDBDatabase { .. }
-            | ast::Statement::Set(_) | ast::Statement::ShowVariable { .. } | ast::Statement::ShowVariables { .. } => return Err(unsupported(format!("SQL statement: {statement}"))),
-            _ => return Err(grammar_rejected(format!("SQL statement {statement}"))),
-        })
+            ast::Statement::Erase(erase) => {
+                if !erase.returning.is_empty() {
+                    return Err(unsupported("ERASE RETURNING"));
+                }
+                self.bind_delete(&erase.table, &erase.temporal, erase.alias.as_ref(), erase.selection.as_ref(), true)
+            }
+            ast::Statement::Assert(assert) => {
+                let mut input = Arc::new(Relation::unit());
+                let predicate = self.expression_binder().relational_expr(&assert.expr, &mut input, &BTreeMap::new())?;
+                Ok(Statement::Dml(Dml::Assert {
+                    input: Arc::new(input.filter(predicate)?),
+                    message: assert.message.clone(),
+                }))
+            }
+            ast::Statement::CreateTable(ct) => {
+                let mut seen = BTreeSet::new();
+                let columns = ct
+                    .columns
+                    .iter()
+                    .map(|col| {
+                        let name = identifier(&col.name).normalized();
+                        if !seen.insert(name.clone()) {
+                            return Err(error("CREATE TABLE repeats a column"));
+                        }
+                        if name.starts_with('_') && name != "_id" {
+                            return Err(error("CREATE TABLE cannot declare internal columns"));
+                        }
+                        let ty = col
+                            .data_type
+                            .as_ref()
+                            .map(crate::types::data_type)
+                            .transpose()?
+                            .map_or(LogicalType::Nothing, LogicalType::maybe);
+                        Ok((name, ty))
+                    })
+                    .collect::<Result<_>>()?;
+                let placement = match &ct.placement {
+                    None => rtdb_value::id::PlacementClass::Home,
+                    Some(ast::PlacementSpec::PlaceBy { column }) => {
+                        rtdb_value::id::PlacementClass::PlaceBy { column: identifier(column).normalized() }
+                    }
+                    Some(ast::PlacementSpec::Group { name, column }) => rtdb_value::id::PlacementClass::Group {
+                        name: identifier(name).normalized(),
+                        column: identifier(column).normalized(),
+                    },
+                };
+                placement.validate()?;
+                Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(&ct.name)?, columns, placement }))
+            }
+            ast::Statement::CreateIndex(idx) => self.bind_create_index(idx),
+            ast::Statement::DropIndex(idx) => self.bind_drop_index(idx),
+            ast::Statement::Grant(grant) => self.bind_role_grant(&grant.privileges, grant.target.as_ref(), &grant.grantee, false),
+            ast::Statement::Revoke(revoke) => self.bind_role_grant(&revoke.privileges, revoke.target.as_ref(), &revoke.grantee, true),
+            ast::Statement::Explain(explain) => {
+                if !explain.options.is_empty() {
+                    return Err(grammar_rejected("An EXPLAIN option other than ANALYZE"));
+                }
+                let Statement::Query(relation) = self.statement(&explain.statement)? else {
+                    return Err(error("EXPLAIN requires a query expression"));
+                };
+                Ok(Statement::Explain {
+                    relation,
+                    mode: if explain.analyze { ExplainMode::Analyze } else { ExplainMode::Plan },
+                })
+            }
+            ast::Statement::Control(control) => self.bind_control(control),
+            ast::Statement::Copy(_)
+            | ast::Statement::AttachDatabase(_)
+            | ast::Statement::DetachDatabase(_)
+            | ast::Statement::AlterUser(_) => Err(unsupported(format!("SQL statement: {statement:?}"))),
+        }
     }
 
-    fn delete(&mut self, delete: &ast::Delete, erase: bool) -> Result<Statement> {
-        if delete.returning.is_some() { return Err(unsupported("DELETE RETURNING")); }
-        if delete.using.is_some() || delete.output.is_some() || !delete.order_by.is_empty() || delete.limit.is_some() || !delete.tables.is_empty() { return Err(grammar_rejected("DELETE USING, ordering or a multi-table target")); }
-        let ast::FromTable::WithFromKeyword(tables) = &delete.from else { return Err(grammar_rejected("DELETE or ERASE without FROM")); };
-        if tables.len() != 1 || !tables[0].joins.is_empty() { return Err(error("DELETE and ERASE require one target table")); }
-        let mut input = self.query_binder().mutation_table(&tables[0].relation, erase)?;
-        let RelationNode::Scan(scan) = input.node() else { return Err(error("Mutation target must be a base table")); };
+    fn bind_control(&mut self, syntax: &ast::ControlStatement) -> Result<Statement> {
+        let lowered = crate::control::lower_control(self.input.source, syntax.clone())?;
+        let control = crate::control::bind_control_expressions(
+            lowered,
+            self.input.source,
+            self.input.options,
+            self.input.memory,
+        )?;
+        for expression in control.expressions() {
+            expression.visit(&mut |expression| {
+                if let Expr::Parameter { index, data_type } = expression {
+                    self.expressions.ids.parameter(*index, data_type.clone());
+                }
+            });
+        }
+        Ok(Statement::Control(Box::new(control)))
+    }
+
+    fn bind_create_index(&mut self, idx: &ast::CreateIndex) -> Result<Statement> {
+        let kind = idx.kind.as_ref().map(|k| k.normalized());
+        let name = identifier(&idx.name).normalized();
+        let table = self.target(&idx.table)?;
+        let col_names = idx
+            .columns
+            .iter()
+            .map(|e| match &e.kind {
+                ast::ExprKind::Ident(id) => Ok(identifier(id).normalized()),
+                _ => Err(error("Index columns must be column names")),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        match kind.as_deref() {
+            None => {
+                if !idx.partition_by.is_empty() || !idx.options.is_empty() {
+                    return Err(error("CREATE INDEX does not accept PARTITION BY or WITH options"));
+                }
+                if col_names.iter().collect::<BTreeSet<_>>().len() != col_names.len() {
+                    return Err(error("CREATE INDEX repeats a column"));
+                }
+                if col_names.iter().any(|c| c.starts_with('_') && c != "_id") {
+                    return Err(error("CREATE INDEX cannot index internal columns"));
+                }
+                Ok(Statement::Ddl(Ddl::CreateOrderedIndex {
+                    name,
+                    table,
+                    columns: col_names,
+                    if_not_exists: idx.if_not_exists,
+                }))
+            }
+            Some("search") => {
+                if !idx.partition_by.is_empty() {
+                    return Err(error("CREATE SEARCH INDEX does not accept PARTITION BY"));
+                }
+                if col_names.iter().collect::<BTreeSet<_>>().len() != col_names.len() {
+                    return Err(error("CREATE SEARCH INDEX repeats a column"));
+                }
+                if col_names.iter().any(|c| c.starts_with('_')) {
+                    return Err(error("CREATE SEARCH INDEX cannot index internal columns"));
+                }
+                let (mut history, mut analyzer) = (None, None);
+                for (k, v) in &idx.options {
+                    match k.normalized().as_str() {
+                        "history" if history.is_none() => match v {
+                            ast::Literal::Bool(b) => history = Some(*b),
+                            _ => return Err(error("Expected TRUE or FALSE for history")),
+                        },
+                        "analyzer" if analyzer.is_none() => match v {
+                            ast::Literal::String(s) => {
+                                analyzer = Some(rtdb_text::Analyzer::require(s)?);
+                            }
+                            _ => return Err(error("Expected a quoted analyzer name")),
+                        },
+                        _ => return Err(error("Search index options are history and analyzer, each given once")),
+                    }
+                }
+                Ok(Statement::Ddl(Ddl::CreateSearchIndex {
+                    name,
+                    table,
+                    columns: col_names,
+                    analyzer: analyzer.unwrap_or_default(),
+                    history: history.unwrap_or(true),
+                    if_not_exists: idx.if_not_exists,
+                }))
+            }
+            Some("vector") => {
+                let [column] = col_names.as_slice() else {
+                    return Err(error("CREATE VECTOR INDEX requires exactly one vector column"));
+                };
+                let column = column.clone();
+                let partition: Vec<_> = idx.partition_by.iter().map(|p| identifier(p).normalized()).collect();
+                if column.starts_with('_') || partition.iter().any(|p| p.starts_with('_')) {
+                    return Err(error("CREATE VECTOR INDEX cannot index internal columns"));
+                }
+                if partition.iter().collect::<BTreeSet<_>>().len() != partition.len() || partition.contains(&column) {
+                    return Err(error("CREATE VECTOR INDEX requires distinct partition columns other than the vector column"));
+                }
+                let (mut dimensions, mut method, mut recall) = (None, None, None);
+                for (k, v) in &idx.options {
+                    match k.normalized().as_str() {
+                        "dimensions" if dimensions.is_none() => match v {
+                            ast::Literal::Number(n) => {
+                                let d = n
+                                    .parse::<i64>()
+                                    .ok()
+                                    .filter(|d| *d > 0)
+                                    .ok_or_else(|| error("Vector dimensions are a positive integer"))?;
+                                dimensions = Some(d);
+                            }
+                            _ => return Err(error("Vector dimensions are a positive integer")),
+                        },
+                        "method" if method.is_none() => match v {
+                            ast::Literal::String(s) => method = Some(s.clone()),
+                            _ => return Err(error("The approximate method is a string")),
+                        },
+                        "recall" if recall.is_none() => match v {
+                            ast::Literal::Number(n) => {
+                                let r = n
+                                    .parse::<f64>()
+                                    .ok()
+                                    .filter(|r| r.is_finite() && *r > 0.0 && *r <= 1.0)
+                                    .ok_or_else(|| error("The recall target is a number in (0, 1]"))?;
+                                recall = Some(r);
+                            }
+                            _ => return Err(error("The recall target is a number in (0, 1]")),
+                        },
+                        _ => return Err(error("The vector index options are dimensions, method and recall, each once")),
+                    }
+                }
+                let (Some(dimensions), Some(method), Some(recall)) = (dimensions, method, recall) else {
+                    return Err(error("A vector index requires dimensions, method and recall"));
+                };
+                Ok(Statement::Ddl(Ddl::CreateVectorIndex {
+                    name,
+                    table,
+                    column,
+                    partition,
+                    dimensions,
+                    method,
+                    recall,
+                    if_not_exists: idx.if_not_exists,
+                }))
+            }
+            Some(other) => Err(grammar_rejected(format!("CREATE {other} INDEX"))),
+        }
+    }
+
+    fn bind_drop_index(&self, idx: &ast::DropIndex) -> Result<Statement> {
+        let name = identifier(&idx.name).normalized();
+        match idx.kind.as_ref().map(|k| k.normalized()).as_deref() {
+            None => Ok(Statement::Ddl(Ddl::DropOrderedIndex { name })),
+            Some("search") => Ok(Statement::Ddl(Ddl::DropSearchIndex { name })),
+            Some("vector") => Ok(Statement::Ddl(Ddl::DropVectorIndex { name })),
+            Some(other) => Err(grammar_rejected(format!("DROP {other} INDEX"))),
+        }
+    }
+
+    fn bind_role_grant(
+        &self,
+        privileges: &[ast::Ident],
+        target: Option<&ast::ObjectName>,
+        grantee: &ast::Ident,
+        revoke: bool,
+    ) -> Result<Statement> {
+        if target.is_some() || privileges.len() != 1 {
+            return Err(error("Expected one role and one user"));
+        }
+        Ok(Statement::Ddl(Ddl::GrantRole {
+            role: identifier(&privileges[0]).normalized(),
+            user: identifier(grantee).normalized(),
+            revoke,
+        }))
+    }
+
+    fn bind_delete(
+        &mut self,
+        table: &ast::ObjectName,
+        temporal: &[ast::TemporalClause],
+        alias: Option<&ast::Ident>,
+        selection: Option<&ast::Expr>,
+        erase: bool,
+    ) -> Result<Statement> {
+        let alias = alias.map(|a| ast::TableAlias { name: a.clone(), columns: Vec::new(), span: a.span });
+        let mut input = self
+            .query_binder()
+            .mutation_base_table(table, temporal, alias.as_ref(), erase)?;
+        let RelationNode::Scan(scan) = input.node() else {
+            return Err(error("Mutation target must be a base table"));
+        };
         let (target, valid_time) = (scan.table.name.clone(), scan.valid_time.clone());
-        if let Some(predicate) = &delete.selection { let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?; input = Arc::new(input.filter(predicate)?); }
-        Ok(Statement::Dml(if erase { Dml::Erase { table: target, input } } else { Dml::Delete { table: target, input, valid_time } }))
+        if let Some(predicate) = selection {
+            let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
+            input = Arc::new(input.filter(predicate)?);
+        }
+        Ok(Statement::Dml(if erase {
+            Dml::Erase { table: target, input }
+        } else {
+            Dml::Delete { table: target, input, valid_time }
+        }))
+    }
+
+    fn record_rows(
+        &mut self,
+        patch: bool,
+        table: &ast::ObjectName,
+        columns: &[ast::Ident],
+        temporal: &[ast::TemporalClause],
+        records: &[ast::Expr],
+    ) -> Result<crate::StaticMutation> {
+        let columns = columns.iter().map(|column| identifier(column).normalized()).collect::<Vec<_>>();
+        if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() {
+            return Err(error("INSERT repeats a column"));
+        }
+        let input = self.query_binder().record_values(records, columns)?;
+        let target = self.target(table)?;
+        let (valid_time, system_time, clamp) = self.query_binder().bind_temporal_clauses(temporal, patch)?;
+        if system_time != TemporalFilter::Default
+            || clamp
+            || (!patch && valid_time != TemporalFilter::Default)
+            || (patch && !matches!(valid_time, TemporalFilter::Default | TemporalFilter::FromTo { .. }))
+        {
+            return Err(error("Invalid temporal clause for RECORDS"));
+        }
+        let kind = if patch {
+            crate::StaticMutationKind::Patch(valid_time)
+        } else {
+            crate::StaticMutationKind::Put
+        };
+        Ok(crate::StaticMutation { table: target, input, kind })
+    }
+
+    fn insert_rows(&mut self, insert: &ast::Insert) -> std::result::Result<InsertRows, InsertRowsError> {
+        if !insert.returning.is_empty() {
+            return Err(unsupported("INSERT RETURNING").into());
+        }
+        let names = insert
+            .columns
+            .iter()
+            .map(|name| identifier(name).normalized())
+            .collect::<Vec<_>>();
+        let table = self.target(&insert.table)?;
+        let ast::InsertSource::Query(source) = &insert.source else {
+            return Err(grammar_rejected("INSERT RECORDS").into());
+        };
+        let expected = names.len();
+        if let ast::QueryBody::Values(values) = &source.body {
+            if expected == 0 {
+                return Err(PlanningDiagnostic::new("INSERT with VALUES needs column name list")
+                    .into_anomaly([insert_missing_id()])
+                    .into());
+            }
+            let given = values
+                .rows
+                .iter()
+                .map(|row| row.exprs().len())
+                .filter(|width| *width != expected)
+                .collect::<Vec<_>>();
+            if !given.is_empty() {
+                let declares_id = names.iter().any(|name| name == "_id");
+                return Err(InsertRowsError::Projection { expected, given, declares_id });
+            }
+        }
+        let mut input = self.query_binder().query(source)?;
+        if expected != 0 {
+            if expected != input.schema().len() {
+                return Err(InsertRowsError::Projection {
+                    expected,
+                    given: vec![input.schema().len()],
+                    declares_id: false,
+                });
+            }
+            if names.iter().collect::<BTreeSet<_>>().len() != names.len() {
+                return Err(error("INSERT repeats a column").into());
+            }
+            input = self.query_binder().rename(input, None, Some(names))?;
+        }
+        Ok(InsertRows { table, input })
+    }
+
+    fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
+        if !input.schema().fields().iter().any(|field| field.name == "_id") {
+            self.expressions.report.push(insert_missing_id());
+        }
+        for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
+            if name.starts_with('_') && !["_id", "_valid_from", "_valid_to"].contains(&name) {
+                self.expressions.report.push(
+                    PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
+                        .with_detail("col", serde_json::Value::String(name.into())),
+                );
+            }
+        }
+        Ok(())
     }
 
     fn target(&self, name: &ast::ObjectName) -> Result<QualifiedTable> {
-        grammar_table_name(name)?;
-        let parts = identifiers(name)?.iter().map(Identifier::normalized).collect::<Vec<_>>();
+        let parts = identifiers(name).iter().map(Identifier::normalized).collect::<Vec<_>>();
         let (database, table) = match parts.as_slice() {
-            [table] => (self.input.catalog.default_database().to_owned(), TableRef::new(self.input.options.search_path.first().cloned().unwrap_or_else(|| "public".into()), table)),
+            [table] => (
+                self.input.catalog.default_database().to_owned(),
+                TableRef::new(
+                    self.input
+                        .options
+                        .search_path
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "public".into()),
+                    table,
+                ),
+            ),
             [schema, table] => (self.input.catalog.default_database().to_owned(), TableRef::new(schema, table)),
             _ => return Err(grammar_rejected("A DML target name with more than two components")),
         };
@@ -443,129 +893,75 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 }
 
-pub(crate) fn sort_descending(options: &ast::OrderByOptions) -> Result<bool> {
-    match &options.sort { Some(ast::OrderBySort::Desc) => Ok(true), None | Some(ast::OrderBySort::Asc) => Ok(false), Some(ast::OrderBySort::Using(_)) => Err(grammar_rejected("ORDER BY USING")) }
+pub(crate) fn identifier(ident: &ast::Ident) -> Identifier {
+    Identifier { text: ident.value.clone(), quoted: ident.quoted }
 }
 
-pub(crate) fn identifier(identifier: &ast::Ident) -> Identifier { Identifier { text: identifier.value.clone(), quoted: identifier.quote_style.is_some() } }
-pub(crate) fn identifiers(name: &ast::ObjectName) -> Result<Vec<Identifier>> { name.0.iter().map(|part| part.as_ident().map(identifier).ok_or_else(|| grammar_rejected("A computed identifier"))).collect() }
-pub(crate) fn error(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb/sql-error", message.to_string()) }
-pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly { Anomaly::unsupported("xtdb/sql-unsupported", message.to_string()) }
+pub(crate) fn identifiers(name: &ast::ObjectName) -> Vec<Identifier> {
+    name.parts.iter().map(identifier).collect()
+}
+
+pub(crate) fn error(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::incorrect("xtdb/sql-error", message.to_string())
+}
+
+pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::unsupported("xtdb/sql-unsupported", message.to_string())
+}
 
 const GRAMMAR_REJECTION: &str = "Errors parsing SQL statement:\n  - ";
 
 pub(crate) fn grammar_rejected(construct: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("xtdb/sql-error", format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"))
-}
-
-pub(crate) fn grammar_identifier(name: &ast::Ident, position: &str) -> Result<()> {
-    match name.quote_style {
-        Some('"') => Ok(()),
-        None if rtdb_sql_syntax::Lexicon::is_valid_unquoted_ident(&name.value) => Ok(()),
-        _ => Err(grammar_rejected(format!("{name} as a {position}"))),
-    }
-}
-
-pub(crate) fn grammar_table_name(name: &ast::ObjectName) -> Result<()> {
-    name.0.iter().filter_map(ast::ObjectNamePart::as_ident)
-        .try_for_each(|part| grammar_identifier(part, "table name"))
-}
-
-fn grammar_column_name(name: &ast::ObjectName, position: &str) -> Result<String> {
-    Ok(identifier(grammar_column_ident(name, position)?).normalized())
-}
-
-fn grammar_column_ident<'a>(name: &'a ast::ObjectName, position: &str) -> Result<&'a ast::Ident> {
-    let [part] = name.0.as_slice() else { return Err(grammar_rejected(format!("A qualified {position}"))); };
-    let name = part.as_ident().ok_or_else(|| grammar_rejected(format!("A computed {position}")))?;
-    grammar_identifier(name, position)?;
-    Ok(name)
-}
-
-pub(crate) fn grammar_table_alias(alias: &ast::TableAlias) -> Result<()> {
-    grammar_identifier(&alias.name, "table alias")?;
-    for column in &alias.columns {
-        if column.data_type.is_some() { return Err(grammar_rejected("Typed table alias columns")); }
-        grammar_identifier(&column.name, "table alias column")?;
-    }
-    Ok(())
+    Anomaly::incorrect(
+        "xtdb/sql-error",
+        format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"),
+    )
 }
 
 pub(crate) fn grammar_records(records: &[ast::Expr]) -> Result<()> {
     for record in records {
-        let allowed = matches!(record, ast::Expr::Dictionary(_))
-            || matches!(record, ast::Expr::Value(value) if matches!(value.value, ast::Value::Placeholder(_)));
-        if !allowed { return Err(grammar_rejected("A non-record expression in RECORDS")); }
+        let allowed = matches!(record.kind, ast::ExprKind::Record(_) | ast::ExprKind::Parameter { .. });
+        if !allowed {
+            return Err(grammar_rejected("A non-record expression in RECORDS"));
+        }
     }
     Ok(())
 }
-
-pub(crate) fn grammar_query(query: &ast::Query) -> Result<()> {
-    if !query.locks.is_empty() || query.for_clause.is_some() || !query.pipe_operators.is_empty()
-        || query.settings.is_some() || query.format_clause.is_some()
-    {
-        return Err(grammar_rejected("Query locking, an output clause, a pipe, FORMAT or SETTINGS"));
-    }
-    if query.fetch.as_ref().is_some_and(|fetch| fetch.percent || fetch.with_ties) {
-        return Err(grammar_rejected("FETCH PERCENT or WITH TIES"));
-    }
-    match &query.limit_clause {
-        Some(ast::LimitClause::LimitOffset { limit_by, .. }) if !limit_by.is_empty() => Err(grammar_rejected("LIMIT BY")),
-        Some(ast::LimitClause::OffsetCommaLimit { .. }) => Err(grammar_rejected("Comma LIMIT syntax")),
-        _ => Ok(()),
-    }
-}
-
-pub(crate) fn grammar_select(select: &ast::Select) -> Result<()> {
-    if select.top.is_some() || select.into.is_some() || select.qualify.is_some() || !select.lateral_views.is_empty()
-        || select.prewhere.is_some() || !select.cluster_by.is_empty() || !select.distribute_by.is_empty()
-        || !select.sort_by.is_empty() || !select.connect_by.is_empty()
-    {
-        return Err(grammar_rejected("A dialect-specific SELECT clause"));
-    }
-    if matches!(&select.distinct, Some(ast::Distinct::On(_))) { return Err(grammar_rejected("DISTINCT ON")); }
-    Ok(())
-}
-
-pub(crate) fn grammar_join(joined: &ast::Join) -> Result<(JoinKind, Option<&ast::JoinConstraint>)> {
-    use ast::{JoinConstraint as C, JoinOperator as J};
-    if joined.global { return Err(grammar_rejected("GLOBAL JOIN")); }
-    let (kind, constraint) = match &joined.join_operator {
-        J::Inner(constraint) | J::Join(constraint) => (JoinKind::Inner, constraint),
-        J::LeftOuter(constraint) | J::Left(constraint) => (JoinKind::Left, constraint),
-        J::RightOuter(constraint) | J::Right(constraint) => (JoinKind::Right, constraint),
-        J::FullOuter(constraint) => (JoinKind::Full, constraint),
-        J::CrossJoin(C::None) => return Ok((JoinKind::Cross, None)),
-        _ => return Err(grammar_rejected("A dialect-specific join operator")),
-    };
-    match constraint {
-        C::None => return Err(grammar_rejected("A JOIN without ON or USING")),
-        C::Using(names) if names.is_empty() => return Err(grammar_rejected("An empty USING clause")),
-        C::Using(names) => for name in names { grammar_column_ident(name, "USING column")?; },
-        _ => (),
-    }
-    Ok((kind, Some(constraint)))
-}
-
 
 fn scan_target(input: &Relation) -> Result<(QualifiedTable, TemporalFilter)> {
     match input.node() {
-        RelationNode::Scan(scan) if scan.system_time == TemporalFilter::Default => Ok((scan.table.name.clone(), scan.valid_time.clone())),
+        RelationNode::Scan(scan) if scan.system_time == TemporalFilter::Default => {
+            Ok((scan.table.name.clone(), scan.valid_time.clone()))
+        }
         _ => Err(error("DML requires an unmodified table scan without SYSTEM_TIME")),
     }
 }
 
-pub(crate) fn aggregate_relation(input: Arc<Relation>, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>) -> Result<Arc<Relation>> {
-    let schema = Schema::new(groups.iter().map(|group| group.field.clone())
-        .chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
+pub(crate) fn aggregate_relation(
+    input: Arc<Relation>,
+    groups: Vec<NamedExpr>,
+    aggregates: Vec<AggregateExpr>,
+) -> Result<Arc<Relation>> {
+    let schema = Schema::new(
+        groups
+            .iter()
+            .map(|group| group.field.clone())
+            .chain(aggregates.iter().map(|aggregate| aggregate.field.clone()))
+            .collect(),
+    )?;
     Ok(Arc::new(Relation::new(schema, RelationNode::Aggregate { input, groups, aggregates })?))
 }
 
 pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
-    if let ast::Expr::Value(value) = expr {
-        if let ast::Value::Number(number, _) = &value.value {
-            if !number.contains(['.', 'e', 'E']) { return number.parse::<usize>().ok().and_then(|number| number.checked_sub(1)).map(Some).ok_or_else(|| error("SQL column positions start at one")); }
-        }
+    if let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind
+        && !number.contains(['.', 'e', 'E'])
+    {
+        return number
+            .parse::<usize>()
+            .ok()
+            .and_then(|number| number.checked_sub(1))
+            .map(Some)
+            .ok_or_else(|| error("SQL column positions start at one"));
     }
     Ok(None)
 }
@@ -573,19 +969,15 @@ pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use crate::planning_diagnostic::stands_alone;
+    use rtdb_value::error::AnomalyKind;
+
     use super::*;
 
     #[test]
-    fn a_grammar_rejection_is_known_by_its_kind_not_its_message() {
-        let rejected = grammar_rejected("LIMIT BY");
-        assert!(is_grammar_rejection(&rejected) && stands_alone(&rejected));
-        let worded_alike = error(format!("{GRAMMAR_REJECTION}LIMIT BY is not part of the XTDB SQL grammar"));
-        assert!(!is_grammar_rejection(&worded_alike) && !stands_alone(&worded_alike));
-    }
-
-    #[test]
     fn limits_stand_alone_but_a_missing_table_joins_the_planning_report() {
-        assert!(stands_alone(&Anomaly::incorrect("rtdb/type-size", "too big").with_kind(AnomalyKind::ProgramLimitExceeded)));
+        assert!(stands_alone(
+            &Anomaly::incorrect("rtdb/type-size", "too big").with_kind(AnomalyKind::ProgramLimitExceeded)
+        ));
         assert!(!stands_alone(&rtdb_plan::table_not_found("Table not found: t")));
     }
 }

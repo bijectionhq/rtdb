@@ -173,16 +173,11 @@ fn substring_and_overlay_units_require_a_complete_standard_operand_list() {
         assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "xtdb/sql-error", "{sql}");
     }
     let parsed = rtdb_sql::parse_in(
-        "SELECT SUBSTRING(? FROM ? FOR ? USING OCTETS), OVERLAY(? PLACING ? FROM ? FOR ? USING CHARACTERS)", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+        "SELECT SUBSTRING(? FROM ? FOR ? USING OCTETS), OVERLAY(? PLACING ? FROM ? FOR ? USING CHARACTERS)",
+        &rtdb_budget::memory::MemoryBudget::new(1 << 24),
+    )
+    .unwrap();
     assert_eq!(parsed[0].parameter_count(), 7);
-
-    let generic = sqlparser::dialect::GenericDialect {};
-    for sql in [
-        "SELECT SUBSTRING('abc' FROM 2 USING OCTETS)",
-        "SELECT OVERLAY('abc' PLACING 'x' FROM 2 USING OCTETS)",
-    ] {
-        assert!(sqlparser::parser::Parser::parse_sql(&generic, sql).is_err(), "{sql}");
-    }
 }
 
 #[tokio::test]
@@ -210,17 +205,14 @@ fn substring_bare_length_requires_a_separate_operand_after_explicit_from() {
     ] {
         assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "xtdb/sql-error", "{sql}");
     }
-    let generic = sqlparser::dialect::GenericDialect {};
-    assert!(sqlparser::parser::Parser::parse_sql(&generic, "SELECT SUBSTRING('abc' FROM 2 1)").is_err());
     let parametric = "SELECT HISTOGRAM(0.5, 0.6)(x, y)";
-    assert!(sqlparser::parser::Parser::parse_sql(&generic, parametric).is_ok());
     assert_eq!(rtdb_sql::parse_in(parametric, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "xtdb/sql-error");
     for sql in [
         "SELECT SUBSTRING('abc' FROM 2 FOR 1)",
         "SELECT SUBSTRING('abc' FROM 2)",
         "SELECT SUBSTRING('abc', 2, 1)",
+        "SELECT SUBSTRING('abc' FROM 2 1)",
     ] {
-        assert!(sqlparser::parser::Parser::parse_sql(&generic, sql).is_ok(), "{sql}");
         assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
     }
 }
@@ -273,16 +265,11 @@ fn substring_without_from_requires_a_separate_start_and_excludes_commas() {
     for sql in [
         "SELECT SUBSTRING('abc')",
         "SELECT SUBSTRING('abc' FOR 2)",
-    ] {
-        assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
-    }
-    let generic = sqlparser::dialect::GenericDialect {};
-    for sql in [
         "SELECT SUBSTRING('abc' 2)",
         "SELECT SUBSTRING('abc' 2 FOR 1)",
         "SELECT SUBSTRING('abc' 2 1)",
     ] {
-        assert!(sqlparser::parser::Parser::parse_sql(&generic, sql).is_err(), "{sql}");
+        assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
     }
 }
 

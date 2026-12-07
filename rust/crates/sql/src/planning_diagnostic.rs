@@ -1,9 +1,12 @@
 use std::fmt::Write;
 
 use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, value::Value as SqlValue};
+use rtdb_sql_syntax::ast;
+use rtdb_value::{
+    error::{Anomaly, AnomalyKind, Result},
+    value::Value as SqlValue,
+};
 use serde_json::{Map, Value};
-use sqlparser::ast;
 
 pub(crate) struct PlanningDiagnostic {
     message: String,
@@ -95,15 +98,20 @@ impl PlanningReport {
     /// A name no scope has fails the statement, unless earlier diagnostics already doom it; then it joins them and binds as NULL.
     pub(crate) fn missing_column(&mut self, names: &[Identifier]) -> Result<Expr> {
         let missing = Unresolved::Missing.into_anomaly(names);
-        if self.errors.is_empty() { return Err(missing); }
+        if self.errors.is_empty() {
+            return Err(missing);
+        }
         let chain = names.iter().rev().map(Identifier::normalized).collect::<Vec<_>>();
-        self.errors.push(PlanningDiagnostic::new(missing.message.unwrap_or(missing.code))
-            .with_detail("chain", serde_json::json!(chain)));
+        self.errors.push(
+            PlanningDiagnostic::new(missing.message.unwrap_or(missing.code))
+                .with_detail("chain", serde_json::json!(chain)),
+        );
         Ok(Expr::Literal(SqlValue::Null))
     }
 }
 
-/// Whether a terminal error is reported on its own rather than after the planning errors gathered before it: a grammar
-/// rejection, which upstream raises while parsing, or a limit, exhaustion or out-of-range value, which is no planning error.
-/// A missing table is a planning error upstream, so it joins the report.
-pub(crate) fn stands_alone(error: &Anomaly) -> bool { error.kind.is_some_and(|kind| kind != AnomalyKind::TableNotFound) }
+/// Whether a terminal error is reported on its own rather than after the planning errors gathered before it:
+/// a limit, exhaustion or out-of-range value is not a planning error, whereas a missing table joins the report.
+pub(crate) fn stands_alone(error: &Anomaly) -> bool {
+    error.kind.is_some_and(|kind| kind != AnomalyKind::TableNotFound)
+}

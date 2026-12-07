@@ -104,7 +104,6 @@ pub enum TokenKind {
     Number(String),
     SingleQuotedString(String),
     EscapedString(String),
-    HexString(String),
     DollarQuotedString {
         tag: Option<String>,
         value: String,
@@ -123,7 +122,6 @@ impl TokenKind {
             Self::Number(n) => n.clone(),
             Self::SingleQuotedString(_) => "string literal".into(),
             Self::EscapedString(_) => "escaped string literal".into(),
-            Self::HexString(_) => "hex string literal".into(),
             Self::DollarQuotedString { .. } => "dollar-quoted string".into(),
             Self::PositionalParam(n) => format!("${n}"),
             Self::Punct(p) => p.as_str().into(),
@@ -246,14 +244,10 @@ impl<'a> Lexer<'a> {
         let start = self.pos;
         let b = self.bytes[start];
 
-        // Prefixed string literals: E'...', X'...' (case-insensitive)
+        // Prefixed string literals: E'...' (case-insensitive)
         if matches!(b, b'e' | b'E') && self.peek_at(1) == Some(b'\'') {
             self.pos += 1;
             return Ok(TokenKind::EscapedString(self.lex_escaped_string(start)?));
-        }
-        if matches!(b, b'x' | b'X') && self.peek_at(1) == Some(b'\'') {
-            self.pos += 1;
-            return Ok(TokenKind::HexString(self.lex_single_quoted_string(start)?));
         }
 
         // Single-quoted string
@@ -261,9 +255,9 @@ impl<'a> Lexer<'a> {
             return Ok(TokenKind::SingleQuotedString(self.lex_single_quoted_string(start)?));
         }
 
-        // Double-quoted identifier
-        if b == b'"' {
-            return Ok(TokenKind::QuotedIdent(self.lex_quoted_ident(start)?));
+        // Delimited identifier ("..." or `...`)
+        if b == b'"' || b == b'`' {
+            return Ok(TokenKind::QuotedIdent(self.lex_quoted_ident(start, b)?));
         }
 
         // Dollar-quoted string or positional parameter ($1, $2, ...)
@@ -282,12 +276,12 @@ impl<'a> Lexer<'a> {
             .into());
         }
 
-        // Number literal (leading digit or leading '.' followed by digit)
-        if b.is_ascii_digit() || (b == b'.' && self.peek_at(1).is_some_and(|c| c.is_ascii_digit())) {
+        // Number literal (must begin with ASCII digit; leading '.' is rejected as syntax error)
+        if b.is_ascii_digit() {
             return Ok(TokenKind::Number(self.lex_number(start)));
         }
 
-        // Identifier / keyword (ASCII letter, '_', or non-ASCII UTF-8 letter)
+        // Identifier / keyword (ASCII letter or '_')
         if is_ident_start(&self.source[start..]) {
             return Ok(self.lex_word(start));
         }
@@ -302,7 +296,7 @@ impl<'a> Lexer<'a> {
         Err(SyntaxError::with_detail(
             Span::new(start, self.pos),
             Found::InvalidLexeme(format!("unexpected character '{ch}'")),
-            format!("Unexpected character '{ch}'"),
+            "Invalid character in SQL source",
         )
         .into())
     }
@@ -314,6 +308,14 @@ impl<'a> Lexer<'a> {
         while self.pos < self.bytes.len() {
             let ch = self.source[self.pos..].chars().next().unwrap();
             self.pos += ch.len_utf8();
+            if ch == '\n' {
+                return Err(SyntaxError::with_detail(
+                    Span::new(start, self.pos),
+                    Found::InvalidLexeme("line feed in string literal".into()),
+                    "A regular SQL string literal cannot contain a line feed",
+                )
+                .into());
+            }
             if ch == '\'' {
                 if self.peek() == Some(b'\'') {
                     self.pos += 1;
@@ -380,17 +382,29 @@ impl<'a> Lexer<'a> {
         .into())
     }
 
-    fn lex_quoted_ident(&mut self, start: usize) -> Result<String, ParseError> {
-        debug_assert_eq!(self.bytes[self.pos], b'"');
+    fn lex_quoted_ident(&mut self, start: usize, delim: u8) -> Result<String, ParseError> {
+        debug_assert_eq!(self.bytes[self.pos], delim);
+        let delim_char = delim as char;
         self.pos += 1;
         let mut out = String::new();
+        let mut segment_start = start;
         while self.pos < self.bytes.len() {
             let ch = self.source[self.pos..].chars().next().unwrap();
             self.pos += ch.len_utf8();
-            if ch == '"' {
-                if self.peek() == Some(b'"') {
+            if ch == '/' {
+                return Err(SyntaxError::with_detail(
+                    Span::new(segment_start, self.pos),
+                    Found::InvalidLexeme(self.source[segment_start..self.pos].to_owned()),
+                    format!("Invalid delimited identifier: '{}'", &self.source[segment_start..self.pos]),
+                )
+                .into());
+            }
+            if ch == delim_char {
+                if self.peek() == Some(delim) {
+                    segment_start = self.pos;
                     self.pos += 1;
-                    out.push('"');
+                    out.push(delim_char);
+                    out.push(delim_char);
                 } else {
                     return Ok(out);
                 }
@@ -469,7 +483,7 @@ impl<'a> Lexer<'a> {
         while self.peek().is_some_and(|c| c.is_ascii_digit()) {
             self.pos += 1;
         }
-        if self.peek() == Some(b'.') && self.peek_at(1) != Some(b'.') {
+        if self.peek() == Some(b'.') && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
             self.pos += 1;
             while self.peek().is_some_and(|c| c.is_ascii_digit()) {
                 self.pos += 1;
@@ -559,13 +573,13 @@ impl<'a> Lexer<'a> {
 }
 
 fn is_ident_start(rest: &str) -> bool {
-    rest.chars()
-        .next()
-        .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_' || (!ch.is_ascii() && ch.is_alphabetic()))
+    rest.as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
 }
 
 fn is_ident_continue(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' || (!ch.is_ascii() && ch.is_alphanumeric())
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'
 }
 
 #[cfg(test)]
@@ -583,7 +597,7 @@ mod tests {
         let tokens = lex("SELECT \"a\"\"b\", 'hi''there', E'x\\ny', $1, a::int -- line\n /* nested /* ok */ */ + 1.5e-2")
             .unwrap();
         assert!(matches!(&tokens[0].kind, TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "SELECT"));
-        assert_eq!(tokens[1].kind, TokenKind::QuotedIdent("a\"b".into()));
+        assert_eq!(tokens[1].kind, TokenKind::QuotedIdent("a\"\"b".into()));
         assert_eq!(tokens[3].kind, TokenKind::SingleQuotedString("hi'there".into()));
         assert_eq!(tokens[5].kind, TokenKind::EscapedString("x\ny".into()));
         assert_eq!(tokens[7].kind, TokenKind::PositionalParam(1));
@@ -594,8 +608,8 @@ mod tests {
     }
 
     #[test]
-    fn lexer_handles_dollar_quoted_strings_and_hex_literals() {
-        let tokens = lex("SELECT $$raw 'text'$$, $tag$body$tag$, X'deadbeef'").unwrap();
+    fn lexer_handles_dollar_quoted_strings_and_backtick_idents() {
+        let tokens = lex("SELECT $$raw 'text'$$, $tag$body$tag$, `a``b`").unwrap();
         assert_eq!(
             tokens[1].kind,
             TokenKind::DollarQuotedString { tag: None, value: "raw 'text'".into() }
@@ -604,7 +618,7 @@ mod tests {
             tokens[3].kind,
             TokenKind::DollarQuotedString { tag: Some("tag".into()), value: "body".into() }
         );
-        assert_eq!(tokens[5].kind, TokenKind::HexString("deadbeef".into()));
+        assert_eq!(tokens[5].kind, TokenKind::QuotedIdent("a``b".into()));
     }
 
     #[test]
