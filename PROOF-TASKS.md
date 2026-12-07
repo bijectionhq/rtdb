@@ -1793,12 +1793,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
-- status: claimed RT-B 2026-12-07T17:27
+- status: todo
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - obligation: `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard (a cursor advanced past an unconsumed range, a closed range dropped before its retention drain, a successor not expanded, a `keeper_floor` repair that loses a position).
+- question: (RT-B 2026-12-07) two of the four clauses have no source to bind, and proving the rest alone would weaken the task. (1) Closed-range retention drain: `RangeCursor::expand_drained` replaces a range with its successors as soon as `closed && !successors.is_empty()`; nothing in `RangeCursor` records the range's end sequence, so no code can tell a closed range whose retained entries the cursor has consumed from one it has not. Unless `closed` is defined as "closed and drained by this cursor", `advance_closed_ranges` (called on every page in `PoolFeed::read_page`, including the `HistoryLost` repaired position) drops a closed range's undelivered retained entries. There is no `KeeperAdvanceSource` implementation and no producer of `RangeCursor { closed: true, .. }` (`git grep` finds only `pool_feed.rs` and its test), so the contract of `closed` is unwritten. (2) Lossless `keeper_floor` repair: `FeedPosition::repair_floor` raises a matching top-level cursor to `keeper_floor`, which skips the entries in `[sequence, keeper_floor)`; it does not descend into `successors`, and nothing calls it. "Lossless" therefore has to mean something about the keeper's retention (for example, that everything below `keeper_floor` is already reflected in the head the reset page carries), and that premise is not stated anywhere in the repo or in DEVIATIONS.md item 11. Needed before the proof: a written contract for `closed` (or an end sequence on `RangeCursor` with expansion gated on `sequence >= end`), and the stated meaning of lossless repair plus its caller in `PoolFeed`. Released the claim.
 
 ## Pass E-assign — keeper-witnessed row write admission: the assignment half
 
