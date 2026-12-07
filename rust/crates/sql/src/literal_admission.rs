@@ -10,13 +10,13 @@ impl TemporalLiteralKind {
     fn parse(self, input: &str) -> std::result::Result<Value, Option<String>> {
         match self {
             Self::Interval => crate::interval_literal::parse(input).map_err(|error| error.message().map(str::to_owned)),
-            Self::Date => rtdb_java_date::parse_sql_date_literal(input)
+            Self::Date => crate::sql_time::parse_sql_date_literal(input)
                 .map(|date| Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
                 .map_err(|error| error.message),
-            Self::Timestamp => rtdb_java_date::parse_sql_timestamp_micros(input)
+            Self::Timestamp => crate::sql_time::parse_sql_timestamp_micros(input)
                 .map(|(value, timezone)| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone })
                 .map_err(|error| error.message),
-            Self::Time => rtdb_java_date::validate_sql_time_literal(input).map(|_| Value::Utf8(input.to_owned())).map_err(|error| error.message),
+            Self::Time => crate::sql_time::validate_sql_time_literal(input).map(|_| Value::Utf8(input.to_owned())).map_err(|error| error.message),
         }
     }
 

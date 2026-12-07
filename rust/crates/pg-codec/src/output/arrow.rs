@@ -140,7 +140,7 @@ fn write_arrow_numeric(
             let _scratch = memory.reserve(8192)?;
             let sign = if buffer[start] & 0x80 != 0 { 0xff } else { 0 };
             buffer[..start].fill(sign);
-            let decimal = rtdb_java_date::jvm_number::decimal_coefficient_display(buffer, parameters.scale);
+            let decimal = rtdb_value::decimal_arrow::decimal_coefficient_display(buffer, parameters.scale);
             write!(output, "{decimal}").map_err(write_error)?;
         }
     }

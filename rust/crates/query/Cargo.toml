@@ -17,7 +17,6 @@ rtdb-query-columnar.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-scan.workspace = true
-rtdb-java-date.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-observe.workspace = true

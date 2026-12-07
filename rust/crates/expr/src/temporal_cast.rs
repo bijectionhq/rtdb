@@ -63,7 +63,7 @@ fn text_nanos(text: &str, target: &TemporalCast) -> Result<i128> {
     match &target.kind {
         TemporalKind::TimestampLocal | TemporalKind::TimestampZone(_) => {
                 let zoned = matches!(target.kind, TemporalKind::TimestampZone(_));
-                rtdb_java_date::parse_sql_timestamp_cast(text, zoned).map_err(|error| {
+                rtdb_value::sql_time::parse_sql_timestamp_cast(text, zoned).map_err(|error| {
                     if error.code == "xtdb/invalid-date-time" { error }
                     else { invalid_temporal_text(text, if zoned { "timestamp with timezone" } else { "timestamp without timezone" }) }
                 })

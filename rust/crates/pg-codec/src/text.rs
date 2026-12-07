@@ -137,13 +137,13 @@ fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
 }
 
 pub(super) fn local_timestamp_micros(text: &str) -> Result<i64> {
-    let (value, timezone) = rtdb_java_date::parse_sql_timestamp_micros(text)?;
+    let (value, timezone) = rtdb_value::sql_time::parse_sql_timestamp_micros(text)?;
     if timezone.is_some() { return Err(invalid("Invalid PostgreSQL local timestamp")); }
     Ok(value)
 }
 
 pub(super) fn zoned_timestamp_micros(text: &str) -> Result<(i64, String)> {
-    let (value, zone) = rtdb_java_date::parse_sql_timestamp_micros(text)?;
+    let (value, zone) = rtdb_value::sql_time::parse_sql_timestamp_micros(text)?;
     let zone = zone.ok_or_else(|| invalid("Zoned timestamp requires an offset or region"))?;
     Ok((value, rtdb_value::zone::ZoneId::parse(&zone)?.to_string()))
 }
@@ -412,7 +412,7 @@ fn cast_transit_number(tag: &str, value: Value) -> Result<Value> {
 }
 
 fn transit_timestamp_micros(value: &Value) -> Result<rtdb_value::timestamp::Timestamp> {
-    use rtdb_java_date::scalar::parse_timestamp;
+    use rtdb_value::sql_time::parse_timestamp;
     use rtdb_value::{calendar::{CivilDate, CivilDateTime}, zone::ZoneId, type_edn::function_type_mismatch};
     if let Some(days) = value.date_days() {
         let local = CivilDateTime::midnight(CivilDate::from_epoch_day(days)?);

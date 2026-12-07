@@ -5,7 +5,7 @@ use rtdb_value::numeric::{floating_cell, floating_value, integer, integer_value,
 pub fn parse_timestamp(text: &str, timezone: &str) -> Result<Timestamp> {
     if text == "infinity" { return Ok(Timestamp::MAX); }
     if text == "-infinity" { return Ok(Timestamp::MIN); }
-    crate::parse_sql_timestamp_instant(text, timezone)?.as_micros()
+    rtdb_value::sql_time::parse_sql_timestamp_instant(text, timezone)?.as_micros()
 }
 
 /// `Byte/parseByte` through `Long/parseLong`, which the reference's text casts call.

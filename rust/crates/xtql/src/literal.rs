@@ -56,7 +56,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             Ok(Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
         }
         "xt/date-time" | "xt/local-date-time" | "xt/ldt" => {
-            let timestamp = rtdb_java_date::parse_sql_local_datetime(string(form)?)?;
+            let timestamp = rtdb_value::sql_time::parse_sql_local_datetime(string(form)?)?;
             let value = rtdb_value::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
             Ok(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None })
         }
@@ -65,7 +65,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "inst" | "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;
-            let (instant, zone) = rtdb_java_date::parse_sql_zoned_datetime(text)?;
+            let (instant, zone) = rtdb_value::sql_time::parse_sql_zoned_datetime(text)?;
             let timezone = if matches!(tag, "inst" | "xt/instant") {
                 "UTC".into()
             } else if matches!(tag, "xt/offset-date-time" | "xt/odt") {
@@ -108,7 +108,7 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error("xtql/invalid-literal", "Timestamp range requires two endpoints"))?;
             let endpoint = |form: &Edn, default| -> Result<i64> {
                 if matches!(form.kind, EdnKind::Nil) { return Ok(default); }
-                if let EdnKind::String(value) = &form.kind { return rtdb_java_date::parse_sql_zoned_datetime(value)?.0.as_micros().map(|value| value.0); }
+                if let EdnKind::String(value) = &form.kind { return rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.as_micros().map(|value| value.0); }
                 match value(form)? { Value::Timestamp { value, .. } => Ok(value), _ => Err(error("xtql/invalid-literal", "Timestamp range endpoint must be temporal")) }
             };
             let lower = endpoint(&values[0], i64::MIN)?;

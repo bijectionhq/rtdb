@@ -67,7 +67,7 @@ impl Time {
             "time/duration" => Self::Duration(crate::temporal_text::iso_duration(text)?),
             "time/date" => Self::Date(CivilDate::parse_iso(text)?),
             "time/time" => Self::LocalTime(rtdb_value::calendar::parse_iso_local_time(text)?),
-            "time/date-time" => Self::LocalDateTime(rtdb_java_date::parse_sql_local_datetime(text)?),
+            "time/date-time" => Self::LocalDateTime(rtdb_value::sql_time::parse_sql_local_datetime(text)?),
             "time/offset-time" => {
                 let at = text.find(['Z','z','+','-']).ok_or_else(invalid)?;
                 let offset = &text[at..];
@@ -159,7 +159,7 @@ impl Time {
 
 impl Zoned {
     fn new(instant: Instant,zone: ZoneId) -> Result<Self> { zone.local_datetime(instant)?;Ok(Self { instant,zone }) }
-    fn parse(text: &str) -> Result<Self> { let (instant,zone) = rtdb_java_date::parse_sql_zoned_datetime(text)?;Self::new(instant,zone) }
+    fn parse(text: &str) -> Result<Self> { let (instant,zone) = rtdb_value::sql_time::parse_sql_zoned_datetime(text)?;Self::new(instant,zone) }
     fn from_object(value: Option<&Object>) -> Result<Option<Self>> {
         Ok(match value {
             None | Some(Object::Null) => None,Some(Object::String(text)) => Some(Self::parse(text)?),

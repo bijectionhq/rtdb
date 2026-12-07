@@ -15,6 +15,7 @@ pub use prepared_dml::{CachedStaticMutation, PreparedDml, StaticSubmission};
 mod control;
 mod split;
 mod settings;
+pub mod sql_time;
 mod temporal_syntax;
 mod interval_literal;
 mod literal_admission;

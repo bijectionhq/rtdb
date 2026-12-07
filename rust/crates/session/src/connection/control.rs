@@ -596,7 +596,7 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
 
 async fn clock_update(option: Option<&ControlValue>, context: &EvalContext<'_>) -> Result<OptionUpdate<rtdb_value::instant_text::Instant>> {
     if let Some(ControlValue::TimestampLiteral(text)) = option {
-        return rtdb_java_date::parse_sql_timestamp_instant(text,context.timezone).map(OptionUpdate::Set);
+        return rtdb_value::sql_time::parse_sql_timestamp_instant(text,context.timezone).map(OptionUpdate::Set);
     }
     update(option,context,|value| if matches!(value,Value::Null | Value::Undefined) { Ok(None) }
         else { rtdb_expr::query_clock_instant(&value,context.timezone).map(Some) }).await

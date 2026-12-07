@@ -77,6 +77,49 @@ pub fn with_decimal_scale(field: Field, scale: i32) -> Result<Field> {
 fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb/decimal-metadata", message) }
 
 
+pub fn decimal_coefficient_display(coefficient: [u8; 32], scale: i32) -> impl std::fmt::Display {
+    DecimalCoefficient { coefficient, scale }
+}
+
+pub fn write_decimal_coefficient(out: &mut String, coefficient: [u8; 32], scale: i32) {
+    use std::fmt::Write as _;
+    write!(out, "{}", decimal_coefficient_display(coefficient, scale)).expect("writing to String");
+}
+
+struct DecimalCoefficient {
+    coefficient: [u8; 32],
+    scale: i32,
+}
+
+impl std::fmt::Display for DecimalCoefficient {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut coefficient = arrow_buffer::i256::from_be_bytes(self.coefficient);
+        let negative = coefficient < arrow_buffer::i256::ZERO;
+        let mut digits = [0u8; 77];
+        let mut start = digits.len();
+        let divisor = arrow_buffer::i256::from(1_000_000_000_000_000_000i64);
+        loop {
+            let quotient = coefficient / divisor;
+            let mut chunk = (coefficient - quotient * divisor).as_i128().unsigned_abs();
+            let end = start;
+            loop {
+                start -= 1;
+                digits[start] = b'0' + (chunk % 10) as u8;
+                chunk /= 10;
+                if chunk == 0 && (quotient == arrow_buffer::i256::ZERO || end - start == 18) {
+                    break;
+                }
+            }
+            if quotient == arrow_buffer::i256::ZERO {
+                break;
+            }
+            coefficient = quotient;
+        }
+        let digits = std::str::from_utf8(&digits[start..]).expect("coefficient digits are ASCII");
+        crate::decimal_text::write_decimal_digits(out, digits, negative, self.scale)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

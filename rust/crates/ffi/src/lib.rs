@@ -360,14 +360,14 @@ enum OwnedReadTime {
 impl OwnedReadTime {
     fn snapshot(&self, timezone: &str) -> Result<rtdb_value::timestamp::Timestamp> {
         match self {
-            Self::Text(value) => rtdb_java_date::scalar::parse_timestamp(value, timezone),
+            Self::Text(value) => rtdb_value::sql_time::parse_timestamp(value, timezone),
             Self::Instant(instant) => instant.as_micros(),
             Self::TemporalText { text, oid } => rtdb_expr::timestamp_micros(&Self::temporal_value(*oid, text)?, timezone),
         }
     }
     fn clock(&self, timezone: &str) -> Result<rtdb_value::instant_text::Instant> {
         match self {
-            Self::Text(value) => rtdb_java_date::parse_query_clock(value, timezone),
+            Self::Text(value) => rtdb_value::sql_time::parse_query_clock(value, timezone),
             Self::Instant(instant) => Ok(*instant),
             Self::TemporalText { text, oid } => rtdb_expr::query_clock_instant(&Self::temporal_value(*oid, text)?, timezone),
         }

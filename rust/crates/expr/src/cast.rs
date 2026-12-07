@@ -1,5 +1,6 @@
 use crate::numeric::{decimal, decimal_value, inapplicable, overflow};
-use rtdb_java_date::scalar::{cast_number, parse_timestamp};
+use rtdb_java_date::scalar::cast_number;
+use rtdb_value::sql_time::parse_timestamp;
 use rtdb_value::numeric::{integer, number};
 use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;
@@ -65,7 +66,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
                 zone(timezone)?.resolve_local(local, None)
             }
         }
-        Value::Utf8(text) => rtdb_java_date::parse_query_clock(text, timezone),
+        Value::Utf8(text) => rtdb_value::sql_time::parse_query_clock(text, timezone),
         _ => Err(inapplicable("query-clock", &[value])),
     }
 }
@@ -78,7 +79,7 @@ pub(crate) fn timestamp_text_raw(text: &str, unit: TimeUnit, zoned: bool) -> Res
         "-infinity" => return Ok(i64::MIN),
         _ => (),
     }
-    let nanos = rtdb_java_date::parse_sql_timestamp_cast(text, zoned)?;
+    let nanos = rtdb_value::sql_time::parse_sql_timestamp_cast(text, zoned)?;
     timestamp_from_nanos(nanos, unit)
 }
 

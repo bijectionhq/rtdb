@@ -96,7 +96,7 @@ impl NumericCell {
         const TEXT_CAPACITY: usize = 96;
         let mut text = [0; TEXT_CAPACITY];
         let mut tail = text.as_mut_slice();
-        write!(tail, "{}", rtdb_java_date::jvm_number::decimal_coefficient_display(coefficient, parameters.scale))
+        write!(tail, "{}", rtdb_value::decimal_arrow::decimal_coefficient_display(coefficient, parameters.scale))
             .map_err(|_| sum_state())?;
         let len = TEXT_CAPACITY - tail.len();
         let decimal = std::str::from_utf8(&text[..len]).map_err(|_| sum_state())?;

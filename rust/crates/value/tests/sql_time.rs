@@ -1,5 +1,5 @@
 use rtdb_value::timestamp::Timestamp;
-use rtdb_java_date::{parse_query_clock, parse_sql_timestamp_micros, parse_sql_date_literal, parse_sql_timestamp_instant};
+use rtdb_value::sql_time::{parse_query_clock, parse_sql_timestamp_micros, parse_sql_date_literal, parse_sql_timestamp_instant};
 
 #[test]
 fn sql_timestamp_literals_preserve_local_time_and_resolve_offset_and_region_suffixes() {
@@ -26,7 +26,7 @@ fn timestamps_resolve_smart_dates_and_end_of_day_while_date_literals_stay_strict
     for text in ["2020-02-30", "2019-02-29", "+2020-01-01", "-0000-01-01", "-00000-01-01", "10000-01-01", "-001-01-01"] { assert!(parse_sql_date_literal(text).is_err(), "{text}"); }
     for text in ["0000-01-01", "-0001-01-01", "+10000-01-01", "+00001-01-01"] { parse_sql_date_literal(text).unwrap(); }
     assert_eq!(parse_query_clock("2020-02-30T24:00", "UTC").unwrap(), parse_query_clock("2020-03-01Z", "UTC").unwrap());
-    assert!(rtdb_java_date::validate_sql_time_literal("24:00:00").is_err());
+    assert!(rtdb_value::sql_time::validate_sql_time_literal("24:00:00").is_err());
 }
 
 #[test]
@@ -45,12 +45,12 @@ fn date_only_region_precedes_offset_but_a_present_clock_preserves_offset_precede
     let midnight = rtdb_value::instant_text::Instant::parse_iso("2019-12-31T23:00:00Z").unwrap();
     let explicit = rtdb_value::instant_text::Instant::parse_iso("2020-01-01T00:00:00Z").unwrap();
     for (text,expected) in [("2020-01-01Z[Europe/Paris]",midnight),("2020-01-01T00:00Z[Europe/Paris]",explicit)] {
-        assert_eq!(rtdb_java_date::parse_sql_timestamp_instant(text,"UTC").unwrap(),expected);
-        assert_eq!(rtdb_java_date::parse_sql_zoned_datetime(text).unwrap().0,expected);
+        assert_eq!(rtdb_value::sql_time::parse_sql_timestamp_instant(text,"UTC").unwrap(),expected);
+        assert_eq!(rtdb_value::sql_time::parse_sql_zoned_datetime(text).unwrap().0,expected);
         assert_eq!(parse_query_clock(text,"UTC").unwrap(),expected);
         assert!(matches!(parse_sql_timestamp_micros(text).unwrap(), (value, _) if value == expected.as_micros().unwrap().0));
     }
-    assert_eq!(rtdb_java_date::parse_sql_timestamp_instant("2020-01-01+01","UTC").unwrap(),midnight);
+    assert_eq!(rtdb_value::sql_time::parse_sql_timestamp_instant("2020-01-01+01","UTC").unwrap(),midnight);
 }
 
 #[test]
@@ -63,13 +63,13 @@ fn clock_date_fallback_resolves_midnight_inside_a_partial_midnight_gap() {
 
 #[test]
 fn time_planning_validation_preserves_reference_fraction_and_offset_spelling() {
-    for text in ["1:2:3", "01:02:03.123456789", "01:02:03.1234567890", "01:02:03+18:00"] { rtdb_java_date::validate_sql_time_literal(text).unwrap(); }
-    for text in ["01:02", "01:02:03Z", "25:00:00", "01:02:60", "01:02:03.9223372036854775808", "01:02:03+18:01"] { assert!(rtdb_java_date::validate_sql_time_literal(text).is_err(), "{text}"); }
+    for text in ["1:2:3", "01:02:03.123456789", "01:02:03.1234567890", "01:02:03+18:00"] { rtdb_value::sql_time::validate_sql_time_literal(text).unwrap(); }
+    for text in ["01:02", "01:02:03Z", "25:00:00", "01:02:60", "01:02:03.9223372036854775808", "01:02:03+18:01"] { assert!(rtdb_value::sql_time::validate_sql_time_literal(text).is_err(), "{text}"); }
 }
 
 #[test]
 fn sql_parser_resolves_wide_calendar_values_before_arrow_narrowing() {
-    use rtdb_java_date::{parse_sql_timestamp_cast};
+    use rtdb_value::sql_time::{parse_sql_timestamp_cast};
     use rtdb_value::calendar::CivilDate;
     let date = CivilDate::from_ymd(300_000, 7, 1).unwrap();
     let expected = i128::from(date.epoch_day() * 86_400 - 7200) * 1_000_000_000;
@@ -79,10 +79,10 @@ fn sql_parser_resolves_wide_calendar_values_before_arrow_narrowing() {
         let date = CivilDate::from_ymd(year, 1, 1).unwrap();
         assert_eq!(parse_sql_date_literal(&date.to_string()).unwrap(), date);
     }
-    assert_eq!(rtdb_java_date::parse_sql_local_datetime("2021-03-28T02:30[Europe/Paris]").unwrap().second_of_day(), 9000);
+    assert_eq!(rtdb_value::sql_time::parse_sql_local_datetime("2021-03-28T02:30[Europe/Paris]").unwrap().second_of_day(), 9000);
     let local = parse_sql_timestamp_cast("2021-03-28T02:30[Europe/Paris]", false).unwrap();
     assert_eq!(rtdb_value::calendar::CivilDateTime::from_epoch_nanos(local).unwrap().second_of_day(), 12_600);
-    assert!(rtdb_java_date::parse_sql_local_datetime("2020-01-01").is_err());
+    assert!(rtdb_value::sql_time::parse_sql_local_datetime("2020-01-01").is_err());
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn query_clock_string_retains_submicrosecond_fractions_and_negative_instants() {
 #[test]
 fn instant_text_failures_carry_the_date_time_parse_exception_text() {
     let error = parse_sql_timestamp_instant("nope-01-01", "UTC").unwrap_err();
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb.error/date-time-parse", Some("Text 'nope-01-01' could not be parsed at index 0")));
+    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb/date-time-parse", Some("Text 'nope-01-01' could not be parsed at index 0")));
     let error = parse_sql_timestamp_instant("2020-01-01 25:00", "UTC").unwrap_err();
     assert_eq!(error.message.as_deref(), Some("Text '2020-01-01T25:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25"));
 }
@@ -109,7 +109,7 @@ fn date_literals_with_out_of_range_fields_report_local_date_resolution_messages(
         ("2023-02-29", "Text '2023-02-29' could not be parsed: Invalid date 'February 29' as '2023' is not a leap year"),
     ] {
         let error = parse_sql_date_literal(text).unwrap_err();
-        assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb.error/date-time-parse", Some(message)), "{text}");
+        assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb/date-time-parse", Some(message)), "{text}");
     }
-    assert_eq!(parse_sql_date_literal("2025-1-01").unwrap_err().code, "xtdb/invalid-timestamp");
+    assert_eq!(parse_sql_date_literal("2025-1-01").unwrap_err().code, "rtdb/invalid-timestamp");
 }

@@ -33,6 +33,7 @@ pub mod position;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod spatial_geometry;
+pub mod sql_time;
 pub mod temporal_text;
 pub mod time;
 pub mod timestamp;

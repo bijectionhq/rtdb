@@ -153,7 +153,7 @@ fn write_numeric(out: &mut String, value: NumericCell) {
         F32(value) => write_printed_float(out, f64::from(value), Some(value)),
         F64(value) => write_printed_float(out, value, None),
         Decimal(coefficient, params) => {
-            rtdb_java_date::jvm_number::write_decimal_coefficient(out, coefficient, params.scale);
+            rtdb_value::decimal_arrow::write_decimal_coefficient(out, coefficient, params.scale);
             out.push('M');
         }
     }

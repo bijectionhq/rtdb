@@ -24,7 +24,6 @@ futures.workspace = true
 rtdb-cell.workspace = true
 rtdb-query-scan.workspace = true
 chrono.workspace = true
-rtdb-java-date = { workspace = true, features = ["legacy-date"] }
 rtdb-query-functions.workspace = true
 rtdb-xtql.workspace = true
 arrow-array.workspace = true

@@ -82,7 +82,6 @@ rtdb-pgwire.workspace = true
 rtdb-tls.workspace = true
 rtdb-format.workspace = true
 rtdb-expr.workspace = true
-rtdb-java-date = { workspace = true, features = ["legacy-date"] }
 rtdb-xtql.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
