@@ -3762,12 +3762,12 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
 
     const CLEAR: &str = "x-ancestor-revoked-clear-9b04d2e6";
     let group = [5; 16];
-    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let (cell, mut parent, mut child, sealed) = custody_after_a_fork().await;
     let mut protected = put(7, 7, CLEAR);
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed });
     child.apply_transaction(&protected).await.unwrap();
     child.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert_eq!(visible_docs(&child).await, 2, "the inherited row and the child's own");
@@ -3815,14 +3815,14 @@ async fn a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_
 
     const CLEAR: &str = "x-parked-revoked-clear-51c8e0a3";
     let group = [5; 16];
-    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let (cell, mut parent, mut child, sealed) = custody_after_a_fork().await;
     let due = Arc::new(DueItems::default());
     parent.options.obligation_sink = Some(due.clone());
     let mut protected = put(7, 7, CLEAR);
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed });
     child.apply_transaction(&protected).await.unwrap();
     let parked = child.flush_writer().park().await.unwrap();
     assert!(owed(&parked.obligations.obligations, ObligationReason::Revoke).is_none());
@@ -3893,12 +3893,14 @@ async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rew
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    writer.token_authority().custody_vault().create(group).await.unwrap();
     writer.apply_transaction(&request(1, Op::CreateCustodyGroup { group })).await.unwrap();
+    let sealed = writer.token_authority().custody_vault().seal(group, [9; 32], b"protected").await.unwrap();
     let mut protected = put(2, 1, CLEAR);
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed });
     writer.apply_transaction(&protected).await.unwrap();
     writer.apply_transaction(&put(3, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
@@ -3937,12 +3939,14 @@ async fn a_put_if_absent_writes_over_a_revoked_groups_plain_put() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    writer.token_authority().custody_vault().create(group).await.unwrap();
     writer.apply_transaction(&request(1, Op::CreateCustodyGroup { group })).await.unwrap();
+    let sealed = writer.token_authority().custody_vault().seal(group, [9; 32], b"protected").await.unwrap();
     let mut protected = put(2, 1, "revoked");
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed });
     writer.apply_transaction(&protected).await.unwrap();
     let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
     writer.apply_transaction(&request(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
