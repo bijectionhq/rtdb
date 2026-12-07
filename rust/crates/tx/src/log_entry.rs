@@ -267,7 +267,11 @@ impl AppliedLogHead<'_> {
 /// Whether any section in `sections` masks older cuts.
 pub(crate) fn sections_masking(sections: &HistoryEntry) -> bool {
     sections.sections().iter().any(|section| {
-        section.family() == <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
+        matches!(
+            section.family(),
+            <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
+                | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
+        )
     })
 }
 
@@ -280,9 +284,6 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.effects().iter().any(effect_masks)
         }
-        // Inherited erasures advancing this fold's head and logical census mask older cuts.
-        Record::LineageMask { .. } => true,
-        Record::CensusRegister { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
@@ -370,6 +371,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
 pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     if entry.sections.sections().iter().any(|section| {
         section.family() == <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
+            || section.family() == <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
     }) {
         return Ok(true);
     }
@@ -379,10 +381,8 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
             tx.writes_beyond_erasure()
         }
         Record::Restored { .. } => true,
-        Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. }
-        | Record::LineageMask { .. } | Record::FlushCut { .. }
-        | Record::Beacon | Record::SketchesDropped { .. } => false,
+        | Record::FlushCut { .. } | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
@@ -398,7 +398,11 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
 /// `Stream`, a `Restored`, or any masking record. Retention records (pins, holds, the window)
 /// are global but never gate a grant.
 pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
-    if sections_masking(&entry.sections) {
+    if sections_masking(&entry.sections)
+        || entry.sections.sections().iter().any(|section| {
+            section.family() == <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
+        })
+    {
         return Ok(true);
     }
     Ok(match &entry.record {
@@ -410,7 +414,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
         }
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
-        Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. } => true,
+        Record::Restored { .. } => true,
         record => masking(record)?,
     })
 }
@@ -547,11 +551,24 @@ mod tests {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
         });
         assert!(sections_masking(&punctured_entry.sections), "a puncture is masking");
-        let lineage_mask = wrap(Record::LineageMask {
-            erases: vec![([1; 16], 4)],
-            census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
-        });
-        assert!(masking(&lineage_mask.record).unwrap(), "a lineage mask is masking");
+        let lineage_mask = Entry {
+            epoch: WriterEpoch(1),
+            record: Record::Beacon,
+            witnessed: Vec::new(),
+            fork: None,
+            sections: HistoryEntry::new(vec![
+                rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::LineageMask {
+                    erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
+                }).unwrap().into_untyped(),
+                rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
+                    entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
+                        shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32],
+                    }],
+                }).unwrap().into_untyped(),
+            ]).unwrap(),
+            coordinates: FrameCoordinates::default(),
+        };
+        assert!(sections_masking(&lineage_mask.sections), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
         assert!(gates_shard_grants(&lineage_mask).unwrap(), "a lineage mask is a visible-class global record");
     }

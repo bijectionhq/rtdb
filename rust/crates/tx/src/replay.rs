@@ -799,9 +799,23 @@ impl Committed {
     /// Home's rows, and its catalog and retention records, are home's. An erase-ledger record or another masking record
     /// is an ordering point only, until the erasure of shards is built. Home's timed transaction folds at its `Settle`,
     /// as home ships it to a live shard, and not at all on a `Refuse`.
-    fn fold_global(&mut self, version: Version, record: &Record) -> Result<()> {
+    fn fold_global(&mut self, version: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
         if self.rooted(version) {
             return Ok(());
+        }
+        for section in sections.sections() {
+            match section.family() {
+                <rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME => {
+                    let _: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
+                    self.install_edited_census(version)?;
+                }
+                <rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME => {
+                    let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
+                    let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
+                    self.install_masked_census(version, &erases)?;
+                }
+                _ => {}
+            }
         }
         match record {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
@@ -825,8 +839,6 @@ impl Committed {
                 let restored = self.transactions.head().restored_shard(restore)?;
                 self.install_restore_census(version, restored)?;
             }
-            Record::CensusRegister { .. } => self.install_edited_census(version)?,
-            Record::LineageMask { erases, .. } => self.install_masked_census(version, erases)?,
             _ => {}
         }
         Ok(())
@@ -984,26 +996,35 @@ impl Committed {
                 self.prepared_census = Some((version, census));
             }
         }
-        if let Record::CensusRegister { previous, declaration, census } = &entry.record
+        if let Some(section) = entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME)
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
+                let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
+                let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
+                    .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
+                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census snapshot"))?
+                    .decode()?;
                 let shard = match self.scope {
                     FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
                     FoldScope::Shard(shard) => Some(shard),
                 };
-                let census = self.transactions.head().load_edited_census(*previous, declaration, census, shard).await?;
+                let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
-        if let Record::LineageMask { census, .. } = &entry.record
+        if entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
+                let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
+                    .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
+                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census snapshot"))?
+                    .decode()?;
                 let shard = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                let census = self.transactions.head().load_lineage_mask_census(census, shard).await?;
+                let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
@@ -1174,7 +1195,7 @@ impl Committed {
         match self.folds(entry.coordinates.stream) {
             Folds::All => {}
             Folds::Global => {
-                self.fold_global(frame_version, &entry.record)?;
+                self.fold_global(frame_version, &entry.record, &entry.sections)?;
                 self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
                 return Ok(None);
             }
@@ -1262,6 +1283,22 @@ impl Committed {
                 <rtdb_fold_persisted::sections::Punctured as rtdb_format::schema::Schema>::NAME => {
                     let _: rtdb_fold_persisted::sections::Punctured = section.decode()?;
                 }
+                <rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME => {
+                    let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
+                        self.install_masked_census(frame_version, &erases)?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME => {
+                    let _: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        self.install_edited_census(frame_version)?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME => {
+                    let _: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
+                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }
@@ -1340,12 +1377,6 @@ impl Committed {
             }
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
-            Record::LineageMask { erases, .. } => {
-                if !self.rooted(frame_version) { self.install_masked_census(frame_version, erases)?; }
-            }
-            Record::CensusRegister { .. } => {
-                if !self.rooted(frame_version) { self.install_edited_census(frame_version)?; }
-            }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;
                 if !self.rooted(frame_version) {

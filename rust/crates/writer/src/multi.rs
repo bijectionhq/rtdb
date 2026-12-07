@@ -357,8 +357,15 @@ impl WriterCore {
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory, None).await?;
         let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
-        let census = vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }];
-        self.writes().append_control(epoch, Record::CensusRegister { previous, declaration, census }).await?;
+        let edit = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
+            previous, declaration,
+        })?.into_untyped();
+        let snapshot = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
+            entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
+                shard: rtdb_format::log_record::shard::ShardId::HOME, digest,
+            }],
+        })?.into_untyped();
+        self.writes().append_sections(epoch, rtdb_history::Entry::new(vec![edit, snapshot])?).await?;
         self.flush_writer().flush().await?;
         self.flush_writer().publish_catalog(epoch).await?;
         Ok(())

@@ -313,7 +313,7 @@ impl HeadState {
 
     pub async fn load_edited_census(
         &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
-        persisted: &[rtdb_format::log_record::PersistedCensus],
+        persisted: &[crate::sections::PersistedCensus],
         shard: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
@@ -339,7 +339,7 @@ impl HeadState {
     }
 
     pub async fn load_lineage_mask_census(
-        &self, persisted: &[rtdb_format::log_record::PersistedCensus], shard: rtdb_format::log_record::shard::ShardId,
+        &self, persisted: &[crate::sections::PersistedCensus], shard: rtdb_format::log_record::shard::ShardId,
     ) -> Result<crate::census::CensusFold> {
         let entry = persisted.iter().find(|entry| entry.shard == shard)
             .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census for this shard"))?;

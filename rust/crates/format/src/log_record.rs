@@ -62,17 +62,6 @@ pub enum Record {
         previous_marker: Option<Version>,
         census: Vec<PersistedCensus>,
     },
-    /// Inherited erasure masks from ancestors that have taken effect on this database's fold
-    /// and logical census, advancing its head version as an ordered erase effect. Masking.
-    LineageMask {
-        erases: Vec<([u8; 16], u64)>,
-        census: Vec<PersistedCensus>,
-    },
-    CensusRegister {
-        previous: u32,
-        declaration: crate::census::CensusRegister,
-        census: Vec<PersistedCensus>,
-    },
     /// A flush cut froze the live rows through the transaction at version `through_tx` and the fold at the record before this one,
     /// the committed tip `T` the cut's root covers: later rows go to a new live segment, and the cut's `Publish` records
     /// and its `RootPublish` through `T` follow. `seal` is the cutting writer's committed seal over `T`, a batch end of
@@ -119,10 +108,8 @@ impl Record {
             // stream that owns the rows.
             Self::Tx { .. } | Self::Publish(_) | Self::RootPublish(_) | Self::Removed { .. } | Self::FlushCut { .. }
             | Self::SketchesDropped { .. } | Self::Beacon => RecordScope::Stream,
-            // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
-            // ledger and masking are database-wide.
-            Self::CensusRegister { .. } | Self::Restored { .. }
-            | Self::LineageMask { .. } => RecordScope::Global,
+            // Restores are database-wide.
+            Self::Restored { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
     }

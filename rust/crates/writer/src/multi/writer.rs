@@ -673,10 +673,9 @@ impl Authority {
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => LogAppend::Flush,
-                Record::LineageMask { .. }
-                    => LogAppend::Settlement,
                 _ if writes[0].entry.sections.section(<rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME).is_some()
                     || writes[0].entry.sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_format::schema::Schema>::NAME).is_some()
+                    || writes[0].entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
                     => LogAppend::Settlement,
                 _ => LogAppend::Control,
             }
@@ -2384,8 +2383,10 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
 }
 
 fn reload_writer_fold(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    matches!(record, Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. })
+    matches!(record, Record::Restored { .. })
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME).is_some()
+        || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME).is_some()
+        || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
 }
 
 pub(super) fn log_record(payload: Bytes) -> Result<Record> {

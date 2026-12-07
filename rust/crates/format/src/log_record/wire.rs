@@ -12,8 +12,8 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    // Tags 4, 5, 7, 8, 24, 26, 28, 29, 32, 33, 34, 36, 37, 39, 42 retired into owner sections or removed.
-    #[prost(oneof = "Kind", tags = "1, 21, 22, 23, 31, 38, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    // Tags 4, 5, 7, 8, 24, 26, 28, 29, 32, 33, 34, 36, 37, 39, 42, 53, 54 retired into owner sections or removed.
+    #[prost(oneof = "Kind", tags = "1, 21, 22, 23, 31, 38, 43, 44, 45, 46, 47, 48, 49, 50, 51, 55")]
     kind: Option<Kind>,
 }
 
@@ -52,42 +52,6 @@ enum Kind {
     Stream(shard::ShardDatabase),
     #[prost(message, tag = "51")]
     VersionLease(shard::VersionLease),
-    #[prost(message, tag = "53")]
-    CensusRegister(CensusRegister),
-    #[prost(message, tag = "54")]
-    LineageMask(LineageMask),
-}
-
-#[derive(Message)]
-struct LineageMask {
-    #[prost(message, repeated, tag = "1")]
-    erases: Vec<LineageMaskEntry>,
-    #[prost(message, repeated, tag = "2")]
-    revocations: Vec<LineageMaskEntry>,
-    #[prost(message, repeated, tag = "3")]
-    census: Vec<PersistedCensus>,
-}
-
-#[derive(Message)]
-struct LineageMaskEntry {
-    #[prost(bytes = "vec", tag = "1")]
-    database_id: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    position: u64,
-}
-
-#[derive(Message)]
-struct CensusRegister {
-    #[prost(uint32, tag = "1")]
-    previous: u32,
-    #[prost(uint32, tag = "2")]
-    version: u32,
-    #[prost(message, repeated, tag = "3")]
-    groups: Vec<CensusGroup>,
-    #[prost(message, repeated, tag = "4")]
-    census: Vec<PersistedCensus>,
-    #[prost(message, repeated, tag = "5")]
-    counters: Vec<CensusCounter>,
 }
 
 #[derive(Message)]
@@ -96,28 +60,6 @@ struct PersistedCensus {
     shard: u32,
     #[prost(bytes = "vec", tag = "2")]
     digest: Vec<u8>,
-}
-
-#[derive(Message)]
-struct CensusGroup {
-    #[prost(string, tag = "1")]
-    name: String,
-    #[prost(bytes = "vec", tag = "2")]
-    prefix: Vec<u8>,
-}
-
-#[derive(Message)]
-struct CensusCounter {
-    #[prost(string, tag = "1")]
-    name: String,
-    #[prost(string, tag = "2")]
-    schema: String,
-    #[prost(string, tag = "3")]
-    table: String,
-    #[prost(bytes = "vec", tag = "4")]
-    key: Vec<u8>,
-    #[prost(string, tag = "5")]
-    field: String,
 }
 
 #[derive(Message)]
@@ -304,27 +246,8 @@ impl Record {
                     previous_marker: previous_marker.map(|marker| marker.0),
                 })
             }
-            CensusRegister { previous, declaration, census } => Kind::CensusRegister(self::CensusRegister {
-                previous: *previous,
-                version: declaration.version(),
-                groups: declaration.groups().iter().map(|group| CensusGroup {
-                    name: group.name.clone(), prefix: group.prefix.clone(),
-                }).collect(),
-                census: encode_census(census)?,
-                counters: declaration.counters().iter().map(|counter| CensusCounter {
-                    name: counter.name.clone(), schema: counter.table.schema.clone(), table: counter.table.table.clone(),
-                    key: counter.key.clone(), field: counter.field.clone(),
-                }).collect(),
-            }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => return Ok(None),
-            LineageMask { erases, census } => Kind::LineageMask(self::LineageMask {
-                erases: erases.iter().map(|(database_id, position)| LineageMaskEntry {
-                    database_id: database_id.to_vec(), position: *position,
-                }).collect(),
-                revocations: Vec::new(),
-                census: encode_census(census)?,
-            }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
             }),
@@ -377,38 +300,10 @@ impl TryFrom<Record> for super::Record {
                         census: decode_census(restored.census)?,
                     }
                 }
-                Kind::CensusRegister(register) => Self::CensusRegister {
-                    previous: register.previous,
-                    declaration: crate::census::CensusRegister::with_counters(
-                        register.version,
-                        register.groups.into_iter().map(|group| crate::census::CensusGroup {
-                            name: group.name, prefix: group.prefix,
-                        }).collect(),
-                        register.counters.into_iter().map(|counter| crate::census::CensusCounter {
-                            name: counter.name, table: rtdb_value::id::TableRef::new(counter.schema, counter.table),
-                            key: counter.key, field: counter.field,
-                        }).collect(),
-                    )?,
-                    census: decode_census(register.census)?,
-                },
                 Kind::FlushCut(cut) => Self::FlushCut {
                     through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
                 },
-                Kind::LineageMask(mask) => {
-                    if mask.erases.is_empty() {
-                        return Err(invalid("A lineage mask names at least one ancestor erase"));
-                    }
-                    let decode_entry = |entry: LineageMaskEntry| -> Result<([u8; 16], u64)> {
-                        let database_id: [u8; 16] = entry.database_id.try_into()
-                            .map_err(|_| invalid("A lineage mask names its ancestor by 16 bytes"))?;
-                        Ok((database_id, entry.position))
-                    };
-                    Self::LineageMask {
-                        erases: mask.erases.into_iter().map(decode_entry).collect::<Result<_>>()?,
-                        census: decode_census(mask.census)?,
-                    }
-                }
                 Kind::SketchesDropped(dropped) => {
                     if dropped.tables.is_empty() {
                         return Err(invalid("A sketch drop names no table"));

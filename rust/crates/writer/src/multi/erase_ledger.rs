@@ -82,7 +82,7 @@ impl WriterCore {
     }
 
     /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
-    /// (`Record::LineageMask`), advancing the head so every change to this database's logical census advances its head
+    /// (`rtdb_fold_persisted::sections::LineageMask`), advancing the head so every change to this database's logical census advances its head
     /// version.
     pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
         if !self.pending_lineage_masks().await? {
@@ -91,7 +91,9 @@ impl WriterCore {
         let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
-            use rtdb_format::log_record::{PersistedCensus, Record, shard::ShardId};
+            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus};
+            use rtdb_format::{log_record::shard::ShardId, schema::Framed};
+            use rtdb_value::coord::{DatabaseId, Version};
 
             let masks = self.ledger_reads.current();
             let writer_epoch = self.authority()?;
@@ -99,8 +101,13 @@ impl WriterCore {
             let fold = self.head().census_for_lineage_masks(time, &masks)?;
             let position = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
             let digest = self.persist_census_snapshot(writer_epoch, position, &fold).await?;
-            let census = vec![PersistedCensus { shard: ShardId::HOME, digest }];
-            self.writes().append_control(writer_epoch, Record::LineageMask { erases, census }).await?;
+            let mask_section = Framed::encode(&LineageMask {
+                erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
+            })?.into_untyped();
+            let census_section = Framed::encode(&CensusSnapshot {
+                entries: vec![PersistedCensus { shard: ShardId::HOME, digest }],
+            })?.into_untyped();
+            self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![mask_section, census_section])?).await?;
             return Ok(true);
         }
         Ok(false)

@@ -13,8 +13,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
         ("HISTORY_WINDOW", "retention.proto", "HistoryWindow"),
         ("PUNCTURED", "erasure.proto", "Punctured"),
+        ("LINEAGE_MASK", "erasure.proto", "LineageMask"),
+        ("CENSUS_REGISTER_EDIT", "census.proto", "CensusRegisterEdit"),
+        ("CENSUS_SNAPSHOT", "census.proto", "CensusSnapshot"),
     ];
-    let paths = ["retention.proto", "erasure.proto"].map(|file| PathBuf::from("proto").join(file));
+    let paths = ["retention.proto", "erasure.proto", "census.proto"].map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto"])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {

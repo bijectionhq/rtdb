@@ -1,5 +1,7 @@
 //! Owner-defined persisted history sections folded by `rtdb-fold-persisted`.
 
+use std::collections::BTreeSet;
+
 use prost::Message;
 use rtdb_format::schema::{Schema, SchemaId};
 use rtdb_value::{
@@ -10,8 +12,10 @@ use rtdb_value::{
 use crate::{
     proto,
     schemas::{
+        CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
-        HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, PUNCTURED_ID, PUNCTURED_NAME,
+        HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, LINEAGE_MASK_ID, LINEAGE_MASK_NAME,
+        PUNCTURED_ID, PUNCTURED_NAME,
     },
 };
 
@@ -152,6 +156,178 @@ impl TryFrom<proto::Punctured> for Punctured {
     }
 }
 
+/// Inherited ancestor erasures applied to this database's fold. Masking.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LineageMask {
+    pub erases: Vec<(DatabaseId, Version)>,
+}
+
+impl Schema for LineageMask {
+    const NAME: &'static str = LINEAGE_MASK_NAME;
+    const ID: SchemaId = LINEAGE_MASK_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.erases.is_empty() {
+            return Err(invalid("A lineage mask names at least one ancestor erase"));
+        }
+        Ok(proto::LineageMask {
+            erases: self.erases.iter().map(|(database_id, position)| proto::LineageMaskEntry {
+                database_id: Some(database_id.0.to_vec()),
+                position: Some(position.0),
+            }).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::LineageMask::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::LineageMask> for LineageMask {
+    type Error = Anomaly;
+
+    fn try_from(mask: proto::LineageMask) -> Result<Self> {
+        if mask.erases.is_empty() {
+            return Err(invalid("A lineage mask names at least one ancestor erase"));
+        }
+        let erases = mask.erases.into_iter().map(|entry| {
+            let database_id = entry.database_id.and_then(|bytes| bytes.try_into().ok())
+                .map(DatabaseId)
+                .ok_or_else(|| invalid("A lineage mask names its ancestor by 16 bytes"))?;
+            let position = entry.position.ok_or_else(|| invalid("A lineage mask entry requires its position"))?;
+            Ok((database_id, Version(position)))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(Self { erases })
+    }
+}
+
+/// Installs a new census register declaration version.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CensusRegisterEdit {
+    pub previous: u32,
+    pub declaration: rtdb_format::census::CensusRegister,
+}
+
+impl Schema for CensusRegisterEdit {
+    const NAME: &'static str = CENSUS_REGISTER_EDIT_NAME;
+    const ID: SchemaId = CENSUS_REGISTER_EDIT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::CensusRegisterEdit {
+            previous: Some(self.previous),
+            version: Some(self.declaration.version()),
+            groups: self.declaration.groups().iter().map(|group| proto::CensusGroup {
+                name: Some(group.name.clone()),
+                prefix: Some(group.prefix.clone()),
+            }).collect(),
+            counters: self.declaration.counters().iter().map(|counter| proto::CensusCounter {
+                name: Some(counter.name.clone()),
+                schema: Some(counter.table.schema.clone()),
+                table: Some(counter.table.table.clone()),
+                key: Some(counter.key.clone()),
+                field: Some(counter.field.clone()),
+            }).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::CensusRegisterEdit::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::CensusRegisterEdit> for CensusRegisterEdit {
+    type Error = Anomaly;
+
+    fn try_from(edit: proto::CensusRegisterEdit) -> Result<Self> {
+        let previous = edit.previous.ok_or_else(|| invalid("A census register edit requires its previous version"))?;
+        let version = edit.version.ok_or_else(|| invalid("A census register edit requires its version"))?;
+        let groups = edit.groups.into_iter().map(|group| {
+            let name = group.name.ok_or_else(|| invalid("A census group requires its name"))?;
+            let prefix = group.prefix.ok_or_else(|| invalid("A census group requires its prefix"))?;
+            Ok(rtdb_format::census::CensusGroup { name, prefix })
+        }).collect::<Result<Vec<_>>>()?;
+        let counters = edit.counters.into_iter().map(|counter| {
+            let name = counter.name.ok_or_else(|| invalid("A census counter requires its name"))?;
+            let schema = counter.schema.ok_or_else(|| invalid("A census counter requires its schema"))?;
+            let table = counter.table.ok_or_else(|| invalid("A census counter requires its table"))?;
+            let key = counter.key.ok_or_else(|| invalid("A census counter requires its key"))?;
+            let field = counter.field.ok_or_else(|| invalid("A census counter requires its field"))?;
+            Ok(rtdb_format::census::CensusCounter {
+                name,
+                table: rtdb_value::id::TableRef::new(schema, table),
+                key,
+                field,
+            })
+        }).collect::<Result<Vec<_>>>()?;
+        let declaration = rtdb_format::census::CensusRegister::with_counters(version, groups, counters)?;
+        Ok(Self { previous, declaration })
+    }
+}
+
+/// The persisted census snapshot digest for one shard, written before appending the entry that installs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersistedCensus {
+    pub shard: rtdb_format::log_record::shard::ShardId,
+    pub digest: [u8; 32],
+}
+
+/// Persisted census snapshot digests carried alongside a census-changing entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CensusSnapshot {
+    pub entries: Vec<PersistedCensus>,
+}
+
+impl Schema for CensusSnapshot {
+    const NAME: &'static str = CENSUS_SNAPSHOT_NAME;
+    const ID: SchemaId = CENSUS_SNAPSHOT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.entries.is_empty() {
+            return Err(invalid("A census snapshot section requires at least one shard entry"));
+        }
+        let mut seen = BTreeSet::new();
+        let mut entries = Vec::with_capacity(self.entries.len());
+        for entry in &self.entries {
+            if !seen.insert(entry.shard) {
+                return Err(invalid("A census snapshot names a shard more than once"));
+            }
+            entries.push(proto::PersistedCensusEntry {
+                shard: Some(entry.shard.0),
+                digest: Some(entry.digest.to_vec()),
+            });
+        }
+        Ok(proto::CensusSnapshot { entries }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::CensusSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::CensusSnapshot> for CensusSnapshot {
+    type Error = Anomaly;
+
+    fn try_from(snapshot: proto::CensusSnapshot) -> Result<Self> {
+        if snapshot.entries.is_empty() {
+            return Err(invalid("A census snapshot section requires at least one shard entry"));
+        }
+        let mut seen = BTreeSet::new();
+        let mut entries = Vec::with_capacity(snapshot.entries.len());
+        for entry in snapshot.entries {
+            let shard = rtdb_format::log_record::shard::ShardId(
+                entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?,
+            );
+            if !seen.insert(shard) {
+                return Err(invalid("A census snapshot names a shard more than once"));
+            }
+            let digest = entry.digest.and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| invalid("A persisted census entry requires a 32-byte digest"))?;
+            entries.push(PersistedCensus { shard, digest });
+        }
+        Ok(Self { entries })
+    }
+}
+
 fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::fault("rtdb.fold/invalid-section", message)
 }
@@ -187,5 +363,33 @@ mod tests {
         assert!(Punctured::try_decode(&proto::Punctured { issuer: None, erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 15]), erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 16]), erase: None }.encode_to_vec()).is_err());
+
+        let mask = LineageMask { erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))] };
+        assert_eq!(LineageMask::try_decode(&mask.encode().unwrap()).unwrap(), mask);
+        assert!(LineageMask { erases: Vec::new() }.encode().is_err());
+        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new() }.encode_to_vec()).is_err());
+
+        let register = rtdb_format::census::CensusRegister::with_counters(
+            2,
+            vec![rtdb_format::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() }],
+            vec![rtdb_format::census::CensusCounter {
+                name: "balance".into(),
+                table: rtdb_value::id::TableRef::new("public", "balances"),
+                key: b"one".to_vec(),
+                field: rtdb_format::census::COUNTER_FIELD.into(),
+            }],
+        ).unwrap();
+        let edit = CensusRegisterEdit { previous: 1, declaration: register };
+        assert_eq!(CensusRegisterEdit::try_decode(&edit.encode().unwrap()).unwrap(), edit);
+        assert!(CensusRegisterEdit::try_decode(&proto::CensusRegisterEdit {
+            previous: None, version: Some(2), groups: Vec::new(), counters: Vec::new(),
+        }.encode_to_vec()).is_err());
+
+        let snapshot = CensusSnapshot {
+            entries: vec![PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [13; 32] }],
+        };
+        assert_eq!(CensusSnapshot::try_decode(&snapshot.encode().unwrap()).unwrap(), snapshot);
+        assert!(CensusSnapshot { entries: Vec::new() }.encode().is_err());
+        assert!(CensusSnapshot::try_decode(&proto::CensusSnapshot { entries: Vec::new() }.encode_to_vec()).is_err());
     }
 }

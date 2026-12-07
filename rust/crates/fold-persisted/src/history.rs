@@ -8,7 +8,7 @@ use rtdb_history::{
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
     lineage::{ForkMaterialized, ForkPinned, ForkReleased, fork_pins::{ForkPins, PinnedRoot}},
 };
-use crate::sections::{HistoryPin, HistoryPinReleased, HistoryWindow, Punctured};
+use crate::sections::{HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -26,6 +26,7 @@ pub struct IndexHead {
     history_window_micros: u64,
     history_pins: imbl::OrdMap<String, crate::meta::HeldPin>,
     punctured: Vec<Punctured>,
+    applied_lineage_erases: imbl::OrdMap<[u8; 16], u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -43,6 +44,7 @@ enum IndexFamily {
     HistoryPinReleased(HistoryPinReleased),
     HistoryWindow(HistoryWindow),
     Punctured(Punctured),
+    LineageMask(LineageMask),
 }
 
 impl IndexFamily {
@@ -56,6 +58,7 @@ impl IndexFamily {
             HistoryPinReleased::NAME => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
             HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
             Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
+            LineageMask::NAME => Ok(Some(Self::LineageMask(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -71,6 +74,7 @@ impl IndexHead {
         HistoryPinReleased::NAME,
         HistoryWindow::NAME,
         Punctured::NAME,
+        LineageMask::NAME,
     ];
     const SNAPSHOTS: &[&str] = &[<AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT];
 
@@ -87,6 +91,10 @@ impl IndexHead {
     pub fn history_pin(&self, name: &str) -> Option<crate::meta::HeldPin> { self.history_pins.get(name).copied() }
 
     pub fn punctured(&self) -> &[Punctured] { &self.punctured }
+
+    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
+        self.applied_lineage_erases.get(&ancestor).copied()
+    }
 
     fn fold(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
         match record {
@@ -141,6 +149,14 @@ impl IndexHead {
             IndexFamily::Punctured(record) => {
                 self.punctured.push(record);
             }
+            IndexFamily::LineageMask(record) => {
+                for (ancestor, position) in record.erases {
+                    let current = self.applied_lineage_erases.get(&ancestor.0).copied().unwrap_or(0);
+                    if position.0 > current {
+                        self.applied_lineage_erases.insert(ancestor.0, position.0);
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -158,6 +174,7 @@ impl IndexHead {
             history_window_micros: 0,
             history_pins: imbl::OrdMap::new(),
             punctured: Vec::new(),
+            applied_lineage_erases: imbl::OrdMap::new(),
         })
     }
 }
@@ -173,6 +190,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
             history_window_micros: 0,
             history_pins: imbl::OrdMap::new(),
             punctured: Vec::new(),
+            applied_lineage_erases: imbl::OrdMap::new(),
         });
         Ok(Self { index, rest })
     }
