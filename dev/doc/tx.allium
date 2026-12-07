@@ -378,6 +378,8 @@
 -- A native external time hint is capped at the configured lead before the writer steps past the preceding time.
 -- The open-end timestamp is reserved as an interval endpoint.
 -- A keyed source retry checks its receipt in the exact predecessor before assigning a fresh time.
+-- The placed writer checks an ordinary row or catalog write's durable receipt before suspension, parking or write budget admission.
+-- If the receipt exists, the writer returns the recorded outcome for the same body and a key conflict for a different body.
 -- A Classic retry whose receipt digest has been erased returns rtdb/retry-unverifiable with the position of the original transaction.
 -- The receiver judges live preconditions with a fresh certified reading of its installed independent clock domain.
 -- A deadline is exclusive.

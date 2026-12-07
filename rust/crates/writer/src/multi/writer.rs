@@ -1440,17 +1440,9 @@ async fn stage_distinct_batch(
     {
         let requests: Vec<_> = queued.iter().map(|work| work.request.clone()).collect();
         let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
-        match database.writes().decide_group(&requests, &claims).await {
-            Ok(decisions) => {
-                for (work, decision) in queued.into_iter().zip(decisions) {
-                    stage(database, staged, joined, work, decision).await;
-                }
-            }
-            Err(error) => {
-                for work in queued {
-                    joined.fail(work, error.clone());
-                }
-            }
+        let decisions = database.writes().decide_group(&requests, &claims).await;
+        for (work, decision) in queued.into_iter().zip(decisions) {
+            stage(database, staged, joined, work, decision).await;
         }
     } else {
         for work in queued {
@@ -1676,6 +1668,16 @@ impl WriteView<'_> {
         let mut admission = Admission::read(&self.database.options.memory)?;
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
+
+    async fn retry_receipt(&self, request: &Transact, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
+        if !request.is_row_or_catalog_write() {
+            return Ok(None);
+        }
+        let namespace = scope.map(|scope| scope.receipt_namespace);
+        let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
+        self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
+            .await.map(|(receipt, _)| receipt)
+    }
 }
 
 impl MultiDatabase {
@@ -1788,6 +1790,9 @@ impl Writes<'_> {
         scope: Option<ScopedTransact<'_>>,
         claims: &dyn ClaimVerifier,
     ) -> Result<Planned> {
+        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
+            return Ok(Planned::Answer(receipt));
+        }
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);
         let now = self.database.write_view().sample_ordering_clock(request).await;
@@ -1827,17 +1832,28 @@ impl Writes<'_> {
         &mut self,
         requests: &[Transact],
         claims: &dyn ClaimVerifier,
-    ) -> Result<Vec<Result<Planned>>> {
-        let writer_epoch = self.database.authority()?;
-        self.database.erasure().require_armed_erasure()?;
-        let commit_ts = self.database.commit_time().await?;
+    ) -> Vec<Result<Planned>> {
         let stream = self.database.state().stream;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
+        let mut group_commit_time = None;
         for request in requests {
             let decision = async {
+                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {
+                    return Ok(Planned::Answer(receipt));
+                }
                 let mut admission = self.database.write_view().admit(request)?;
+                let writer_epoch = self.database.authority()?;
+                self.database.erasure().require_armed_erasure()?;
+                let commit_ts = match group_commit_time {
+                    Some(time) => time,
+                    None => {
+                        let time = self.database.commit_time().await?;
+                        group_commit_time = Some(time);
+                        time
+                    }
+                };
                 let now = self.database.write_view().sample_ordering_clock(request).await;
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
@@ -1850,7 +1866,7 @@ impl Writes<'_> {
             }.await;
             decisions.push(decision);
         }
-        Ok(decisions)
+        decisions
     }
 
     pub(super) async fn managed_workload(&mut self, request: workload::Request) -> Result<workload::Reply> {
@@ -2829,6 +2845,29 @@ mod waiting_tests {
     use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::coord::Version};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::{seat::Seating, tests::put};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "original");
+        let original = writer.apply_transaction(&request).await.unwrap();
+        let before = writer.db_log.head().await.unwrap();
+        writer.seat.seating = Seating::Parking(writer.seat.seating.held().unwrap());
+
+        let retry = writer.apply_transaction(&request).await.unwrap();
+        assert_eq!(retry, Receipt { replayed: true, ..original });
+
+        let claims = VerifiedClaims::default();
+        let mut decisions = writer.writes().decide_group(&[put(1, 2, "changed"), put(2, 2, "new")], &claims).await.into_iter();
+        assert!(matches!(decisions.next(), Some(Err(error)) if error.code == "rtdb/idempotency-key"));
+        assert!(matches!(decisions.next(), Some(Err(error)) if error.code == "rtdb/parking"));
+        assert_eq!(writer.db_log.head().await.unwrap(), before);
+    }
 
     #[tokio::test]
     async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {

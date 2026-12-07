@@ -2395,3 +2395,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(expr): add rtdb_expr::regex dialect with RegexProgram and ReplacementTemplate` (hx-exit, Pass H D23, D26, D26r). Built: no. From `rust/`, run `cargo test --locked -p rtdb-expr --lib regex`, `cargo test --locked -p rtdb-expr --test strings`, and `cargo check --locked -p rtdb-expr --all-targets`.
 - Per commit: `refactor(sql,xtql,sqlparser): charge SQL and EDN parsing through Credit` (gx-budget, Pass G item 7). Built: no. From `rust/`, run `cargo test --locked -p rtdb-sql -p rtdb-xtql`.
 - Per commit: `test(writer): check parent custody destroy before reclaim_keys in parked-child revocation test` (eg-s8/writer-fails2). Built: no. From `rust/`, run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-writer --lib a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_its_rows`.
+
+- Per commit: `fix(writer): look up durable row retries before admission` (ex-writer, E §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib a_durable_row_retry_is_answered_before_parking_refuses_admission` in the final pass.

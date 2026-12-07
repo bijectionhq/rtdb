@@ -197,6 +197,25 @@ impl TransactState {
         })
     }
 
+    /// Reads the durable receipt for an ordinary row or catalog write before admission.
+    pub fn retry_receipt(
+        &self, set: &ReadSet, request: &Transact, namespace: Option<[u8; 32]>,
+    ) -> Result<Lookup<Option<Receipt>>> {
+        let namespace = request.receipt_namespace(namespace);
+        lookup(set, self.head(), |reads| {
+            let Some(stored) = find_receipt_at(reads, request.anchor, &request.key, namespace)? else {
+                return Ok(None);
+            };
+            stored.require_comparable_body()?;
+            if stored.workload.is_some() || stored.receipt.decision_clock.is_some()
+                || stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?)
+            {
+                return Err(conflicting_key());
+            }
+            Ok(Some(replay(&stored.receipt)))
+        })
+    }
+
     /// The original applied receipt of a custody command, at exactly `basis`.
     pub fn original_custody_receipt(
         &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
