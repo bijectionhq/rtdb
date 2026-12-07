@@ -15,7 +15,7 @@ XTDB's type lattice is represented by `VectorType`, joined by `MergeTypes`, and 
   A union's nullability is a `null` leg, and `Nothing` is a non-nullable `Null` field — a hack.
 
 Pre-reading: Types in XTDB (upstream XTDB docs), which covers types-as-sets, the join, `:null`, `:nothing`, unions, and the Arrow type layers.
-Code references are by name; Kotlin paths are under `api/src/main/kotlin/xtdb/` or `core/src/main/kotlin/xtdb/`.
+Code references are by name; the surviving Rust type-system implementation lives in `rust/crates/value/src/logical.rs`, `rust/crates/value/src/extension.rs`, and `rust/crates/columnar/src/schema.rs`.
 
 ## `VectorType`
 
