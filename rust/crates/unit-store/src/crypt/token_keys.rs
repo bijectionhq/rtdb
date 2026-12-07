@@ -3,7 +3,8 @@ use rtdb_store::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use crate::crypt::{database_keys::DatabaseKeys, tokens::{TokenKey, TokenKeys}};
+use crate::crypt::{database_keys::DatabaseKeys, tokens::TokenKey};
+use rtdb_keys::tokens::TokenKeyRing;
 use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
 use rtdb_store::{error::Error, key::ObjectKey};
@@ -68,7 +69,7 @@ impl StoredTokenKeys {
 }
 
 #[async_trait]
-impl TokenKeys for StoredTokenKeys {
+impl TokenKeyRing<TokenKey> for StoredTokenKeys {
     async fn current(&self) -> Result<TokenKey> {
         let mut number = self.hint.load(Ordering::Relaxed);
         let mut key = self.get(number).await?.ok_or_else(unavailable)?;

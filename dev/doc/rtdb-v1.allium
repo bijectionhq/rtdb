@@ -395,6 +395,7 @@ surface StatelessDatabase {
 
     @guarantee TokenAuthority
         -- All routes to a database id use the same wrapped token key for each published generation.
+        -- A sealed token authenticates its database id, key generation and namespaced purpose.
         -- New queries use the latest published generation.
         -- An earlier generation remains usable until its retirement deadline while the selected view is readable.
         -- Redeeming a token whose generation is erased returns erased-under-view.

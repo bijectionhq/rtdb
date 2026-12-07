@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes-siv = "0.7"
+async-trait.workspace = true
+sha2.workspace = true
 rtdb-crypto.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -21,7 +24,6 @@ uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
-sha2.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 futures.workspace = true
 rtdb-testkit.workspace = true

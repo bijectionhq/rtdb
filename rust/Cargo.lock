@@ -5846,6 +5846,8 @@ dependencies = [
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
+ "aes-siv",
+ "async-trait",
  "bytes",
  "futures",
  "keyhome",
@@ -6857,7 +6859,6 @@ dependencies = [
 name = "rtdb-unit-store"
 version = "0.1.0"
 dependencies = [
- "aes-siv",
  "async-trait",
  "aws-sdk-kms",
  "aws-sdk-s3",

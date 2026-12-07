@@ -2569,7 +2569,7 @@ fn condemn(generation: rtdb_budget::kernel::KeyName) -> rtdb_reclaim::erase::cli
 }
 
 #[async_trait]
-impl rtdb_unit_store::crypt::tokens::TokenKeys for FixtureTokenKeys {
+impl rtdb_keys::tokens::TokenKeyRing<rtdb_unit_store::crypt::tokens::TokenKey> for FixtureTokenKeys {
     async fn current(&self) -> Result<rtdb_unit_store::crypt::tokens::TokenKey> { Ok(self.0.clone()) }
 
     async fn get(&self, number: u64) -> Result<Option<rtdb_unit_store::crypt::tokens::TokenKey>> {

@@ -2,9 +2,7 @@ use rtdb_keys::lineage::OriginalFamilyClaimScope;
 use rtdb_keys::plaintext_delivery::erased_under_view;
 use std::sync::Arc;
 
-use aes_siv::{KeyInit, siv::Aes256Siv};
-use async_trait::async_trait;
-use rtdb_crypto::symmetric::hkdf_sha256;
+use rtdb_keys::tokens::{TokenKeyRing, TokenPayload, TokenSealer};
 use ring::rand::{SecureRandom, SystemRandom};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis},
@@ -16,12 +14,8 @@ use zeroize::Zeroizing;
 
 use {crate::crypt::{DataKey, KeyService, aead, record_key_failure}, rtdb_budget::kernel::KeyName as ServiceGeneration};
 
-const FORMAT: &[u8] = b"RTDBT\x01";
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
-const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
-const TAG_BYTES: usize = 16;
-const HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 1;
 const MAX_WRAPPED_KEY_BYTES: usize = 64 * 1024;
 pub const MAX_PEER_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -100,18 +94,12 @@ fn wrapping_context(generation: ServiceGeneration) -> Vec<u8> {
     context
 }
 
-#[async_trait]
-pub trait TokenKeys: Send + Sync {
-    async fn current(&self) -> Result<TokenKey>;
-    async fn get(&self, number: u64) -> Result<Option<TokenKey>>;
-}
-
 #[derive(Clone)]
 pub struct TokenAuthority {
     database_id: Uuid,
     domain: DatabaseId,
     service: Arc<dyn KeyService>,
-    keys: Arc<dyn TokenKeys>,
+    keys: Arc<dyn TokenKeyRing<TokenKey>>,
     /// Where the database's custody group keys live, for a Multi database; a classic one's are generations of `service`.
     custody: Option<Arc<dyn crate::crypt::CustodyKeys>>,
 }
@@ -151,7 +139,6 @@ const CUSTODY_READ_HEADER: usize = Basis::WIDTH + 1 + 8 + 8 + 32 + 32;
 const CUSTODY_REVIEW_COMMITMENT_BYTES: usize = 32;
 const MAX_CUSTODY_CONTRIBUTORS: usize = 512;
 
-const PAGE_BYTES: usize = Basis::WIDTH + 8 + 8 + 32 + 8;
 const EXPORT_BYTES: usize = Basis::WIDTH + 16 + 32;
 const OBSERVATION_BYTES: usize = Basis::WIDTH + 16 + 64;
 const ERASURE_EVIDENCE_BYTES: usize = Basis::WIDTH + 16 + 32 + 24;
@@ -173,74 +160,60 @@ fn original_family_matches(scope: &OriginalFamilyClaimScope<'_>, evidence: &Clai
         })
 }
 
-#[derive(Clone, Copy)]
-enum Purpose {
-    Claim = 1,
-    Page = 2,
-    Export = 3,
-    ReceiverClock = 4,
-    CustodyRead = 5,
-    DeploymentErasure = 6,
-    PeerRequest = 7,
-    PeerReply = 8,
-    WorkloadClaim = 9,
-    OriginalFamilyClaim = 10,
+macro_rules! token_payload {
+    ($payload:ty, $purpose:literal, $width:expr, $invalid:expr) => {
+        impl TokenPayload for $payload {
+            const PURPOSE: &'static str = $purpose;
+            const MAX_BYTES: usize = $width;
+
+            fn invalid() -> Anomaly {
+                $invalid
+            }
+        }
+    };
 }
 
-impl Purpose {
-    fn invalid(self) -> Anomaly {
-        match self {
-            Self::Claim | Self::WorkloadClaim | Self::OriginalFamilyClaim => Anomaly::incorrect("rtdb/invalid-claim", "Invalid query claim"),
-            Self::Page => Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb/cursor-expired",
-                "Resume from a fresh query",
-            ),
-            Self::Export => Anomaly::incorrect("rtdb/invalid-export", "Invalid checkpoint export ticket"),
-            Self::ReceiverClock => Anomaly::incorrect("rtdb/invalid-receiver-observation", "Invalid receiver clock observation"),
-            Self::CustodyRead => Anomaly::incorrect("rtdb/invalid-custody-read", "Invalid custody read proof"),
-            Self::DeploymentErasure => Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"),
-            Self::PeerRequest | Self::PeerReply => Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb/invalid-peer-message",
-                "The RTDB peer envelope failed authentication",
-            ),
-        }
-    }
+struct CustodyRead;
+struct PeerRequest;
+struct PeerReply;
+struct WorkloadClaim;
+struct OriginalFamilyClaim;
 
-    fn max_payload(self) -> usize {
-        match self {
-            Self::Claim => MAX_CLAIM_PAYLOAD_BYTES,
-            Self::WorkloadClaim => 32 + MAX_CLAIM_PAYLOAD_BYTES,
-            Self::OriginalFamilyClaim => ORIGINAL_FAMILY_CLAIM_HEADER + MAX_CLAIM_PAYLOAD_BYTES,
-            Self::Page => PAGE_BYTES,
-            Self::Export => EXPORT_BYTES,
-            Self::ReceiverClock => OBSERVATION_BYTES,
-            Self::CustodyRead => CUSTODY_READ_HEADER + 48 * MAX_CUSTODY_CONTRIBUTORS + CUSTODY_REVIEW_COMMITMENT_BYTES,
-            Self::DeploymentErasure => ERASURE_EVIDENCE_BYTES,
-            Self::PeerRequest | Self::PeerReply => MAX_PEER_MESSAGE_BYTES,
-        }
-    }
+token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
+    Anomaly::incorrect("rtdb/invalid-export", "Invalid checkpoint export ticket"));
+token_payload!(ReceiverClockObservation, "rtdb.read/receiver-clock", OBSERVATION_BYTES,
+    Anomaly::incorrect("rtdb/invalid-receiver-observation", "Invalid receiver clock observation"));
+token_payload!(CustodyRead, "rtdb.read/custody", CUSTODY_READ_HEADER + 48 * MAX_CUSTODY_CONTRIBUTORS + CUSTODY_REVIEW_COMMITMENT_BYTES,
+    Anomaly::incorrect("rtdb/invalid-custody-read", "Invalid custody read proof"));
+token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
+    Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"));
+token_payload!(PeerRequest, "rtdb.peer/request", MAX_PEER_MESSAGE_BYTES, invalid_peer_message());
+token_payload!(PeerReply, "rtdb.peer/reply", MAX_PEER_MESSAGE_BYTES, invalid_peer_message());
+token_payload!(WorkloadClaim, "rtdb.read/workload-claim", 32 + MAX_CLAIM_PAYLOAD_BYTES, Claim::invalid());
+token_payload!(OriginalFamilyClaim, "rtdb.read/original-family-claim", ORIGINAL_FAMILY_CLAIM_HEADER + MAX_CLAIM_PAYLOAD_BYTES, Claim::invalid());
+
+fn invalid_peer_message() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Forbidden, "rtdb/invalid-peer-message", "The RTDB peer envelope failed authentication")
 }
 
 impl TokenAuthority {
     /// The cluster catalog's authority authenticates requests already admitted by an RTDB listener.
     pub(crate) async fn seal_peer_request(&self, message: &[u8]) -> Result<Vec<u8>> {
         let key = self.keys.current().await?;
-        self.seal(&key, Purpose::PeerRequest, message).await
+        self.seal::<PeerRequest>(&key, message).await
     }
 
     pub(crate) async fn open_peer_request(&self, message: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        self.open(Purpose::PeerRequest, message).await.map(|(body, _)| body)
+        self.open::<PeerRequest>(message).await.map(|(body, _)| body)
     }
 
     pub(crate) async fn seal_peer_reply(&self, message: &[u8]) -> Result<Vec<u8>> {
         let key = self.keys.current().await?;
-        self.seal(&key, Purpose::PeerReply, message).await
+        self.seal::<PeerReply>(&key, message).await
     }
 
     pub(crate) async fn open_peer_reply(&self, message: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        self.open(Purpose::PeerReply, message).await.map(|(body, _)| body)
+        self.open::<PeerReply>(message).await.map(|(body, _)| body)
     }
 
     pub fn custody_vault(&self) -> crate::crypt::CustodyVault {
@@ -260,7 +233,7 @@ impl TokenAuthority {
         database_id: Uuid,
         service: Arc<dyn KeyService>,
         domain: DatabaseId,
-        keys: Arc<dyn TokenKeys>,
+        keys: Arc<dyn TokenKeyRing<TokenKey>>,
     ) -> Self {
         Self {
             database_id,
@@ -280,13 +253,13 @@ impl TokenAuthority {
     }
 
     pub async fn open_claim(&self, claim: &Claim) -> Result<ClaimEvidence> {
-        let (bytes, _) = self.open(Purpose::Claim, claim.as_bytes()).await?;
+        let (bytes, _) = self.open::<Claim>(claim.as_bytes()).await?;
         let evidence: ClaimEvidence =
-            serde_json::from_slice(&bytes).map_err(|_| Purpose::Claim.invalid())?;
+            serde_json::from_slice(&bytes).map_err(|_| Claim::invalid())?;
         if evidence.scope.basis.database_id() != *self.database_id.as_bytes()
             || !valid_branch_name(&evidence.scope.branch)
         {
-            return Err(Purpose::Claim.invalid());
+            return Err(Claim::invalid());
         }
         Ok(evidence)
     }
@@ -328,14 +301,13 @@ impl TokenAuthority {
     }
 
     async fn open_workload_claim(&self, claim: &Claim, binding: [u8; 32]) -> Result<ClaimEvidence> {
-        let purpose = Purpose::WorkloadClaim;
-        let (payload, _) = self.open(purpose, claim.as_bytes()).await?;
-        let (claimed, bytes) = payload.split_first_chunk::<32>().ok_or_else(|| purpose.invalid())?;
-        let evidence: ClaimEvidence = serde_json::from_slice(bytes).map_err(|_| purpose.invalid())?;
+        let (payload, _) = self.open::<WorkloadClaim>(claim.as_bytes()).await?;
+        let (claimed, bytes) = payload.split_first_chunk::<32>().ok_or_else(|| WorkloadClaim::invalid())?;
+        let evidence: ClaimEvidence = serde_json::from_slice(bytes).map_err(|_| WorkloadClaim::invalid())?;
         if *claimed != binding || evidence.scope.basis.database_id() != *self.database_id.as_bytes()
             || evidence.scope.branch != MAIN_BRANCH || evidence.scope.layer != Layer::Merged
         {
-            return Err(purpose.invalid());
+            return Err(WorkloadClaim::invalid());
         }
         Ok(evidence)
     }
@@ -356,30 +328,29 @@ impl TokenAuthority {
     async fn open_original_family_claim(
         &self, claim: &Claim, scope: &OriginalFamilyClaimScope<'_>,
     ) -> Result<ClaimEvidence> {
-        let purpose = Purpose::OriginalFamilyClaim;
-        let (payload, _) = self.open(purpose, claim.as_bytes()).await?;
-        let (binding, rest) = payload.split_first_chunk::<32>().ok_or_else(|| purpose.invalid())?;
-        let (created, rest) = rest.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| purpose.invalid())?;
-        let (_, bytes) = rest.split_first_chunk::<32>().ok_or_else(|| purpose.invalid())?;
+        let (payload, _) = self.open::<OriginalFamilyClaim>(claim.as_bytes()).await?;
+        let (binding, rest) = payload.split_first_chunk::<32>().ok_or_else(|| OriginalFamilyClaim::invalid())?;
+        let (created, rest) = rest.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| OriginalFamilyClaim::invalid())?;
+        let (_, bytes) = rest.split_first_chunk::<32>().ok_or_else(|| OriginalFamilyClaim::invalid())?;
         if *binding != scope.binding || *created != scope.created.to_bytes() {
-            return Err(purpose.invalid());
+            return Err(OriginalFamilyClaim::invalid());
         }
-        let evidence = serde_json::from_slice(bytes).map_err(|_| purpose.invalid())?;
+        let evidence = serde_json::from_slice(bytes).map_err(|_| OriginalFamilyClaim::invalid())?;
         if !original_family_matches(scope, &evidence, *self.database_id.as_bytes()) {
-            return Err(purpose.invalid());
+            return Err(OriginalFamilyClaim::invalid());
         }
         Ok(evidence)
     }
 
     pub(crate) async fn open_scoped_claim(&self, claim: &Claim, scope: &LabelScope) -> Result<ClaimEvidence> {
-        let (payload, _) = self.open(Purpose::Claim, claim.as_bytes()).await?;
-        let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Purpose::Claim.invalid())?;
-        let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Purpose::Claim.invalid())?;
-        let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Purpose::Claim.invalid())?;
-        let basis = Basis::from_bytes(basis).map_err(|_| Purpose::Claim.invalid())?;
+        let (payload, _) = self.open::<Claim>(claim.as_bytes()).await?;
+        let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
+        let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Claim::invalid())?;
+        let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Claim::invalid())?;
+        let basis = Basis::from_bytes(basis).map_err(|_| Claim::invalid())?;
         if nonce.len() != 16 || basis.database_id() != *self.database_id.as_bytes()
             || *namespace != scope.main_read_database_id(*self.database_id.as_bytes())
-        { return Err(Purpose::Claim.invalid()); }
+        { return Err(Claim::invalid()); }
         Ok(ClaimEvidence { scope: ClaimScope { basis, branch: MAIN_BRANCH.into(), layer: Layer::Merged }, footprint: Default::default() })
     }
 
@@ -393,19 +364,19 @@ impl TokenAuthority {
 
     pub(crate) async fn seal_export(&self, ticket: ExportTicket) -> Result<Vec<u8>> {
         if ticket.pin.is_nil() || ticket.basis.database_id() != *self.database_id.as_bytes() {
-            return Err(Purpose::Export.invalid());
+            return Err(ExportTicket::invalid());
         }
         let issuer = self.issuer().await?;
         let mut bytes = Vec::with_capacity(EXPORT_BYTES);
         bytes.extend_from_slice(ticket.pin.as_bytes());
         bytes.extend_from_slice(&ticket.basis.to_bytes());
         bytes.extend_from_slice(&ticket.manifest_sha256);
-        self.seal(&issuer.key, Purpose::Export, &bytes).await
+        self.seal::<ExportTicket>(&issuer.key, &bytes).await
     }
 
     pub(crate) async fn open_export(&self, token: &[u8]) -> Result<ExportTicket> {
-        let (bytes, _) = self.open(Purpose::Export, token).await?;
-        let invalid = || Purpose::Export.invalid();
+        let (bytes, _) = self.open::<ExportTicket>(token).await?;
+        let invalid = || ExportTicket::invalid();
         let (pin, bytes) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
         let (basis, digest) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
         let pin = Uuid::from_bytes(*pin);
@@ -421,7 +392,7 @@ impl TokenAuthority {
             || evidence.deployment.is_nil() || evidence.deployment == self.database_id
             || evidence.terminal == 0 || evidence.generation == 0
         {
-            return Err(Purpose::DeploymentErasure.invalid());
+            return Err(DeploymentErasureEvidence::invalid());
         }
         let issuer = self.issuer().await?;
         let mut bytes = Vec::with_capacity(ERASURE_EVIDENCE_BYTES);
@@ -431,12 +402,12 @@ impl TokenAuthority {
         bytes.extend_from_slice(&evidence.terminal.to_be_bytes());
         bytes.extend_from_slice(&evidence.generation.to_be_bytes());
         bytes.extend_from_slice(&evidence.unreadable_by.0.to_be_bytes());
-        self.seal(&issuer.key, Purpose::DeploymentErasure, &bytes).await
+        self.seal::<DeploymentErasureEvidence>(&issuer.key, &bytes).await
     }
 
     pub(crate) async fn open_deployment_erasure(&self, token: &[u8]) -> Result<DeploymentErasureEvidence> {
-        let (bytes, _) = self.open(Purpose::DeploymentErasure, token).await?;
-        let invalid = || Purpose::DeploymentErasure.invalid();
+        let (bytes, _) = self.open::<DeploymentErasureEvidence>(token).await?;
+        let invalid = || DeploymentErasureEvidence::invalid();
         let (basis, bytes) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
         let (deployment, bytes) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
         let (name_sha256, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
@@ -455,8 +426,8 @@ impl TokenAuthority {
     }
 
     pub(crate) async fn open_receiver_clock(&self, token: &[u8], session: [u8; 32]) -> Result<ReceiverClockObservation> {
-        let (bytes, _) = self.open(Purpose::ReceiverClock, token).await?;
-        let invalid = || Purpose::ReceiverClock.invalid();
+        let (bytes, _) = self.open::<ReceiverClockObservation>(token).await?;
+        let invalid = || ReceiverClockObservation::invalid();
         let (basis, bytes) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
         let (system_time, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
         let (observed_at, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
@@ -473,8 +444,8 @@ impl TokenAuthority {
     }
 
     pub async fn open_custody_read(&self, token: &[u8], owner: [u8; 32], session: [u8; 32]) -> Result<CustodyReadProof> {
-        let (bytes, _) = self.open(Purpose::CustodyRead, token).await?;
-        let invalid = || Purpose::CustodyRead.invalid();
+        let (bytes, _) = self.open::<CustodyRead>(token).await?;
+        let invalid = || CustodyRead::invalid();
         let (basis, bytes) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
         let (tag, bytes) = bytes.split_first().ok_or_else(invalid)?;
         let (generation, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
@@ -525,8 +496,8 @@ impl TokenAuthority {
     pub async fn resume_page_in(
         &self, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
     ) -> Result<(PageToken, TokenIssuer)> {
-        let (bytes, key) = self.open(Purpose::Page, token).await?;
-        let invalid = || Purpose::Page.invalid();
+        let (bytes, key) = self.open::<PageToken>(token).await?;
+        let invalid = || PageToken::invalid();
         let (basis, bytes) = bytes
             .split_first_chunk::<{ Basis::WIDTH }>()
             .ok_or_else(invalid)?;
@@ -551,61 +522,28 @@ impl TokenAuthority {
         Ok((page, TokenIssuer { authority: self.clone(), key }))
     }
 
-    async fn seal(&self, key: &TokenKey, purpose: Purpose, plaintext: &[u8]) -> Result<Vec<u8>> {
-        if plaintext.len() > purpose.max_payload() {
-            return Err(purpose.invalid());
+    async fn seal<P: TokenPayload>(&self, key: &TokenKey, plaintext: &[u8]) -> Result<Vec<u8>> {
+        if plaintext.len() > P::MAX_BYTES {
+            return Err(P::invalid());
         }
         if key.generation.domain != self.domain {
             return Err(invalid_metadata());
         }
         let material = self.material(key).await?;
-        let mut header = FORMAT.to_vec();
-        header.extend_from_slice(self.database_id.as_bytes());
-        header.extend_from_slice(&key.generation.generation.to_be_bytes());
-        header.push(purpose as u8);
-        let ciphertext = siv(&material)?
-            .encrypt([header.as_slice()], plaintext)
-            .map_err(|_| purpose.invalid())?;
-        header.extend_from_slice(&ciphertext);
-        Ok(header)
+        let sealer = TokenSealer::new(*self.database_id.as_bytes());
+        Ok(sealer.seal::<P>(key.generation.generation, &material, plaintext)?.into_bytes())
     }
 
-    async fn open(&self, purpose: Purpose, token: &[u8]) -> Result<(Zeroizing<Vec<u8>>, TokenKey)> {
-        let (header, number, ciphertext) = self.split(purpose, token)?;
-        let key = self
-            .keys
-            .get(number)
-            .await?
-            .ok_or_else(|| purpose.invalid())?;
-        let generation = ServiceGeneration {
-            domain: self.domain,
-            generation: number,
-        };
+    async fn open<P: TokenPayload>(&self, token: &[u8]) -> Result<(Zeroizing<Vec<u8>>, TokenKey)> {
+        let sealer = TokenSealer::new(*self.database_id.as_bytes());
+        let number = sealer.generation::<P>(token)?;
+        let key = self.keys.get(number).await?.ok_or_else(P::invalid)?;
+        let generation = ServiceGeneration { domain: self.domain, generation: number };
         if key.generation != generation {
             return Err(invalid_metadata());
         }
         let material = self.material(&key).await?;
-        let bytes = Zeroizing::new(
-            siv(&material)?
-                .decrypt([header], ciphertext)
-                .map_err(|_| purpose.invalid())?,
-        );
-        Ok((bytes, key))
-    }
-
-    fn split<'a>(&self, purpose: Purpose, token: &'a [u8]) -> Result<(&'a [u8], u64, &'a [u8])> {
-        let invalid = || purpose.invalid();
-        let (header, ciphertext) = token.split_at_checked(HEADER_BYTES).ok_or_else(invalid)?;
-        if !(TAG_BYTES..=TAG_BYTES + purpose.max_payload()).contains(&ciphertext.len()) {
-            return Err(invalid());
-        }
-        let rest = header.strip_prefix(FORMAT).ok_or_else(invalid)?;
-        let (database, rest) = rest.split_first_chunk::<16>().ok_or_else(invalid)?;
-        let (number, kind) = rest.split_first_chunk::<8>().ok_or_else(invalid)?;
-        if database != self.database_id.as_bytes() || kind != [purpose as u8] {
-            return Err(invalid());
-        }
-        Ok((header, u64::from_be_bytes(*number), ciphertext))
+        Ok((sealer.open::<P>(number, &material, token)?, key))
     }
 
     async fn material(&self, key: &TokenKey) -> Result<DataKey> {
@@ -626,7 +564,7 @@ impl TokenIssuer {
             || proof.contributors.len() > MAX_CUSTODY_CONTRIBUTORS
             || proof.contributors.windows(2).any(|pair| pair[0] >= pair[1])
             || proof.contributors.iter().any(|(group, occurrence)| *group == [0; 16] || *occurrence == [0; 32])
-        { return Err(Purpose::CustodyRead.invalid()); }
+        { return Err(CustodyRead::invalid()); }
         let review_bytes = usize::from(proof.reviewed_source_sha256.is_some()) * CUSTODY_REVIEW_COMMITMENT_BYTES;
         let mut bytes = Vec::with_capacity(CUSTODY_READ_HEADER + 48 * proof.contributors.len() + review_bytes);
         bytes.extend_from_slice(&proof.basis.to_bytes());
@@ -642,12 +580,12 @@ impl TokenIssuer {
         if let Some(review) = proof.reviewed_source_sha256 {
             bytes.extend_from_slice(&review);
         }
-        self.authority.seal(&self.key, Purpose::CustodyRead, &bytes).await
+        self.authority.seal::<CustodyRead>(&self.key, &bytes).await
     }
 
     pub(crate) async fn seal_receiver_clock(&self, observation: ReceiverClockObservation) -> Result<Vec<u8>> {
         if observation.basis.database_id() != *self.authority.database_id.as_bytes() {
-            return Err(Purpose::ReceiverClock.invalid());
+            return Err(ReceiverClockObservation::invalid());
         }
         let mut bytes = Vec::with_capacity(OBSERVATION_BYTES);
         bytes.extend_from_slice(&observation.basis.to_bytes());
@@ -655,18 +593,18 @@ impl TokenIssuer {
         bytes.extend_from_slice(&observation.observed_at.0.to_be_bytes());
         bytes.extend_from_slice(&observation.request);
         bytes.extend_from_slice(&observation.session);
-        self.authority.seal(&self.key, Purpose::ReceiverClock, &bytes).await
+        self.authority.seal::<ReceiverClockObservation>(&self.key, &bytes).await
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
         if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
             || !valid_branch_name(&evidence.scope.branch)
         {
-            return Err(Purpose::Claim.invalid());
+            return Err(Claim::invalid());
         }
         let bytes =
-            Zeroizing::new(serde_json::to_vec(evidence).map_err(|_| Purpose::Claim.invalid())?);
-        Ok(Claim::from_bytes(self.authority.seal(&self.key, Purpose::Claim, &bytes).await?))
+            Zeroizing::new(serde_json::to_vec(evidence).map_err(|_| Claim::invalid())?);
+        Ok(Claim::from_bytes(self.authority.seal::<Claim>(&self.key, &bytes).await?))
     }
 
     pub(crate) async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
@@ -674,54 +612,52 @@ impl TokenIssuer {
     }
 
     pub async fn seal_workload_claim(&self, evidence: &ClaimEvidence, binding: [u8; 32]) -> Result<Claim> {
-        let purpose = Purpose::WorkloadClaim;
         if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
             || evidence.scope.branch != MAIN_BRANCH || evidence.scope.layer != Layer::Merged
         {
-            return Err(purpose.invalid());
+            return Err(WorkloadClaim::invalid());
         }
         let mut bytes = Zeroizing::new(binding.to_vec());
-        serde_json::to_writer(&mut *bytes, evidence).map_err(|_| purpose.invalid())?;
-        Ok(Claim::from_bytes(self.authority.seal(&self.key, purpose, &bytes).await?))
+        serde_json::to_writer(&mut *bytes, evidence).map_err(|_| WorkloadClaim::invalid())?;
+        Ok(Claim::from_bytes(self.authority.seal::<WorkloadClaim>(&self.key, &bytes).await?))
     }
 
     pub(crate) async fn seal_original_family_claim(
         &self, evidence: &ClaimEvidence, scope: &OriginalFamilyClaimScope<'_>, request: [u8; 32],
     ) -> Result<Claim> {
-        let purpose = Purpose::OriginalFamilyClaim;
         if !original_family_matches(scope, evidence, *self.authority.database_id.as_bytes()) {
-            return Err(purpose.invalid());
+            return Err(OriginalFamilyClaim::invalid());
         }
         let mut bytes = Zeroizing::new(scope.binding.to_vec());
         bytes.extend_from_slice(&scope.created.to_bytes());
         bytes.extend_from_slice(&request);
-        serde_json::to_writer(&mut *bytes, evidence).map_err(|_| purpose.invalid())?;
-        Ok(Claim::from_bytes(self.authority.seal(&self.key, purpose, &bytes).await?))
+        serde_json::to_writer(&mut *bytes, evidence).map_err(|_| OriginalFamilyClaim::invalid())?;
+        Ok(Claim::from_bytes(self.authority.seal::<OriginalFamilyClaim>(&self.key, &bytes).await?))
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
         let database_id = *self.authority.database_id.as_bytes();
-        if basis.database_id() != database_id { return Err(Purpose::Claim.invalid()); }
+        if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
         SystemRandom::new().fill(&mut nonce).map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));
         bytes.extend_from_slice(&nonce);
-        Ok(Claim::from_bytes(self.authority.seal(&self.key, Purpose::Claim, &bytes).await?))
+        Ok(Claim::from_bytes(self.authority.seal::<Claim>(&self.key, &bytes).await?))
     }
 
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
         let database_id = *self.authority.database_id.as_bytes();
         if page.basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
-            return Err(Purpose::Page.invalid());
+            return Err(PageToken::invalid());
         }
         let mut bytes = page.basis.to_bytes().to_vec();
         bytes.extend_from_slice(&page.clock.0.to_be_bytes());
         bytes.extend_from_slice(&page.offset.to_be_bytes());
         bytes.extend_from_slice(&page.request);
         bytes.extend_from_slice(&expires_at.0.to_be_bytes());
-        self.authority.seal(&self.key, Purpose::Page, &bytes).await
+        self.authority.seal::<PageToken>(&self.key, &bytes).await
     }
 
     /// Fails with `erased_under_view` once the issuer's token key generation is destroyed.
@@ -755,14 +691,8 @@ impl ClaimVerifier for VerifiedClaims {
             .iter()
             .find(|(known, _)| known == claim)
             .map(|(_, result)| result.clone())
-            .unwrap_or_else(|| Err(Purpose::Claim.invalid()))
+            .unwrap_or_else(|| Err(Claim::invalid()))
     }
-}
-
-fn siv(key: &DataKey) -> Result<Aes256Siv> {
-    let derived = hkdf_sha256::<64>(DERIVATION_CONTEXT, key.as_ref(), &[DERIVATION_CONTEXT])
-        .map_err(|_| invalid_metadata())?;
-    Ok(Aes256Siv::new((&*derived).into()))
 }
 
 fn page_token_expired() -> Anomaly {
@@ -797,8 +727,8 @@ mod tests {
         ServiceGeneration { domain: DOMAIN, generation }
     }
 
-    #[async_trait]
-    impl TokenKeys for Keys {
+    #[async_trait::async_trait]
+    impl TokenKeyRing<TokenKey> for Keys {
         async fn current(&self) -> Result<TokenKey> {
             TokenKey::decode(self.0.last().ok_or_else(invalid_metadata)?)
         }
@@ -989,7 +919,7 @@ mod tests {
         legacy.extend_from_slice(&13_i64.to_be_bytes());
         legacy.extend_from_slice(&2_u64.to_be_bytes());
         legacy.extend_from_slice(&[4; 32]);
-        let token = authority.seal(&issuer.key, Purpose::Page, &legacy).await.unwrap();
+        let token = authority.seal::<PageToken>(&issuer.key, &legacy).await.unwrap();
         assert_eq!(authority.open_page(&token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
     }
 
