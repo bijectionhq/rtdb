@@ -62,7 +62,7 @@ The separate trim admission model assumes a single durable authority that atomic
 At baseline `2f1019b68`, the Rust encoder accepted epoch 32,768 and offset zero, returning `-9223372036854775808` and resume offset `-1` for that same epoch.
 The signed order places that value below the observed epoch-32,767 position `9223090561878065152`.
 The checked epoch domain is 0 through 32,767, with nonnegative 48-bit positions and the before-first sentinel at offset `-1`.
-The model runner rejects weakening the upper limit to admit the sign bit or reducing the spacing between epochs. [Position theorems](../../verification/rtdb/RTDB/Log/MessagePosition.lean) · [Rust harnesses](../../rust/crates/budget/tests/proofs.rs) · [JVM tests](../../core/src/test/kotlin/xtdb/util/MsgIdUtilTest.kt)
+The model runner rejects weakening the upper limit to admit the sign bit or reducing the spacing between epochs. [Position theorems](../../verification/rtdb/RTDB/Log/MessagePosition.lean) · [Rust harnesses](../../rust/crates/budget/tests/proofs.rs) · JVM tests (upstream XTDB)
 
 The type join model represents normalized scalar families by kind membership and nullability and applies the field rule at each key of a flat struct.
 The runner rejects intersecting scalar legs and omitting the null contribution for a missing field. [Type join theorems](../../verification/lean/TypeJoin.lean)
@@ -94,7 +94,7 @@ The new allocation retains catalog entries with recorded slugs and looks for a f
 Names-only blocks retain their historical resolution rule.
 Lean proves that distinct positive decimal suffixes give distinct keys and that at most one more candidate than the number of occupied slugs is enough.
 The preservation theorem assumes the existing registry has distinct slugs.
-The runner rejects selecting occupied slugs, dropping recorded entries, and reducing the candidate count to the number of occupied slugs. [Table slug theorems](../../verification/lean/TableSlugs.lean) · [Rust catalog regression](../../rust/crates/fold-persisted/tests/catalogs.rs) · [JVM catalog regression](../../core/src/test/kotlin/xtdb/catalog/TableCatalogTest.kt) · [Native SQL regression](../../rust/crates/node/tests/native.rs)
+The runner rejects selecting occupied slugs, dropping recorded entries, and reducing the candidate count to the number of occupied slugs. [Table slug theorems](../../verification/lean/TableSlugs.lean) · [Rust catalog regression](../../rust/crates/fold-persisted/tests/catalogs.rs) · JVM catalog regression (upstream XTDB) · [Native SQL regression](../../rust/crates/node/tests/native.rs)
 
 The Logkeeper theorems assume that seal replies represent recorded promises for the same log identities in a fixed ensemble and that later promise events replay with `max`.
 The rank theorem assumes a same-epoch seal reply covers the commit slot and proves a rank bound, leaving payload identity and completeness as separate obligations.
@@ -219,7 +219,7 @@ End-to-end refinement still needs to connect the concurrent appender and driver 
 The frame check applies to the native driver when it admits read-back at the current leader's term.
 The Kotlin path checks the transaction ID against the staged head before applying that head's catalog operation.
 A JVM regression supplies an attach in a read-back with no matching staged transaction and checks that the catalog and applied progress stay unchanged.
-The existing attach regression checks that the catalog effect occurs on valid read-back. [JVM leader tests](../../core/src/test/kotlin/xtdb/indexer/LeaderLogProcessorTest.kt)
+The existing attach regression checks that the catalog effect occurs on valid read-back. JVM leader tests (upstream XTDB)
 The remaining Kotlin refinement needs a check of exact append and frame agreement beyond comparing their transaction IDs.
 Inherited recovery still relies on the log and object providers to return the stored records and on the follower decoder to reconstruct the same effects.
 
@@ -236,7 +236,7 @@ Cancelling one pending wait preserves the other subscription and the shared snap
 
 The native regression polls two waiting subscriptions, cancels one, then publishes a transaction and source progress to the other.
 It checks the surviving wait's transaction result, source position and resume token together, and checks that an older transaction ID receives no newer result.
-Existing native coverage exercises the reached-prefix and unmet-fault cases. [Native progress tests](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/tests/progress.rs) · [Kotlin watchers](../../core/src/main/kotlin/xtdb/api/log/Watchers.kt)
+Existing native coverage exercises the reached-prefix and unmet-fault cases. [Native progress tests](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/tests/progress.rs) · Kotlin watchers (upstream XTDB)
 
 Scheduler liveness, concurrent notification and cancellation races, and restart refinement remain open.
 
@@ -371,7 +371,7 @@ Lean 4.35.0 audited seven theorems and rejected signed-word comparison, reversed
 The Rust and JVM regressions each insert 4,096 rows and check the leaf against an independent order reference across single-byte values at every IID position, including duplicate IIDs.
 The native run passed 504 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`.
 Run the JVM case from the repository root with the [Gradle wrapper](../../gradlew) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
-JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/format/tests/trie_contracts.rs) · [JVM regression](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/format/tests/trie_contracts.rs) · JVM regression (upstream XTDB)
 
 ### Production JVM leaf merge
 
@@ -383,7 +383,7 @@ The Kotlin adapter uses the existing Arrow lookup and comparison, whose rank cor
 The regressions exercise duplicate ordinals across stored data, pending logs and a bulk batch, and retry a cache fill after the original IID lookup exception propagates.
 OpenJML 21.0.29 with bundled Z3 5.1.0 checked the merge and rejected three controls that select the larger head, omit an unread suffix, or replace an emitted value.
 Run the production proof with `openjml --esc --timeout=40 --timeout-method=65 --esc-max-warnings=1 --progress core/src/main/java/xtdb/trie/LeafMerge.java`.
-The `--openjml` option of the verification runner checks the baseline and its controls. [Production Java merge](../../core/src/main/java/xtdb/trie/LeafMerge.java) · [Kotlin call sites](../../core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt) · [JVM regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+The `--openjml` option of the verification runner checks the baseline and its controls. Production Java merge (upstream XTDB) · Kotlin call sites (upstream XTDB) · JVM regressions (upstream XTDB)
 
 ### Native persisted leaf order
 
@@ -407,7 +407,7 @@ The proof that checking each adjacent pair implies full order supplies the loade
 A JVM protobuf leaf starts with the order serialized by the producer and requires a valid ordered input.
 Lean 4.35.0 audited seven theorems and rejected four mutations covering stale cached rows, lost pending rows on overflow, missing bucket filtering and skipped adjacent comparison.
 The model uses Lean's proved list sort and merge.
-Connecting all production sort, merge, restore and reader paths to those model transitions remains an implementation refinement. [Leaf-run proof](../../verification/rtdb/RTDB/Repr/Layout/LeafRuns.lean) · [Native leaf operations](../../rust/crates/format/src/trie/memory.rs) · [JVM leaf operations](../../core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt)
+Connecting all production sort, merge, restore and reader paths to those model transitions remains an implementation refinement. [Leaf-run proof](../../verification/rtdb/RTDB/Repr/Layout/LeafRuns.lean) · [Native leaf operations](../../rust/crates/format/src/trie/memory.rs) · JVM leaf operations (upstream XTDB)
 
 ### Live row addresses across chunk layouts
 
@@ -446,7 +446,7 @@ This mapping assumes the admitted writer count fits the JVM counter, snapshots a
 The JVM race test holds an older snapshot while a concurrent block adoption and a demand for a fresher basis replace the cached snapshot.
 It reads the captured row ordinal and IID through the held trie after the adoption finishes.
 Lean 4.35.0 audited seven theorems and rejected controls that leave the publisher installed after retirement, release with a reader outstanding, or admit acquisition after retirement.
-Proof of the runtime lock and allocator semantics remains part of the implementation refinement. [Snapshot contract](../../allium/live-index.allium) · [Cache acquisition and retirement](../../core/src/main/kotlin/xtdb/database/PartitionState.kt) · [Ownership proof](../../verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean) · [JVM block-adoption race](../../core/src/test/kotlin/xtdb/indexer/LiveIndexTest.kt)
+Proof of the runtime lock and allocator semantics remains part of the implementation refinement. [Snapshot contract](../../allium/live-index.allium) · Cache acquisition and retirement (upstream XTDB) · [Ownership proof](../../verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean) · JVM block-adoption race (upstream XTDB)
 
 ### JVM trie pending-log ownership
 
@@ -466,7 +466,7 @@ The historical proof and all array-level invariants are preserved at `59e70e3f53
 The JVM regression retains the independent sibling, batch and range cases.
 In the native kernel, the row-history and retained-address laws cover the corresponding observations under their append and ownership premises.
 Whole-trie JVM refinement across splits and native publication refinement remain open.
-[Immutable trie contract](../../allium/memory-hash-trie.allium) · [Native trie laws](../../verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean) · [Retained addresses](../../verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean) · [JVM regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+[Immutable trie contract](../../allium/memory-hash-trie.allium) · [Native trie laws](../../verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean) · [Retained addresses](../../verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean) · JVM regressions (upstream XTDB)
 
 ### Protobuf trie paths and ordered IID candidates
 
@@ -480,7 +480,7 @@ Lean proves that the wire round trip reconstructs every anchored path and preser
 The model starts with a well-placed four-bucket tree whose leaf rows have already been compacted and fit the wire's signed row-index field.
 Lean 4.35.0 audited six theorems and rejected mutations that omit the root or assign one child its neighbour's path.
 The JVM regressions check a rootless legacy message, a nonempty root with sparse children and equal-IID rows, actual IID-path selection, and insertion after reopening.
-Full refinement of the persistence and Arrow-backed lookup paths remains open. [Wire proof](../../verification/rtdb/RTDB/Repr/Layout/WirePaths.lean) · [JVM codec regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+Full refinement of the persistence and Arrow-backed lookup paths remains open. [Wire proof](../../verification/rtdb/RTDB/Repr/Layout/WirePaths.lean) · JVM codec regressions (upstream XTDB)
 Stable replay of aborted outcomes remains open in the Multi target. [Lean model](../../verification/lean/PrivateReplay.lean) · [Verus study](../../verification/verus/idempotency_window/area.json) · [Node tests](../../rust/crates/node/tests/native.rs) · [Wire tests](../../rust/crates/resolve/tests/submission.rs) · [Transaction contract](db.allium)
 
 ## Multi evidence

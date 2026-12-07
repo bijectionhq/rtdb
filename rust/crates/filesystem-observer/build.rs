@@ -11,7 +11,7 @@ fn main() {
     println!("cargo:rustc-env=RTDB_OBSERVER_REVISION={revision}");
     println!("cargo:rustc-env=RTDB_OBSERVER_DIRTY={dirty}");
     println!("cargo:rustc-env=RTDB_OBSERVER_TARGET={}",env::var("TARGET").unwrap());
-    for path in ["rust/crates","rust/Cargo.toml","rust/Cargo.lock","core/src/main/proto"] { println!("cargo:rerun-if-changed={}",root.join(path).display()); }
+    for path in ["rust/crates","rust/Cargo.toml","rust/Cargo.lock"] { println!("cargo:rerun-if-changed={}",root.join(path).display()); }
     for name in ["HEAD","index","packed-refs"] {
         if let Some(path)=git(root,&["rev-parse","--path-format=absolute","--git-path",name]) { println!("cargo:rerun-if-changed={path}"); }
     }

@@ -12,7 +12,7 @@ fn main() {
     let dirty = git(root, &["status", "--porcelain", "--untracked-files=all"]).is_none_or(|status| !status.is_empty());
     println!("cargo:rustc-env=RTDB_CONFORMANCE_REVISION={revision}");
     println!("cargo:rustc-env=RTDB_CONFORMANCE_DIRTY={dirty}");
-    for path in ["rust/crates", "rust/Cargo.toml", "rust/Cargo.lock", "core/src/main/proto", "rust/conformance"] {
+    for path in ["rust/crates", "rust/Cargo.toml", "rust/Cargo.lock", "rust/conformance"] {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
     }
     for name in ["HEAD", "index", "packed-refs"] {

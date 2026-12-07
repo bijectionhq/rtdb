@@ -10,16 +10,16 @@ Release qualification additionally uses the JVM version and configuration runnin
 
 | Current implementation | Responsibility that RTDB inherits | Where to look first |
 | --- | --- | --- |
-| `api` and `core/src/main/kotlin/xtdb/api/` | Values, errors, JDBC/Clojure client behavior, embedded node interfaces, configuration and extension points | Upstream XTDB `api` · [Node and connection API](../../core/src/main/kotlin/xtdb/api/Xtdb.kt) |
-| Arrow, types and expressions | Custom vector readers and writers, extensions, type joins, runtime expression specialization, scalar and aggregate functions | [Vectors](../../core/src/main/kotlin/xtdb/arrow/) · [Type design](types.md) · [Expression compiler](../../core/src/main/clojure/xtdb/expression.clj) |
-| SQL, XTQL and logical plans | Parse, bind names and parameters, expand DML, lower to relational algebra, rewrite and decorrelate | [SQL](../../core/src/main/clojure/xtdb/sql.clj) · [XTQL](../../core/src/main/clojure/xtdb/xtql/) · [Logical plans](../../core/src/main/clojure/xtdb/logical_plan.clj) |
-| Query execution and scan | Prepared queries, operators, live and persisted segments, predicate pushdown, merge planning and bitemporal resolution | [Query source](../../core/src/main/kotlin/xtdb/query/IQuerySource.kt) · [Operators](../../core/src/main/clojure/xtdb/operator/) · [Temporal calculation](../../core/src/main/kotlin/xtdb/bitemporal/) |
-| Trie, catalog, metadata, storage and cache | File keys and layouts, block/table/trie catalogs, pruning statistics, object-store access and pinned cache entries | [Trie](../../core/src/main/kotlin/xtdb/trie/) · [Catalog transitions](trie-cat.allium) · [Storage](../../core/src/main/kotlin/xtdb/storage/) |
-| Live index, database and transaction resolution | Stage table mutations, read predecessors, publish durable data, freeze snapshots, attach and detach databases | [Live index](../../allium/live-index.allium) · [Partition snapshot](../../core/src/main/kotlin/xtdb/indexer/Snapshot.kt) · [Transaction resolver](../../core/src/main/kotlin/xtdb/indexer/TxResolver.kt) |
-| Logs, leader election and block cutting | Source/replica records, ordered enqueue, read-side fencing, block adoption, replay and progress waiters | [Log API](../../core/src/main/kotlin/xtdb/api/log/Log.kt) · [Processor](../../core/src/main/kotlin/xtdb/indexer/LogProcessor.kt) · [Protocol](../../allium/log-processor-lifecycle.allium) |
+| `api` and `core/src/main/kotlin/xtdb/api/` | Values, errors, JDBC/Clojure client behavior, embedded node interfaces, configuration and extension points | Upstream XTDB `api` · Node and connection API (upstream XTDB) |
+| Arrow, types and expressions | Custom vector readers and writers, extensions, type joins, runtime expression specialization, scalar and aggregate functions | Vectors (upstream XTDB) · [Type design](types.md) · Expression compiler (upstream XTDB) |
+| SQL, XTQL and logical plans | Parse, bind names and parameters, expand DML, lower to relational algebra, rewrite and decorrelate | SQL (upstream XTDB) · XTQL (upstream XTDB) · Logical plans (upstream XTDB) |
+| Query execution and scan | Prepared queries, operators, live and persisted segments, predicate pushdown, merge planning and bitemporal resolution | Query source (upstream XTDB) · Operators (upstream XTDB) · Temporal calculation (upstream XTDB) |
+| Trie, catalog, metadata, storage and cache | File keys and layouts, block/table/trie catalogs, pruning statistics, object-store access and pinned cache entries | Trie (upstream XTDB) · [Catalog transitions](trie-cat.allium) · Storage (upstream XTDB) |
+| Live index, database and transaction resolution | Stage table mutations, read predecessors, publish durable data, freeze snapshots, attach and detach databases | [Live index](../../allium/live-index.allium) · Partition snapshot (upstream XTDB) · Transaction resolver (upstream XTDB) |
+| Logs, leader election and block cutting | Source/replica records, ordered enqueue, read-side fencing, block adoption, replay and progress waiters | Log API (upstream XTDB) · Processor (upstream XTDB) · [Protocol](../../allium/log-processor-lifecycle.allium) |
 | Compaction and garbage collection | Choose merge jobs, calculate recency, publish deterministic files and reclaim two families of superseded files | [Compaction](compaction.allium) · [Trie GC](gc.allium) |
-| Session, pgwire, Flight SQL and ADBC | Connection-local state, transaction access modes, basis tokens, prepared statements, typed results and errors | [Session rules](tx.allium) · [Pgwire](../../core/src/main/clojure/xtdb/pgwire.clj) · [Flight SQL](../../core/src/main/kotlin/xtdb/flight_sql/) |
-| Node, adapters and operations | Wire a node together, authenticate users, serve diagnostics, consume Kafka/Postgres and host cloud storage | [Node assembly](../../core/src/main/clojure/xtdb/node.clj) · [Adapters](../../modules/) · [CDC contract](pgsrc.allium) |
+| Session, pgwire, Flight SQL and ADBC | Connection-local state, transaction access modes, basis tokens, prepared statements, typed results and errors | [Session rules](tx.allium) · Pgwire (upstream XTDB) · Flight SQL (upstream XTDB) |
+| Node, adapters and operations | Wire a node together, authenticate users, serve diagnostics, consume Kafka/Postgres and host cloud storage | Node assembly (upstream XTDB) · [Adapters](../../modules/) · [CDC contract](pgsrc.allium) |
 
 ## Workspace design
 
@@ -67,19 +67,19 @@ After an erase, suppress the remaining older events for that IID.
 For the first fixture, feed A's system-time 2 put over [10,20), A's system-time 1 put over [0,100), then B's system-time 1 put over [0,100).
 The second input yields valid-time breakpoints [0,10,20,100] and system-time ceilings [MAX,2,MAX].
 The third yields [0,100] and [MAX], where MAX is the upstream signed 64-bit sentinel.
-Compare the actual breakpoints as well as sampled point answers. [Temporal test cases](../../core/src/test/kotlin/xtdb/bitemporal/PolygonCalculatorTest.kt)
+Compare the actual breakpoints as well as sampled point answers. Temporal test cases (upstream XTDB)
 
 Logical type lives in `types`; the mapping onto Arrow fields lives in `columnar`.
 A nullable field, a union containing null, a missing struct child and the bottom type have distinct roles in XTDB.
 Round-trip those through the physical schema and test value, type and encoding separately.
 Use owned Arrow buffers with borrowed read views for kernels; retain an owning handle for any slice that outlives a batch callback.
 Keep a memory reservation with the allocation through its last retained slice.
-Only the embedded binding needs to export that ownership through a foreign ABI. [Type lattice and Arrow mapping](types.md) · [Vector tests](../../core/src/test/kotlin/xtdb/arrow/)
+Only the embedded binding needs to export that ownership through a foreign ABI. [Type lattice and Arrow mapping](types.md) · Vector tests (upstream XTDB)
 
 The format crate owns the bytes and the index crate owns the catalog state that those bytes restore.
 Decoding a block produces a version-aware value; applying it reconstructs the table slugs, trie state, watermarks and term boundary.
 Keep raw log positions, transaction IDs and sequences as different types.
-A missing term sequence in an old record must remain distinguishable from an explicit zero in a leadership claim. [Block schema](../../core/src/main/proto/xtdb/meta/block/proto/block.proto) · [Term-sequence tests](../../core/src/test/kotlin/xtdb/api/log/ReplicaMessageTermSeqTest.kt)
+A missing term sequence in an old record must remain distinguishable from an explicit zero in a leadership claim. Block schema (upstream XTDB) · Term-sequence tests (upstream XTDB)
 
 ### Planning and execution
 
@@ -100,13 +100,13 @@ A schema change between prepare and execute must follow the reference behavior f
 Include a test where the same SQL text resolves under two databases with different table OIDs and a second where a new union leg appears between binds.
 Resolve table OIDs, schema and rows from that same basis.
 Read-only sessions pin a basis according to the session rules; an execution then acquires its own snapshot handles.
-An index-time DML query receives a view scoped to the transaction's database. [Query catalog and DML expansion](../../core/src/main/kotlin/xtdb/query/IQuerySource.kt) · [SQL grammar](../../core/src/main/antlr/xtdb/antlr/Sql.g4)
+An index-time DML query receives a view scoped to the transaction's database. Query catalog and DML expansion (upstream XTDB) · SQL grammar (upstream XTDB)
 
 Keep the scan inside `query` initially.
 The reusable pieces already live below it: event merging/trie traversal in `trie`, temporal resolution in `temporal`, frozen visibility in `index` and reads in `storage`.
 At a block handoff, an L0 file can already supply rows while the live table still contributes type information.
 Expose the snapshot's selected segments and merged schema through accessors so operators cannot accidentally count those rows twice.
-Use those accessors for both an ID lookup and a whole-table scan. [Partition snapshot implementation](../../core/src/main/kotlin/xtdb/indexer/Snapshot.kt)
+Use those accessors for both an ID lookup and a whole-table scan. Partition snapshot implementation (upstream XTDB)
 
 Evaluate a library-backed sort, aggregate or join behind `query` only after the native expression contract is testable.
 Require the same types, null behavior, results, cancellation and spill limits for the operator's entire original test family.
@@ -128,7 +128,7 @@ The leader's `tx` resolver asks `index` for a transaction view overlaying durabl
 It executes the plan through `query`, builds the staged result, and hands the result to its owning term.
 The query engine accepts a read view with a fixed lifetime.
 It never obtains a node or calls back into a leader.
-For submit-time expansion of a literal INSERT and index-time expansion of raw SQL from a log, test that both routes produce the same documented effects, time-zone handling and error behavior. [Transaction resolver](../../core/src/main/kotlin/xtdb/indexer/TxResolver.kt) · [Live-index visibility](../../allium/live-index.allium)
+For submit-time expansion of a literal INSERT and index-time expansion of raw SQL from a log, test that both routes produce the same documented effects, time-zone handling and error behavior. Transaction resolver (upstream XTDB) · [Live-index visibility](../../allium/live-index.allium)
 
 **Separate the two positions a leader can reach.**
 Only the active term owns its resolver and outstanding writes; it may resolve ahead of durable application.
@@ -143,7 +143,7 @@ Use a resolved transaction at position 1 and observe that a waiter for that tran
 Inspect the progress monitor after discarding or voiding a record and assert that its applied watermark stays fixed.
 For a unit test of admission alone, seed the reader at term 7 with next position 2 and replay the suffix.
 In the recovery test, generate a real block boundary and matching upload, take the term and sequence from the resulting catalog, and inject the duplicate and gap relative to those recorded positions.
-Run legacy boundaries with absent sequence fields as separate fixtures. [Log enqueue contract](../../core/src/main/kotlin/xtdb/api/log/Log.kt) · [Leader apply](../../core/src/main/kotlin/xtdb/indexer/LeaderLogProcessor.kt)
+Run legacy boundaries with absent sequence fields as separate fixtures. Log enqueue contract (upstream XTDB) · Leader apply (upstream XTDB)
 
 **Let the protocol publish maintenance results.**
 Maintenance computes a job, writes immutable objects and requests publication through a small capability provided by the node.
@@ -266,7 +266,7 @@ Each control must fail at its designated observation; the original fixture remai
 The existing SQL logic adapter can redefine the JVM planner and inject synthetic table metadata.
 Port these fixture semantics into the harness; simply redirecting a connection string would change what it tests.
 Likewise, an identical numeric RNG seed across Kotlin and Rust need not produce identical operations or schedules.
-Persist the generated input stream and scheduling decisions, inject a virtual clock at the driver boundary, and keep the minimized failing trace in the corpus. [SQL logic adapter](../../src/test/clojure/xtdb/sql/logic_test/xtdb_engine.clj) · [Seeded dispatcher](../../core/src/test/kotlin/xtdb/SimulationTestBase.kt)
+Persist the generated input stream and scheduling decisions, inject a virtual clock at the driver boundary, and keep the minimized failing trace in the corpus. [SQL logic adapter](../../src/test/clojure/xtdb/sql/logic_test/xtdb_engine.clj) · Seeded dispatcher (upstream XTDB)
 
 ### Five concrete mappings to implement first
 
@@ -278,7 +278,7 @@ Persist the generated input stream and scheduling decisions, inject a virtual cl
 | An erased entity is absent even in a system-time window before its erase | `query` runs the original as-of test after erase at the same durable position, then repeats across flush and compaction | File pruning skips the erase and resurrects old data |
 | Independent simulated nodes converge on block watermarks, durable TX and snapshot basis | `replication` and `node` replay recorded `LogProcessorSimTest` operations with broker faults, role changes and block uploads | A leader and follower answer the same simple query but restart at different positions |
 
-Original assertions appear in the following tests. [Per-IID ceilings](../../core/src/test/kotlin/xtdb/bitemporal/PolygonCalculatorTest.kt) · [Term sequences](../../core/src/test/kotlin/xtdb/api/log/ReplicaMessageTermSeqTest.kt) · [Mixed encoding](../../src/test/clojure/xtdb/mixed_iid_encoding_test.clj) · [Erase and time windows](../../src/test/clojure/xtdb/as_of_test.clj) · [Processor convergence](../../core/src/test/kotlin/xtdb/indexer/LogProcessorSimTest.kt).
+Original assertions appear in the following tests. Per-IID ceilings (upstream XTDB) · Term sequences (upstream XTDB) · [Mixed encoding](../../src/test/clojure/xtdb/mixed_iid_encoding_test.clj) · [Erase and time windows](../../src/test/clojure/xtdb/as_of_test.clj) · Processor convergence (upstream XTDB).
 
 ### Comparison rules and release gates
 

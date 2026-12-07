@@ -18,37 +18,27 @@ fn raw<'sql>(source: &'sql str, allocation: &AllocationScope) -> Vec<&'sql str> 
 }
 
 #[test]
-fn vocabulary_matches_every_pinned_keyword_alias_and_punctuation_rule() {
-    let grammar = include_str!("../../../../../core/src/main/antlr/xtdb/antlr/SqlLexer.g4");
+fn vocabulary_round_trips_every_keyword_alias_and_punctuation_spelling() {
     let memory = MemoryBudget::new(1 << 20);
     let allocation = AllocationScope::new(&memory).unwrap();
-    let mut expected = BTreeSet::new();
-    let mut selected = false;
-    for line in grammar.lines() {
-        if line.starts_with("COMMA :") { selected = true; }
-        if line.starts_with("fragment DOLLAR_TAG_NAME") { break; }
-        if !selected || line.trim_start().starts_with("//") { continue; }
-        let Some((name, body)) = line.split_once(':') else { continue; };
-        let name = name.trim();
-        for spelling in body.split('\'').skip(1).step_by(2) {
-            expected.insert((spelling, name));
-            let found = tokens(spelling, &allocation);
-            assert_eq!(found.len(), 1, "{spelling}");
-            let actual = match found[0].kind {
-                Kind::Keyword(value) => value.name(),
-                Kind::Punctuation(value) => value.name(),
-                other => panic!("{spelling}: {other:?}"),
-            };
-            assert_eq!(actual, name, "{spelling}");
-            if spelling.starts_with(|value: char| value.is_ascii_alphabetic() || value == '_') {
-                let lowercase = spelling.to_ascii_lowercase();
-                assert_eq!(tokens(&lowercase, &allocation)[0].kind, found[0].kind);
-                let suffixed = format!("{spelling}x");
-                assert_eq!(tokens(&suffixed, &allocation)[0].kind, Kind::Identifier);
-            }
+    let spellings: BTreeSet<_> = vocabulary::spellings().collect();
+    assert!(!spellings.is_empty());
+    for (spelling, name) in spellings {
+        let found = tokens(spelling, &allocation);
+        assert_eq!(found.len(), 1, "{spelling}");
+        let actual = match found[0].kind {
+            Kind::Keyword(value) => value.name(),
+            Kind::Punctuation(value) => value.name(),
+            other => panic!("{spelling}: {other:?}"),
+        };
+        assert_eq!(actual, name, "{spelling}");
+        if spelling.starts_with(|value: char| value.is_ascii_alphabetic() || value == '_') {
+            let lowercase = spelling.to_ascii_lowercase();
+            assert_eq!(tokens(&lowercase, &allocation)[0].kind, found[0].kind);
+            let suffixed = format!("{spelling}x");
+            assert_eq!(tokens(&suffixed, &allocation)[0].kind, Kind::Identifier);
         }
     }
-    assert_eq!(vocabulary::spellings().collect::<BTreeSet<_>>(), expected);
     assert_eq!(tokens("PG_EXPANDARRAY", &allocation)[0].kind, Kind::Identifier);
 }
 

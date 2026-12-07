@@ -27,7 +27,7 @@ Inventory deployed JVM modules, custom authenticators, log or storage factories,
 A native executable cannot load an existing JVM implementation of a plugin interface by linking it as a Rust crate.
 Offer an equivalent native adapter, a separately deployed bridge, or a documented migration before declaring the affected deployment eligible.
 A pilot may cover local storage or S3 first.
-General availability covers every backend and interface advertised for that release. [Server API](../../core/src/main/kotlin/xtdb/api/Xtdb.kt) · [Module inventory](../../settings.gradle.kts) · [Cross-language clients](../../lang/README.adoc)
+General availability covers every backend and interface advertised for that release. Server API (upstream XTDB) · [Module inventory](../../settings.gradle.kts) · [Cross-language clients](../../lang/README.adoc)
 
 ## 2. Shape the implementation around owned state
 
@@ -59,7 +59,7 @@ Retain each buffer until its final reader releases it.
 During shutdown stop admitting new work, signal cancellation to database-owned tasks, await their termination, then release the underlying storage and buffers.
 Test cancellation while an asynchronous read holds a cache lease and while an embedded consumer retains an exported batch.
 Enforce byte budgets for scans, joins, live writes, compaction, and cache retention.
-Collect peak memory and queue depth under concurrent workloads. [Partition state](../../core/src/main/kotlin/xtdb/database/PartitionValue.kt) · [Replica admission](../../core/src/main/kotlin/xtdb/indexer/LogProcessor.kt) · [Session model](tx.allium) · [Object roles](../../.claude/skills/xtdb-object-boundaries/SKILL.md)
+Collect peak memory and queue depth under concurrent workloads. Partition state (upstream XTDB) · Replica admission (upstream XTDB) · [Session model](tx.allium) · [Object roles](../../.claude/skills/xtdb-object-boundaries/SKILL.md)
 
 ## 3. Read and write the existing formats
 
@@ -67,11 +67,11 @@ Build the reader starting at the persisted block.
 Locate the database and partition by storage version and epoch, load the last completed block, resolve table directories from recorded slugs, and restore table and trie catalogs.
 Decode the data and metadata Arrow schemas, including extension types, dense unions, encoded historical IDs, and files written before particular metadata existed.
 A missing pruning statistic means the scan has to consider that file.
-An unrecognized required format or unavailable log range stops recovery with the database, partition, file or offset needed to diagnose it. [Block format](../../core/src/main/proto/xtdb/meta/block/proto/block.proto) · [Storage roots](../../core/src/main/kotlin/xtdb/api/storage/Storage.kt) · [Trie catalog](trie-cat.allium)
+An unrecognized required format or unavailable log range stops recovery with the database, partition, file or offset needed to diagnose it. Block format (upstream XTDB) · Storage roots (upstream XTDB) · [Trie catalog](trie-cat.allium)
 
 Generate protobuf bindings from the repository schemas.
-Implement the framing around them, including legacy transaction headers, optional term sequence fields, Transit-encoded errors, and oversized payload references. [Source envelope](../../core/src/main/kotlin/xtdb/api/log/SourceMessage.kt) · [Replica envelope](../../core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt)
-Implement ID encoding directly from fixtures for strings, keywords, signed integers and UUIDs. [ID encoding](../../core/src/main/kotlin/xtdb/util/Iid.kt)
+Implement the framing around them, including legacy transaction headers, optional term sequence fields, Transit-encoded errors, and oversized payload references. Source envelope (upstream XTDB) · Replica envelope (upstream XTDB)
+Implement ID encoding directly from fixtures for strings, keywords, signed integers and UUIDs. ID encoding (upstream XTDB)
 Record the object keys, page boundaries, logical types, metadata values and content hashes for each storage fixture.
 Exercise both directions with independent processes, first with a JVM writer and Rust reader, then with a Rust writer and JVM reader.
 The original shared-store plan called for retrying the same compaction key after a partial upload in either direction.
@@ -87,14 +87,14 @@ Implement the type join, null and bottom types, nested structs and lists, union 
 Use the current grammar, plan fixtures and behavioral tests as inputs to a Rust parser and binder.
 Normalize SQL and XTQL into a common typed logical plan and lower it to scans, filters, projections, joins, grouping, ordering and windows.
 Bind dynamic table types and prepared-statement parameters at the points required by the reference engine.
-Include a cache test that prepares a statement, changes a column's type through ingestion, and executes it again. [SQL grammar](../../core/src/main/antlr/xtdb/antlr/Sql.g4) · [Logical planning](../../core/src/main/clojure/xtdb/logical_plan.clj) · [Type semantics](types.md)
+Include a cache test that prepares a statement, changes a column's type through ingestion, and executes it again. SQL grammar (upstream XTDB) · Logical planning (upstream XTDB) · [Type semantics](types.md)
 
 Implement one bitemporal scan shared by all frontends.
 It opens the query snapshot, selects catalog entries and live segments, prunes candidate files and pages, merges events by internal ID and system time, and resolves visible rows and their temporal bounds.
 A pushed-down value predicate must preserve events that can supersede or erase a candidate.
 For example, searching for May prices above $10 must still see a later correction that lowers the May price to $9.
 Keep the general interval resolver as the reference for specialized point-in-time paths.
-Differentially test scans with pruning enabled and disabled, including queries projecting the four time columns, touching a half-open interval boundary, or spanning an erase. [Scan operator](../../core/src/main/clojure/xtdb/operator/scan.clj) · [Page selection](../../core/src/main/clojure/xtdb/trie.clj) · [Temporal resolution](../../core/src/main/kotlin/xtdb/operator/scan/EntityResolver.kt)
+Differentially test scans with pruning enabled and disabled, including queries projecting the four time columns, touching a half-open interval boundary, or spanning an erase. Scan operator (upstream XTDB) · Page selection (upstream XTDB) · Temporal resolution (upstream XTDB)
 
 Use Rust Arrow buffers and IPC where the compatibility corpus verifies their behavior.
 Evaluate DataFusion for conventional joins, grouping, sorting and spilling behind the physical plan boundary.
@@ -102,7 +102,7 @@ The adoption experiment must execute mixed-type joins, decimal aggregation, null
 Compare rows, schemas, errors, spill volume and peak memory against the JVM.
 Adopt individual operators that pass.
 Implement the rest using XTDB semantics over Arrow batches.
-This keeps library selection off the critical path for the format reader and history resolver. [Expression compiler](../../core/src/main/clojure/xtdb/expression.clj) · [Operator implementations](../../core/src/main/clojure/xtdb/operator/)
+This keeps library selection off the critical path for the format reader and history resolver. Expression compiler (upstream XTDB) · Operator implementations (upstream XTDB)
 
 ## 5. Writes, replication and recovery
 
@@ -125,7 +125,7 @@ This keeps library selection off the critical path for the format reader and his
 Implement admission and catalog transitions as synchronous state machines driven by explicit inputs.
 Have the asynchronous shell execute appends, reads, uploads and timers and feed their outcomes back in recorded order.
 Inject faults between enqueue, durable append, read-back, snapshot publication, boundary upload and adoption.
-After cancellation, complete outstanding callers according to the reference protocol and reconcile any unknown result by its recorded identity before retrying. [Database processing model](db.allium) · [Leader implementation](../../core/src/main/kotlin/xtdb/indexer/LeaderLogProcessor.kt) · [Election and fencing](../../allium/log-processor-lifecycle.allium) · [CDC confirmations](pgsrc.allium)
+After cancellation, complete outstanding callers according to the reference protocol and reconcile any unknown result by its recorded identity before retrying. [Database processing model](db.allium) · Leader implementation (upstream XTDB) · [Election and fencing](../../allium/log-processor-lifecycle.allium) · [CDC confirmations](pgsrc.allium)
 
 Run compaction through the same temporal primitives as query execution.
 Compare both the visible history before and after compaction and the output metadata used to skip pages.
@@ -133,7 +133,7 @@ Model trie GC and block GC separately.
 Trie GC deletes superseded objects then publishes the deletion through the replica log.
 Superseded block catalogs have their own startup and catch-up retention contract.
 Fault tests must cover a crash after physical deletion and before publication, followed by an idempotent retry.
-Exercise attach/detach, concurrent readers, a role change and restart while maintenance is pending. [Compaction implementation](../../core/src/main/kotlin/xtdb/compactor/SegmentMerge.kt) · [Garbage collection](gc.allium) · [Database lifecycle](../../allium/database-lifecycle.allium)
+Exercise attach/detach, concurrent readers, a role change and restart while maintenance is pending. Compaction implementation (upstream XTDB) · [Garbage collection](gc.allium) · [Database lifecycle](../../allium/database-lifecycle.allium)
 
 ## 6. Client and operational parity
 
@@ -142,7 +142,7 @@ Run real drivers through prepare/bind/execute, text and binary parameters, trans
 Verify SQLSTATE, error category, column order and types, PostgreSQL OIDs where observable, and Arrow extension metadata.
 Test authentication and authorization failures through each frontend, including access after a database is detached or a session resets.
 For embedded Java or Clojure, prototype a native binding early with one pinned Arrow batch, one canceled stream and a repeated open/close test.
-Document which side owns each buffer and which operation releases it. [Pgwire](../../core/src/main/clojure/xtdb/pgwire.clj) · [Flight SQL](../../core/src/main/clojure/xtdb/flight_sql.clj) · [Transaction surfaces](tx.allium)
+Document which side owns each buffer and which operation releases it. Pgwire (upstream XTDB) · Flight SQL (upstream XTDB) · [Transaction surfaces](tx.allium)
 
 Ship the server binary, container image and configuration migrator together.
 The migrator should resolve a deployment's backend, auth settings, module registrations, storage roots, and log identities and list unsupported options before cutover.
@@ -215,7 +215,7 @@ Re-estimate at the read-only milestone if format compatibility needs custom Arro
    If a deployment requires simultaneous JVM and Rust writers, qualify mixed elections, bidirectional log decoding, equivalent compaction keys and bytes, and GC races as a separate release milestone.
 
 Treat an unexplained history mismatch, an acknowledged write missing after replay, an unqualified storage generation, or a failed reverse handoff as a reason to hold the deployment at its last verified stage.
-Observe retention and erasure policies on shadow copies, replay traces and backups as well as the serving cluster. [Backup and recovery](../../docs/src/content/docs/ops/backup-and-restore/overview.md) · [Block checkpoint fields](../../core/src/main/proto/xtdb/meta/block/proto/block.proto)
+Observe retention and erasure policies on shadow copies, replay traces and backups as well as the serving cluster. [Backup and recovery](../../docs/src/content/docs/ops/backup-and-restore/overview.md) · Block checkpoint fields (upstream XTDB)
 
 ## 10. Read-only follower acceptance fixture
 
@@ -225,7 +225,7 @@ Use a UTC clock with all changes recorded at midnight on the indicated dates in 
 Treat the system-time instants as inclusive points within the execution snapshot.
 Write product A at $12 on April 1 and product B at $7 as a surviving control.
 Write A at $15 effective June 1.
-On July 1, correct A's price to $11 for the half-open valid-time interval [May 1, June 1).
+On July 1, correct A's price to $11 for the half-open valid-time interval May 1, June 1).
 On August 1, delete A effective that day.
 On September 1, erase A.
 The control stays at $7 throughout.
@@ -258,11 +258,11 @@ Run each query for A and B, first through normal pruning and then with temporal 
 Keep the IID predicate and the visibility resolver active in both runs.
 The June 1 query catches a correction that wrongly includes its upper endpoint.
 The last two prefixes distinguish a delete that preserves May history from an erase that removes it.
-Deliver the fixture generator, protected checkpoints and tails, typed expected results and bytes-read measurements for each layout. [Snapshot bounds](../../core/src/main/clojure/xtdb/operator/scan.clj) · [Original temporal tests](../../src/test/clojure/xtdb/as_of_test.clj)
+Deliver the fixture generator, protected checkpoints and tails, typed expected results and bytes-read measurements for each layout. [Snapshot bounds (upstream XTDB) · [Original temporal tests](../../src/test/clojure/xtdb/as_of_test.clj)
 
 **JVM reference result.**
 At the pinned revision, all 112 price observations matched the table: seven queries × two products × four layouts × two temporal-pruning modes.
 The local-node run checked the new transaction in memory, its flushed block, the result after explicit compaction, and the reopened database.
 The compaction check required a live products trie above level zero.
 The bypass returned every candidate from `trie/filter-pages`.
-These observations cover the price projection; the Rust runner must also compare projected temporal bounds, record both binaries and attach the required receipts. [Local-node fixture](../../src/testFixtures/clojure/xtdb/test_util.clj) · [File and page filtering](../../core/src/main/clojure/xtdb/trie.clj)
+These observations cover the price projection; the Rust runner must also compare projected temporal bounds, record both binaries and attach the required receipts. [Local-node fixture](../../src/testFixtures/clojure/xtdb/test_util.clj) · File and page filtering (upstream XTDB)
