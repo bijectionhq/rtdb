@@ -2417,6 +2417,41 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 }
 
 
+/// The union of exact reads across shard roots assumes every root's image complete: a shard's flush refuses to publish a
+/// root whose catalog leaves a table's last write unflushed, as home's flush does.
+#[tokio::test]
+async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
+    use crate::multi::shard::{CatalogFlush, ShardFlush, ShardWriter};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_fold_persisted::{head::HeadState, pages::CatalogEvent};
+    use rtdb_value::{id::{Place, TableRef}, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::table_catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let mut one = ShardWriter::open(runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap()).await.unwrap();
+    let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    flush.flush(&mut one, Version(written)).await.unwrap();
+    // A batch touch of `docs` no file covers leaves the shard's last write past what any flush wrote.
+    let head = one.head().clone();
+    let at = Version(written + 1);
+    let touched = head.catalog.step(at, &CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "docs")], at }).unwrap();
+    assert!(!touched.image_complete(at));
+    one.rebase(HeadState { catalog: Arc::new(touched), ..head }).unwrap();
+    let refused = flush.flush(&mut one, at).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/shard-image-incomplete");
+    assert!(!one.head().catalog.image_complete(at), "a refused flush leaves the shard's head as it was");
+}
+
 /// A shard's flush masks a row the lineage chain erased out of the file it writes, while a row no erase names stays,
 /// and its root's catalog drops the column sketches of a table an inherited erase names, by a `SketchesDropped` of home's
 /// stream in the root's own group, as today's root does: no sketch page the root names was taken from an erased value.

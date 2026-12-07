@@ -35,7 +35,7 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_fold_persisted::meta::FoldMetaView as _;
 use rtdb_unit_store::{ObjectStore, keyrings::PublicationKeys};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use crate::flush_cut::{PublicationStores, flush_cut};
 use super::super::flush::{CATALOG_CODEC, Publications};
@@ -204,6 +204,11 @@ impl CatalogFlush {
             None => (writer.applied_through(), Lsn(0)),
         };
         let catalog = head.catalog.with_fold_meta(head.meta.as_ref())?.with_frontier(frontier, through);
+        // As home's flush: a root whose image leaves a table's last write unflushed, or flushed past the root's frontier,
+        // is not published, since the union of exact reads across shard roots assumes every root's image complete.
+        if !catalog.image_complete(frontier) {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/shard-image-incomplete", "The shard's image is incomplete at its root's frontier"));
+        }
         let since = self.since(shard, &catalog);
         let publication = self.publications.publication();
         let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;

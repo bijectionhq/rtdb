@@ -32,7 +32,8 @@
         "rust/crates/writer/src/multi/shard/catalog_flush.rs"
       ],
       "require": {
-        "a shard's root records the frontier and position its entry carries": "let\\s+catalog\\s+=\\s+head\\.catalog\\.with_fold_meta\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s+through\\);[\\s\\S]*?let\\s+\\(root,\\s+image\\)\\s+=\\s+write_root\\(\\&catalog,\\s+\\&since,\\s+through,\\s+\\&publication\\.store\\)\\.await\\?;[\\s\\S]*?Ok\\(ShardRoot\\s+\\{\\s+shard,\\s+places,\\s+root,\\s+frontier,\\s+through\\s+\\}\\)"
+        "a shard's root records the frontier and position its entry carries": "let\\s+catalog\\s+=\\s+head\\.catalog\\.with_fold_meta\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s+through\\);[\\s\\S]*?let\\s+\\(root,\\s+image\\)\\s+=\\s+write_root\\(\\&catalog,\\s+\\&since,\\s+through,\\s+\\&publication\\.store\\)\\.await\\?;[\\s\\S]*?Ok\\(ShardRoot\\s+\\{\\s+shard,\\s+places,\\s+root,\\s+frontier,\\s+through\\s+\\}\\)",
+        "a shard's flush publishes its root only when its image is complete, as home's flush does": "with_frontier\\(frontier,\\s+through\\);[\\s\\S]*?if\\s+!catalog\\.image_complete\\(frontier\\)\\s+\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,[^;]*?\\)\\);\\s*\\}\\s*let\\s+since\\s+=\\s+self\\.since\\(shard,\\s+&catalog\\);[\\s\\S]*?write_root\\(&catalog,\\s+&since,\\s+through,\\s+&publication\\.store\\)\\.await\\?;"
       }
     },
     {

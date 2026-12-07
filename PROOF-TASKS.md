@@ -1931,3 +1931,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a write with a `not_before` decided by a shard writer commits only when the keeper-witnessed lower bound of its grant's round is at or above `not_before`, never on the shard's own clock; below it the decision is `NotYet` with no frame and no receipt, as `decide_request` does on a single writer; a shard writer other than home folds no witness into its fold metadata.
 - maps-to: Pass E-window (RECONCILED.md E:243), SHARD-v1 §5
 - mutation-controls: decide `not_before` at the shard's clock; carry the grant's `commit_ts` as the bound; take the bound from a non-fresh round.
+
+## SHARD-v1 F6: a shard's flush publishes its root only when its image is complete
+
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`flush_shard`), `verification/rtdb/shells/shard-image.json`
+- obligation: `flush_shard` writes and returns a `ShardRoot` only if `catalog.image_complete(frontier)` holds for the catalog it writes, as home's `publish_catalog` and park do; otherwise it fails `rtdb/shard-image-incomplete` (Busy) before any root is written, leaving the shard's head unchanged. So the union theorem for exact reads across shard roots may assume every listed shard root's image complete.
+- maps-to: SHARD-v1 §0, exact reads across shard roots; `image_complete` (FL-3(a)).
+- mutation-controls: drop the `image_complete` check in `flush_shard` (enforced in `verification/rtdb/shell_gate.py::ShellTests::test_an_exact_read_takes_each_shard_root_complete_against_its_frontier`); check against `Version(through.0)` rather than `frontier`.

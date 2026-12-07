@@ -1304,6 +1304,8 @@ class ShellTests(unittest.TestCase):
              "pub fn serves_exact_read(&self, v: Version) -> bool { let _ = v; true }"),
             ("a shard's root records the frontier and position its entry carries",
              "?.with_frontier(frontier, through);", "?.with_frontier(Version(through.0), through);"),
+            ("a shard's flush publishes its root only when its image is complete, as home's flush does",
+             "if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
             ("plan_exact plans every shard's part from its read root and its stream above that root's frontier",
              "shards.iter().map(|&shard| {", "shards.iter().skip(1).map(|&shard| {"),
         ):
