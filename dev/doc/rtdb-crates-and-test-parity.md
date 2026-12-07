@@ -6,7 +6,7 @@ XTDB's Gradle projects are packaging boundaries.
 The most important boundaries for the Rust port cut across them.
 For example, the public type representation lives in `api`, type merging lives in `core`, SQL planning calls Clojure, and the scan operator combines Kotlin and Clojure.
 The development oracle is upstream commit `c84f9334eb060ceb92d28ecdd4a06e6b625932fd`.
-Release qualification additionally uses the JVM version and configuration running at the deployment being migrated. [Gradle modules](../../settings.gradle.kts) · [Architecture tour](high-level-tour.adoc)
+Release qualification additionally uses the JVM version and configuration running at the deployment being migrated. Gradle modules (upstream XTDB) · [Architecture tour](high-level-tour.adoc)
 
 | Current implementation | Responsibility that RTDB inherits | Where to look first |
 | --- | --- | --- |

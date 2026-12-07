@@ -2313,3 +2313,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `fix(identity): admit one canonical SPKI key for signatures` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib sign::tests` and `cargo test --locked -p rtdb-identity --lib capability::tests`.
 - Per commit: `refactor(history): fold per-family schema admissions` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-history admission::tests` in the final pass.
+- Per commit: `refactor(jvm): remove Gradle build, dokka, and Clojure editor config` (hx-exit, Pass H §3.1, Pass O item 10). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.

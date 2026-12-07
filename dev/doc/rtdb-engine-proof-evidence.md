@@ -370,7 +370,7 @@ The mapping assumes both readers deliver each row's stable sixteen IID bytes, th
 Lean 4.35.0 audited seven theorems and rejected signed-word comparison, reversed IID comparison, older-first row ties and a reversed ordinal suffix in the rank.
 The Rust and JVM regressions each insert 4,096 rows and check the leaf against an independent order reference across single-byte values at every IID position, including duplicate IIDs.
 The native run passed 504 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`.
-Run the JVM case from the repository root with the [Gradle wrapper](../../gradlew) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
+Run the JVM case from the repository root with the Gradle wrapper (removed Gradle wrapper) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
 JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/format/tests/trie_contracts.rs) · JVM regression (upstream XTDB)
 
 ### Production JVM leaf merge
@@ -461,7 +461,7 @@ The instruction model proves that resizing and writing into the fresh destinatio
 Lean 4.35.0 audited six theorems and rejected mutations that reuse the parent's buffer, discard its visible prefix, or copy just the first incoming row of a batch.
 The production mapping assumes Kotlin's array copy allocates a fresh array, bulk copying touches only its destination, published arrays stay read-only, and each trie reads stable IIDs at its captured row indices.
 JVM regressions cover sibling single inserts, sibling batches below the threshold, and a sibling range insert reaching the compaction threshold.
-Run these cases from the repository root with the [Gradle wrapper](../../gradlew) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
+Run these cases from the repository root with the Gradle wrapper (removed Gradle wrapper) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
 The historical proof and all array-level invariants are preserved at `59e70e3f53`.
 The JVM regression retains the independent sibling, batch and range cases.
 In the native kernel, the row-history and retained-address laws cover the corresponding observations under their append and ownership premises.

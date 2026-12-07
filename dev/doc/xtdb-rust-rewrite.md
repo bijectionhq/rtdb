@@ -27,7 +27,7 @@ Inventory deployed JVM modules, custom authenticators, log or storage factories,
 A native executable cannot load an existing JVM implementation of a plugin interface by linking it as a Rust crate.
 Offer an equivalent native adapter, a separately deployed bridge, or a documented migration before declaring the affected deployment eligible.
 A pilot may cover local storage or S3 first.
-General availability covers every backend and interface advertised for that release. Server API (upstream XTDB) · [Module inventory](../../settings.gradle.kts) · [Cross-language clients](../../lang/README.adoc)
+General availability covers every backend and interface advertised for that release. Server API (upstream XTDB) · Module inventory (upstream XTDB) · [Cross-language clients](../../lang/README.adoc)
 
 ## 2. Shape the implementation around owned state
 
