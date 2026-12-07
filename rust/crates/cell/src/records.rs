@@ -78,10 +78,12 @@ pub enum ControlFamily {
     CensusFence,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
+    /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
+    NameIndex,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -102,6 +104,7 @@ impl ControlFamily {
         Self::PoolDomain,
         Self::CensusFence,
         Self::ParkedSeal,
+        Self::NameIndex,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -143,6 +146,7 @@ impl ControlFamily {
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
+            Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
         }
     }
 
@@ -880,6 +884,7 @@ impl ControlRecords {
     pub fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(ControlFamily::PoolDomain.declaration()) }
     pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
     pub fn parked_seals(&self) -> Register<ParkedSeal> { self.store.family(ControlFamily::ParkedSeal.declaration()) }
+    pub fn name_indexes(&self) -> Register<()> { self.store.family(ControlFamily::NameIndex.declaration()) }
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
         self.route_key_str(cell, name.as_str())

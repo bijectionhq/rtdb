@@ -15,7 +15,6 @@ use rtdb_store::{ObjectStore, directory::{Db, Registers as SharedRegisters, Tagg
 use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode_at, list_all, read, read_at};
 use sha2::{Digest, Sha256};
 
-mod disposal;
 pub mod due;
 pub mod retry;
 pub(crate) mod timer_notices;

@@ -144,7 +144,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/registers/disposal.rs"
+        "rust/crates/cell/src/agent/disposal.rs"
       ],
       "require": {
         "control checks the exact invitation and retained drop record before cleanup": "if !self\\.timers\\(\\)\\.armed\\(&marker\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if self\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*self\\.dispose_registers\\(cell, pool, db\\)\\.await"
