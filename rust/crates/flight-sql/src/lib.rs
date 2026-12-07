@@ -36,4 +36,3 @@ mod admin;
 mod root_admin;
 #[cfg(feature = "multi")]
 pub use root_admin::serve_root_admin;
-pub use v1::custody::CustodyProviderRoute;

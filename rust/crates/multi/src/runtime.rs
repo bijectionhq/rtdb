@@ -40,13 +40,6 @@ pub struct ServerHandle {
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_unit_store::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
-    pub async fn mount_original_custody_provider(
-        &self, database: &str, installation: rtdb_session::custody::release::CustodyProviderInstallation,
-    ) -> Result<rtdb_session::custody::release::CustodyProviderMount<rtdb_session::node_runtime::Database>> {
-        rtdb_session::custody::release::CustodyProviderMount::install(
-            self.node.catalog(), database, installation, self.node.clock().as_ref(), &self.cancellation,
-        ).await
-    }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
     pub fn metrics(&self) -> &Arc<Registry> { &self.metrics }
@@ -142,21 +135,10 @@ impl ServerDriver {
         if let Some(settings) = &config.flight_sql
             && settings.port >= 0
         {
-            let mut custody_providers = std::collections::BTreeMap::new();
-            for provider in &settings.custody_providers {
-                let route = rtdb_flight_sql::CustodyProviderRoute::new(provider.installation(Arc::clone(node.memory()))?);
-                let route = match &provider.owner {
-                    Some(owner) => route.with_owner(owner.clone()),
-                    None => route,
-                };
-                if custody_providers.insert(provider.database.clone(), Arc::new(route)).is_some() {
-                    return Err(Anomaly::incorrect("rtdb/custody-provider-configuration", "A database accepts one configured original custody provider"));
-                }
-            }
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, page_token_ttl: settings.page_token_ttl, playground: config.playground,
-                forwarded_peer: flight_peer, exact_replicas, custody_providers,
+                forwarded_peer: flight_peer, exact_replicas,
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]

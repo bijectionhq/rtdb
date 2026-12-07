@@ -2,7 +2,7 @@ use bytes::Bytes;
 use rtdb_auth::WorkloadOperation;
 use rtdb_native_api::{
     admin::v1 as proto,
-    deployment::{create_deployment, decode_admin_body, deployment_id, dispatch_admin_action, reclaimed_keys, workload_may},
+    deployment::{create_deployment, decode_admin_body, deployment_id, dispatch_admin_action, workload_may},
     error,
 };
 use tonic::Status;
@@ -50,12 +50,6 @@ impl Service {
                 "The session cannot administer deployments",
             ));
         }
-        dispatch_admin_action(name, body, principal.as_ref(), authority.as_ref(), self.0.config.deployment_lifecycle.as_deref(),
-            |deployment| async move {
-                let database = self.0.node.catalog().database(&deployment).map_err(error::anomaly)?;
-                let lifecycle = database.serving().lifecycle();
-                let reclaimed = lifecycle.reclaim_keys(&call.cancellation).await.map_err(error::anomaly)?;
-                Ok(reclaimed_keys(deployment, reclaimed))
-            }).await
+        dispatch_admin_action(name, body, principal.as_ref(), authority.as_ref(), self.0.config.deployment_lifecycle.as_deref()).await
     }
 }

@@ -210,7 +210,6 @@ rtdb-host	rust/crates/multi/src/config/bounded.rs	struct EnvironmentValue	Parses
 rtdb-host	rust/crates/multi/src/config/bounded.rs	struct ParsedConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	struct ParsedYamlDocument	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	trait ConfigurationEnvironment	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/custody_provider.rs	struct Settings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	enum CloudObjects	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	enum DomainObjects	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	enum KeyServiceSettings	Parses or carries typed host startup configuration.
@@ -364,7 +363,6 @@ rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn authenticator	
 rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn disk_cache	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn flight	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn metrics	Configures or drives the shared server lifecycle and listeners.
-rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn mount_original_custody_provider	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn node	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn primary_pgwire	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/multi/src/runtime.rs	impl ServerHandle > fn shutdown	Configures or drives the shared server lifecycle and listeners.

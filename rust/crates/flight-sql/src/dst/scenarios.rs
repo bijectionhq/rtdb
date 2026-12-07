@@ -165,34 +165,3 @@ fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_ab
         fixture.shutdown().await.unwrap();
     });
 }
-
-#[test]
-fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
-    use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority};
-
-    use rtdb_native_api::admin::v1::{ReclaimKeysRequest, ReclaimedKeys};
-
-    #[derive(Debug)]
-    struct Administrators;
-
-    impl DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
-        fn authorize(&self, principal: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
-            assert_eq!(principal.user_id(), Some("xtdb"));
-            assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
-            Ok(())
-        }
-    }
-
-    replays_identically(47, |io| async move {
-        let fixture = Fixture::start_administered(47, io, Arc::new(Administrators)).await.unwrap();
-        let mut client = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
-        let body = ReclaimKeysRequest { deployment: "xtdb".into() }.encode_to_vec().into();
-        let reply = client.action("rtdb.admin.v1.ReclaimKeys", body).await.unwrap();
-        let reclaimed = ReclaimedKeys::decode(reply[0].body.clone()).unwrap();
-        assert_eq!(reclaimed, ReclaimedKeys {
-            deployment: "xtdb".into(), custody_groups: Vec::new(),
-        });
-        drop(client);
-        fixture.shutdown().await.unwrap();
-    });
-}

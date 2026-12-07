@@ -1,14 +1,9 @@
-mod inventory;
-pub use inventory::HeldOccurrence;
-pub mod settlement;
-
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::plaintext_delivery::erased_under_view;
 use super::read_capture::CapturedHead;
 use rtdb_fold_persisted::{meta::FoldMeta, snapshot::Snapshot};
-use rtdb_format::protected_row::CustodyPayload;
 use rtdb_unit_store::crypt::CustodyVault;
 use {rtdb_value::{error::{Anomaly, Result}, ordered::StructFields, value::Value}, rtdb_fold_persisted::custody_release::CustodyGroupId};
 
@@ -42,20 +37,6 @@ impl CustodyReadKeys {
             vault.check_readable(group).await?;
         }
         Ok(())
-    }
-
-    pub async fn check_release(self, captured: &CapturedHead, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
-        let head = captured.fold();
-        let vault = self.0.with_origins(head.meta.custody_origins());
-        for &group in groups {
-            vault.check_readable(group).await?;
-        }
-        Ok(())
-    }
-
-    pub async fn open_inherited(&self, group: CustodyGroupId, stored: &CustodyPayload) -> Result<StructFields<Value>> {
-        let clear = self.0.open(group, stored.binding, &stored.envelope).await?;
-        serde_json::from_slice(&clear.bytes).map_err(payload_error)
     }
 }
 

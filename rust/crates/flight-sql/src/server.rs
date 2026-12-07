@@ -78,7 +78,7 @@ impl ServerDriver {
         {
             return Err(Anomaly::incorrect("rtdb.flight-sql/standalone", "Installed Flight requires a private native listener"));
         }
-        config.validate(Some("xtdb"))?;
+        config.validate()?;
         Self::bind_private_tls(config, node, authenticator, tls, Binding::Standalone).await
     }
 
@@ -86,7 +86,7 @@ impl ServerDriver {
         if !config.address.ip().is_loopback() {
             return Err(Anomaly::incorrect("rtdb.flight-sql/development-tls", "Development Flight TLS requires a loopback address"));
         }
-        config.validate(None)?;
+        config.validate()?;
         Self::bind_private_tls(config, node, authenticator, tls, Binding::Ordinary).await
     }
 
@@ -97,7 +97,7 @@ impl ServerDriver {
         Self::bind_listener(config, node, authenticator, clock, Some(TlsAcceptor::from(Arc::new(tls))), listener, binding)
     }
     pub async fn bind_with_clock(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>) -> Result<(ServerHandle, Self)> {
-        config.validate(None)?;
+        config.validate()?;
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         Self::bind_listener(config, node, authenticator, clock, None, listener, Binding::Ordinary)
     }
@@ -112,7 +112,7 @@ impl ServerDriver {
             return Err(Anomaly::incorrect("rtdb/follower-assignment", "The follower listener requires a loopback address"));
         }
         let config = FlightConfig { address, ..FlightConfig::default() };
-        config.validate(None)?;
+        config.validate()?;
         let listener = TcpListener::bind(address).await.map_err(network)?;
         let endpoint = listener.local_addr().map_err(network)?;
         let route = crate::follower::FollowerRoute::new(assignment, endpoint, attachment, reader)?;
@@ -136,7 +136,7 @@ impl ServerDriver {
 
     #[cfg(all(test, feature = "multi"))]
     pub(crate) fn for_dst(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>) -> Result<(ServerHandle, Self)> {
-        config.validate(None)?;
+        config.validate()?;
         let address = config.address;
         Self::with_incoming(config, node, authenticator, clock, address, None, None, Binding::Ordinary)
     }

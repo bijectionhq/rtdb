@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-mod custody_command;
 mod native_request;
-pub use custody_command::custody_command;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
@@ -149,7 +147,11 @@ impl OrderedTransaction {
 
     pub fn ordinary(&self) -> Result<()> {
         if self.0.contains_response_release() {
-            return Err(crate::custody_retirement::release_unavailable());
+            return Err(Anomaly::new(
+                rtdb_value::error::AnomalyCategory::Unavailable,
+                "rtdb/unavailable",
+                "The original custody provider is unavailable",
+            ));
         }
         Ok(())
     }

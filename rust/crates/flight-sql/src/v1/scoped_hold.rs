@@ -143,8 +143,8 @@ impl Service {
         handle: &[u8],
     ) -> Result<ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
-        let head = database.serving().custody()
-            .current_custody(&call.cancellation)
+        let head = database.serving().query()
+            .current_head(&call.cancellation)
             .await
             .map_err(error::anomaly)?;
         let hold = scope.open_hold(&head, database.storage(), id, || self.0.node.now())

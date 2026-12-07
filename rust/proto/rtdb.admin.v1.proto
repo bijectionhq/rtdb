@@ -17,8 +17,6 @@ service Admin {
   // deployment administration grant admits may delete: a workload grant may create, never delete or drop, even a
   // deployment it created.
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
-  // Runs one key reclamation pass on the deployment's Multi writer. Every flush already runs one.
-  rpc ReclaimKeys(ReclaimKeysRequest) returns (ReclaimedKeys);
   // Root edits run at the cell control listener over HTTP/2 with a control-pool client certificate.
   rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
   rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
@@ -58,15 +56,6 @@ message ErasureProof {
   // The legal deadline by which the deployment's data is unreadable: the keepers' witnessed time the drop was admitted
   // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
   sint64 unreadable_by_micros = 3;
-}
-message ReclaimKeysRequest { string deployment = 1; }
-// What one pass destroyed.
-message ReclaimedKeys {
-  // Fields 3 and 4 named key generations, which no longer exist.
-  reserved 3, 4;
-  string deployment = 1;
-  // The 16-byte ids of the revoked custody groups whose keys this pass destroyed in the key home.
-  repeated bytes custody_groups = 2;
 }
 
 message RegisterGrantRootRequest {

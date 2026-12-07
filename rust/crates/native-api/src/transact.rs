@@ -4,9 +4,9 @@ use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_fold_persisted::{custody_release::CustodyGroupId, valid_time::{ValidTime, ValidTimeBound}},
+    rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
 };
 use tonic::Status;
 
@@ -156,85 +156,8 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
             WireOp::Fork(_) | WireOp::Renew(_) | WireOp::Merge(_) | WireOp::DropBranch(_) => {
                 return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()));
             }
-            WireOp::CreateCustodyGroup(create) => Op::CreateCustodyGroup {
-                group: custody_identity(&create.group)?,
-            },
-            WireOp::RevokeCustodyGroup(revoke) => Op::RevokeCustodyGroup {
-                group: custody_identity(&revoke.group)?,
-                inventory_sha256: commitment(&revoke.inventory_sha256)?,
-            },
-            WireOp::ReserveCustodyPlacement(reserve) => {
-                let (group, reservation) = decode_custody_reservation(reserve, memory)?;
-                Op::ReserveCustodyPlacement { group, reservation }
-            }
-            WireOp::PlaceCustodyRow(place) => {
-                let (table, row, placement) = decode_custody_placement(place, memory)?;
-                Op::PlaceCustodyRow { table, row, placement }
-            }
-            WireOp::ReserveReviewedCustodyPlacement(reserve) => {
-                if reserve.source.is_some() || !reserve.read_proof.is_empty() {
-                    return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()));
-                }
-                let (group, reservation) = decode_custody_reservation(
-                    reserve.placement.ok_or_else(|| error::incorrect("Missing custody reservation"))?, memory,
-                )?;
-                Op::ReserveReviewedCustodyPlacement { group, reservation }
-            }
-            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired())),
         },
     )
-}
-
-fn decode_custody_reservation(
-    reserve: proto::ReserveCustodyPlacement, memory: &Arc<MemoryBudget>,
-) -> Result<(CustodyGroupId, ReservationRequest), Status> {
-    let target = reserve.target.ok_or_else(|| error::incorrect("Missing custody placement target"))?;
-    Ok((custody_identity(&reserve.group)?, ReservationRequest {
-        original: commitment(&reserve.original_occurrence_sha256)?,
-        source: commitment(&reserve.source_occurrence_sha256)?,
-        destination: custody_identity(&reserve.destination)?,
-        link: custody_identity(&reserve.link)?,
-        target: custody_target(target, memory)?,
-        review_sha256: commitment(&reserve.review_sha256)?,
-        carrier_sha256: commitment(&reserve.carrier_sha256)?,
-        link_sha256: commitment(&reserve.link_sha256)?,
-    }))
-}
-
-fn custody_target(
-    target: proto::CustodyPlacementTarget, memory: &Arc<MemoryBudget>,
-) -> Result<CustodyTarget, Status> {
-    let valid = target.valid.ok_or_else(|| error::incorrect("Missing custody placement interval"))?;
-    Ok(CustodyTarget {
-        table: { main(&target.branch)?; table(&target.table)? },
-        id: entity(target.id, memory)?, valid: interval(valid)?,
-    })
-}
-
-fn decode_custody_placement(
-    place: proto::PlaceCustodyRow, memory: &Arc<MemoryBudget>,
-) -> Result<(TableRef, Row, CustodyPlacement), Status> {
-    if place.reservation_sha256.is_some() && place.derived_reservation.is_some() {
-        return Err(error::incorrect("Custody placement takes one reservation"));
-    }
-    let placement = CustodyPlacement {
-        placement_id: custody_identity(&place.placement_id)?,
-        reservation: place.reservation_sha256.as_deref().map(commitment).transpose()?,
-        derived: place.derived_reservation.map(|derived| -> Result<_, Status> {
-            Ok(DerivedCustodyReservation {
-                original_placement_id: custody_identity(&derived.original_placement_id)?,
-                link: custody_identity(&derived.link)?,
-                review_sha256: commitment(&derived.review_sha256)?,
-                carrier_sha256: commitment(&derived.carrier_sha256)?,
-                link_sha256: commitment(&derived.link_sha256)?,
-            })
-        }).transpose()?,
-        carrier_column: place.carrier_column,
-        link_column: place.link_column,
-    };
-    let row = decode_row(place.row.ok_or_else(|| error::incorrect("Missing custody row"))?, memory)?;
-    main(&place.branch)?;
-    Ok((table(&place.table)?, row, placement))
 }
 
 fn declaration(
@@ -329,7 +252,6 @@ fn declaration(
 }
 
 fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status> {
-    let custody_group = (!row.custody_group.is_empty()).then(|| custody_identity(&row.custody_group)).transpose()?;
     let mut fields = row.cells.into_iter().collect::<BTreeMap<_, _>>();
     let id = entity(fields.remove("_id"), memory)?;
     let from = fields.remove("_valid_from");
@@ -344,33 +266,13 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
         .into_iter()
         .map(|(name, field)| Ok((name, cell(field, memory)?)))
         .collect::<Result<_, Status>>()?;
-    let mut protected_columns = row.protected_columns;
-    protected_columns.sort_unstable();
-    if protected_columns.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(error::incorrect("Protected columns must be distinct"));
-    }
-    if !protected_columns.is_empty() && custody_group.is_none() {
-        return Err(error::incorrect("Protected columns require a custody group"));
-    }
     Ok(Row {
         id,
         valid,
         cells,
-        custody_group,
-        protected_columns,
+        custody_group: None,
+        protected_columns: Vec::new(),
     })
-}
-
-fn custody_identity(bytes: &[u8]) -> Result<[u8; 16], Status> {
-    let identity = bytes.try_into().map_err(|_| error::incorrect("A custody identity must contain 16 bytes"))?;
-    if identity == [0; 16] {
-        return Err(error::incorrect("A custody identity must be nonzero"));
-    }
-    Ok(identity)
-}
-
-fn commitment(bytes: &[u8]) -> Result<[u8; 32], Status> {
-    bytes.try_into().map_err(|_| error::incorrect("A custody commitment must contain 32 bytes"))
 }
 
 fn put_valid_bound(field: Option<proto::Cell>, default: Timestamp, memory: &Arc<MemoryBudget>) -> Result<ValidTimeBound, Status> {
@@ -592,7 +494,7 @@ mod tests {
             .map(|(name, column)| (name.to_owned(), wire(column))).collect();
         cells.insert("_id".into(), wire(Arc::new(Int64Array::from(vec![1]))));
         cells.insert("title".into(), wire(Arc::new(Int64Array::from(vec![7]))));
-        decode_row(proto::Row { cells: cells.into_iter().collect(), custody_group: Vec::new(), protected_columns: Vec::new() }, &MemoryBudget::new(1 << 20))
+        decode_row(proto::Row { cells: cells.into_iter().collect() }, &MemoryBudget::new(1 << 20))
     }
 
     #[test]
@@ -704,8 +606,6 @@ mod tests {
                 ("_valid_from".into(), proto::Cell { value: Some(proto::cell::Value::TxTime(())) }),
                 ("_valid_to".into(), proto::Cell { value: Some(proto::cell::Value::TxTimeOffsetMicros(60)) }),
             ].into_iter().collect(),
-            custody_group: Vec::new(),
-            protected_columns: Vec::new(),
         }, &memory).unwrap();
         assert_eq!(row.valid.unwrap().resolve(Timestamp(20)).unwrap(), Interval::new(Timestamp(20), Timestamp(80)).unwrap());
         let delete = interval(proto::Interval { from_tx_offset_micros: Some(-10), to_micros: Some(50), ..Default::default() }).unwrap();

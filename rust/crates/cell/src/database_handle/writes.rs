@@ -35,14 +35,6 @@ impl DatabaseHandle {
         self.writes.transact_at_epoch(self.kernel_request(request).await?, epoch, expiry).await.map(Into::into)
     }
 
-    pub async fn submit_response(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
-        let request = request.into_kernel_request();
-        if !request.is_response_release() {
-            return Err(crate::custody_retirement::release_unavailable());
-        }
-        self.writes.transact(request).await.map(Into::into)
-    }
-
     pub async fn tx_status(&self, key: &[u8]) -> Result<OrderedReceipt> {
         self.writes.tx_status(key).await.map(Into::into)
     }
@@ -63,10 +55,6 @@ impl DatabaseHandle {
 
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Into::into)
-    }
-
-    pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
-        self.writes.original_custody_receipt(key, basis).await.map(Into::into)
     }
 
     pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {

@@ -49,7 +49,7 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus,
+enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus,
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
@@ -80,7 +80,6 @@ impl CallKind {
             Self::V1Capabilities => Verb::Capabilities,
             Self::V1ExactRead => Verb::ExactRead,
             Self::V1Action => Verb::ScopedAction,
-            Self::V1CustodyRelease => Verb::OriginalCustody,
             Self::V1Appointment => Verb::Transact,
             Self::ManagedCreate => Verb::CreateDeployment,
             Self::ManagedWorkload => Verb::ManagedWorkload,
@@ -267,9 +266,6 @@ impl Service {
             #[cfg(feature = "multi")]
             watch_memory,
             sessions: Registry::new(clock.clone(), memory.clone(), runtime_clock), transactions: Registry::new(clock.clone(), memory.clone(), runtime_clock), prepared: Registry::new(clock, memory, runtime_clock), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
-    }
-    pub(crate) fn standalone_custody_owner(&self) -> Option<&'static str> {
-        matches!(&self.0.binding, Binding::Standalone).then_some("xtdb")
     }
     #[cfg(feature = "multi")]
     pub(crate) fn follower(&self) -> Option<&crate::follower::FollowerRoute> {
@@ -793,7 +789,6 @@ impl FlightService for Service {
                 native_action::MANAGED_CREATE => CallKind::ManagedCreate,
                 native_action::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
                 native_action::TX_STATUS => CallKind::TxStatus,
-                native_action::CUSTODY_RELEASE => CallKind::V1CustodyRelease,
                 native_action::TRANSACT => CallKind::V1Appointment,
                 _ => CallKind::V1Action,
             };
@@ -870,7 +865,6 @@ mod tests {
     #[test]
     fn native_routes_have_distinct_admission_verbs() {
         assert_eq!(CallKind::V1Changes.verb(false), Verb::Changes);
-        assert_eq!(CallKind::V1CustodyRelease.verb(false), Verb::OriginalCustody);
         #[cfg(feature = "multi")]
         {
             assert_eq!(CallKind::AdapterWatch.verb(true), Verb::PoolAdapter);

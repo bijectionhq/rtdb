@@ -3,7 +3,6 @@
 mod aead;
 pub mod bucket;
 mod custody;
-pub mod custody_provider;
 pub mod database_keys;
 mod envelope;
 pub mod key_state;

@@ -69,11 +69,6 @@ fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
     }
     hash.update([query.track.into()]);
     if query.observe_receiver_clock { hash.update(b"receiver-clock"); }
-    if query.custody_release_evidence { hash.update(b"custody-release-evidence"); }
-    if let Some(review) = &query.custody_review {
-        hash.update(b"custody-review");
-        hash.update(Sha256::digest(review.encode_to_vec()));
-    }
     if let Some(hold) = &query.scoped_hold { hash.update(b"scoped-hold"); hash.update(hold); }
     if let Some(read) = &query.exact_read_scope { hash.update(b"exact-read"); hash.update(read); }
     if query.require_clear_rank_input { hash.update(b"clear-rank-input"); }
@@ -340,7 +335,6 @@ impl Service {
         if !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
             || request.track || request.scoped_hold.is_some()
             || request.observe_receiver_clock || request.observe_applied_position
-            || request.custody_release_evidence || request.custody_review.is_some()
             || request.require_clear_rank_input || request.verify_ranked_artefacts
             || request.ranked_ivf.is_some() || request.exact_read_scope.is_some()
         {
@@ -448,7 +442,6 @@ impl Service {
             !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
                 || request.track || request.scoped_hold.is_some()
                 || request.observe_receiver_clock || request.observe_applied_position
-                || request.custody_release_evidence || request.custody_review.is_some()
                 || request.require_clear_rank_input || request.verify_ranked_artefacts
                 || request.ranked_ivf.is_some() || request.exact_read_scope.is_some()
         ) {
@@ -456,8 +449,8 @@ impl Service {
         }
         if request.exact_read_scope.is_some() && (
             !self.follower_only() || !matches!(selection, Some(Selection::Exactly(_))) ||
-            request.scoped_hold.is_some() || request.observe_receiver_clock || request.custody_release_evidence ||
-            request.custody_review.is_some() || request.require_clear_rank_input ||
+            request.scoped_hold.is_some() || request.observe_receiver_clock ||
+            request.require_clear_rank_input ||
             request.verify_ranked_artefacts || request.ranked_ivf.is_some()
         ) {
             return Err(error::unsupported(super::exact_read::FEATURE));
@@ -465,7 +458,6 @@ impl Service {
         let workload = call.session.caller.principal.workload_grant();
         if workload.is_some() && (
             !matches!(selection, Some(Selection::Exactly(_) | Selection::Linearizable(_) | Selection::AtLeast(_)))
-                || request.custody_release_evidence
                 || request.require_clear_rank_input
                 || request.verify_ranked_artefacts
                 || request.ranked_ivf.is_some()
@@ -482,7 +474,7 @@ impl Service {
             if matches!(selection, Some(Selection::Linearizable(_) | Selection::AsOfMicros(_))) {
                 return Err(error::unsupported("query.follower-source"));
             }
-            if request.observe_receiver_clock || request.custody_release_evidence {
+            if request.observe_receiver_clock {
                 return Err(error::unsupported("query.follower-authority"));
             }
         }
@@ -502,12 +494,9 @@ impl Service {
             }
             None => None,
         };
-        if request.custody_review.is_some() {
-            return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()));
-        }
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))
-                || request.custody_release_evidence || admitted.scope().is_some()
+                || admitted.scope().is_some()
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
         }
@@ -526,18 +515,11 @@ impl Service {
         ) {
             return Err(error::unsupported(super::APPLIED_POSITION));
         }
-        if request.custody_release_evidence {
-            if admitted.scope().is_some() {
-                self.authorize_scoped_custody(call)?;
-            } else {
-                self.custody_route(call)?;
-            }
-        }
         if let Some(scope) = admitted.scope_mut() {
-            scope.custody_evidence = request.custody_release_evidence;
+            scope.custody_evidence = false;
             scope.hold = scoped_hold.as_ref().map(|hold| hold.id);
         }
-        let authority = if request.track || request.page.is_some() || request.observe_receiver_clock || request.custody_release_evidence && admitted.scope().is_none() {
+        let authority = if request.track || request.page.is_some() || request.observe_receiver_clock {
             Some(database.read_tokens())
         } else { None };
         let raw_scope = uuid::Uuid::from_bytes(database.database_id());
@@ -649,19 +631,6 @@ impl Service {
             let value = claim.into_bytes();
             Some(proto::Claim { value })
         } else { None };
-        let (custody_release_proof, custody_release_inventory) = if request.custody_release_evidence {
-            let contributors = custody_contributors.ok_or_else(|| error::unsupported("complete custody release inventory"))?;
-            if admitted.scope().is_some() {
-                let source = scoped_source_basis.ok_or_else(|| error::unsupported("complete custody release inventory"))?;
-                let proof = self.scoped_custody_read(call, &database, page.basis, source, key_generation, contributors).await?;
-                (Some(proof), None)
-            } else {
-                let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("custody release proof"))?;
-                let (proof, inventory) = self.custody_read_proof(call, &database, issuer, page.basis, key_generation,
-                    contributors).await?;
-                (Some(proof), Some(inventory))
-            }
-        } else { (None, None) };
         let (applied_position, follower_progress) = match follower_evidence {
             Some((position, progress)) => (Some(position), Some(progress)),
             None => (request.observe_applied_position.then(|| page.basis.position()), None),
@@ -672,8 +641,6 @@ impl Service {
             claim,
             next: None,
             receiver_clock: None,
-            custody_release_proof,
-            custody_release_inventory,
             applied_position,
             follower_progress,
             ranked_ivf: None,

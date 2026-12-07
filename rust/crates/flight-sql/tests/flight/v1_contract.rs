@@ -555,46 +555,6 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     running.stop().await;
 }
 
-
-#[tokio::test]
-async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database() {
-    use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority};
-    use rtdb_native_api::admin::v1::ReclaimKeysRequest;
-
-    #[derive(Debug)]
-    struct Authority { admits: bool }
-
-    impl DeploymentAdminAuthority<rtdb_auth::Principal> for Authority {
-        fn authorize(&self, _: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
-            assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
-            if self.admits {
-                Ok(())
-            } else {
-                Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb/deployment-admin-principal", "No grant"))
-            }
-        }
-    }
-
-    let action = "rtdb.admin.v1.ReclaimKeys";
-    let body: Bytes = ReclaimKeysRequest { deployment: "xtdb".into() }.encode_to_vec().into();
-    let admitted = |admits| FlightConfig { deployment_admin: Some(Arc::new(Authority { admits })), ..Default::default() };
-
-    let running = Running::start(None, admitted(true)).await;
-    let mut unverified = Client::connect(&running.server, Some("xtdb:unverified")).await;
-    assert_eq!(unverified.action(action, body.clone()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    running.stop().await;
-
-    let running = Running::start(Some("secret"), admitted(false)).await;
-    let mut refused = Client::connect(&running.server, Some("xtdb:secret")).await;
-    error(refused.action(action, body.clone()).await.unwrap_err(), v1::AnomalyCategory::Forbidden, "rtdb/forbidden");
-    running.stop().await;
-
-    let running = Running::start(Some("secret"), admitted(true)).await;
-    let mut administrator = Client::connect(&running.server, Some("xtdb:secret")).await;
-    error(administrator.action(action, body).await.unwrap_err(), v1::AnomalyCategory::Unsupported, "rtdb/key-reclamation");
-    running.stop().await;
-}
-
 fn input(sql: &str) -> v1::QueryRequest {
     v1::QueryRequest {
         source: Some(v1::Source {
@@ -1950,7 +1910,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
 
     let put = |id, n| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
         branch: "main".into(), table: "public.wire_owner".into(), if_absent: false,
-        rows: vec![v1::Row { cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(n))].into_iter().collect(), custody_group: Vec::new(), protected_columns: Vec::new() }],
+        rows: vec![v1::Row { cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(n))].into_iter().collect() }],
     })) };
     let version = |id, expect| v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
         branch: "main".into(), table: "public.wire_owner".into(), id: Some(integer_cell(id)),
@@ -2017,93 +1977,5 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     assert!(v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap().features.iter().any(|feature| feature == "transact"));
     let shared_status = client.action("rtdb.v1.TxStatus", status_request.into()).await.unwrap();
     assert_eq!(v1::Receipt::decode(shared_status[0].body.clone()).unwrap(), replayed);
-    running.stop().await;
-}
-
-struct CustodyMountObservations(std::sync::OnceLock<rtdb_cell::custody_retirement::OriginalReceipt>);
-
-#[async_trait]
-impl rtdb_cell::custody_retirement::OriginalCarrierObservations for CustodyMountObservations {
-    async fn confirmed_writer(
-        &self, _: rtdb_fold_persisted::custody_release::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_cell::custody_retirement::OriginalReceipt> {
-        self.0.get().cloned().ok_or_else(|| rtdb_value::error::Anomaly::unsupported("test/no-writer", "The fixture writer is not confirmed"))
-    }
-
-    async fn registered_response(
-        &self, _: rtdb_fold_persisted::custody_release::CustodyCarrierAuthority, _: rtdb_fold_persisted::custody_release::CustodyResponsePart,
-        _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_cell::custody_retirement::RegisteredCustodyResponse> {
-        Err(rtdb_value::error::Anomaly::unsupported("test/no-response", "This fixture only mounts the original writer"))
-    }
-
-    async fn registered_carrier(
-        &self, _: rtdb_fold_persisted::custody_release::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_cell::custody_retirement::OriginalCarrierReceipt> {
-        Err(rtdb_value::error::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
-    }
-}
-
-#[tokio::test]
-async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
-    use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
-    use rtdb_session::custody::release::{CustodyProviderInstallation, CustodyResponseOwner};
-    use rtdb_cell::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
-    use rtdb_value::coord::Cut as Basis;
-
-    let database_id = support::database_id("xtdb");
-    let key = vec![85; 16];
-    let observations = Arc::new(CustodyMountObservations(Default::default()));
-    let provider = Arc::new(rtdb_flight_sql::CustodyProviderRoute::new(CustodyProviderInstallation {
-        authority: CustodyCarrierAuthority {
-            database_id, source_history: [86; 32], installation: [87; 16], registry: [88; 32],
-            original_writer: original_writer_commitment([87; 16], &key),
-        },
-        writer: OriginalWriterPoint { table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: Timestamp(0) },
-        observations: observations.clone(),
-    }).with_owner("xtdb".into()));
-    let config = || FlightConfig {
-        custody_providers: [("xtdb".into(), provider.clone())].into(),
-        ..Default::default()
-    };
-    let mut evidence_query = input("SELECT 42 AS n");
-    evidence_query.custody_release_evidence = true;
-
-    let trusted = Running::start(None, config()).await;
-    let mut client = Client::connect(&trusted.server, Some("xtdb:secret")).await;
-    let denied = get::<_, v1::QueryTrailer>(&mut client, evidence_query.clone()).await.unwrap_err();
-    assert_eq!(denied.code(), tonic::Code::PermissionDenied);
-    assert!(CustodyResponseOwner::acquire(trusted.node.catalog(), "xtdb").is_err());
-    trusted.stop().await;
-
-    let running = Running::start(Some("secret"), config()).await;
-    assert_eq!(running.database_id("xtdb"), database_id);
-    let catalog = running.node.catalog();
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
-    let receipt = transact_wire(&mut client, v1::TransactRequest {
-        key,
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            branch: "main".into(), table: "public.installation".into(), if_absent: true,
-            rows: vec![v1::Row { cells: [
-                ("_id".into(), integer_cell(1)), ("_valid_from".into(), integer_cell(0)),
-                ("writer".into(), integer_cell(1)),
-            ].into(), ..Default::default() }],
-        })) }],
-        ..Default::default()
-    }).await.unwrap();
-    assert!(observations.0.set(OriginalReceipt {
-        key: receipt.key,
-        basis: Basis::from_bytes(&receipt.basis.unwrap().value).unwrap(),
-        system_time: Timestamp(receipt.system_time_micros),
-    }).is_ok());
-    let (_, ordinary) = query(&mut client, input("SELECT 42 AS n")).await;
-    assert!(ordinary.custody_release_proof.is_none());
-    assert!(CustodyResponseOwner::acquire(catalog, "xtdb").is_err());
-    let (_, protected) = query(&mut client, evidence_query).await;
-    assert!(protected.custody_release_proof.is_some_and(|proof| !proof.is_empty()));
-    assert!(CustodyResponseOwner::acquire(catalog, "xtdb").is_ok());
-    let capabilities = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
-    let capabilities = v1::CapabilitiesResponse::decode(capabilities[0].body.clone()).unwrap();
-    assert!(!capabilities.features.iter().any(|feature| feature == rtdb_tx::transaction_api::ROW_CUSTODY));
     running.stop().await;
 }

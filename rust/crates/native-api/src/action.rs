@@ -29,7 +29,6 @@ pub const OPEN_EXACT_READ: &str = "rtdb.v1.OpenExactRead";
 pub const CLOSE_EXACT_READ: &str = "rtdb.v1.CloseExactRead";
 pub const PREPARE_FUNDED_APPOINTMENT: &str = "rtdb.v1.PrepareFundedAppointment";
 pub const ACTIVATE_FUNDED_APPOINTMENT: &str = "rtdb.v1.ActivateFundedAppointment";
-pub const CUSTODY_RELEASE: &str = "rtdb.custody.v1.Release";
 pub const SCOPED_HOLD: &str = "rtdb.v1.ScopedHold";
 
 pub enum Ticket {
@@ -52,7 +51,7 @@ pub fn is_admin_action(name: &str) -> bool {
 }
 
 pub fn is_action(name: &str) -> bool {
-    ACTIONS.contains(&name) || name == CUSTODY_RELEASE || name == SCOPED_HOLD
+    ACTIONS.contains(&name) || name == SCOPED_HOLD
         || RETIRED_BRANCH_ACTIONS.contains(&name) || is_admin_action(name)
 }
 

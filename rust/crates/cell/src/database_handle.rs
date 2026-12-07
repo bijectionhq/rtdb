@@ -121,10 +121,6 @@ impl DatabaseHandle {
         Ok(self.writes.flush().await?.is_some())
     }
 
-    pub async fn reclaim_keys(&self) -> Result<Vec<rtdb_fold_persisted::custody_release::CustodyGroupId>> {
-        self.writes.reclaim_keys().await.map(|reclaimed| reclaimed.custody_groups)
-    }
-
     /// The writer's log-confirmed head, or the database's uncapped replay head while following.
     pub async fn current_head(&self) -> Result<CapturedHead> {
         match self.writes.confirmed_head().await {

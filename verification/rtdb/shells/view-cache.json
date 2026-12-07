@@ -131,7 +131,6 @@
         "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*self\\.0\\.watch_applied\\(\\)\\.await",
         "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
         "the attachment provides a concrete feed port": "pub fn feed\\(&self\\) -> FeedPort<'_> \\{ FeedPort\\(self\\) \\}",
-        "the attachment provides a concrete custody port": "pub fn custody\\(&self\\) -> CustodyPort<'_> \\{ CustodyPort\\(self\\) \\}",
         "the attachment provides a concrete lifecycle port": "pub fn lifecycle\\(&self\\) -> LifecyclePort<'_> \\{ LifecyclePort\\(self\\) \\}",
         "the attachment provides a concrete query port": "pub fn query\\(&self\\) -> QueryPort<'_> \\{ QueryPort\\(self\\) \\}",
         "the attachment provides a concrete health port": "pub fn health\\(&self\\) -> HealthPort<'_> \\{ HealthPort\\(self\\) \\}"
@@ -142,7 +141,6 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "custody uses the attachment head under the writer gate and cancellation": "(?s)async fn custody_head\\(&self, cancellation: &CancellationToken\\) -> Result<CapturedHead> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.current_head\\(\\)\\.await\\s*\\}\\).await.ok_or_else\\(interrupted\\)\\?",
         "protected delivery checks each custody group against the attachment before releasing the guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.0\\.writer_gate\\.enter\\(\\)\\?;.*?if !groups\\.is_empty\\(\\) \\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*self\\.0\\.tokens\\.custody_keys\\(\\)\\.check_delivery\\(&head, groups\\)\\.await\\?;\\s*\\}\\s*Ok\\(admitted\\.map\\(\\|hold\\| rtdb_cell::database_handle::delivery::release_permit"
       }
     },

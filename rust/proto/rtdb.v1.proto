@@ -82,10 +82,9 @@ message QueryRequest {
   optional bytes params_ipc = 3;
   bool track = 4;
   Page page = 5;
+  reserved 7, 13;
   // Ask for an authenticated receiver sample on the first page of this read.
   bool observe_receiver_clock = 6;
-  // Request a custody proof on the Original owner route or the protected scoped route.
-  bool custody_release_evidence = 7;
   // Require a tracked exact cut whose full applied branch view is proved clear.
   bool require_clear_rank_input = 8;
   // Obtain the comparable position of this Query's selected native cut.
@@ -98,8 +97,6 @@ message QueryRequest {
   RankedIvf ranked_ivf = 11;
   // Reopen the held projected Exactly basis at its original valid observation.
   optional bytes scoped_hold = 12;
-  // Select reviewed occurrences from this same exact merged custody Query.
-  CustodyReviewSelection custody_review = 13;
   // Reuse the retained view owned by this assigned follower session.
   optional bytes exact_read_scope = 16;
 }
@@ -141,16 +138,12 @@ message RankedIvfResult {
   uint32 candidate_count = 3;
 }
 message QueryTrailer {
+  reserved 6, 7;
   Basis basis = 1;
   sint64 system_time_micros = 2;
   Claim claim = 3;
   optional bytes next = 4;
   ReceiverClockObservation receiver_clock = 5;
-  // On a scoped route this is an opaque handle available only to the Original.
-  optional bytes custody_release_proof = 6;
-  // Present only on the authenticated Original owner's proof route. The
-  // sealed proof and this inventory cover the same complete contributor set.
-  CustodyReadInventory custody_release_inventory = 7;
   // Compare positions only within the same database id and branch.
   optional uint64 applied_position = 8;
   // Present for observe_applied_position on an assigned Multi follower.
@@ -168,47 +161,6 @@ message FollowerProgress {
   uint64 writer_head_position = 7;
   Basis retained_from = 8;
   uint64 retained_from_position = 9;
-}
-message CustodyReadInventory {
-  repeated CustodyReadContributor contributors = 1;
-  CustodyReviewedSource reviewed_source = 2;
-}
-message CustodyReviewSelection {
-  bytes group = 1;
-  bytes selected_occurrence_sha256 = 2;
-  sint64 valid_at_micros = 3;
-}
-message CustodyReviewCut {
-  string branch = 1;
-  Basis basis = 2;
-  sint64 valid_at_micros = 3;
-  bytes inventory_sha256 = 4;
-}
-message CustodyReviewedSource {
-  CustodyReviewCut cut = 1;
-  CustodyReadContributor original = 2;
-  CustodyReadContributor selected = 3;
-  sint64 proof_expires_at_micros = 4;
-}
-message CustodyReadContributor {
-  bytes group = 1;
-  bytes original = 2;
-  bytes occurrence = 3;
-  bytes receipt_key = 4;
-  Basis written_basis = 5;
-  sint64 system_time_micros = 6;
-  string table = 7;
-  // Canonical entity handle bytes. A string uses tag zero followed by UTF-8.
-  bytes row_id = 8;
-  sint64 valid_from_micros = 9;
-  sint64 valid_to_micros = 10;
-  bytes carrier_sha256 = 11;
-  // Physical authoring branch, including when the Query inherits the row.
-  string branch = 12;
-  uint64 ordinal = 13;
-  bytes placement_id = 14;
-  optional bytes reservation_sha256 = 15;
-  optional bytes link_sha256 = 16;
 }
 message ReceiverClockObservation {
   // A sample from the installed receiver clock. QueryTrailer.system_time_micros names the selected cut.
@@ -429,11 +381,8 @@ message Interval {
   optional sint64 to_tx_offset_micros = 4;
 }
 message Row {
+  reserved 2, 3;
   map<string, Cell> cells = 1;
-  // A 16-byte nonzero database-local custody group. Empty leaves the row unbound.
-  bytes custody_group = 2;
-  // Cells in these columns are sealed before the transaction is persisted.
-  repeated string protected_columns = 3;
 }
 message Put { string branch = 1; string table = 2; repeated Row rows = 3; bool if_absent = 4; }
 message Delete { string branch = 1; string table = 2; repeated Cell ids = 3; Interval valid = 4; }
@@ -502,71 +451,8 @@ message Fork { string child = 1; BranchBasis from = 2; bool writable = 3; option
 message Renew { string branch = 1; sint64 expires_at_micros = 2; }
 message Merge { string from = 1; string into = 2; }
 message DropBranch { string branch = 1; }
-message CreateCustodyGroup { bytes group = 1; }
-message RevokeCustodyGroup {
-  bytes group = 1;
-  // Exact inventory digest selected from xt.custody_groups. A new placement
-  // invalidates the plan and refuses the whole transaction.
-  bytes inventory_sha256 = 2;
-}
-message CustodyPlacementTarget {
-  string branch = 1;
-  string table = 2;
-  Cell id = 3;
-  // Relative bounds are evaluated at the accepting PlaceCustodyRow clock.
-  Interval valid = 4;
-}
-message ReserveCustodyPlacement {
-  bytes group = 1;
-  bytes original_occurrence_sha256 = 2;
-  bytes source_occurrence_sha256 = 3;
-  // The destination and link are distinct unsigned 128-bit big-endian IDs.
-  // Both must exceed the database's greatest previously admitted placement ID.
-  bytes destination = 4;
-  bytes link = 5;
-  CustodyPlacementTarget target = 6;
-  bytes review_sha256 = 7;
-  bytes carrier_sha256 = 8;
-  bytes link_sha256 = 9;
-}
-message PlaceCustodyRow {
-  string branch = 1;
-  string table = 2;
-  Row row = 3;
-  // An original or derived placement advances the same database-wide ID sequence.
-  // An activation of a prior reservation uses the destination already reserved.
-  bytes placement_id = 4;
-  // A prior ordered reservation. Mutually exclusive with derived_reservation.
-  optional bytes reservation_sha256 = 5;
-  string carrier_column = 6;
-  // Required for a reserved placement. Both named columns are protected binary cells.
-  optional string link_column = 7;
-  DerivedCustodyReservation derived_reservation = 8;
-}
-message DerivedCustodyReservation {
-  // The original placement ID in the same group, ordered earlier in this arm.
-  bytes original_placement_id = 1;
-  bytes link = 2;
-  bytes review_sha256 = 3;
-  bytes carrier_sha256 = 4;
-  bytes link_sha256 = 5;
-}
-message ReserveReviewedCustodyPlacement {
-  ReserveCustodyPlacement placement = 1;
-  CustodyReviewCut source = 2;
-  bytes read_proof = 3;
-}
-message ReviewedCustodyPlacement {
-  PlaceCustodyRow placement = 1;
-  Basis reserved_at = 2;
-  bytes reserve_key = 3;
-}
-message LandCustodyBranch {
-  string branch = 1;
-  // All placements address main and activate earlier reviewed reservations.
-  repeated ReviewedCustodyPlacement placements = 2;
-}
 message Op {
+  reserved 9, 10, 11, 12, 13, 14;
   oneof op {
     Put put = 1;
     Delete delete = 2;
@@ -576,12 +462,6 @@ message Op {
     Renew renew = 6;
     Merge merge = 7;
     DropBranch drop_branch = 8;
-    CreateCustodyGroup create_custody_group = 9;
-    RevokeCustodyGroup revoke_custody_group = 10;
-    ReserveCustodyPlacement reserve_custody_placement = 11;
-    PlaceCustodyRow place_custody_row = 12;
-    ReserveReviewedCustodyPlacement reserve_reviewed_custody_placement = 13;
-    LandCustodyBranch land_custody_branch = 14;
   }
 }
 message Otherwise { repeated uint32 failed = 1; }
@@ -626,15 +506,15 @@ message ChangesRequest {
   // Append the native applied_position to each row on an unscoped route.
   // Positions are comparable within the issuing database id and branch.
   bool observe_applied_positions = 10;
-  bool custody_release_evidence = 11;
+  reserved 11;
 }
 message ChangesTrailer {
+  reserved 3;
   // For ascending pages this is the next exclusive lower bound.
   // For descending pages this is the next inclusive upper bound.
   Basis through = 1;
   // The requested interval is covered, up to the captured head when until is absent.
   bool complete = 2;
-  optional bytes custody_release_proof = 3;
 }
 // The database was restored in place, back to the batch at position at system time cap_micros, by the record at at.
 // Every change between position and at is undone, and the next row batch is the first one above at.

@@ -18,7 +18,6 @@ use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::
 use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
@@ -30,7 +29,6 @@ use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
 use work_gate::WriterWorkGate;
 
-use crate::custody::release::CustodyOrdering;
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, custody::CustodyScan, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
@@ -413,14 +411,6 @@ impl Attachment {
         })
     }
 
-    async fn custody_head(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.current_head().await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
     pub async fn replay_follower(&self) -> Result<()> {
         self.current_head().await.map(drop)
     }
@@ -470,8 +460,6 @@ impl Attachment {
 
     pub fn feed(&self) -> FeedPort<'_> { FeedPort(self) }
 
-    pub fn custody(&self) -> CustodyPort<'_> { CustodyPort(self) }
-
     pub fn lifecycle(&self) -> LifecyclePort<'_> { LifecyclePort(self) }
 
     pub fn health(&self) -> HealthPort<'_> { HealthPort(self) }
@@ -487,15 +475,20 @@ pub struct WritePort<'a>(&'a Attachment);
 pub struct FeedPort<'a>(&'a Attachment);
 
 #[derive(Clone, Copy)]
-pub struct CustodyPort<'a>(&'a Attachment);
-
-#[derive(Clone, Copy)]
 pub struct LifecyclePort<'a>(&'a Attachment);
 
 #[derive(Clone, Copy)]
 pub struct HealthPort<'a>(&'a Attachment);
 
 impl QueryPort<'_> {
+    pub async fn current_head(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
+        self.0.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.0.current_head().await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub async fn open(
         &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
@@ -869,79 +862,6 @@ impl LifecyclePort<'_> {
     pub async fn orders_writes(&self) -> bool {
         self.0.serve(async { Ok(self.0.is_writer().await) }).await.unwrap_or(false)
     }
-
-    pub async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<Vec<CustodyGroupId>> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.handle.reclaim_keys().await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-}
-
-#[async_trait]
-impl CustodyOrdering for Attachment {
-    fn database_id(&self) -> [u8; 16] { self.database_id() }
-
-    async fn query(&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
-        self.open_query_view(source, track, now, cancellation).await
-    }
-
-    async fn check_read_delivery(&self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
-        QueryPort(self).release_read(None, groups, cancellation).await.map(drop)
-    }
-
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
-        self.custody_head(cancellation).await
-    }
-
-    fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<MemoryBudget>) {
-        (&self.storage, &self.memory)
-    }
-
-    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        self.serve(async {
-            let request = rtdb_cell::database_handle::transaction::custody_command(command)?;
-            cancellation.run_until_cancelled(self.handle.submit_response(request)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
-                                            _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                self.tokens.custody_keys().check_release(&head, groups).await?;
-                crate::custody::release::check_release_cut(self, &head, writer, groups, rtdb_auth::Clock::now(&self.clock), cancellation).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.handle.original_custody_receipt(key, basis).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.handle.original_writer_receipt(key, basis).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-}
-
-impl<'a> CustodyPort<'a> {
-    pub fn holds_rows(&self) -> bool { self.0.handle.supports_row_custody() }
-
-    pub async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
-        self.0.current_custody(cancellation).await
-    }
-
-    pub(crate) fn attachment(&self) -> &'a Attachment { self.0 }
 }
 
 impl QueryPort<'_> {

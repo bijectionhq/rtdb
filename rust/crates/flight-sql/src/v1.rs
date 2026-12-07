@@ -1,4 +1,4 @@
-use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, MANAGED_WORKLOAD, OPEN_EXACT_READ, RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
+use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, MANAGED_WORKLOAD, OPEN_EXACT_READ, RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData};
@@ -15,7 +15,6 @@ use tonic::{Response, Status};
 use crate::service::{Call, Output, Service};
 
 mod changes;
-pub(crate) mod custody;
 pub(crate) mod exact_read;
 mod query;
 mod scoped_hold;
@@ -32,7 +31,6 @@ pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(crate) struct State {
     plans: ReadPlanCache,
-    scoped_reads: custody::ScopedReads,
 }
 
 fn requires_live_funding(request: &proto::TransactRequest) -> bool {
@@ -63,9 +61,6 @@ impl Service {
         call: Call,
         action: flight::Action,
     ) -> Result<Response<Output<flight::Result>>, Status> {
-        if action.r#type == CUSTODY_RELEASE {
-            return rtdb_budget::future::boxed(|| self.custody_release_action(call, &action.body)).await;
-        }
         // Each arm boxes its own future, so a call allocates its arm's state rather than the
         // largest arm's.
         let outcome = match action.r#type.as_str() {
@@ -130,10 +125,6 @@ impl Service {
                             "sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window",
                             "sql.spatial-predicates",
                         ].map(str::to_owned));
-                        let custody = attachment.custody();
-                        if custody.holds_rows() && custody.current_custody(&call.cancellation).await.is_ok() {
-                            features.push(ROW_CUSTODY.into());
-                        }
                         if call.session.caller.verified_credential {
                             features.extend([APPLIED_POSITION, changes::APPLIED_POSITIONS].map(str::to_owned));
                         }
@@ -149,9 +140,6 @@ impl Service {
                         TIMED_TRANSACT | TRANSACT_REQUIRES | PHYSICAL_ERASURE | rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS | "tx-status" | "sql.history"));
                     if admitted {
                         features.push(scoped_hold::FEATURE.into());
-                    }
-                    if admitted && self.authorize_scoped_custody(&call).is_ok() {
-                        features.push(custody::SCOPED_CUSTODY.into());
                     }
                 }
                 Ok(proto::CapabilitiesResponse {

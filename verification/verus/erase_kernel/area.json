@@ -12,14 +12,10 @@
     "proof::only_retained_records_may_replay_the_old_survivor_format": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::admits_readmission_control": "rust/crates/fold-persisted/src/store/closure_fence/admission.rs",
     "proof::readmission_control_requires_both_bounds_of_the_root_point": "verification/verus/erase_kernel/proof.rs",
-    "proof::survivor_readiness::confirms_predecessor_census": "rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs",
-    "proof::predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_partition_native_census": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::a_partition_census_requires_its_own_nonempty_roster": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_fact_followup": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut": "verification/verus/erase_kernel/proof.rs",
-    "proof::survivor_readiness::confirms_survivor_readiness": "rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs",
-    "proof::early_survivors_require_the_mounted_writer_and_the_exact_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::settlement_admission::admits_presentation": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
     "proof::settlement_admission::retains_observed_writer": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
     "proof::a_survivor_settlement_requires_the_writer_at_both_cuts": "verification/verus/erase_kernel/proof.rs",
@@ -71,8 +67,6 @@
     "proof::native_route_completion_requires_exact_effects_across_every_page": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_native_completion_observation": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::native_roster_readback_uses_the_same_original_and_a_later_publication": "verification/verus/erase_kernel/proof.rs",
-    "proof::retirement_page::advances_retirement_reader_key": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::fact_retirement_reader_key_must_advance": "verification/verus/erase_kernel/proof.rs",
     "proof::production::should_withhold": "rust/crates/reclaim/src/erase.rs",
     "proof::production::inherited_bound": "rust/crates/reclaim/src/erase.rs",
     "proof::production::rearm_due": "rust/crates/reclaim/src/erase.rs",
@@ -84,26 +78,7 @@
     "proof::rearm_never_advances_the_deadline_towards_the_reader": "verification/verus/erase_kernel/proof.rs",
     "proof::the_late_cas_does_not_confirm": "verification/verus/erase_kernel/proof.rs",
     "proof::stale_and_tainted_publications_are_refused": "verification/verus/erase_kernel/proof.rs",
-    "proof::rotation_precedes_its_receipt": "verification/verus/erase_kernel/proof.rs",
-    "proof::retired_cut::successor_close_covers": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-    "proof::later_successor_close_can_census_a_smaller_retired_cut": "verification/verus/erase_kernel/proof.rs",
-    "proof::predecessor_census_refuses_a_foreign_scope_or_a_missing_cut": "verification/verus/erase_kernel/proof.rs",
-    "proof::retired_cut::retired_cut_covers": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-    "proof::retired_cut::retirement_presenter_cut_matches": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-    "proof::retirement_page::confirms_retirement_page": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::retirement_page::completes_epoch_route_roster": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::retirement_page::confirms_mounted_epoch_terminal": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::a_mounted_epoch_terminal_requires_the_same_writer_and_close": "verification/verus/erase_kernel/proof.rs",
-    "proof::a_mounted_epoch_terminal_requires_every_route_to_end": "verification/verus/erase_kernel/proof.rs",
-    "proof::retirement_page::completes_retirement_census": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::a_retirement_terminal_requires_exhaustion_and_the_original_inventory": "verification/verus/erase_kernel/proof.rs",
-    "proof::retirement_page::page_end": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::retirement_page::admits_retirement_inventory": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-    "proof::a_retirement_census_cannot_deliver_a_mismatched_last_page": "verification/verus/erase_kernel/proof.rs",
-    "proof::retirement_pages_require_a_positive_cut_in_the_presenting_incarnation": "verification/verus/erase_kernel/proof.rs",
-    "proof::retirement_pages_refuse_a_different_request_or_census": "verification/verus/erase_kernel/proof.rs",
-    "proof::a_retirement_census_cannot_finish_on_a_proper_prefix": "verification/verus/erase_kernel/proof.rs",
-    "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
+    "proof::rotation_precedes_its_receipt": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
     "allow_another_originals_raw_byte_cut": {
@@ -276,22 +251,6 @@
         }
       ]
     },
-    "serve_without_the_elected_predecessor_census": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs",
-          "find": "        None => required == 0,\n        Some(histories) => required > 0 && histories == required && exact,\n    }\n}",
-          "replace": "        None => true,\n        Some(histories) => required > 0 && histories == required && exact,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs",
-          "function": "confirms_predecessor_census",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "include_a_foreign_route_in_partition_settlement": {
       "mutate": [
         {
@@ -320,22 +279,6 @@
         {
           "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
           "function": "admits_fact_followup",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "serve_survivors_from_another_native_cut": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs",
-          "find": "    same_writer && same_native_cut && exact_signed_attestation\n}",
-          "replace": "    same_writer && exact_signed_attestation\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs",
-          "function": "confirms_survivor_readiness",
           "category": "postcondition not satisfied"
         }
       ]
@@ -564,22 +507,6 @@
         }
       ]
     },
-    "deliver_the_last_retirement_page_before_authenticating_the_inventory": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "find": "    !exhausted || inventory_matches\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "function": "admits_retirement_inventory",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "bound_the_full_history_instead_of_the_marker_inventory": {
       "mutate": [
         {
@@ -676,75 +603,6 @@
         }
       ]
     },
-    "accept_a_repeated_fact_reader_key": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "find": "proof! { assert(prior@ =~= next@); }\n    false",
-          "replace": "proof! { assert(prior@ =~= next@); }\n    true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "function": "advances_retirement_reader_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "accept_an_epoch_terminal_from_a_replaced_writer": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "find": "ensures out == (same_writer && same_close)",
-          "replace": "ensures out == same_close"
-        },
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "find": "    same_writer && same_close\n}",
-          "replace": "    same_close\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "a_mounted_epoch_terminal_requires_the_same_writer_and_close",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "allow_a_retirement_terminal_before_exhaustion": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "find": "    out == (exhausted && seen == sealed && inventory_matches),\n))]\npub(crate) fn completes_retirement_census(exhausted: bool, seen: u64, sealed: u64, inventory_matches: bool) -> bool {\n    exhausted && seen == sealed && inventory_matches",
-          "replace": "    out == (seen == sealed && inventory_matches),\n))]\npub(crate) fn completes_retirement_census(_exhausted: bool, seen: u64, sealed: u64, inventory_matches: bool) -> bool {\n    seen == sealed && inventory_matches"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "a_retirement_terminal_requires_exhaustion_and_the_original_inventory",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "allow_a_page_from_another_retirement_request": {
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs",
-          "find": "    out == (same_request && positive_inventory && same_census),\n))]\npub(crate) fn confirms_retirement_page(same_request: bool, positive_inventory: bool, same_census: bool) -> bool {\n    same_request && positive_inventory && same_census",
-          "replace": "    out == (positive_inventory && same_census),\n))]\npub(crate) fn confirms_retirement_page(_same_request: bool, positive_inventory: bool, same_census: bool) -> bool {\n    positive_inventory && same_census"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "retirement_pages_refuse_a_different_request_or_census",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "gate_ignores_unapplied": {
       "mutate": [
         {
@@ -838,77 +696,6 @@
           "file": "rust/crates/reclaim/src/erase.rs",
           "function": "receipt_is_after_rotation",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "compare_independent_store_versions": {
-      "defect": "Require the predecessor cut to cover a close ordered in the successor version space.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-          "find": "out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0),",
-          "replace": "out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0 && retired >= closed),"
-        },
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-          "find": "    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0\n}",
-          "replace": "    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0 && retired >= closed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "later_successor_close_can_census_a_smaller_retired_cut",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "accept_foreign_closing_writer": {
-      "defect": "Let the signed predecessor census bind a close outside the presenting Store.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-          "find": "out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0),",
-          "replace": "out == (distinct_predecessor && 0 < closed && closed <= observed && retired > 0),"
-        },
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-          "find": "    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0\n}",
-          "replace": "    distinct_predecessor && 0 < closed && closed <= observed && retired > 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "predecessor_census_refuses_a_foreign_scope_or_a_missing_cut",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "truncate_archived_closing_census": {
-      "defect": "Let a recovered batch substitute an earlier observation for the certified retired closing cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-          "find": "out == (same_original && 0 < closed && closed <= observed && observed == retired)",
-          "replace": "out == (same_original && 0 < closed && closed <= observed && observed <= retired)"
-        },
-        {
-          "file": "rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs",
-          "find": "    same_original && 0 < closed && closed <= observed && observed == retired\n",
-          "replace": "    same_original && 0 < closed && closed <= observed && observed <= retired\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/erase_kernel/proof.rs",
-          "function": "recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct",
-          "category": "assertion failed"
         }
       ]
     }

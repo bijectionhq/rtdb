@@ -1,9 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs"]
-mod retired_cut;
-#[path = "../../../rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs"]
-mod retirement_page;
 #[path = "../../../rust/crates/tx/src/transact/address_close/scan/page.rs"]
 mod marker_scan_page;
 #[path = "../../../rust/crates/tx/src/transact/address_close/marker/emission.rs"]
@@ -18,8 +14,6 @@ mod epoch_index_backfill;
 mod production;
 #[path = "../../../rust/crates/fold-persisted/src/store/closure_fence/admission.rs"]
 mod closure_floor;
-#[path = "../../../rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs"]
-mod survivor_readiness;
 #[path = "../../../rust/crates/tx/src/transact/address_close/settlement/admission.rs"]
 mod settlement_admission;
 #[path = "../../../rust/crates/fold-persisted/src/store/epoch_claim/decision.rs"]
@@ -57,14 +51,6 @@ fn readmission_control_requires_both_bounds_of_the_root_point() {
     let wider = closure_floor::admits_readmission_control(true, false);
     let earlier = closure_floor::admits_readmission_control(false, true);
     assert(exact && !wider && !earlier);
-}
-
-fn early_survivors_require_the_mounted_writer_and_the_exact_cut() {
-    let unchanged = survivor_readiness::confirms_survivor_readiness(true, true, true);
-    let successor = survivor_readiness::confirms_survivor_readiness(false, true, true);
-    let foreign_cut = survivor_readiness::confirms_survivor_readiness(true, false, true);
-    let unsigned = survivor_readiness::confirms_survivor_readiness(true, true, false);
-    assert(unchanged && !successor && !foreign_cut && !unsigned);
 }
 
 fn a_survivor_settlement_requires_the_writer_at_both_cuts() {
@@ -106,15 +92,6 @@ fn a_prior_epoch_claim_is_discarded_only_after_its_close_is_serving_ready() {
     let live = epoch_claim_decision::prior_claim(false, true, true);
     let unrelated = epoch_claim_decision::prior_claim(false, true, false);
     assert(settled == Drop && pending == Pending && live == Keep && unrelated == WrongOwner);
-}
-
-fn predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment() {
-    let empty = survivor_readiness::confirms_predecessor_census(0, None, false);
-    let missing = survivor_readiness::confirms_predecessor_census(2, None, false);
-    let incomplete = survivor_readiness::confirms_predecessor_census(2, Some(1), true);
-    let substituted = survivor_readiness::confirms_predecessor_census(2, Some(2), false);
-    let exact = survivor_readiness::confirms_predecessor_census(2, Some(2), true);
-    assert(empty && !missing && !incomplete && !substituted && exact);
 }
 
 fn a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut() {
@@ -309,62 +286,6 @@ fn native_roster_readback_uses_the_same_original_and_a_later_publication() {
     assert(exact && !foreign && !same_order && !later && !other_input);
 }
 
-fn fact_retirement_reader_key_must_advance(prior: &[u8; 32]) {
-    let duplicate = retirement_page::advances_retirement_reader_key(prior, prior);
-    assert(!duplicate);
-}
-
-fn retirement_pages_require_a_positive_cut_in_the_presenting_incarnation(written: u64) {
-    let foreign = retired_cut::retirement_presenter_cut_matches(false, written);
-    let empty = retired_cut::retirement_presenter_cut_matches(true, 0);
-    assert(!foreign);
-    assert(!empty);
-}
-
-fn retirement_pages_refuse_a_different_request_or_census() {
-    let moved_writer = retirement_page::confirms_retirement_page(false, true, true);
-    let changed_seal = retirement_page::confirms_retirement_page(true, true, false);
-    assert(!moved_writer);
-    assert(!changed_seal);
-}
-
-fn a_retirement_census_cannot_finish_on_a_proper_prefix(prior: u64, size: u64, total: u64)
-    requires (prior as int) + (size as int) < (total as int),
-{
-    let truncated = retirement_page::page_end(prior, size, total, true);
-    assert(truncated.is_none());
-}
-
-fn a_retirement_census_cannot_deliver_a_mismatched_last_page() {
-    let prefix = retirement_page::admits_retirement_inventory(false, false);
-    let mismatch = retirement_page::admits_retirement_inventory(true, false);
-    let complete = retirement_page::admits_retirement_inventory(true, true);
-    assert(prefix && !mismatch && complete);
-}
-
-fn a_mounted_epoch_terminal_requires_the_same_writer_and_close() {
-    let changed_writer = retirement_page::confirms_mounted_epoch_terminal(false, true);
-    let changed_close = retirement_page::confirms_mounted_epoch_terminal(true, false);
-    let exact = retirement_page::confirms_mounted_epoch_terminal(true, true);
-    assert(!changed_writer && !changed_close && exact);
-}
-
-fn a_mounted_epoch_terminal_requires_every_route_to_end(complete: usize, total: usize)
-    requires 0 < complete < total,
-{
-    let active = retirement_page::completes_epoch_route_roster(true, total, total);
-    let missing = retirement_page::completes_epoch_route_roster(false, complete, total);
-    let exact = retirement_page::completes_epoch_route_roster(false, total, total);
-    assert(!active && !missing && exact);
-}
-
-fn a_retirement_terminal_requires_exhaustion_and_the_original_inventory(seen: u64) {
-    let incomplete = retirement_page::completes_retirement_census(false, seen, seen, true);
-    let wrong = retirement_page::completes_retirement_census(true, seen, seen, false);
-    assert(!incomplete);
-    assert(!wrong);
-}
-
 fn a_lagging_follower_refuses_touching_reads_at_the_deadline() {
     let withheld = production::should_withhold(9, 8, 9, 500, 500, false);
     assert(withheld);
@@ -397,36 +318,6 @@ fn rotation_precedes_its_receipt() {
     assert(!same_position);
     let later = production::receipt_is_after_rotation(3, 5, 6);
     assert(later);
-}
-
-fn later_successor_close_can_census_a_smaller_retired_cut(closed: u64, observed: u64, retired: u64)
-    requires 0 < retired < closed <= observed,
-{
-    let admitted = retired_cut::successor_close_covers(true, true, closed, observed, retired);
-    assert(admitted);
-}
-
-fn predecessor_census_refuses_a_foreign_scope_or_a_missing_cut(
-    same_presenter: bool, distinct_predecessor: bool, closed: u64, observed: u64, retired: u64,
-)
-    requires !same_presenter || !distinct_predecessor || closed > observed || retired == 0,
-{
-    let admitted = retired_cut::successor_close_covers(same_presenter, distinct_predecessor, closed, observed, retired);
-    assert(!admitted);
-}
-
-fn recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct(
-    same_original: bool, distinct_predecessor: bool, close: u64,
-    observed: u64, closing_retirement: u64, predecessor_retirement: u64,
-)
-    requires 0 < predecessor_retirement < close <= observed,
-{
-    let closing = retired_cut::retired_cut_covers(same_original, close, observed, closing_retirement);
-    let predecessor = retired_cut::successor_close_covers(
-        same_original, distinct_predecessor, close, observed, predecessor_retirement,
-    );
-    assert((closing && predecessor)
-        == (same_original && distinct_predecessor && observed == closing_retirement));
 }
 
 }

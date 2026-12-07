@@ -45,13 +45,8 @@ impl Service {
     ) -> Result<Response<Output<FlightData>>, Status> {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
-        let (page, images, context, initial, headers, cutoff, custody_release_proof) = async {
-            let mut admitted = self.admit_attached(&call, &database, Verb::Changes)?;
-            if request.custody_release_evidence {
-                self.authorize_scoped_custody(&call)?;
-                admitted.scope_mut().ok_or_else(|| error::unsupported(super::custody::SCOPED_CUSTODY))?
-                    .custody_evidence = true;
-            }
+        let (page, images, context, initial, headers, cutoff) = async {
+            let admitted = self.admit_attached(&call, &database, Verb::Changes)?;
             if observe_positions && (
                 !call.session.caller.verified_credential || admitted.scope().is_some()
                     || call.session.fresh_replica
@@ -105,20 +100,12 @@ impl Service {
                         wait,
             };
             let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;
-            let mut page = page;
-            let custody_release_proof = if request.custody_release_evidence {
-                let (source, contributors) = page.scoped_custody.take()
-                    .ok_or_else(|| error::unsupported("complete custody release inventory"))?;
-                Some(self.scoped_custody_read(&call, &database, page.through, source, page.key_generation, contributors).await?)
-            } else {
-                None
-            };
             self.check_attachment(&call, &database)?;
             let initial = context.delivery_grant().await.map_err(error::anomaly)?;
             let (headers, cutoff) = call
                 .delivery_headers(&initial, true)
                 .map_err(error::map_status)?;
-            Ok((page, images, context, initial, headers, cutoff, custody_release_proof))
+            Ok((page, images, context, initial, headers, cutoff))
         }
         .await
         .map_err(|status| call.error(status))?;
@@ -191,7 +178,7 @@ impl Service {
             service.check_query_delivery(&call, &database, page.through, page.key_generation, &page.custody_groups).await?;
             service.check_attachment(&call, &database)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;
-            yield trailer(proto::ChangesTrailer { through: Some(page.through.into()), complete: page.complete, custody_release_proof });
+            yield trailer(proto::ChangesTrailer { through: Some(page.through.into()), complete: page.complete });
         });
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;

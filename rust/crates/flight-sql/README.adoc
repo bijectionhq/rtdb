@@ -277,11 +277,6 @@ A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/dep
 Every drop records that deadline before its seal, whether the lifecycle API, an operator or a timer asked for it, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
 A workload grant may only create: DeleteDeployment needs the deployment administration grant, even for a deployment the workload created.
 
-`rtdb.admin.v1.ReclaimKeys` runs one key reclamation pass on the named deployment's Multi writer, and replies with the revoked custody groups whose keys it destroyed in the key home.
-It needs the same verified, unscoped credential and deployment administration grant as the other `rtdb.admin.v1` actions.
-Every flush cut already runs a pass, so the action only brings one forward; a key something still needs is left for a later pass.
-A Default deployment holds no key ledgers and refuses it with `rtdb/key-reclamation`.
-
 [cols="1,3"]
 |===
 | Error category | Caller action

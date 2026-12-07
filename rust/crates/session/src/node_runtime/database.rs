@@ -17,7 +17,6 @@ use super::NodeOptions;
 use crate::serving::{
     Attachment, ServingAttachment,
 };
-use crate::custody::release::{CustodyAttachment, CustodyProviderSlot};
 use rtdb_auth::Clock;
 
 pub(crate) struct PlacedServingAttachment {
@@ -35,7 +34,6 @@ pub struct Database {
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<Attachment>,
     placement_token: Arc<PlacementToken>,
-    custody_provider: CustodyProviderSlot,
     pub(crate) await_authority: AwaitAuthority,
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
@@ -80,7 +78,7 @@ impl Database {
     pub(crate) fn record_submission(&self, bytes: u64) { self.submitted_bytes.fetch_add(bytes, Ordering::Relaxed); }
     pub fn storage(&self) -> &DatabaseFiles { &self.storage }
     pub(crate) fn cancel(&self) {
-        self.custody_provider.close(&self.cancellation);
+        self.cancellation.cancel();
     }
 
     fn require_writable(&self) -> Result<()> {
@@ -99,14 +97,6 @@ impl LocalAttachment for Database {
 
 impl ServingAttachment for Database {
     fn serving(&self) -> &Attachment { Database::serving(self) }
-}
-
-impl CustodyAttachment for Database {
-    fn custody_provider(&self) -> &CustodyProviderSlot { &self.custody_provider }
-    fn custody_cancellation(&self) -> &CancellationToken { &self.cancellation }
-    fn custody_read_keys(&self) -> Result<rtdb_cell::database_handle::custody_reads::CustodyReadKeys> {
-        Ok(self.read_tokens().custody_keys())
-    }
 }
 
 impl crate::AdapterAttachment for Database {
@@ -223,7 +213,7 @@ impl DatabaseFactory {
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
             serving: driver, placement_token: token,
-            custody_provider: Default::default(), await_authority: AwaitAuthority::SourcePosition,
+            await_authority: AwaitAuthority::SourcePosition,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin, cancellation,
         }))
     }
