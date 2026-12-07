@@ -1425,6 +1425,62 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
 }
 
 #[tokio::test]
+async fn an_expired_pin_releases_roots_while_a_live_pin_still_holds_the_floor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let early_expires = Timestamp(first.system_time.0 + 10_000_000);
+    writer.forks().pin_time("early", first.system_time, early_expires).await.unwrap();
+
+    cell.at(2_000_000);
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+
+    cell.at(3_000_000);
+    let third = writer.apply_transaction(&put(3, 3, "third")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let late_expires = Timestamp(third.system_time.0 + 20_000_000);
+    writer.forks().pin_time("late", third.system_time, late_expires).await.unwrap();
+
+    for key in 4..=6u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.apply_transaction(&put(key, i64::from(key), "after pins")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+    }
+    let follower = cell.reader(DATABASE).await;
+    let newest = follower.state().newest_root().unwrap();
+    assert!(newest.root_publish.reader_lease_floor > first.system_time);
+    assert_eq!(follower.history_floor(), first.system_time);
+    assert_eq!(follower.state().compaction_horizon(), first.system_time);
+    drop(follower);
+
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let committed = cell.committed(DATABASE).await;
+
+    cell.time_witnesses.sign(&[(early_expires.0 - 1, early_expires.0 + 1_000)]);
+    Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    let both_live = root_objects(&cell, DATABASE).await;
+    assert!(both_live.len() >= 6);
+
+    cell.time_witnesses.sign(&[(early_expires.0, early_expires.0 + 1_000)]);
+    Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    let one_live = root_objects(&cell, DATABASE).await;
+    assert!(one_live.len() < both_live.len());
+    assert!(one_live.iter().any(|(_, at, _)| *at <= third.basis.position()));
+
+    cell.time_witnesses.sign(&[(late_expires.0, late_expires.0 + 1_000)]);
+    Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    let all_expired = root_objects(&cell, DATABASE).await;
+    assert!(all_expired.len() < one_live.len());
+    assert_eq!(cell.committed(DATABASE).await, committed);
+}
+
+#[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{CountRange, ReadKey};

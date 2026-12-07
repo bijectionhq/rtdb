@@ -1464,10 +1464,12 @@ impl Committed {
                     let image = Arc::new(image);
                     let head = self.transactions.head().clone();
                     let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
-                    let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
-                    if root_publish.reader_lease_floor > catalog.fold().read_floor() {
+                    let mut unpinned = floor.clone();
+                    unpinned.fold_publish(root_publish.t_through, window, None);
+                    if root_publish.reader_lease_floor > unpinned.read_floor() {
                         return Err(invalid("The published reader lease floor exceeds the history floor"));
                     }
+                    let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
                     let meta = Arc::new(head.meta.compact_writer_history(root_publish.writer_history_floor)?);
                     self.transactions.rebase(HeadState { catalog: Arc::new(catalog), meta, ..head })?;
                     self.root_catalog = Some(image);

@@ -787,7 +787,7 @@ impl FlushRead<'_> {
     fn reader_lease_floor(&self, meta: &FoldMeta) -> Timestamp {
         let head = self.database.state().transactions.head();
         let mut history = head.catalog.fold().clone();
-        history.fold_publish(meta.head().system_time, meta.readable_window(), head.meta.oldest_pin());
+        history.fold_publish(meta.head().system_time, meta.readable_window(), None);
         history.read_floor()
     }
 

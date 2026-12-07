@@ -135,8 +135,8 @@ Each writer keeps its database's Store receipts and in-flight reads and watches 
 A held turn inherits its receipt's retention floor and deadline, including after the receipt is released.
 Admission, release, receiver drain and expiry use the database's lease registry.
 The writer appends only the aggregate reader floor with a root publication.
-It chooses the minimum of the resulting history floor, every live reader lease floor and any floor held through takeover grace.
-The effective compaction horizon also respects the database's scoped holds and history pins.
+It records the resulting unpinned history floor, without folding history pins into `reader_lease_floor`, so an expired pin releases roots on collection without a log write while live pins still hold the floor.
+The effective compaction horizon and root retirement also respect the database's scoped holds and live history pins.
 Collection uses the published aggregate to protect roots until another flush publishes a newer floor.
 A parked database incurs storage retention for this purpose.
 

@@ -2637,7 +2637,7 @@ value RootPublish {
     -- The compaction horizon is the minimum of the history floor, the folded scoped hold floors, the oldest holding pin, the live Store lease floors, and the recovered reader lease floor during writer grace.
     -- A Store lease takes the history floor at admission, and a held read or watch copies its receipt's floor and deadline.
     -- The writer retires reader leases when the keeper lower bound reaches their deadlines or their release completes.
-    -- When publishing a root, the writer records the minimum of the resulting history floor, the live Store lease floors, and the recovered reader lease floor during grace.
+    -- When publishing a root, the writer records the resulting unpinned history floor in `reader_lease_floor`, without folding history pins into it, so an expired pin releases root objects on collection without a log write while live pins continue to hold the history floor, compaction horizon, and root retirement.
     -- A fork child starts with an empty reader lease registry.
     -- Fork edges are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.
     -- Each compaction job records the writer's planning horizon in its `Publish`, and the writer checks that horizon against current leases before append.
