@@ -201,7 +201,7 @@ impl TransactState {
         lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
     }
 
-    /// Reads the durable receipt for an ordinary row or catalog write before admission.
+    /// Reads the durable receipt for a row write, catalog write or erase before admission.
     pub fn retry_receipt(
         &self, set: &ReadSet, request: &Transact, namespace: Option<[u8; 32]>,
     ) -> Result<Lookup<Option<Receipt>>> {
@@ -216,7 +216,7 @@ impl TransactState {
             {
                 return Err(conflicting_key());
             }
-            Ok(Some(replay(&stored.receipt)))
+            Ok(Some(replay(&self.settle_erasure(stored.receipt))))
         })
     }
 

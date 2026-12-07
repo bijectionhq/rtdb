@@ -206,9 +206,6 @@ impl MultiDatabase {
         self.refresh().await?;
         self.require_transaction_order(order).await?;
         let scope = order.scope();
-        if request.uses_erasure() {
-            self.erasure_work().finish_pending_erasure().await?;
-        }
         let claims = self
             .custody
             .tokens()
@@ -1688,7 +1685,7 @@ impl WriteView<'_> {
     }
 
     async fn retry_receipt(&self, request: &Transact, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
-        if !request.is_row_or_catalog_write() {
+        if !(request.is_row_or_catalog_write() || request.uses_erasure()) {
             return Ok(None);
         }
         if self.database.seat.health.prefix().is_none() {
@@ -1819,6 +1816,9 @@ impl Writes<'_> {
     ) -> Result<Planned> {
         if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
+        }
+        if request.uses_erasure() {
+            self.database.erasure_work().finish_pending_erasure().await?;
         }
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);

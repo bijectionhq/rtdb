@@ -44,6 +44,26 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
 }
 
 #[tokio::test]
+async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "subject")).await.unwrap();
+    writer.apply_transaction(&erasable(2)).await.unwrap();
+    let decision = writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    assert!(matches!(decision.erasure, Some(Erasure::Armed { .. })));
+
+    let head = writer.db_log.head().await.unwrap();
+    writer.seat.seating = super::seat::Seating::Parking(writer.seat.seating.held().unwrap());
+    assert_eq!(
+        writer.apply_transaction(&erase(3, 1)).await.unwrap(),
+        Receipt { replayed: true, ..decision },
+    );
+    assert_eq!(writer.apply_transaction(&erase(3, 2)).await.unwrap_err().code, "rtdb/idempotency-key");
+    assert_eq!(writer.db_log.head().await.unwrap(), head);
+}
+
+#[tokio::test]
 async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
