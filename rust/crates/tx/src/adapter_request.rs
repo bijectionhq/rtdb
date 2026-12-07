@@ -1,4 +1,7 @@
-use std::collections::BTreeSet;
+//! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
+//! tables, decided at one ordered predecessor by [`crate::adapter::SubmitJudge`].
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
@@ -6,8 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
-/// The cell an adapter row holds its bytes in.
-pub const VALUE_CELL: &str = "v";
+use crate::typed::{filter::Predicate, model::{Row, TableDef, TableName, Value as TypedValue}};
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.
@@ -47,99 +49,11 @@ pub struct AdapterWriter {
     pub epoch: u64,
 }
 
+/// One row a row deadline names: its table and its `_id`.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
     pub table: TableRef,
     pub bytes: Bytes,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "RawByteRange")]
-pub struct ByteRange {
-    start: Vec<u8>,
-    end: Option<Vec<u8>>,
-}
-
-#[derive(Deserialize)]
-struct RawByteRange {
-    start: Vec<u8>,
-    end: Option<Vec<u8>>,
-}
-
-impl TryFrom<RawByteRange> for ByteRange {
-    type Error = &'static str;
-
-    fn try_from(raw: RawByteRange) -> Result<Self, Self::Error> {
-        Self::new(raw.start, raw.end).ok_or("An adapter byte range must be non-empty")
-    }
-}
-
-impl ByteRange {
-    /// Every key of a table: the scope an erase or restore whose keys the view cannot name stands for.
-    pub fn all() -> Self {
-        Self { start: Vec::new(), end: None }
-    }
-
-    pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Option<Self> {
-        end.as_ref()
-            .is_none_or(|end| &start < end)
-            .then_some(Self { start, end })
-    }
-
-    pub fn bounds(&self) -> (&[u8], Option<&[u8]>) {
-        (&self.start, self.end.as_deref())
-    }
-
-    pub fn includes(&self, key: &[u8]) -> bool {
-        self.start.as_slice() <= key && self.end.as_deref().is_none_or(|end| key < end)
-    }
-
-    pub fn overlaps(&self, other: &Self) -> bool {
-        self.end.as_ref().is_none_or(|end| &other.start < end)
-            && other.end.as_ref().is_none_or(|end| &self.start < end)
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Guard {
-    Unchanged {
-        table: TableRef,
-        range: ByteRange,
-        since: u64,
-    },
-    Absent(Key),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct BoundedAdd {
-    pub key: Key,
-    pub delta: i64,
-    pub min: i64,
-    pub max: i64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct SaturatingBoundedAdd {
-    pub key: Key,
-    pub requested_delta: i64,
-    pub min: i64,
-    pub max: i64,
-    pub if_predecessor_at_least: Option<i64>,
-    pub crossing: Option<CounterCrossing>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct CounterCrossing {
-    pub at: i64,
-    pub put: Key,
-    pub value: Bytes,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct SaturatingAddResult {
-    pub mutation_ordinal: u32,
-    pub effective_delta: i64,
-    pub crossed: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -161,6 +75,108 @@ pub struct RowDeadlineEdited {
     pub armed: Option<rtdb_log::deadline::row::Armed>,
 }
 
+/// A guard, judged at the batch's predecessor.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Guard {
+    /// No commit in `(since, predecessor]` wrote a version of a row whose before-image or after-image satisfies
+    /// `predicate`; an erase, a restore or a schema change of the table after `since` counts as such a write.
+    Unchanged { predicate: Predicate, since: u64 },
+    /// No row version visible at the predecessor satisfies `predicate`.
+    Absent { predicate: Predicate },
+}
+
+impl Guard {
+    pub fn predicate(&self) -> &Predicate {
+        match self {
+            Self::Unchanged { predicate, .. } | Self::Absent { predicate } => predicate,
+        }
+    }
+}
+
+/// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Term {
+    Value(TypedValue),
+    /// The batch's assigned history time plus `plus_micros`, saturating, as a timestamp.
+    CommitTime { plus_micros: i64 },
+    /// The batch's position, as an `Int64`.
+    CommitPosition,
+}
+
+/// An instant of a system time cell in a put.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Instant {
+    At(i64),
+    CommitTime { plus_micros: i64 },
+}
+
+/// One row version to write.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PutRow {
+    pub id: Vec<u8>,
+    pub place: Vec<u8>,
+    pub units: BTreeSet<Vec<u8>>,
+    pub valid_from: Option<Instant>,
+    pub valid_to: Option<Instant>,
+    pub expires: Option<Instant>,
+    pub columns: BTreeMap<String, Term>,
+}
+
+/// What a bounded add does when the sum leaves `[min, max]`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Overflow {
+    /// Refuse the batch `CounterBound`.
+    Refuse,
+    /// Apply the largest part of the delta that stays inside the bounds.
+    Clamp,
+}
+
+/// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
+/// `place` with only this column set.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BoundedAdd {
+    pub table: TableName,
+    pub place: Vec<u8>,
+    pub id: Vec<u8>,
+    pub column: String,
+    pub delta: i64,
+    pub min: i64,
+    pub max: i64,
+    pub overflow: Overflow,
+}
+
+impl BoundedAdd {
+    fn cell(&self) -> (&TableName, &[u8], &str) { (&self.table, &self.id, &self.column) }
+}
+
+/// A standing legal hold an erase copies its versions into `sys.held` under.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Hold {
+    pub id: Vec<u8>,
+    pub place: Vec<u8>,
+}
+
+/// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct EraseUnits {
+    pub units: BTreeSet<Vec<u8>>,
+    pub permit: [u8; 32],
+    pub hold: Option<Hold>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Op {
+    /// Create a table, or replace it and drop its rows when the definition differs.
+    Define(TableDef),
+    Drop { table: TableName, permit: [u8; 32] },
+    Put { table: TableName, row: PutRow },
+    Delete { table: TableName, id: Vec<u8> },
+    Add(BoundedAdd),
+    Erase(EraseUnits),
+    RowDeadline(RowDeadlineEdit),
+}
+
+/// Nonempty bounded adds on distinct cells, each refusing overflow.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<BoundedAdd>")]
 pub struct BoundedAddGroup(Vec<BoundedAdd>);
@@ -169,7 +185,7 @@ impl TryFrom<Vec<BoundedAdd>> for BoundedAddGroup {
     type Error = &'static str;
 
     fn try_from(adds: Vec<BoundedAdd>) -> Result<Self, Self::Error> {
-        Self::new(adds).ok_or("An adapter counter group names distinct keys")
+        Self::new(adds).ok_or("An adapter counter group names distinct cells that refuse overflow")
     }
 }
 
@@ -177,18 +193,9 @@ impl BoundedAddGroup {
     pub fn adds(&self) -> &[BoundedAdd] { &self.0 }
 
     pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
-        let keys = adds.iter().map(|add| &add.key).collect::<BTreeSet<_>>();
-        (!adds.is_empty() && keys.len() == adds.len()).then_some(Self(adds))
+        let cells = adds.iter().map(BoundedAdd::cell).collect::<BTreeSet<_>>();
+        (!adds.is_empty() && cells.len() == adds.len() && adds.iter().all(|add| add.overflow == Overflow::Refuse)).then_some(Self(adds))
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Op {
-    Put { key: Key, value: Bytes },
-    Delete(Key),
-    Add(BoundedAdd),
-    SaturatingAdd(SaturatingBoundedAdd),
-    RowDeadline(RowDeadlineEdit),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -204,21 +211,15 @@ impl TryFrom<Vec<Guard>> for AssertionGroup {
 }
 
 impl AssertionGroup {
-    pub fn guards(&self) -> &[Guard] {
-        &self.0
-    }
+    pub fn guards(&self) -> &[Guard] { &self.0 }
 
-    pub fn new(guards: Vec<Guard>) -> Option<Self> {
-        (!guards.is_empty()).then_some(Self(guards))
-    }
+    pub fn new(guards: Vec<Guard>) -> Option<Self> { (!guards.is_empty()).then_some(Self(guards)) }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Condition {
-    Assert(Guard),
-    Add(BoundedAdd),
-    AddGroup(BoundedAddGroup),
-    AssertAll(AssertionGroup),
+    Guards(AssertionGroup),
+    Adds(BoundedAddGroup),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -345,47 +346,75 @@ pub struct Submit {
 }
 
 impl Submit {
-    /// Every key a resolution may read the value of: its absent guards, counters and mutations, in either branch.
-    pub fn keys(&self) -> impl Iterator<Item = &Key> {
-        fn guard_key(guard: &Guard) -> Option<&Key> {
-            match guard {
-                Guard::Absent(key) => Some(key),
-                Guard::Unchanged { .. } => None,
-            }
+    fn conditional_guards(&self) -> &[Guard] {
+        match self.alternative.as_ref().map(|alternative| &alternative.condition) {
+            Some(Condition::Guards(group)) => group.guards(),
+            _ => &[],
         }
-        fn op_keys(op: &Op) -> impl Iterator<Item = &Key> {
-            let (key, crossing) = match op {
-                Op::Put { key, .. } | Op::Delete(key) => (key, None),
-                Op::RowDeadline(edit) => (&edit.address.key, None),
-                Op::Add(add) => (&add.key, None),
-                Op::SaturatingAdd(add) => (&add.key, add.crossing.as_ref().map(|crossing| &crossing.put)),
-            };
-            std::iter::once(key).chain(crossing)
-        }
-        let condition: Vec<&Key> = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
-            Some(Condition::Assert(guard)) => guard_key(guard).into_iter().collect(),
-            Some(Condition::AssertAll(group)) => group.0.iter().filter_map(guard_key).collect(),
-            Some(Condition::Add(add)) => vec![&add.key],
-            Some(Condition::AddGroup(group)) => group.0.iter().map(|add| &add.key).collect(),
-            None => Vec::new(),
-        };
-        self.guards.iter().filter_map(guard_key)
-            .chain(condition)
-            .chain(self.ops.iter().flat_map(op_keys))
-            .chain(self.alternative.iter().flat_map(|alternative| alternative.on_false.iter().flat_map(op_keys)))
     }
 
-    /// Every `(table, since)` an unchanged guard reads the changes of, in either branch.
-    pub fn unchanged(&self) -> impl Iterator<Item = (&TableRef, Version)> {
-        let conditional: &[Guard] = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
-            Some(Condition::Assert(guard)) => std::slice::from_ref(guard),
-            Some(Condition::AssertAll(group)) => &group.0,
+    /// Every guard of either branch, the common guards first.
+    pub fn all_guards(&self) -> impl Iterator<Item = &Guard> { self.guards.iter().chain(self.conditional_guards()) }
+
+    /// Every operation of either branch.
+    pub fn all_ops(&self) -> impl Iterator<Item = &Op> {
+        self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
+    }
+
+    /// Every bounded add of either branch and of the condition.
+    pub fn all_adds(&self) -> impl Iterator<Item = &BoundedAdd> {
+        let condition = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
+            Some(Condition::Adds(group)) => group.adds(),
             _ => &[],
         };
-        self.guards.iter().chain(conditional).filter_map(|guard| match guard {
-            Guard::Unchanged { table, since, .. } => Some((table, Version(*since))),
-            Guard::Absent(_) => None,
-        })
+        condition.iter().chain(self.all_ops().filter_map(|op| match op {
+            Op::Add(add) => Some(add),
+            _ => None,
+        }))
+    }
+
+    /// Every typed table the submission names, its registry included where it defines or drops one.
+    pub fn tables(&self) -> BTreeSet<TableName> {
+        let mut tables = BTreeSet::new();
+        tables.extend(self.all_guards().map(|guard| guard.predicate().table.clone()));
+        tables.extend(self.all_adds().map(|add| add.table.clone()));
+        for op in self.all_ops() {
+            match op {
+                Op::Define(def) => { tables.insert(def.table.clone()); }
+                Op::Drop { table, .. } | Op::Put { table, .. } | Op::Delete { table, .. } => { tables.insert(table.clone()); }
+                Op::Add(_) | Op::Erase(_) | Op::RowDeadline(_) => {}
+            }
+        }
+        tables
+    }
+
+    /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
+    pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Op::Erase(_))) }
+
+    /// The units either branch erases.
+    pub fn erased_units(&self) -> BTreeSet<Vec<u8>> {
+        self.all_ops().filter_map(|op| match op {
+            Op::Erase(erase) => Some(erase.units.iter().cloned()),
+            _ => None,
+        }).flatten().collect()
+    }
+
+    /// Every row a deadline edit, an add, a put or a delete reads at the head.
+    pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
+        let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), add.id.clone())).collect();
+        for op in self.all_ops() {
+            match op {
+                Op::Put { table, row } => { rows.insert((table.clone(), row.id.clone())); }
+                Op::Delete { table, id } => { rows.insert((table.clone(), id.clone())); }
+                Op::RowDeadline(edit) => {
+                    if let Some(table) = TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table) {
+                        rows.insert((table, edit.address.key.bytes.to_vec()));
+                    }
+                }
+                Op::Define(_) | Op::Drop { .. } | Op::Add(_) | Op::Erase(_) => {}
+            }
+        }
+        rows
     }
 }
 
@@ -413,6 +442,10 @@ pub enum Refusal {
     CounterBound { mutation: usize },
     CounterType { mutation: usize },
     RowDeadline { mutation: usize },
+    /// A guard, mutation or condition names a table no definition holds.
+    UnknownTable,
+    /// A guard's predicate, a put's row or a definition does not fit its table.
+    InvalidMutation { mutation: usize },
     RetryUnverifiable { position: Version },
     KeyConflict,
     KeyExpired,
@@ -422,14 +455,39 @@ pub enum Refusal {
     EvidenceUnavailable,
 }
 
+/// The effect of one bounded add of the selected arm.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AddResult {
+    /// Zero-based index into the selected arm's operations.
+    pub mutation_ordinal: u32,
+    pub effective_delta: i64,
+}
+
+/// The store's identity of one erase, unique in its database: the batch position and the erase's operation ordinal.
+pub fn erasure_id(position: Version, ordinal: u32) -> [u8; 16] {
+    let mut id = [0u8; 16];
+    id[..8].copy_from_slice(&position.0.to_be_bytes());
+    id[8..12].copy_from_slice(&ordinal.to_be_bytes());
+    id
+}
+
+/// The batch position and operation ordinal an erasure id names.
+pub fn erasure_of(id: [u8; 16]) -> Option<(Version, u32)> {
+    if id[12..] != [0; 4] { return None; }
+    let position = u64::from_be_bytes(id[..8].try_into().expect("eight bytes"));
+    let ordinal = u32::from_be_bytes(id[8..12].try_into().expect("four bytes"));
+    (position > 0).then_some((Version(position), ordinal))
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Recorded {
     Applied {
         head: Head,
         branch: Branch,
         batch_digest: Digest,
-        saturating_adds: Vec<SaturatingAddResult>,
+        adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
+        erasures: Vec<[u8; 16]>,
     },
     Refused {
         head: Head,
@@ -449,22 +507,31 @@ pub enum RetainedReceipt {
     Expired,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum Value {
-    Bytes(Bytes),
-    Counter(i64),
+/// A stored version: its system time and its event ordinal there, which name it in its row's history.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct VersionAt {
+    pub system_from: Timestamp,
+    pub ordinal: u64,
 }
 
+/// One stored version of a typed row that carries an erased unit.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Touch {
-    Key(Vec<u8>),
-    Erase(ByteRange),
+pub struct UnitVersion {
+    pub table: TableName,
+    pub version: VersionAt,
+    pub row: Row,
+    /// The position that wrote the version.
+    pub origin: u64,
+    /// Every stored version of the row carries an erased unit.
+    pub whole_row: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Change {
-    pub at: Version,
-    pub touch: Touch,
+/// What changed in one table after a guard's basis: the before- and after-images of every version written, deleted
+/// or erased since, and whether the table changed as a whole (an erase, a restore or a schema change).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TableChanges {
+    pub images: Vec<(Version, Row)>,
+    pub wholesale: Option<Version>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -475,21 +542,29 @@ pub enum ChangeError {
 
 /// The immutable authorized view of one confirmed predecessor.
 /// `changes` certifies complete coverage of `(after, head]` for the table or returns an error.
-/// The result includes every selected erase scope, including scopes that retired matching keys.
 /// The receipt view applies retention at the last assigned batch time of this predecessor.
 pub trait Predecessor {
     fn head(&self) -> Head;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
-    fn changes(&self, table: &TableRef, after: Version) -> Result<&[Change], ChangeError>;
-    fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal>;
+    /// The table's definition at the head; `None` for a table never defined or dropped.
+    fn definition(&self, table: &TableName) -> Result<Option<&TableDef>, Refusal>;
+    /// The version of a row visible at the head, at the head's time in valid time.
+    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal>;
+    /// Every visible version of a row at the head, one per valid-time segment.
+    fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal>;
+    /// Every version of the table visible at the head that a guard's predicate may match.
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
+    fn changes(&self, table: &TableName, after: Version) -> Result<&TableChanges, ChangeError>;
+    /// Every stored version, in every typed table, that carries one of the submission's erased units.
+    fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.
-/// An applied batch carries its branch, the SHA-256 of its submit frame and its saturating add results.
+/// An applied batch carries its branch, the SHA-256 of its submit frame, its add results and its erasures.
 /// A validation and an unrecorded refusal answer at the head and are never stored.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Evidence {
-    Applied { branch: Branch, batch_digest: Digest, saturating_adds: Vec<SaturatingAddResult>, row_deadlines: Vec<RowDeadlineEdited> },
+    Applied { branch: Branch, batch_digest: Digest, adds: Vec<AddResult>, row_deadlines: Vec<RowDeadlineEdited>, erasures: Vec<[u8; 16]> },
     Refused(Refusal),
     #[serde(skip)]
     Validated { head: Head, branch: Branch },
@@ -501,9 +576,9 @@ impl Evidence {
     /// The recorded outcome of a batch applied at `head`; `None` for an answer that recorded nothing.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { branch, batch_digest, saturating_adds, row_deadlines } => Some(Recorded::Applied {
-                head, branch: *branch, batch_digest: *batch_digest, saturating_adds: saturating_adds.clone(),
-                row_deadlines: row_deadlines.clone(),
+            Self::Applied { branch, batch_digest, adds, row_deadlines, erasures } => Some(Recorded::Applied {
+                head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+                erasures: erasures.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: *cause }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
@@ -534,8 +609,26 @@ pub fn batch_digest(frame: &[u8]) -> Digest {
     Sha256::digest(frame).into()
 }
 
+/// One typed write a decided batch makes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct Write {
-    pub key: Key,
-    pub value: Option<Value>,
+pub enum Write {
+    /// Records the definition and, when it replaces a different one, drops the table's rows.
+    Define { def: TableDef, replaces: bool },
+    Drop(TableName),
+    /// A whole row version, commit terms filled.
+    Put { table: TableName, row: Row },
+    Delete { table: TableName, id: Vec<u8> },
+    /// Erases every version of a row; the batch puts back, after it, the visible versions that carry no erased unit.
+    Erase { table: TableName, id: Vec<u8>, permit: [u8; 32] },
+}
+
+impl Write {
+    /// The row the write makes visible or ends, if it names one.
+    pub fn row_key(&self) -> Option<(&TableName, &[u8])> {
+        match self {
+            Self::Put { table, row } => Some((table, &row.id)),
+            Self::Delete { table, id } | Self::Erase { table, id, .. } => Some((table, id)),
+            Self::Define { .. } | Self::Drop(_) => None,
+        }
+    }
 }

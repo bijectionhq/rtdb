@@ -144,3 +144,88 @@ invariant InvalidWindowNeverCommits {
         (tx.state == committed and tx.window != null and tx.window.not_before_micros != null and tx.window.before_micros != null)
             implies tx.window.not_before_micros < tx.window.before_micros
 }
+
+---- Typed tables (rtdb.data.v1)
+
+-- A typed table is an ordinary table whose rows carry the system columns _id, _place and _units beside its declared
+-- columns, with native valid time when declared; its definition is a row of the registry sys._tables.
+-- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
+-- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
+
+enum Overflow {
+    refuse
+    clamp
+}
+
+value TypedPredicate {
+    table: String
+    places: Set<String>
+}
+
+value TypedGuard {
+    kind: GuardKind
+    predicate: TypedPredicate
+    since: history/Version?
+}
+
+entity TypedTable {
+    name: String
+    defined: Boolean
+    generation: history/Version
+}
+
+entity TypedSubmit {
+    guards: List<TypedGuard>
+    names_undefined_table: Boolean
+    absent_match: Boolean
+    unchanged_conflict: Boolean
+    add_out_of_bounds: Boolean
+    overflow: Overflow
+    applied: Boolean
+}
+
+rule RefuseUnknownTypedTable {
+    -- A guard, put, delete, add or drop naming a table no definition holds at the predecessor, nor earlier in the
+    -- batch, refuses the whole batch UnknownTable and records nothing.
+    when: TypedSubmitJudged(submit)
+    requires: submit.names_undefined_table
+    ensures:
+        submit.applied = false
+}
+
+rule JudgeTypedGuards {
+    -- Absent fails when a row version visible at the predecessor satisfies the predicate.
+    -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
+    -- after-image satisfies the predicate; an erase, a restore or a new generation of the table after since fails it.
+    when: TypedSubmitJudged(submit)
+    requires: submit.absent_match or submit.unchanged_conflict
+    ensures:
+        submit.applied = false
+}
+
+rule ApplyBoundedAdd {
+    -- A refusing add out of [min, max] refuses the batch CounterBound; a clamping add applies the largest part of its
+    -- delta inside the bounds and reports the effective delta.
+    when: TypedSubmitJudged(submit)
+    requires: submit.add_out_of_bounds and submit.overflow == refuse
+    ensures:
+        submit.applied = false
+}
+
+rule DefineTypedTable {
+    -- An identical definition changes nothing; a different one starts a new generation, dropping the table's rows.
+    when: TypedTableDefined(table, replaces, position)
+    ensures:
+        table.defined = true
+        table.generation = (if replaces then position else table.generation)
+}
+
+rule EraseByUnit {
+    -- An erase by unit erases every row whose versions all carry an erased unit, and every other row reached is
+    -- erased and put back at the batch with its visible versions that carry none.
+    -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
+    -- The erase ledger carries each erased row to every database forked from this one.
+    when: TypedUnitsErased(submit)
+    ensures:
+        submit.applied = true
+}

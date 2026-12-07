@@ -1,23 +1,25 @@
-//! `rtdb.data.v1.Submit`, resolved in the ordered transaction pipeline (`dev/doc/ordered-bytes-store.adoc`).
+//! `rtdb.data.v1.Submit` over typed tables, resolved in the ordered transaction pipeline (`dev/doc/typed-tables.adoc`).
 //!
-//! An adapter byte table is an ordinary table: each row's entity id is its key bytes under the keyed iid, with its
-//! value in a Binary cell `v` or a counter in an I64 cell `n`. A submission resolves against [`ViewPredecessor`], the
-//! immutable predecessor the prefetched view gives it, and its writes are lowered to ordinary puts and deletes. Its
-//! record carries its submit frame, which a follower checks the record against instead of resolving it again.
+//! A typed table is an ordinary table: each row's entity id is its `_id` bytes under the keyed iid, stored as
+//! [`cells`] describes, with its definition a row of the registry [`cells::definitions`].
+//! A submission resolves against [`ViewPredecessor`], the immutable predecessor the prefetched view gives it, and its
+//! typed writes are lowered to ordinary declarations, puts, deletes and erases.
+//! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
-use rtdb_format::{census::COUNTER_FIELD, event::{StoredEvent, StoredOperation}};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
 use super::candidate::Candidate;
 use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, Version as HistoryVersion, point, visible};
+use super::db_writer::{Effect, point, whole_table};
 use rtdb_fold_persisted::persisted::ReadKey;
-use super::state::{View, current_generation};
+use super::state::View;
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
 use super::frame::GrantedTime;
-use crate::adapter_request::{self as adapter, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
+use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
+use crate::typed::{cells, filter::Predicate, model::{self as typed, TableDef, TableName}};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
@@ -42,33 +44,31 @@ pub(super) fn adapter_shape() -> Anomaly {
     Anomaly::incorrect(ADAPTER_SHAPE, "An adapter submission is its transaction's only operation, under its principal-scoped key")
 }
 
-/// The reads a first resolve round of an adapter submission makes beyond its receipt: each key's history, the range of
-/// each unchanged guard and the batch time of its basis, and the counts the written tables constrain.
+/// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
+/// it writes or adds to, the whole table of each guard that pins no `_id` and the batch time of each guard's basis.
+/// What these reads reveal (the tables an erase reaches) the next round reads.
 pub(super) fn read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
 ) {
-    for key in submit.keys() {
-        keys.insert(point(lineage_keys, &key.table, &entity_id(&key.bytes)));
+    keys.insert(whole_table(&cells::definitions()));
+    for (table, id) in submit.rows() {
+        keys.insert(point(lineage_keys, &table.table_ref(), &entity_id(&id)));
     }
-    for guard in submit.guards.iter().chain(conditional_guards(submit)) {
-        if let adapter::Guard::Unchanged { table, range, since } = guard {
-            let (start, end) = range.bounds();
-            keys.insert(ReadKey::Range { table: table.clone(), lo: start.to_vec(), hi: end.unwrap_or_default().to_vec() });
+    for guard in submit.all_guards() {
+        let predicate = guard.predicate();
+        match predicate.pinned_ids() {
+            Some(ids) => keys.extend(ids.iter().map(|id| point(lineage_keys, &predicate.table.table_ref(), &entity_id(id)))),
+            None => { keys.insert(whole_table(&predicate.table.table_ref())); }
+        }
+        if let adapter::Guard::Unchanged { predicate, since } = guard {
+            keys.insert(whole_table(&predicate.table.table_ref()));
             keys.insert(ReadKey::BatchTime { pos: *since });
         }
     }
 }
 
-fn conditional_guards(submit: &adapter::Submit) -> Vec<&adapter::Guard> {
-    match submit.alternative.as_ref().map(|alternative| &alternative.condition) {
-        Some(adapter::Condition::Assert(guard)) => vec![guard],
-        Some(adapter::Condition::AssertAll(group)) => group.guards().iter().collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn entity_id(key: &[u8]) -> EntityId {
-    EntityId::Binary(key.to_vec())
+fn entity_id(id: &[u8]) -> EntityId {
+    EntityId::Binary(id.to_vec())
 }
 
 /// The adapter's view of the decision's head.
@@ -80,14 +80,18 @@ fn head(view: &View<'_>) -> Head {
     }
 }
 
-/// The predecessor a submission resolves against, read once from the prefetched view: every key it may read, the
-/// changes of every range its unchanged guards name, and its receipt.
+/// The predecessor a submission resolves against, read once from the prefetched view: the definitions, the visible
+/// versions of every row it names, the visible rows of every table a guard scans, the changes each unchanged guard
+/// names, the versions its erases reach, and its receipt.
 struct ViewPredecessor {
     head: Head,
     key: Vec<u8>,
     receipt: Option<RetainedReceipt>,
-    values: BTreeMap<adapter::Key, Option<adapter::Value>>,
-    changes: BTreeMap<(TableRef, Version), std::result::Result<Vec<Change>, ChangeError>>,
+    definitions: BTreeMap<TableName, TableDef>,
+    rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+    tables: BTreeMap<TableName, Vec<typed::Row>>,
+    changes: BTreeMap<(TableName, Version), std::result::Result<TableChanges, ChangeError>>,
+    unit_versions: Vec<UnitVersion>,
 }
 
 impl ViewPredecessor {
@@ -102,28 +106,53 @@ impl ViewPredecessor {
             Some(stored) => Some(retained(stored, head.cut.database_id)?),
             None => None,
         };
-        let mut values = BTreeMap::new();
-        let mut changes = BTreeMap::new();
-        if receipt.is_some() {
-            return Ok(Self { head, key, receipt, values, changes });
+        let mut predecessor = Self {
+            head, key, receipt, definitions: BTreeMap::new(), rows: BTreeMap::new(), tables: BTreeMap::new(),
+            changes: BTreeMap::new(), unit_versions: Vec::new(),
+        };
+        if predecessor.receipt.is_some() {
+            return Ok(predecessor);
         }
-        for key in submit.keys() {
-            if !values.contains_key(key) {
-                values.insert(key.clone(), value(view, key)?);
+        predecessor.definitions = definitions(view)?;
+        let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
+        for guard in submit.all_guards() {
+            let predicate = guard.predicate();
+            let Some(def) = predecessor.definitions.get(&predicate.table) else { continue };
+            match predicate.pinned_ids() {
+                Some(pinned) => ids.extend(pinned.into_iter().map(|id| (predicate.table.clone(), id))),
+                None => if !predecessor.tables.contains_key(&predicate.table) {
+                    let rows = table_rows(view, def)?.into_iter().flat_map(|(_, rows)| rows).collect();
+                    predecessor.tables.insert(predicate.table.clone(), rows);
+                },
+            }
+            if let adapter::Guard::Unchanged { predicate, since } = guard {
+                let since = Version(*since);
+                if !predecessor.changes.contains_key(&(predicate.table.clone(), since)) {
+                    let changes = if since > head.cut.through { Err(ChangeError::Unavailable) } else { table_changes(view, def, since)? };
+                    predecessor.changes.insert((predicate.table.clone(), since), changes);
+                }
             }
         }
-        let mut ranges: BTreeMap<(TableRef, Version), Vec<&ByteRange>> = BTreeMap::new();
-        for guard in submit.guards.iter().chain(conditional_guards(submit)) {
-            if let adapter::Guard::Unchanged { table, range, since } = guard {
-                ranges.entry((table.clone(), Version(*since))).or_default().push(range);
+        for (table, id) in ids {
+            let Some(def) = predecessor.definitions.get(&table) else { continue };
+            let rows = entity_rows(view, def, &id)?;
+            predecessor.rows.insert((table, id), rows);
+        }
+        if submit.erases() {
+            predecessor.unit_versions = unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
+            for version in &predecessor.unit_versions {
+                let key = (version.table.clone(), version.row.id.clone());
+                if !predecessor.rows.contains_key(&key) {
+                    let def = &predecessor.definitions[&version.table];
+                    let rows = entity_rows(view, def, &version.row.id)?;
+                    predecessor.rows.insert(key, rows);
+                }
             }
         }
-        for ((table, since), ranges) in ranges {
-            let selected = if since > head.cut.through { Err(ChangeError::Unavailable) } else { table_changes(view, &table, since, &ranges)? };
-            changes.insert((table, since), selected);
-        }
-        Ok(Self { head, key, receipt, values, changes })
+        Ok(predecessor)
     }
+
+    fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
 }
 
 impl Predecessor for ViewPredecessor {
@@ -138,7 +167,32 @@ impl Predecessor for ViewPredecessor {
         Ok(self.receipt.clone())
     }
 
-    fn changes(&self, table: &TableRef, after: Version) -> std::result::Result<&[Change], ChangeError> {
+    fn definition(&self, table: &TableName) -> std::result::Result<Option<&TableDef>, Refusal> {
+        Ok(self.definitions.get(table))
+    }
+
+    fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<&typed::Row>, Refusal> {
+        let now = self.now();
+        Ok(self.versions(table, id)?.iter().find(|row| row.valid.contains(now)))
+    }
+
+    fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<&[typed::Row], Refusal> {
+        if !self.definitions.contains_key(table) { return Ok(&[]); }
+        self.rows.get(&(table.clone(), id.to_vec())).map(Vec::as_slice).ok_or(Refusal::EvidenceUnavailable)
+    }
+
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<&typed::Row>, Refusal> {
+        match predicate.pinned_ids() {
+            Some(ids) => {
+                let mut rows = Vec::new();
+                for id in ids { rows.extend(self.versions(table, &id)?); }
+                Ok(rows)
+            }
+            None => self.tables.get(table).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable),
+        }
+    }
+
+    fn changes(&self, table: &TableName, after: Version) -> std::result::Result<&TableChanges, ChangeError> {
         match self.changes.get(&(table.clone(), after)) {
             Some(Ok(changes)) => Ok(changes),
             Some(Err(error)) => Err(*error),
@@ -146,8 +200,8 @@ impl Predecessor for ViewPredecessor {
         }
     }
 
-    fn value(&self, key: &adapter::Key) -> std::result::Result<Option<&adapter::Value>, Refusal> {
-        self.values.get(key).map(Option::as_ref).ok_or(Refusal::EvidenceUnavailable)
+    fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
+        Ok(&self.unit_versions)
     }
 }
 
@@ -161,29 +215,103 @@ fn retained(stored: &StoredReceipt, db_log: rtdb_budget::kernel::DatabaseId) -> 
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
 
-/// The value of one key at the head: the `v` or `n` cell of its visible version, absent once deleted or erased here
-/// or by the lineage's erase ledgers.
-fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> {
-    let id = entity_id(&key.bytes);
-    let erasures = view.head.snapshot.lineage_erasures();
-    let history = current_generation(view.meta(), &key.table, view.reads.unmasked_history(&key.table, &id, erasures)?);
-    let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &HistoryVersion| version.cells.as_ref()) else {
-        return Ok(None);
-    };
-    match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
-        (Some(Value::Binary(bytes)), None) => Ok(Some(adapter::Value::Bytes(bytes.clone().into()))),
-        (None, Some(Value::I64(counter))) => Ok(Some(adapter::Value::Counter(*counter))),
-        _ => Err(Anomaly::incorrect("rtdb.adapter/not-a-byte-table", format!("The table {} holds a row that is not an adapter row", key.table))),
+/// Every typed table's definition at the head, `sys.held` included.
+fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, TableDef>> {
+    let registry = cells::definitions();
+    let mut definitions = BTreeMap::from([(typed::held_table().table, typed::held_table())]);
+    for (_, events) in view.reads.range(&registry, &[], &[])? {
+        let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).next().map(|event| &event.operation) else { continue };
+        let def = cells::decode_definition(stored)?;
+        definitions.insert(def.table.clone(), def);
     }
+    Ok(definitions)
 }
 
-/// The changes after `since` to the keys of `ranges` in `table`, with an erase scope for every erase of the table in
-/// the lineage's erase ledgers after `since`, and for every restore that undid batches after it: the ledger names its
-/// subjects by iid alone, so the scope is the whole table. A put names its position by its written basis; a delete,
-/// an erase or a restore names the head, the latest it can be.
-fn table_changes(
-    view: &View<'_>, table: &TableRef, since: Version, ranges: &[&ByteRange],
-) -> Result<std::result::Result<Vec<Change>, ChangeError>> {
+/// The events of one entity of `table`, newest first, without the versions the lineage's erase ledgers hide or that
+/// were written before the table's current generation.
+fn unmasked<'e>(view: &'e View<'_>, table: &'e TableRef, events: &'e [StoredEvent]) -> impl Iterator<Item = &'e StoredEvent> + 'e {
+    let erasures = view.head.snapshot.lineage_erasures();
+    let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
+    events.iter().filter(move |event| match &event.operation {
+        StoredOperation::Erase => true,
+        StoredOperation::Put(stored) if generation > 0
+            && written_position(stored).is_none_or(|position| position.0 < generation) => false,
+        _ => !erasures.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time),
+    })
+}
+
+/// The parts of `[lo, hi)` that `covered`, sorted and disjoint, leaves uncovered.
+fn uncovered(covered: &[(i64, i64)], lo: i64, hi: i64) -> Vec<(i64, i64)> {
+    let mut parts = Vec::new();
+    let mut from = lo;
+    for &(start, end) in covered {
+        if end <= from { continue; }
+        if start >= hi { break; }
+        if start > from { parts.push((from, start)); }
+        from = from.max(end);
+        if from >= hi { break; }
+    }
+    if from < hi { parts.push((from, hi)); }
+    parts
+}
+
+fn cover(covered: &mut Vec<(i64, i64)>, lo: i64, hi: i64) {
+    covered.push((lo, hi));
+    covered.sort_unstable();
+    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(covered.len());
+    for &(start, end) in covered.iter() {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    *covered = merged;
+}
+
+/// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
+/// newer versions cover, a delete covering without showing, and nothing before the newest erase.
+fn visible_rows<'e>(def: &TableDef, id: &[u8], events: impl Iterator<Item = &'e StoredEvent>) -> Result<Vec<typed::Row>> {
+    let mut covered = Vec::new();
+    let mut rows = Vec::new();
+    for event in events {
+        let stored = match &event.operation {
+            StoredOperation::Put(stored) => Some(stored),
+            StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Erase => break,
+        };
+        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
+        if let Some(stored) = stored {
+            for (from, to) in uncovered(&covered, lo, hi) {
+                rows.push(cells::row(def, id, rtdb_value::time::Interval::from_micros(from, to)?, stored)?);
+            }
+        }
+        cover(&mut covered, lo, hi);
+    }
+    Ok(rows)
+}
+
+fn entity_rows(view: &View<'_>, def: &TableDef, id: &[u8]) -> Result<Vec<typed::Row>> {
+    let table = def.table.table_ref();
+    let iid = view.reads.entity_iid(&table, &entity_id(id))?;
+    visible_rows(def, id, unmasked(view, &table, view.reads.point(&table, iid)?))
+}
+
+/// Every row of a table with its visible versions.
+fn table_rows(view: &View<'_>, def: &TableDef) -> Result<Vec<(Vec<u8>, Vec<typed::Row>)>> {
+    let table = def.table.table_ref();
+    let mut rows = Vec::new();
+    for (id, events) in view.reads.range(&table, &[], &[])? {
+        let visible = visible_rows(def, id, unmasked(view, &table, events))?;
+        if !visible.is_empty() { rows.push((id.clone(), visible)); }
+    }
+    Ok(rows)
+}
+
+/// The changes to `table` after `since`: for every row written, deleted or erased after it, the image of each version
+/// written since, at its written position, and each version visible at `since`, at the position of the row's first
+/// later change. An erase in the lineage's erase ledgers after `since`, a restore that undid batches after it, and a
+/// generation begun after it change the table as a whole.
+fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
@@ -195,38 +323,65 @@ fn table_changes(
         return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
     }
     let latest = Version(head.basis.position());
-    let mut changes = Vec::new();
-    let mut seen = BTreeSet::new();
-    for range in ranges {
-        let (start, end) = range.bounds();
-        for (key, events) in view.reads.range(table, start, end.unwrap_or_default())? {
-            if !seen.insert(key.clone()) { continue; }
-            for event in events.iter().filter(|event| event.system_from > after) {
-                changes.push(event_change(key, event, latest));
+    let table = def.table.table_ref();
+    let mut changes = TableChanges::default();
+    for (id, events) in view.reads.range(&table, &[], &[])? {
+        let events: Vec<&StoredEvent> = unmasked(view, &table, events).collect();
+        let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event.system_from > after).collect();
+        if later.is_empty() { continue; }
+        let at = |event: &StoredEvent| match &event.operation {
+            StoredOperation::Put(stored) => written_position(stored).unwrap_or(latest),
+            _ => latest,
+        };
+        if later.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) {
+            changes.wholesale = Some(latest);
+        }
+        let first = later.iter().map(|event| at(event)).min().unwrap_or(latest);
+        for event in &later {
+            if let StoredOperation::Put(stored) = &event.operation {
+                changes.images.push((at(event), cells::row(def, id, event.valid_time, stored)?));
             }
         }
+        let before = visible_rows(def, id, events.iter().copied().filter(|event| event.system_from <= after))?;
+        changes.images.extend(before.into_iter().map(|row| (first, row)));
     }
-    let erased = view.head.snapshot.lineage_erasures().table(table)
+    let erased = view.head.snapshot.lineage_erasures().table(&table)
         .is_some_and(|erased| erased.iter().any(|(_, t_e)| t_e > after));
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
-    if erased || restored {
-        changes.push(Change { at: latest, touch: Touch::Erase(ByteRange::all()) });
+    let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
+    if erased || restored || regenerated {
+        changes.wholesale = Some(latest);
     }
     Ok(Ok(changes))
 }
 
-fn event_change(key: &[u8], event: &StoredEvent, latest: Version) -> Change {
-    match &event.operation {
-        StoredOperation::Erase => Change {
-            at: latest,
-            touch: Touch::Erase(ByteRange::new(key.to_vec(), Some([key, &[0u8][..]].concat())).unwrap_or_else(ByteRange::all)),
-        },
-        StoredOperation::Put(cells) => Change {
-            at: written_position(cells).unwrap_or(latest),
-            touch: Touch::Key(key.to_vec()),
-        },
-        StoredOperation::Delete | StoredOperation::Redacted => Change { at: latest, touch: Touch::Key(key.to_vec()) },
+/// Every stored version, in every typed table, that carries one of `units` and that no erase already hides.
+fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, TableDef>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
+    let mut found = Vec::new();
+    for def in definitions.values() {
+        let table = def.table.table_ref();
+        for (id, events) in view.reads.range(&table, &[], &[])? {
+            let mut versions = Vec::new();
+            let mut stored_versions = 0usize;
+            for event in unmasked(view, &table, events) {
+                let stored = match &event.operation {
+                    StoredOperation::Put(stored) => stored,
+                    StoredOperation::Erase => break,
+                    StoredOperation::Delete | StoredOperation::Redacted => continue,
+                };
+                stored_versions += 1;
+                let row = cells::row(def, id, event.valid_time, stored)?;
+                if row.in_units(units) {
+                    let version = VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() };
+                    let origin = written_position(stored).map_or(0, |position| position.0);
+                    versions.push(UnitVersion { table: def.table.clone(), version, row, origin, whole_row: false });
+                }
+            }
+            let whole_row = versions.len() == stored_versions;
+            found.extend(versions.into_iter().map(|version| UnitVersion { whole_row, ..version }));
+        }
     }
+    Ok(found)
 }
 
 fn written_position(cells: &StructFields<Value>) -> Option<Version> {
@@ -298,7 +453,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let (outcome, effects) = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.execute(&lower(writes), &request.key)?;
+            then.execute(&lower(writes)?, &request.key)?;
             then.check_constraints()?;
             (Outcome::Then, then.into_effects())
         }
@@ -324,26 +479,59 @@ fn clock_refused() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, ADAPTER_CLOCK_REFUSED, "The submission's requested time cannot be assigned")
 }
 
-/// The batch's writes as table operations, the last write of each key winning.
-pub(super) fn lower(writes: &[adapter::Write]) -> Vec<Op> {
-    let mut last = BTreeMap::new();
-    for (index, write) in writes.iter().enumerate() {
-        last.insert(&write.key, index);
+/// The batch's writes as table operations, in order. A definition is a registry row; one that replaces another drops
+/// the table first, and every definition declares the table erasable, its schema redeclaring a dropped table.
+pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
+    let registry = cells::definitions();
+    let mut ops = Vec::with_capacity(writes.len());
+    let put = |table: TableRef, id: &[u8], stored: StructFields<Value>| Op::Put {
+        table,
+        rows: vec![Row { id: entity_id(id), valid: None, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
+        if_absent: false,
+    };
+    for write in writes {
+        match write {
+            adapter::Write::Define { def, replaces } => {
+                let table = def.table.table_ref();
+                if *replaces {
+                    ops.push(Op::Declare { table: table.clone(), change: Declaration::Drop });
+                }
+                ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) });
+                ops.push(Op::Declare { table, change: Declaration::Erasable });
+                let id = cells::definition_id(&def.table);
+                ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(def)?)])));
+            }
+            adapter::Write::Drop(table) => {
+                ops.push(Op::Declare { table: table.table_ref(), change: Declaration::Drop });
+                ops.push(Op::Delete { table: registry.clone(), ids: vec![entity_id(&cells::definition_id(table))], valid: None });
+            }
+            adapter::Write::Put { table, row } => {
+                let stored = cells::cells(row)?;
+                let def_valid = row.valid != typed::ValidTime::ALWAYS;
+                let mut op = put(table.table_ref(), &row.id, stored);
+                if def_valid {
+                    if let Op::Put { rows, .. } = &mut op {
+                        rows[0].valid = Some(ValidTime::Literal(rtdb_value::time::Interval::from_micros(
+                            row.valid.from, row.valid.to.unwrap_or(i64::MAX),
+                        )?));
+                    }
+                }
+                ops.push(op);
+            }
+            adapter::Write::Delete { table, id } => {
+                ops.push(Op::Delete { table: table.table_ref(), ids: vec![entity_id(id)], valid: None });
+            }
+            adapter::Write::Erase { table, id, permit } => {
+                ops.push(Op::Erase { table: table.table_ref(), ids: vec![entity_id(id)], permit_digest: Some(*permit) });
+            }
+        }
     }
-    writes.iter().enumerate().filter(|(index, write)| last.get(&write.key) == Some(index)).map(|(_, write)| {
-        let table = write.key.table.clone();
-        let id = entity_id(&write.key.bytes);
-        let cell = match &write.value {
-            Some(adapter::Value::Bytes(bytes)) => (VALUE_CELL, Value::Binary(bytes.to_vec())),
-            Some(adapter::Value::Counter(counter)) => (COUNTER_FIELD, Value::I64(*counter)),
-            None => return Op::Delete { table, ids: vec![id], valid: None },
-        };
-        let row = Row {
-            id, valid: None,
-            cells: StructFields::from_iter([(cell.0.to_owned(), Cell::Value(cell.1))]),
-        };
-        Op::Put { table, rows: vec![row], if_absent: false }
-    }).collect()
+    Ok(ops)
+}
+
+/// The system columns every typed table declares, which redeclare a dropped table.
+fn system_schema() -> StructFields<LogicalType> {
+    StructFields::from([(typed::PLACE.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
 }
 
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
@@ -373,22 +561,29 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines } => {
+        BatchOutcome::Writes { branch, writes, adds: added, row_deadlines, erasures } => {
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
-            let mut adds = saturating_adds.iter();
+            let mut adds = added.iter();
+            let mut erased = erasures.iter();
             let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
-                if let adapter::Op::SaturatingAdd(spec) = op {
+                if let adapter::Op::Add(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
+                    let refuses = spec.overflow == adapter::Overflow::Refuse;
                     if add.mutation_ordinal as usize != ordinal
-                        || !(spec.requested_delta.min(0)..=spec.requested_delta.max(0)).contains(&add.effective_delta)
-                        || add.crossed && spec.crossing.is_none()
+                        || !(spec.delta.min(0)..=spec.delta.max(0)).contains(&add.effective_delta)
+                        || refuses && add.effective_delta != spec.delta
                     {
                         return Err(invalid_record());
                     }
+                }
+                if matches!(op, adapter::Op::Erase(_))
+                    && erased.next() != Some(&adapter::erasure_id(applied.cut.through, u32::try_from(ordinal).map_err(|_| invalid_record())?))
+                {
+                    return Err(invalid_record());
                 }
                 if let adapter::Op::RowDeadline(edit) = op {
                     let expected = crate::adapter::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
@@ -396,20 +591,23 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
                 }
             }
-            if adds.next().is_some() || deadlines.next().is_some() {
+            if adds.next().is_some() || erased.next().is_some() || deadlines.next().is_some() {
                 return Err(invalid_record());
             }
-            let written = lower(writes).iter().flat_map(|op| match op {
-                Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), true)).collect::<Vec<_>>(),
-                Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), false)).collect(),
+            // Each row the frame puts (0), deletes (1) or erases (2) is exactly a row effect; declarations add metadata.
+            let written = lower(writes)?.iter().flat_map(|op| match op {
+                Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8)).collect::<Vec<_>>(),
+                Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 1)).collect(),
+                Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 2)).collect(),
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
-            let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
+            let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect, Effect::Meta(_))).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
-                    Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), true)),
+                    Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0)),
                     _ => Err(invalid_record()),
                 },
-                Effect::Delete { table, id, .. } => Ok((table.clone(), id.clone(), false)),
+                Effect::Delete { table, id, .. } => Ok((table.clone(), id.clone(), 1)),
+                Effect::Erase { table, id } => Ok((table.clone(), id.clone(), 2)),
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
             if receipt.outcome != Outcome::Then || written != effected {
@@ -423,144 +621,4 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use bytes::Bytes;
-
-    use super::*;
-
-    const DATABASE: [u8; 16] = [7; 16];
-    const PRINCIPAL: [u8; 32] = [3; 32];
-
-    struct Genesis;
-
-    impl Predecessor for Genesis {
-        fn head(&self) -> Head {
-            Head { cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(DATABASE), through: Version(0) }, time: None }
-        }
-        fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
-        fn changes(&self, _: &TableRef, _: Version) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
-        fn value(&self, _: &adapter::Key) -> std::result::Result<Option<&adapter::Value>, Refusal> { Ok(None) }
-    }
-
-    fn table() -> TableRef { TableRef::new("public", "bytes") }
-
-    fn key(bytes: &'static [u8]) -> adapter::Key { adapter::Key { table: table(), bytes: Bytes::from_static(bytes) } }
-
-    fn submit() -> adapter::Submit {
-        adapter::Submit {
-            database_id: rtdb_budget::kernel::log_database_id(DATABASE).0,
-            retry_key: vec![1; 16],
-            guards: Vec::new(),
-            ops: vec![adapter::Op::Put { key: key(b"k"), value: Bytes::from_static(b"value") }],
-            alternative: None,
-            within: None,
-        }
-    }
-
-    fn put_effect(id: &[u8]) -> Effect {
-        Effect::Put {
-            table: table(), valid: Interval::new(Timestamp(120), Timestamp::MAX).unwrap(),
-            cells: StructFields::from([("_id".into(), Value::Binary(id.to_vec())), (VALUE_CELL.into(), Value::Binary(b"value".to_vec()))]),
-        }
-    }
-
-    /// The record `resolve_adapter` writes for `submit()` at genesis, with its row effect given rather than staged.
-    fn record() -> ResolvedTransact {
-        let request = Transact::adapter(PRINCIPAL, submit());
-        let Ok(Resolution::Append(batch)) = SubmitJudge::judge_at(&Genesis, PRINCIPAL, &submit(), Timestamp(120), |_| Ok(Timestamp(120))) else {
-            panic!("a fresh put appends");
-        };
-        let frame = batch.encode_frame().unwrap();
-        let evidence = SubmitFrame::decode(&frame).unwrap().evidence(adapter::batch_digest(&frame));
-        ResolvedTransact {
-            fingerprint: *batch.fingerprint(),
-            receipt: Receipt {
-                key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
-                replayed: false, erasure: None, adapter: Some(evidence), not_after: None,
-            },
-            effects: vec![put_effect(b"k")], receipt_namespace: None, admitted_at: Timestamp(120), commit_ts: batch.time(),
-            request: Some(request.canonical_request().unwrap()),
-            adapter_frame: Some(frame), receipt_elsewhere: false,
-        }
-    }
-
-    fn genesis() -> Cut { Cut { basis: Basis::new(DATABASE, 0), system_time: Timestamp::MIN } }
-
-    #[test]
-    fn an_adapter_request_survives_its_canonical_encoding() {
-        let request = Transact::adapter(PRINCIPAL, submit());
-        let decoded = request.canonical_request().unwrap().decode().unwrap();
-        assert_eq!(decoded.adapter_submit(), Some((&PRINCIPAL, &submit())));
-        assert_eq!(decoded.key, adapter::receipt_key(&PRINCIPAL, &[1; 16]));
-    }
-
-    #[test]
-    fn the_receipt_key_is_scoped_to_the_principal() {
-        assert_ne!(adapter::receipt_key(&[1; 32], &[1; 16]), adapter::receipt_key(&[2; 32], &[1; 16]));
-    }
-
-    #[test]
-    fn a_batch_lowers_to_puts_of_v_and_n_and_deletes_with_the_last_write_of_a_key_winning() {
-        let write = |bytes: &'static [u8], value| adapter::Write { key: key(bytes), value };
-        let ops = lower(&[
-            write(b"a", Some(adapter::Value::Bytes(Bytes::from_static(b"first")))),
-            write(b"b", Some(adapter::Value::Counter(4))),
-            write(b"a", None),
-        ]);
-        let [Op::Put { rows, .. }, Op::Delete { ids, .. }] = ops.as_slice() else { panic!("one put and one delete: {ops:?}") };
-        assert_eq!(rows[0].id, EntityId::Binary(b"b".to_vec()));
-        assert!(matches!(rows[0].cells.get(COUNTER_FIELD), Some(Cell::Value(Value::I64(4)))));
-        assert_eq!(ids, &[EntityId::Binary(b"a".to_vec())]);
-    }
-
-    #[test]
-    fn an_adapter_record_carries_its_frame_through_the_log_and_is_bound_to_it() {
-        let encoded = TransactionRecord::Tx(record()).encode().unwrap();
-        let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&encoded).unwrap() else { panic!("a transaction record") };
-        assert_eq!(decoded.adapter_frame, record().adapter_frame);
-        assert_eq!(decoded.admitted_at, Timestamp(120));
-        assert_eq!(decoded.receipt.system_time, Timestamp(120));
-        assert_eq!(decoded.receipt.adapter, record().receipt.adapter, "replay restores the receipt from the frame");
-        check_record(&decoded, genesis()).unwrap();
-
-        let refused = |change: fn(&mut ResolvedTransact)| {
-            let mut tx = record();
-            change(&mut tx);
-            check_record(&tx, genesis()).unwrap_err().code
-        };
-        let invalid = invalid_record().code;
-        assert_eq!(refused(|tx| tx.effects = vec![put_effect(b"other")]), invalid, "a write the frame does not make");
-        assert_eq!(refused(|tx| tx.effects.clear()), invalid, "a frame write the record does not make");
-        assert_eq!(refused(|tx| tx.fingerprint = [0; 32]), invalid, "another submission's fingerprint");
-        assert_eq!(refused(|tx| tx.receipt.system_time = Timestamp(101)), invalid, "a time the frame did not assign");
-        assert_eq!(refused(|tx| tx.receipt.adapter = None), invalid, "a receipt without the frame's evidence");
-        assert_eq!(refused(|tx| tx.adapter_frame = None), invalid, "adapter evidence without a frame");
-        let other_log = check_record(&record(), Cut { basis: Basis::new([8; 16], 0), system_time: Timestamp::MIN });
-        assert_eq!(other_log.unwrap_err().code, invalid, "a frame bound to another database's log");
-    }
-
-    #[test]
-    fn saturating_add_cutover_refuses_the_previous_adapter_record_version() {
-        let mut encoded = TransactionRecord::Tx(record()).encode().unwrap().to_vec();
-        encoded[0] = 16;
-        assert_eq!(TransactionRecord::decode(&encoded).unwrap_err().code, "rtdb/transaction-version");
-    }
-
-    #[test]
-    fn a_receipt_expires_once_the_witnessed_lower_bound_passes_its_retention() {
-        let day = std::time::Duration::from_secs(24 * 3600);
-        assert_eq!(adapter_receipt_retention(day, day * 7), day);
-        assert_eq!(adapter_receipt_retention(day, day / 2), day / 2, "bounded by the history window");
-        assert_eq!(adapter_receipt_retention(day * 2, day * 7), day * 2, "a configured retention");
-        let stamped = Timestamp(1_000);
-        let micros = 3_600_000_000;
-        let hour = std::time::Duration::from_secs(3600);
-        assert!(!receipt_expired(stamped, hour, None), "with no witnessed bound nothing expires");
-        assert!(!receipt_expired(stamped, hour, Some(Timestamp(1_000 + micros - 1))));
-        assert!(receipt_expired(stamped, hour, Some(Timestamp(1_000 + micros))));
-    }
-
 }

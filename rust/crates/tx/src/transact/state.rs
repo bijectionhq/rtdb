@@ -589,8 +589,8 @@ pub(super) fn read_keys(
             }
             Op::Adapter { submit, .. } => {
                 super::adapter_resolve::read_keys(lineage_keys, submit, &mut keys);
-                for table in submit.keys().map(|key| &key.table).collect::<BTreeSet<_>>() {
-                    constrained(meta, table, &mut keys);
+                for table in submit.tables() {
+                    constrained(meta, &table.table_ref(), &mut keys);
                 }
             }
             _ => {}

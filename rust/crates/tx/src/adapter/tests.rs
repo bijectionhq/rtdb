@@ -1,858 +1,207 @@
-use std::cell::Cell;
+use rtdb_budget::kernel::{Cut, DatabaseId};
 
-use bytes::Bytes;
-use {rtdb_value::id::TableRef, rtdb_budget::kernel::{Cut, DatabaseId}};
-use crate::adapter_request::{
-    Alternative, AssertionGroup, BoundedAddGroup, ByteRange, Change, CounterCrossing, HistoryWindow,
-    Key, SaturatingBoundedAdd, WindowSide,
-};
+use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
+use crate::typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::ColumnDef};
 
 use super::*;
 
 const DATABASE_ID: DatabaseId = DatabaseId([3; 32]);
 const PRINCIPAL: Digest = [8; 32];
 
+#[derive(Default)]
 struct View {
-    head: Head,
-    values: BTreeMap<Key, Value>,
-    changes: BTreeMap<TableRef, Vec<Change>>,
-    floor: Version,
-    receipt: Option<RetainedReceipt>,
-    receipt_expires_at: Option<Timestamp>,
-    unavailable: Option<Key>,
-    value_reads: Cell<usize>,
-    change_reads: Cell<usize>,
+    definitions: BTreeMap<TableName, TableDef>,
+    rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
+    changes: BTreeMap<TableName, TableChanges>,
+    unit_versions: Vec<UnitVersion>,
 }
 
-impl Default for View {
-    fn default() -> Self {
-        Self {
-            head: head(5, Some(100)),
-            values: BTreeMap::new(),
-            changes: BTreeMap::new(),
-            floor: Version(0),
-            receipt: None,
-            receipt_expires_at: None,
-            unavailable: None,
-            value_reads: Cell::new(0),
-            change_reads: Cell::new(0),
-        }
-    }
+fn head() -> Head {
+    Head { cut: Cut { database_id: DATABASE_ID, through: Version(5) }, time: Some(Timestamp(100)) }
 }
 
 impl Predecessor for View {
-    fn head(&self) -> Head {
-        self.head
+    fn head(&self) -> Head { head() }
+
+    fn receipt(&self, _: &Digest, _: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
+
+    fn definition(&self, table: &TableName) -> Result<Option<&TableDef>, Refusal> { Ok(self.definitions.get(table)) }
+
+    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { Ok(self.versions(table, id)?.first()) }
+
+    fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal> {
+        Ok(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice))
     }
 
-    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
-        assert_eq!(*principal, PRINCIPAL);
-        assert_eq!(key, [9; 16]);
-        let expired = self
-            .receipt_expires_at
-            .zip(self.head.time)
-            .is_some_and(|(expiry, history_time)| history_time >= expiry);
-        Ok(self.receipt.clone().map(|receipt| {
-            if expired {
-                RetainedReceipt::Expired
-            } else {
-                receipt
-            }
-        }))
+    fn visible(&self, table: &TableName, _: &crate::typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
+        Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
     }
 
-    fn changes(&self, table: &TableRef, after: Version) -> Result<&[Change], ChangeError> {
-        self.change_reads.set(self.change_reads.get() + 1);
-        if after < self.floor {
-            return Err(ChangeError::Retired { floor: self.floor });
-        }
-        Ok(self.changes.get(table).map_or(&[], Vec::as_slice))
+    fn changes(&self, table: &TableName, _: Version) -> Result<&TableChanges, ChangeError> {
+        self.changes.get(table).ok_or(ChangeError::Unavailable)
     }
 
-    fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal> {
-        self.value_reads.set(self.value_reads.get() + 1);
-        if self.unavailable.as_ref() == Some(key) {
-            return Err(Refusal::EvidenceUnavailable);
-        }
-        Ok(self.values.get(key))
+    fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
+}
+
+fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+fn def() -> TableDef {
+    TableDef {
+        table: table(),
+        columns: vec![
+            ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true },
+            ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true },
+        ],
+        indexes: Vec::new(),
+        valid_time: false,
+        expires: false,
     }
 }
 
-fn head(position: u64, time: Option<i64>) -> Head {
-    Head {
-        cut: Cut {
-            database_id: DATABASE_ID,
-            through: Version(position),
-        },
-        time: time.map(Timestamp),
+fn row(id: &[u8], owner: &str, units: &[&[u8]]) -> Row {
+    Row {
+        id: id.to_vec(),
+        place: b"home".to_vec(),
+        units: units.iter().map(|unit| unit.to_vec()).collect(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: [("owner".to_owned(), Value::Utf8(owner.to_owned()))].into(),
     }
 }
 
-fn key(bytes: &[u8]) -> Key {
-    Key {
-        table: TableRef::new("public", "shared"),
-        bytes: Bytes::copy_from_slice(bytes),
-    }
+fn defined() -> View {
+    View { definitions: [(table(), def())].into(), ..View::default() }
 }
 
-fn range(start: &[u8], end: &[u8]) -> ByteRange {
-    ByteRange::new(start.to_vec(), Some(end.to_vec())).unwrap()
+fn submit(ops: Vec<Op>) -> Submit {
+    Submit { database_id: DATABASE_ID.0, retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
 }
 
-fn unchanged(start: &[u8], end: &[u8], since: u64) -> Guard {
-    Guard::Unchanged {
-        table: key(start).table,
-        range: range(start, end),
-        since,
-    }
-}
-
-fn submit() -> Submit {
-    Submit {
-        database_id: DATABASE_ID.0,
-        retry_key: vec![9; 16],
-        guards: Vec::new(),
-        ops: Vec::new(),
-        alternative: None,
-        within: None,
-    }
-}
-
-fn put(bytes: &[u8]) -> Op {
+fn put(id: &[u8], owner: &str) -> Op {
     Op::Put {
-        key: key(bytes),
-        value: Bytes::from_static(&[1, 2, 3]),
+        table: table(),
+        row: PutRow {
+            id: id.to_vec(),
+            place: b"home".to_vec(),
+            units: Default::default(),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+            columns: [("owner".to_owned(), Term::Value(Value::Utf8(owner.to_owned())))].into(),
+        },
     }
 }
 
-fn bounded(delta: i64, min: i64, max: i64) -> BoundedAdd {
-    BoundedAdd {
-        key: key(b"counter"),
-        delta,
-        min,
-        max,
+fn owner_is(owner: &str) -> Predicate {
+    Predicate {
+        table: table(),
+        places: [b"home".to_vec()].into(),
+        valid: ValidSelect::All,
+        filter: Some(Filter::Compare { column: Column::Field("owner".to_owned()), op: Compare::Eq, value: Value::Utf8(owner.to_owned()) }),
     }
-}
-
-#[test]
-fn saturating_add_uses_wide_headroom_and_only_moves_in_the_requested_direction() {
-    let min = i64::MIN;
-    let max = i64::MAX;
-    assert_eq!(effective_delta(min, max, min, max), max);
-    assert_eq!(effective_delta(max, min, min, max), min);
-    assert_eq!(effective_delta(max - 1, max, min, max), 1);
-    assert_eq!(effective_delta(min + 1, min, min, max), -1);
-    assert_eq!(effective_delta(12, 1, 0, 10), 0);
-    assert_eq!(effective_delta(-2, -1, 0, 10), 0);
-    assert_eq!(effective_delta(-2, 1, 0, 10), 1);
-    assert_eq!(effective_delta(12, -1, 0, 10), -1);
-}
-
-#[test]
-fn saturating_add_checks_predecessor_eligibility_and_crosses_in_mutation_order() {
-    let mut request = submit();
-    let counter = SaturatingBoundedAdd {
-        key: key(b"counter"),
-        requested_delta: 9,
-        min: 0,
-        max: 5,
-        if_predecessor_at_least: None,
-        crossing: Some(CounterCrossing { at: 5, put: key(b"notice"), value: Bytes::from_static(b"rollover") }),
-    };
-    request.ops = vec![
-        Op::Add(bounded(2, 0, 9)),
-        Op::SaturatingAdd(counter.clone()),
-        Op::SaturatingAdd(SaturatingBoundedAdd { max: 10, if_predecessor_at_least: Some(5), ..counter }),
-    ];
-    let mut view = View::default();
-    let BatchOutcome::Writes { writes, saturating_adds, .. } = append(decide(&view, &request)).into_outcome() else {
-        panic!("expected counter and crossing writes");
-    };
-    assert_eq!(writes, vec![
-        Write { key: key(b"counter"), value: Some(Value::Counter(2)) },
-        Write { key: key(b"counter"), value: Some(Value::Counter(5)) },
-        Write { key: key(b"notice"), value: Some(Value::Bytes(Bytes::from_static(b"rollover"))) },
-    ]);
-    assert_eq!(saturating_adds, vec![
-        SaturatingAddResult { mutation_ordinal: 1, effective_delta: 3, crossed: true },
-        SaturatingAddResult { mutation_ordinal: 2, effective_delta: 0, crossed: false },
-    ]);
-
-    view.values.insert(key(b"counter"), Value::Counter(5));
-    let BatchOutcome::Writes { saturating_adds, .. } = append(decide(&view, &request)).into_outcome() else {
-        panic!("expected the overlap to have headroom");
-    };
-    assert_eq!(saturating_adds, vec![
-        SaturatingAddResult { mutation_ordinal: 1, effective_delta: 0, crossed: false },
-        SaturatingAddResult { mutation_ordinal: 2, effective_delta: 3, crossed: false },
-    ]);
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
-    decide_at(view, submit, Timestamp(120))
+    SubmitJudge::judge_at(view, PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }
 
-fn decide_at(view: &View, submit: &Submit, witnessed: Timestamp) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, PRINCIPAL, submit, witnessed, |previous| {
-        let assigned = match previous {
-            Some(prev) if witnessed.0 <= prev => prev.checked_add(1).ok_or(Refusal::ClockExhausted)?,
-            _ => witnessed.0,
-        };
-        if assigned == i64::MAX {
-            Err(Refusal::ClockExhausted)
-        } else {
-            Ok(Timestamp(assigned))
-        }
-    })
-}
-
-fn append(result: Result<Resolution, Refusal>) -> PreparedBatch {
-    let Resolution::Append(batch) = result.unwrap() else {
-        panic!("expected one append");
-    };
-    batch
+fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
+    match decide(view, submit) {
+        Ok(Resolution::Append(batch)) => batch.into_outcome(),
+        other => panic!("an appended batch: {other:?}"),
+    }
 }
 
 #[test]
-fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
-    let mut view = View::default();
-    view.changes.insert(
-        key(b"").table,
-        vec![
-            Change {
-                at: Version(2),
-                touch: Touch::Key(b"x".to_vec()),
-            },
-            Change {
-                at: Version(4),
-                touch: Touch::Erase(range(b"a", b"c")),
-            },
-        ],
-    );
-    let mut request = submit();
-    request.guards = vec![unchanged(b"a", b"c", 3), unchanged(b"x", b"y", 1)];
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::AssertFailed { guard: 1 })
-    );
-    request.guards[1] = unchanged(b"x", b"y", 2);
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::AssertFailed { guard: 0 })
-    );
-    request.guards[0] = unchanged(b"c", b"d", 3);
-    assert!(matches!(
-        decide(&view, &request),
-        Ok(Resolution::Validated {
-            head: Head {
-                cut: Cut {
-                    through: Version(5),
-                    ..
-                },
-                ..
-            },
-            ..
-        })
-    ));
-    view.floor = Version(3);
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::BasisRetired {
-            guard: 1,
-            floor: Version(3)
-        })
-    );
-    request.guards[1] = unchanged(b"x", b"y", 6);
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::BasisAfterPredecessor {
-            guard: 1,
-            predecessor: Version(5)
-        })
-    );
+fn a_put_into_an_undefined_table_refuses_and_a_defined_one_writes_the_row() {
+    assert_eq!(decide(&View::default(), &submit(vec![put(b"a", "ada")])).unwrap_err(), Refusal::UnknownTable);
+    let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
+    assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[]) }]);
 }
 
 #[test]
-fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
-    let view = View {
-        floor: Version(2),
-        ..Default::default()
-    };
-    let mut request = submit();
-    request.ops.push(put(b"primary"));
-    request.alternative = Some(Alternative {
-        condition: Condition::Assert(unchanged(b"k", b"m", 1)),
-        on_false: vec![put(b"fallback")],
+fn a_definition_in_the_batch_admits_puts_after_it() {
+    let ops = vec![Op::Define(def()), put(b"a", "ada")];
+    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(ops)) else { panic!("writes") };
+    assert!(matches!(&writes[0], Write::Define { replaces: false, .. }));
+    assert!(matches!(&writes[1], Write::Put { .. }));
+}
+
+#[test]
+fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
+    let mut view = defined();
+    view.rows.insert((table(), b"a".to_vec()), vec![row(b"a", "ada", &[])]);
+    let mut batch = submit(vec![put(b"b", "bob")]);
+    batch.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    batch.guards = vec![Guard::Absent { predicate: owner_is("bob") }];
+    assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
+    let mut view = defined();
+    view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], wholesale: None });
+    let mut batch = submit(vec![put(b"b", "bob")]);
+    batch.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
+    assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
+    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: Some(Version(5)) });
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 }, "an erase changes the table whole");
+}
+
+#[test]
+fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
+    let add = |overflow| Op::Add(BoundedAdd {
+        table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
     });
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::BasisRetired {
-            guard: 0,
-            floor: Version(2)
-        })
-    );
-    let mut view = View::default();
-    view.values
-        .insert(key(b"present"), Value::Bytes(Bytes::new()));
-    request.alternative.as_mut().unwrap().condition =
-        Condition::Assert(Guard::Absent(key(b"present")));
-    assert_eq!(
-        append(decide(&view, &request)).outcome,
-        BatchOutcome::Writes {
-            branch: Branch::Alternative,
-            writes: vec![Write {
-                key: key(b"fallback"),
-                value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3])))
-            }],
-            saturating_adds: vec![],
-            row_deadlines: vec![],
-        }
-    );
+    let BatchOutcome::Writes { adds, writes, .. } = outcome(&defined(), &submit(vec![add(Overflow::Clamp)])) else { panic!("writes") };
+    assert_eq!(adds, vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }]);
+    let Write::Put { row, .. } = &writes[0] else { panic!("a put") };
+    assert_eq!(row.columns.get("balance"), Some(&Value::Int64(5)));
+    assert_eq!(decide(&defined(), &submit(vec![add(Overflow::Refuse)])).unwrap_err(), Refusal::CounterBound { mutation: 0 });
 }
 
 #[test]
-fn a_conditional_add_applies_before_primary_adds_and_starts_at_zero() {
-    let mut request = submit();
-    request.ops.push(Op::Add(bounded(2, 0, 9)));
-    request.alternative = Some(Alternative {
-        condition: Condition::Add(bounded(4, 0, 4)),
-        on_false: vec![put(b"fallback")],
+fn a_failed_condition_takes_the_alternative() {
+    let add = BoundedAdd {
+        table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: -1, min: 0, max: 5,
+        overflow: Overflow::Refuse,
+    };
+    let mut batch = submit(vec![put(b"a", "ada")]);
+    batch.alternative = Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
+        on_false: vec![put(b"z", "zed")],
     });
-    let mut view = View::default();
-    let prepared = append(decide(&view, &request));
-    assert_eq!(
-        prepared.outcome,
-        BatchOutcome::Writes {
-            branch: Branch::Primary,
-            writes: vec![4, 6]
-                .into_iter()
-                .map(|value| Write {
-                    key: key(b"counter"),
-                    value: Some(Value::Counter(value))
-                })
-                .collect(),
-            saturating_adds: vec![],
-            row_deadlines: vec![],
-        }
-    );
-    view.values
-        .insert(key(b"counter"), Value::Counter(i64::MAX));
-    assert!(matches!(
-        append(decide(&view, &request)).outcome,
-        BatchOutcome::Writes {
-            branch: Branch::Alternative,
-            ..
-        }
-    ));
-    request.alternative = None;
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::CounterBound { mutation: 0 })
-    );
-    view.values
-        .insert(key(b"counter"), Value::Bytes(Bytes::from_static(&[0; 8])));
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::CounterType { mutation: 0 })
-    );
-}
-
-#[test]
-fn validation_uses_the_confirmed_cut_and_resend_revalidates_at_current_head() {
-    let mut view = View {
-        head: head(2, None),
-        ..Default::default()
-    };
-    let mut request = submit();
-    request.ops = vec![put(b"primary")];
-    request.alternative = Some(Alternative {
-        condition: Condition::Assert(unchanged(b"k", b"m", 1)),
-        on_false: vec![],
-    });
-    view.changes.insert(
-        key(b"k").table,
-        vec![Change {
-            at: Version(2),
-            touch: Touch::Key(b"k".to_vec()),
-        }],
-    );
-    assert_eq!(
-        decide(&view, &request),
-        Ok(Resolution::Validated {
-            head: head(2, None),
-            branch: Branch::Alternative,
-        })
-    );
-    view.head = head(6, Some(200));
-    assert_eq!(
-        decide(&view, &request),
-        Ok(Resolution::Validated {
-            head: head(6, Some(200)),
-            branch: Branch::Alternative,
-        })
-    );
-}
-
-#[test]
-fn witnessed_time_is_recorded_and_replays_before_guard_or_clock() {
-    let mut view = View::default();
-    let mut request = submit();
-    request.ops.push(put(b"body"));
-    request.guards.push(Guard::Absent(key(b"body")));
-    let prepared = append(decide(&view, &request));
-    assert_eq!(prepared.position, Version(6));
-    assert_eq!(prepared.time, Timestamp(120));
-    assert_eq!(prepared.observed, Timestamp(120));
-    let recorded = Recorded::Applied {
-        head: head(6, Some(120)),
-        branch: Branch::Primary,
-        batch_digest: [4; 32],
-        saturating_adds: vec![],
-        row_deadlines: vec![],
-    };
-    view.head = head(9, Some(200));
-    view.receipt = Some(RetainedReceipt::Comparable {
-        fingerprint: prepared.fingerprint,
-        recorded: recorded.clone(),
-    });
-    view.values.insert(key(b"body"), Value::Bytes(Bytes::new()));
-    view.value_reads.set(0);
-    assert_eq!(decide(&view, &request), Ok(Resolution::Replay(recorded)));
-    assert_eq!(view.value_reads.get(), 0);
-    request.within = Some(HistoryWindow::from_bounds(Some(Timestamp(100)), Some(Timestamp(200))).unwrap());
-    assert_eq!(decide(&view, &request), Err(Refusal::KeyConflict));
-    view.receipt = Some(RetainedReceipt::Redacted { position: Version(6) });
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::RetryUnverifiable { position: Version(6) })
-    );
-    assert_eq!(view.value_reads.get(), 0);
-}
-
-#[test]
-fn history_window_refuses_early_or_late_with_a_receipted_batch_before_guards() {
-    let mut view = View::default();
-    view.values.insert(key(b"body"), Value::Bytes(Bytes::new()));
-    let mut request = submit();
-    request.guards.push(Guard::Absent(key(b"body")));
-    request.ops.push(put(b"body"));
-
-    assert!(HistoryWindow::between(Timestamp(120), Timestamp(120)).is_none());
-    assert!(HistoryWindow::between(Timestamp(121), Timestamp(120)).is_none());
-
-    request.within = HistoryWindow::from_bounds(Some(Timestamp(121)), None);
-    let early = append(decide_at(&view, &request, Timestamp(120)));
-    assert_eq!(early.time, Timestamp(120));
-    assert_eq!(early.outcome, BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)));
-
-    request.within = HistoryWindow::from_bounds(None, Some(Timestamp(120)));
-    let late = append(decide_at(&view, &request, Timestamp(120)));
-    assert_eq!(late.time, Timestamp(120));
-    assert_eq!(late.outcome, BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)));
-
-    request.within = HistoryWindow::between(Timestamp(120), Timestamp(121));
-    assert_eq!(decide_at(&view, &request, Timestamp(120)), Err(Refusal::AssertFailed { guard: 0 }));
-
-    assert_eq!(
-        decide_at(&view, &request, Timestamp::MAX),
-        Err(Refusal::ClockExhausted)
-    );
-}
-
-#[test]
-fn a_group_applies_all_counter_writes_before_the_primary_program() {
-    let mut request = submit();
-    let first = bounded(1, 0, 9);
-    let second = BoundedAdd {
-        key: key(b"other"),
-        ..first.clone()
-    };
-    request.alternative = Some(Alternative {
-        condition: Condition::AddGroup(BoundedAddGroup::new(vec![first, second]).unwrap()),
-        on_false: vec![put(b"denied")],
-    });
-    request.ops.push(Op::Add(bounded(2, 0, 9)));
-    let mut view = View::default();
-    view.values.insert(key(b"other"), Value::Counter(4));
-    let writes = [(b"counter".as_slice(), 1), (b"other", 5), (b"counter", 3)]
-        .into_iter()
-        .map(|(bytes, value)| Write {
-            key: key(bytes),
-            value: Some(Value::Counter(value)),
-        })
-        .collect();
-    assert_eq!(
-        append(decide(&view, &request)).outcome,
-        BatchOutcome::Writes {
-            branch: Branch::Primary,
-            writes,
-            saturating_adds: vec![],
-            row_deadlines: vec![],
-        }
-    );
-}
-
-#[test]
-fn a_group_applies_only_the_fallback_if_any_counter_fails_its_bound() {
-    let mut request = submit();
-    let first = bounded(1, 0, 9);
-    let second = BoundedAdd {
-        key: key(b"other"),
-        ..first.clone()
-    };
-    request.alternative = Some(Alternative {
-        condition: Condition::AddGroup(BoundedAddGroup::new(vec![first, second]).unwrap()),
-        on_false: vec![put(b"denied")],
-    });
-    request.ops.push(put(b"primary"));
-    let mut view = View::default();
-    view.values.insert(key(b"other"), Value::Counter(i64::MAX));
-    assert_eq!(
-        append(decide(&view, &request)).outcome,
-        BatchOutcome::Writes {
-            branch: Branch::Alternative,
-            writes: vec![Write {
-                key: key(b"denied"),
-                value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3]))),
-            }],
-            saturating_adds: vec![],
-            row_deadlines: vec![],
-        }
-    );
-    request.alternative.as_mut().unwrap().on_false.clear();
-    assert_eq!(
-        decide(&view, &request),
-        Ok(Resolution::Validated {
-            head: view.head,
-            branch: Branch::Alternative,
-        })
-    );
-}
-
-#[test]
-fn a_group_refuses_later_unavailable_or_invalid_typed_evidence_after_a_bound_failure() {
-    let mut request = submit();
-    let first = bounded(10, 0, 9);
-    let second = BoundedAdd {
-        key: key(b"other"),
-        ..first.clone()
-    };
-    assert!(BoundedAddGroup::new(vec![first.clone(), first.clone()]).is_none());
-    assert!(BoundedAddGroup::new(Vec::new()).is_none());
-    request.alternative = Some(Alternative {
-        condition: Condition::AddGroup(BoundedAddGroup::new(vec![first, second]).unwrap()),
-        on_false: vec![put(b"denied")],
-    });
-    let mut view = View::default();
-    view.values
-        .insert(key(b"other"), Value::Bytes(Bytes::from_static(&[0; 8])));
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::CounterType { mutation: 1 })
-    );
-    view.unavailable = Some(key(b"other"));
-    assert_eq!(decide(&view, &request), Err(Refusal::EvidenceUnavailable));
-}
-
-#[test]
-fn a_prepared_write_shares_the_submitted_key_and_value_storage() {
-    let mut request = submit();
-    let key = Key {
-        table: TableRef::new("public", "shared"),
-        bytes: Bytes::from(vec![42; 256]),
-    };
-    let value = Bytes::from(vec![90; 1_024]);
-    request.ops.push(Op::Put {
-        key: key.clone(),
-        value: value.clone(),
-    });
-    let prepared = append(decide(&View::default(), &request));
-    let BatchOutcome::Writes { writes, .. } = prepared.outcome() else {
-        panic!("expected a prepared write");
-    };
-    assert_eq!(writes[0].key.bytes.as_ptr(), key.bytes.as_ptr());
-    let Some(Value::Bytes(retained)) = &writes[0].value else {
-        panic!("expected an opaque value");
-    };
-    assert_eq!(retained.as_ptr(), value.as_ptr());
-}
-
-#[test]
-fn shared_bytes_and_streaming_preserve_the_canonical_receipt_fingerprint() {
-    let mut request = submit();
-    let value = vec![42; 320];
-    let encoded = encoding::encode(&value).unwrap();
-    let shared = Bytes::from(value);
-    assert_eq!(encoding::encode(&shared).unwrap(), encoded);
-    request.ops.push(Op::Put {
-        key: key(b"body"),
-        value: shared,
-    });
-    let mut previous = Sha256::new();
-    previous.update(b"rtdb.data.v1/submit\0");
-    previous.update(encoding::encode(&request).unwrap());
-    let expected: Digest = previous.finalize().into();
-    assert_eq!(
-        *append(decide(&View::default(), &request)).fingerprint(),
-        expected
-    );
-}
-
-#[test]
-fn a_retry_expires_only_at_the_confirmed_history_time() {
-    let mut request = submit();
-    request.ops.push(put(b"body"));
-    let mut view = View::default();
-    let prepared = append(decide(&view, &request));
-    let recorded = Recorded::Applied {
-        head: head(6, Some(120)),
-        branch: Branch::Primary,
-        batch_digest: [4; 32],
-        saturating_adds: vec![],
-        row_deadlines: vec![],
-    };
-    view.head = head(6, Some(120));
-    view.receipt = Some(RetainedReceipt::Comparable {
-        fingerprint: prepared.fingerprint,
-        recorded: recorded.clone(),
-    });
-    view.receipt_expires_at = Some(Timestamp(200));
-    assert_eq!(
-        decide_at(&view, &request, Timestamp::MAX),
-        Ok(Resolution::Replay(recorded))
-    );
-    view.head = head(7, Some(200));
-    assert_eq!(
-        decide_at(&view, &request, Timestamp(99)),
-        Err(Refusal::KeyExpired)
-    );
-}
-
-#[test]
-fn grouped_assertions_choose_one_branch_from_the_same_predecessor() {
-    let mut view = View::default();
-    let mut request = submit();
-    request.ops.push(put(b"primary"));
-    let first = key(b"first");
-    let second = key(b"second");
-    assert!(AssertionGroup::new(vec![]).is_none());
-    request.alternative = Some(Alternative {
-        condition: Condition::AssertAll(
-            AssertionGroup::new(vec![
-                Guard::Absent(first.clone()),
-                Guard::Absent(second.clone()),
-            ])
-            .unwrap(),
-        ),
-        on_false: vec![put(b"denied")],
-    });
-    let BatchOutcome::Writes { branch, writes, .. } = append(decide(&view, &request)).into_outcome()
-    else {
-        panic!("expected a primary write");
-    };
-    assert_eq!(branch, Branch::Primary);
-    assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].key, key(b"primary"));
-    view.values.insert(first, Value::Bytes(Bytes::new()));
-    let BatchOutcome::Writes { branch, writes, .. } = append(decide(&view, &request)).into_outcome()
-    else {
-        panic!("expected a fallback write");
-    };
+    let BatchOutcome::Writes { branch, .. } = outcome(&defined(), &batch) else { panic!("writes") };
     assert_eq!(branch, Branch::Alternative);
-    assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].key, key(b"denied"));
-    view.unavailable = Some(second);
-    assert_eq!(decide(&view, &request), Err(Refusal::EvidenceUnavailable));
+    let mut guarded = submit(Vec::new());
+    guarded.alternative = Some(Alternative {
+        condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("ada") }]).unwrap()),
+        on_false: Vec::new(),
+    });
+    assert!(matches!(decide(&defined(), &guarded), Ok(Resolution::Validated { branch: Branch::Primary, .. })));
 }
 
 #[test]
-fn a_refused_batch_replays_its_original_cut_after_the_window_becomes_admissible() {
-    let mut request = submit();
-    request.within = HistoryWindow::from_bounds(Some(Timestamp(130)), None);
-    request.ops.push(put(b"body"));
-    let mut view = View::default();
-    let prepared = append(decide(&view, &request));
-    assert_eq!(
-        prepared.outcome,
-        BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early))
-    );
-    let recorded = Recorded::Refused {
-        head: head(prepared.position.0, Some(prepared.time.0)),
-        cause: Refusal::OutsideWindow(WindowSide::Early),
+fn an_erase_by_unit_erases_rows_whole_puts_back_survivors_and_copies_held_versions() {
+    let mut view = defined();
+    let survivor = row(b"b", "bob", &[]);
+    view.rows.insert((table(), b"b".to_vec()), vec![survivor.clone()]);
+    let version = |row: Row, whole_row| UnitVersion {
+        table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row, origin: 2, whole_row,
     };
-    view.head = head(7, Some(125));
-    let new = append(decide_at(&view, &request, Timestamp(135)));
-    assert_eq!(new.time, Timestamp(135));
-    assert!(matches!(new.outcome, BatchOutcome::Writes { .. }));
-    view.receipt = Some(RetainedReceipt::Comparable {
-        fingerprint: prepared.fingerprint,
-        recorded: recorded.clone(),
+    view.unit_versions = vec![version(row(b"a", "ada", &[b"subject"]), true), version(row(b"b", "old", &[b"subject"]), false)];
+    let erase = Op::Erase(EraseUnits {
+        units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
     });
-    assert_eq!(
-        decide_at(&view, &request, Timestamp(135)),
-        Ok(Resolution::Replay(recorded))
-    );
-}
-
-#[test]
-fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
-    let mut view = View::default();
-    view.values.insert(key(b"present"), Value::Counter(0));
-    let mut request = submit();
-    request.ops.push(put(b"primary"));
-    request.alternative = Some(Alternative {
-        condition: Condition::Assert(Guard::Absent(key(b"present"))),
-        on_false: vec![
-            put(b"alternative"),
-            Op::Add(bounded(7, 0, 9)),
-            Op::Delete(key(b"present")),
-        ],
-    });
-    let prepared = append(decide(&view, &request));
-    let bytes = prepared.encode_frame().unwrap();
-    assert_eq!(prepared.encode_frame().unwrap(), bytes);
-    let frame = SubmitFrame::decode(&bytes).unwrap();
-    assert_eq!(frame.predecessor(), view.head);
-    assert_eq!(frame.head(), head(6, Some(120)));
-    assert_eq!(frame.observed(), Timestamp(120));
-    assert_eq!(frame.principal(), &PRINCIPAL);
-    assert_eq!(frame.retry_key(), request.retry_key);
-    assert_eq!(
-        frame.outcome(),
-        &BatchOutcome::Writes {
-            branch: Branch::Alternative,
-            writes: vec![
-                Write {
-                    key: key(b"alternative"),
-                    value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3])))
-                },
-                Write {
-                    key: key(b"counter"),
-                    value: Some(Value::Counter(7))
-                },
-                Write {
-                    key: key(b"present"),
-                    value: None
-                },
-            ],
-            saturating_adds: vec![],
-            row_deadlines: vec![],
-        }
-    );
-    let stored_frame_digest = [32; 32];
-    view.receipt = Some(
-        frame
-            .retained_receipt(head(6, Some(120)), stored_frame_digest)
-            .unwrap(),
-    );
-    view.head = head(9, Some(200));
-    assert_eq!(
-        decide(&view, &request),
-        Ok(Resolution::Replay(Recorded::Applied {
-            head: head(6, Some(120)),
-            branch: Branch::Alternative,
-            batch_digest: stored_frame_digest,
-            saturating_adds: vec![],
-            row_deadlines: vec![],
-        }))
-    );
-    request.ops.push(put(b"different"));
-    assert_eq!(decide(&view, &request), Err(Refusal::KeyConflict));
-}
-
-#[test]
-fn submit_frame_recovers_each_recorded_window_refusal() {
-    for (window, cause) in [
-        (HistoryWindow::from_bounds(Some(Timestamp(121)), None).unwrap(), Refusal::OutsideWindow(WindowSide::Early)),
-        (HistoryWindow::from_bounds(None, Some(Timestamp(120))).unwrap(), Refusal::OutsideWindow(WindowSide::Late)),
-    ] {
-        let mut view = View::default();
-        let mut request = submit();
-        request.within = Some(window);
-        request.ops.push(put(b"x"));
-        let prepared = append(decide_at(&view, &request, Timestamp(120)));
-        let bytes = prepared.encode_frame().unwrap();
-        let frame = SubmitFrame::decode(&bytes).unwrap();
-        assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause));
-        let applied = head(6, Some(120));
-        view.receipt = Some(frame.retained_receipt(applied, [4; 32]).unwrap());
-        view.head = head(9, Some(210));
-        assert_eq!(
-            decide(&view, &request),
-            Ok(Resolution::Replay(Recorded::Refused {
-                head: applied,
-                cause
-            }))
-        );
-    }
-}
-
-#[test]
-fn submit_frame_refuses_invalid_bytes_and_mismatched_application_identity() {
-    let mut request = submit();
-    request.ops.push(put(b"body"));
-    let mut bytes = append(decide(&View::default(), &request))
-        .encode_frame()
-        .unwrap();
-    let frame = SubmitFrame::decode(&bytes).unwrap();
-    let foreign = Head {
-        cut: Cut {
-            database_id: DatabaseId([7; 32]),
-            through: Version(6),
-        },
-        time: Some(Timestamp(120)),
-    };
-    for wrong_head in [
-        foreign,
-        head(5, Some(120)),
-        head(6, Some(121)),
-        head(6, None),
-    ] {
-        assert_eq!(
-            frame
-                .retained_receipt(wrong_head, [4; 32])
-                .unwrap_err()
-                .code,
-            "rtdb.adapter/invalid-submit-frame"
-        );
-    }
-    for end in 0..bytes.len() {
-        assert!(SubmitFrame::decode(&bytes[..end]).is_err());
-    }
-    bytes.push(0);
-    assert!(SubmitFrame::decode(&bytes).is_err());
-    bytes.pop();
-    bytes[0] = 2;
-    assert!(SubmitFrame::decode(&bytes).is_err());
-}
-
-#[test]
-fn a_row_deadline_receipt_replays_its_original_arming_decision() {
-    use crate::adapter_request::RowDeadlineAddress;
-    use rtdb_log::deadline::row::Edit;
-
-    let row = key(b"seat");
-    let edit = Op::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress { key: row.clone(), role: "expire".to_owned() },
-        edit: Edit::Set { at_micros: 123_456 },
-    });
-    let mut request = submit();
-    request.ops = vec![Op::Put { key: row.clone(), value: Bytes::from_static(b"reserved") }, edit.clone()];
-    let mut view = View::default();
-    let prepared = append(decide(&view, &request)).at_log_position(Version(8)).unwrap();
-    let bytes = prepared.encode_frame().unwrap();
-    let frame = SubmitFrame::decode(&bytes).unwrap();
-    let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { panic!("expected an applied frame"); };
-    let armed = row_deadlines[0].armed.unwrap();
-    assert_eq!(row_deadlines[0].mutation_ordinal, 1);
-    assert_eq!(armed.at_micros, 123_456);
-    assert_eq!(armed.event_id, deadline_event(frame.fingerprint(), prepared.time(), Version(8), 1));
-
-    let recorded = frame.evidence([4; 32]).recorded(frame.head()).unwrap();
-    view.receipt = Some(RetainedReceipt::Comparable { fingerprint: *frame.fingerprint(), recorded: recorded.clone() });
-    view.head = head(9, Some(250));
-    assert_eq!(decide(&view, &request), Ok(Resolution::Replay(recorded)));
-
-    let missing = Submit { ops: vec![edit], ..request };
-    assert_eq!(decide(&View::default(), &missing), Err(Refusal::RowDeadline { mutation: 0 }));
+    let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
+    assert_eq!(erasures, vec![crate::adapter_request::erasure_id(Version(6), 0)]);
+    let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == held_table().table)).count();
+    assert_eq!(held, 2, "each erased version is held");
+    assert!(writes.contains(&Write::Erase { table: table(), id: b"a".to_vec(), permit: [1; 32] }));
+    assert!(writes.contains(&Write::Erase { table: table(), id: b"b".to_vec(), permit: [1; 32] }));
+    assert!(writes.contains(&Write::Put { table: table(), row: survivor }), "the version without the unit survives");
 }

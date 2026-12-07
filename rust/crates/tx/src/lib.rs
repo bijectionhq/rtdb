@@ -25,6 +25,7 @@ pub use values::*;
 pub fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }
 
 pub mod adapter_request;
+pub mod typed;
 
 pub mod adapter_erase;
 

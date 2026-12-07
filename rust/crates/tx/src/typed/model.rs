@@ -1,0 +1,387 @@
+//! The typed table model the adapter serves (`dev/doc/typed-tables.adoc`): table definitions, typed values and rows.
+//!
+//! A typed table is an ordinary table whose rows carry the system cells `_id` (the binary entity id), `_place`,
+//! `_units` and, where declared, `_expires`, beside one cell per declared column.
+//! Valid time is the table's native valid time.
+//! Every value has one total order: `Null` first, then by variant, then by contents, with floats ordering signed
+//! zeros apart and NaN last.
+
+use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
+
+use serde::{Deserialize, Serialize};
+
+/// The longest table, column or index name, in bytes.
+pub const MAX_NAME_BYTES: usize = 63;
+/// The most declared columns one table holds.
+pub const MAX_COLUMNS: usize = 1024;
+/// The most indexes one table declares.
+pub const MAX_INDEXES: usize = 64;
+/// The longest vector a vector column holds.
+pub const MAX_VECTOR_DIMS: u16 = 4096;
+/// The longest `_id`, place or unit, in bytes.
+pub const MAX_KEY_BYTES: usize = 1024;
+/// The most places one read, guard or feed selection names.
+pub const MAX_PLACES: usize = 64;
+/// The most terms one filter holds, counting every node.
+pub const MAX_FILTER_TERMS: usize = 1024;
+/// The most rows one answer returns, and the limit a zero limit selects.
+pub const MAX_ANSWER_ROWS: u32 = 4096;
+/// The most queries one read carries.
+pub const MAX_QUERIES: usize = 64;
+
+/// A declared identifier: lowercase, at most [`MAX_NAME_BYTES`], and never starting with `_`.
+pub fn declared_identifier(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= MAX_NAME_BYTES
+        && bytes[0].is_ascii_lowercase()
+        && bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
+}
+
+/// The schemas typed tables live in: guest tables in `app`, kernel records in `sys`.
+pub const SCHEMAS: [&str; 2] = ["app", "sys"];
+
+/// Whether `schema.name` names a typed table.
+pub fn typed_table(schema: &str, name: &str) -> bool {
+    SCHEMAS.contains(&schema) && declared_identifier(name)
+}
+
+/// The system cells of a typed row.
+pub const ID: &str = "_id";
+pub const PLACE: &str = "_place";
+pub const UNITS: &str = "_units";
+pub const EXPIRES: &str = "_expires";
+pub const VALID_FROM: &str = "_valid_from";
+pub const VALID_TO: &str = "_valid_to";
+
+macro_rules! total_float {
+    ($(#[$doc:meta])* $name:ident, $float:ty) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub $float);
+
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool { self.0.to_bits() == other.0.to_bits() }
+        }
+
+        impl Eq for $name {}
+
+        impl Ord for $name {
+            fn cmp(&self, other: &Self) -> Ordering {
+                match (self.0.is_nan(), other.0.is_nan()) {
+                    (true, true) => self.0.to_bits().cmp(&other.0.to_bits()),
+                    (true, false) => Ordering::Greater,
+                    (false, true) => Ordering::Less,
+                    (false, false) => self.0.total_cmp(&other.0),
+                }
+            }
+        }
+
+        impl PartialOrd for $name {
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+        }
+    };
+}
+
+total_float!(
+    /// An f64 under the total order.
+    F64,
+    f64
+);
+
+total_float!(
+    /// An f32 vector component under the total order.
+    F32,
+    f32
+);
+
+/// One typed value.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Int64(i64),
+    Float64(F64),
+    Utf8(String),
+    Binary(Vec<u8>),
+    /// Microseconds since the Unix epoch, UTC.
+    Timestamp(i64),
+    /// A reference to a row's `_id`.
+    Id(Vec<u8>),
+    Vector(Vec<F32>),
+    /// A WGS84 point, longitude then latitude in degrees.
+    Point { lon: F64, lat: F64 },
+    List(Vec<Value>),
+    Struct(BTreeMap<String, Value>),
+}
+
+impl Value {
+    pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
+}
+
+/// The type of a declared column.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColumnType {
+    Bool,
+    Int64,
+    Float64,
+    Utf8,
+    Binary,
+    Timestamp,
+    Id,
+    Vector { dims: u16 },
+    Point,
+    List(Box<ColumnType>),
+    Struct(Vec<FieldType>),
+}
+
+/// One field of a struct column.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldType {
+    pub name: String,
+    pub ty: ColumnType,
+    pub nullable: bool,
+}
+
+impl ColumnType {
+    /// Whether a non-null `value` has this type.
+    pub fn admits(&self, value: &Value) -> bool {
+        match (self, value) {
+            (Self::Bool, Value::Bool(_))
+            | (Self::Int64, Value::Int64(_))
+            | (Self::Float64, Value::Float64(_))
+            | (Self::Utf8, Value::Utf8(_))
+            | (Self::Binary, Value::Binary(_))
+            | (Self::Timestamp, Value::Timestamp(_))
+            | (Self::Id, Value::Id(_))
+            | (Self::Point, Value::Point { .. }) => true,
+            (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims),
+            (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.admits(value)),
+            (Self::Struct(fields), Value::Struct(values)) => {
+                values.keys().all(|key| fields.iter().any(|field| &field.name == key))
+                    && fields.iter().all(|field| match values.get(&field.name) {
+                        None | Some(Value::Null) => field.nullable,
+                        Some(value) => field.ty.admits(value),
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether an index can order, range and compare this type.
+    pub fn ordered(&self) -> bool {
+        matches!(self, Self::Bool | Self::Int64 | Self::Float64 | Self::Utf8 | Self::Binary | Self::Timestamp | Self::Id)
+    }
+
+    fn valid(&self) -> bool {
+        match self {
+            Self::Vector { dims } => (1..=MAX_VECTOR_DIMS).contains(dims),
+            Self::List(item) => item.valid(),
+            Self::Struct(fields) => {
+                !fields.is_empty()
+                    && fields.iter().map(|field| &field.name).collect::<BTreeSet<_>>().len() == fields.len()
+                    && fields.iter().all(|field| declared_identifier(&field.name) && field.ty.valid())
+            }
+            _ => true,
+        }
+    }
+}
+
+/// One declared column.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnDef {
+    pub name: String,
+    pub ty: ColumnType,
+    pub nullable: bool,
+}
+
+/// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IndexKind {
+    /// An ordered index over `(_place, columns…, _id)`.
+    Ordered { columns: Vec<String> },
+    /// A ranked full-text index over one `Utf8` column, scored by BM25 over the filtered corpus.
+    Text { column: String },
+    /// An exact cosine scan over one `Vector` column.
+    Vector { column: String },
+    /// Distance and containment over one `Point` column.
+    Spatial { column: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexDef {
+    pub name: String,
+    pub kind: IndexKind,
+}
+
+/// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TableName {
+    pub schema: String,
+    pub name: String,
+}
+
+impl TableName {
+    pub fn new(schema: &str, name: &str) -> Option<Self> {
+        typed_table(schema, name).then(|| Self { schema: schema.to_owned(), name: name.to_owned() })
+    }
+
+    pub fn table_ref(&self) -> rtdb_value::id::TableRef { rtdb_value::id::TableRef::new(&self.schema, &self.name) }
+}
+
+impl std::fmt::Display for TableName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}.{}", self.schema, self.name)
+    }
+}
+
+/// A table's whole definition. Defining an identical definition again changes nothing; any other definition replaces
+/// the table and drops its rows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableDef {
+    pub table: TableName,
+    pub columns: Vec<ColumnDef>,
+    pub indexes: Vec<IndexDef>,
+    /// The table uses native valid time.
+    pub valid_time: bool,
+    /// The table uses `_expires`.
+    pub expires: bool,
+}
+
+impl TableDef {
+    pub fn column(&self, name: &str) -> Option<&ColumnDef> { self.columns.iter().find(|column| column.name == name) }
+
+    pub fn index(&self, name: &str) -> Option<&IndexDef> { self.indexes.iter().find(|index| index.name == name) }
+
+    /// Distinct names, valid types, and indexes over existing columns of a fitting type.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.columns.len() > MAX_COLUMNS || self.indexes.len() > MAX_INDEXES {
+            return Err(format!("Table {} declares too many columns or indexes", self.table));
+        }
+        if self.columns.iter().any(|column| !declared_identifier(&column.name))
+            || self.indexes.iter().any(|index| !declared_identifier(&index.name))
+        {
+            return Err(format!("Table {} declares a name that is not an identifier", self.table));
+        }
+        if self.columns.iter().map(|column| &column.name).collect::<BTreeSet<_>>().len() != self.columns.len() {
+            return Err(format!("Table {} declares a column twice", self.table));
+        }
+        if let Some(column) = self.columns.iter().find(|column| !column.ty.valid()) {
+            return Err(format!("Column {} of {} has an invalid type", column.name, self.table));
+        }
+        if self.indexes.iter().map(|index| &index.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
+            return Err(format!("Table {} declares an index twice", self.table));
+        }
+        for index in &self.indexes {
+            let fits = |column: &String, admits: &dyn Fn(&ColumnType) -> bool| self.column(column).is_some_and(|column| admits(&column.ty));
+            let valid = match &index.kind {
+                IndexKind::Ordered { columns } => {
+                    !columns.is_empty()
+                        && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
+                        && columns.iter().all(|column| fits(column, &ColumnType::ordered))
+                }
+                IndexKind::Text { column } => fits(column, &|ty| *ty == ColumnType::Utf8),
+                IndexKind::Vector { column } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. })),
+                IndexKind::Spatial { column } => fits(column, &|ty| *ty == ColumnType::Point),
+            };
+            if !valid {
+                return Err(format!("Index {} of {} does not fit its columns", index.name, self.table));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A row version's valid time `[from, to)` in microseconds; a table without valid time keeps [`ValidTime::ALWAYS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ValidTime {
+    pub from: i64,
+    pub to: Option<i64>,
+}
+
+impl ValidTime {
+    pub const ALWAYS: Self = Self { from: i64::MIN, to: None };
+
+    pub fn new(from: i64, to: Option<i64>) -> Option<Self> { to.is_none_or(|to| to > from).then_some(Self { from, to }) }
+
+    pub fn contains(&self, instant: i64) -> bool { self.from <= instant && self.to.is_none_or(|to| instant < to) }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.to.is_none_or(|to| other.from < to) && other.to.is_none_or(|to| self.from < to)
+    }
+}
+
+/// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Row {
+    pub id: Vec<u8>,
+    pub place: Vec<u8>,
+    pub units: BTreeSet<Vec<u8>>,
+    pub valid: ValidTime,
+    /// Microseconds; set only in a table with `_expires`.
+    pub expires: Option<i64>,
+    pub columns: BTreeMap<String, Value>,
+}
+
+impl Row {
+    pub fn in_units(&self, units: &BTreeSet<Vec<u8>>) -> bool { !self.units.is_disjoint(units) }
+
+    /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
+    pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
+        if self.id.is_empty() || self.id.len() > MAX_KEY_BYTES || self.place.is_empty() || self.place.len() > MAX_KEY_BYTES
+            || self.units.iter().any(|unit| unit.is_empty() || unit.len() > MAX_KEY_BYTES)
+        {
+            return Err(format!("A row of {} has an invalid id, place or unit", def.table));
+        }
+        if !def.valid_time && self.valid != ValidTime::ALWAYS {
+            return Err(format!("Table {} has no valid time", def.table));
+        }
+        if !def.expires && self.expires.is_some() {
+            return Err(format!("Table {} has no lifetime", def.table));
+        }
+        if let Some(name) = self.columns.keys().find(|name| def.column(name).is_none()) {
+            return Err(format!("Table {} has no column {name}", def.table));
+        }
+        for column in &def.columns {
+            match self.columns.get(&column.name) {
+                None | Some(Value::Null) if column.nullable => {}
+                None | Some(Value::Null) => return Err(format!("Column {} of {} is not nullable", column.name, def.table)),
+                Some(value) if !column.ty.admits(value) => {
+                    return Err(format!("Column {} of {} does not admit the value", column.name, def.table));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The unit every held copy of an erase under `hold` carries: erasing it lifts the hold's copies.
+pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::new_with_prefix(b"bijection/store/hold-unit/v1\0").chain_update(hold).finalize();
+    [b"hold:".as_slice(), digest.as_slice()].concat()
+}
+
+/// The table held copies live in.
+pub fn held_table() -> TableDef {
+    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false };
+    TableDef {
+        table: TableName { schema: "sys".to_owned(), name: "held".to_owned() },
+        columns: vec![
+            column("hold", ColumnType::Id),
+            column("source_table", ColumnType::Utf8),
+            column("source_id", ColumnType::Id),
+            column("source_place", ColumnType::Binary),
+            column("origin", ColumnType::Int64),
+            column("image", ColumnType::Binary),
+        ],
+        indexes: vec![IndexDef {
+            name: "by_hold".to_owned(),
+            kind: IndexKind::Ordered { columns: vec!["hold".to_owned(), "source_table".to_owned(), "source_id".to_owned()] },
+        }],
+        valid_time: false,
+        expires: false,
+    }
+}

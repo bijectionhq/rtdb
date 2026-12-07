@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Key, Op, Predecessor, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, SaturatingAddResult, Submit, Touch, Value, Write};
-use bytes::Bytes;
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, Write};
+use crate::typed::{cells, model::{held_table, hold_unit, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -21,7 +21,7 @@ pub use frame::SubmitFrame;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {
-    Writes { branch: Branch, writes: Vec<Write>, saturating_adds: Vec<SaturatingAddResult>, row_deadlines: Vec<RowDeadlineEdited> },
+    Writes { branch: Branch, writes: Vec<Write>, adds: Vec<AddResult>, row_deadlines: Vec<RowDeadlineEdited>, erasures: Vec<[u8; 16]> },
     Refused(Refusal),
 }
 
@@ -106,72 +106,57 @@ impl From<TimeRefusal> for Refusal {
     }
 }
 
-fn guard_conflict(
-    view: &impl Predecessor,
-    head: Head,
-    guard: &Guard,
-    index: usize,
-) -> Result<Option<Version>, Refusal> {
+fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
+    move |error| match error {
+        ChangeError::Retired { floor } => Refusal::BasisRetired { guard: index, floor },
+        ChangeError::Unavailable => Refusal::EvidenceUnavailable,
+    }
+}
+
+/// The first position in `(since, head]` that conflicts with `guard`, or `None` when it holds.
+fn guard_conflict(view: &impl Predecessor, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
+    let predicate = guard.predicate();
+    let def = view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?;
+    predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
     match guard {
-        Guard::Absent(key) => Ok(view.value(key)?.map(|_| head.cut.through)),
-        Guard::Unchanged {
-            table,
-            range,
-            since,
-        } => {
+        Guard::Absent { predicate } => {
+            let visible = view.visible(&predicate.table, predicate)?;
+            Ok(visible.iter().any(|row| predicate.matches(row)).then_some(head.cut.through))
+        }
+        Guard::Unchanged { predicate, since } => {
             let since = Version(*since);
             let predecessor = head.cut.through;
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
-                return Err(Refusal::BasisAfterPredecessor {
-                    guard: index,
-                    predecessor: Version(predecessor),
-                });
+                return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
             }
-            let changes = view.changes(table, since).map_err(|error| match error {
-                ChangeError::Retired { floor } => Refusal::BasisRetired {
-                    guard: index,
-                    floor,
-                },
-                ChangeError::Unavailable => Refusal::EvidenceUnavailable,
-            })?;
-            if changes.iter().any(|change| change.at > predecessor) {
+            let changes = view.changes(&predicate.table, since).map_err(retired(index))?;
+            if changes.images.iter().any(|(at, _)| *at > predecessor) || changes.wholesale.is_some_and(|at| at > predecessor) {
                 return Err(Refusal::EvidenceUnavailable);
             }
             Ok(changes
+                .images
                 .iter()
-                .filter(|change| {
-                    since < change.at
-                        && match &change.touch {
-                            Touch::Key(key) => range.includes(key),
-                            Touch::Erase(scope) => range.overlaps(scope),
-                        }
-                })
-                .map(|change| change.at)
+                .filter(|(at, row)| since < *at && predicate.matches(row))
+                .map(|(at, _)| *at)
+                .chain(changes.wholesale.filter(|at| since < *at))
                 .min())
         }
     }
 }
 
-fn counter(
-    current: Option<&Value>,
-    spec: &BoundedAdd,
-    mutation: usize,
-) -> Result<Option<Write>, Refusal> {
-    if spec.min > spec.max {
-        return Err(Refusal::CounterBound { mutation });
+fn int64_column(def: &TableDef, column: &str, mutation: usize) -> Result<(), Refusal> {
+    match def.column(column) {
+        Some(declared) if declared.ty == ColumnType::Int64 => Ok(()),
+        Some(_) => Err(Refusal::CounterType { mutation }),
+        None => Err(Refusal::InvalidMutation { mutation }),
     }
-    let previous = counter_value(current, mutation)?;
-    Ok(bounded_add::checked(previous, spec.delta, spec.min, spec.max).map(|next| Write {
-        key: spec.key.clone(),
-        value: Some(Value::Counter(next)),
-    }))
 }
 
-fn counter_value(current: Option<&Value>, mutation: usize) -> Result<i64, Refusal> {
-    match current {
-        Some(Value::Counter(current)) => Ok(*current),
-        None => Ok(0),
-        Some(Value::Bytes(_)) => Err(Refusal::CounterType { mutation }),
+fn counter_value(row: Option<&Row>, column: &str, mutation: usize) -> Result<i64, Refusal> {
+    match row.and_then(|row| row.columns.get(column)) {
+        None | Some(Value::Null) => Ok(0),
+        Some(Value::Int64(value)) => Ok(*value),
+        Some(_) => Err(Refusal::CounterType { mutation }),
     }
 }
 
@@ -186,30 +171,35 @@ fn effective_delta(current: i64, requested: i64, min: i64, max: i64) -> i64 {
     delta as i64
 }
 
-fn byte_write(key: &Key, value: &Bytes, current: Option<&Value>, mutation: usize) -> Result<Write, Refusal> {
-    if matches!(current, Some(Value::Counter(_))) {
-        return Err(Refusal::CounterType { mutation });
-    }
-    Ok(Write { key: key.clone(), value: Some(Value::Bytes(value.clone())) })
+/// The row an add writes: the current row with the column moved, or a fresh row at the add's place.
+fn added_row(current: Option<&Row>, add: &BoundedAdd, next: i64) -> Row {
+    let mut row = current.cloned().unwrap_or_else(|| Row {
+        id: add.id.clone(),
+        place: add.place.clone(),
+        units: Default::default(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: Default::default(),
+    });
+    row.columns.insert(add.column.clone(), Value::Int64(next));
+    row
 }
 
-fn conditional_adds(
-    view: &impl Predecessor,
-    adds: &[BoundedAdd],
-) -> Result<Option<Vec<Write>>, Refusal> {
+fn conditional_adds(view: &impl Predecessor, adds: &[BoundedAdd]) -> Result<Option<Vec<Write>>, Refusal> {
     let mut writes = Vec::with_capacity(adds.len());
-    for (mutation, spec) in adds.iter().enumerate() {
-        writes.extend(counter(view.value(&spec.key)?, spec, mutation)?);
+    for (mutation, add) in adds.iter().enumerate() {
+        let def = view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?;
+        int64_column(def, &add.column, mutation)?;
+        if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
+        let current = view.row(&add.table, &add.id)?;
+        let previous = counter_value(current, &add.column, mutation)?;
+        let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
+        writes.push(Write::Put { table: add.table.clone(), row: added_row(current, add, next) });
     }
-    Ok((writes.len() == adds.len()).then_some(writes))
+    Ok(Some(writes))
 }
 
-fn conditional_assertions(
-    view: &impl Predecessor,
-    head: Head,
-    assertions: &[Guard],
-    first_index: usize,
-) -> Result<Option<Vec<Write>>, Refusal> {
+fn conditional_assertions(view: &impl Predecessor, head: Head, assertions: &[Guard], first_index: usize) -> Result<Option<Vec<Write>>, Refusal> {
     let mut passed = true;
     for (offset, assertion) in assertions.iter().enumerate() {
         passed &= guard_conflict(view, head, assertion, first_index + offset)?.is_none();
@@ -217,20 +207,14 @@ fn conditional_assertions(
     Ok(passed.then(Vec::new))
 }
 
-fn selected<'a>(
-    view: &impl Predecessor,
-    head: Head,
-    submit: &'a Submit,
-) -> Result<(Branch, Vec<Write>, &'a [Op]), Refusal> {
+fn selected<'a>(view: &impl Predecessor, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Op]), Refusal> {
     let mut checks = Vec::with_capacity(submit.guards.len());
     for (index, guard) in submit.guards.iter().enumerate() {
         match guard_conflict(view, head, guard, index) {
             Ok(None) => checks.push(judge_step::GuardCheck::Passed),
             Ok(Some(at)) => checks.push(judge_step::GuardCheck::Conflict { at: at.0 }),
             Err(Refusal::BasisAfterPredecessor { predecessor, .. }) => {
-                checks.push(judge_step::GuardCheck::BasisAfterPredecessor {
-                    predecessor: predecessor.0,
-                });
+                checks.push(judge_step::GuardCheck::BasisAfterPredecessor { predecessor: predecessor.0 });
                 break;
             }
             Err(Refusal::BasisRetired { floor, .. }) => {
@@ -246,15 +230,9 @@ fn selected<'a>(
     }
     judge_step::fold_guards(&checks).map_err(|refusal| match refusal {
         judge_step::GuardRefusal::BasisAfterPredecessor { guard, predecessor } => {
-            Refusal::BasisAfterPredecessor {
-                guard,
-                predecessor: Version(predecessor),
-            }
+            Refusal::BasisAfterPredecessor { guard, predecessor: Version(predecessor) }
         }
-        judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired {
-            guard,
-            floor: Version(floor),
-        },
+        judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired { guard, floor: Version(floor) },
         judge_step::GuardRefusal::EvidenceUnavailable => Refusal::EvidenceUnavailable,
         judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard },
     })?;
@@ -262,14 +240,8 @@ fn selected<'a>(
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
     let conditional_writes = match &alternative.condition {
-        Condition::Assert(guard) => {
-            conditional_assertions(view, head, std::slice::from_ref(guard), submit.guards.len())?
-        }
-        Condition::AssertAll(group) => {
-            conditional_assertions(view, head, group.guards(), submit.guards.len())?
-        }
-        Condition::Add(spec) => conditional_adds(view, std::slice::from_ref(spec))?,
-        Condition::AddGroup(group) => conditional_adds(view, group.adds())?,
+        Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
+        Condition::Adds(group) => conditional_adds(view, group.adds())?,
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -311,79 +283,211 @@ struct BatchIdentity<'a> {
     position: Version,
 }
 
-fn materialize(
-    view: &impl Predecessor,
-    branch: Branch,
-    mut writes: Vec<Write>,
-    ops: &[Op],
-    identity: BatchIdentity<'_>,
-) -> Result<BatchOutcome, Refusal> {
-    let mut latest: BTreeMap<_, _> = writes
-        .iter()
-        .enumerate()
-        .map(|(index, write)| (write.key.clone(), index))
-        .collect();
-    let mut saturating_adds = Vec::new();
-    let mut row_deadlines = Vec::new();
-    for (mutation, op) in ops.iter().enumerate() {
-        let current = |key| match latest.get(key) {
-            Some(&index) => Ok(writes[index].value.as_ref()),
-            None => view.value(key),
+impl BatchIdentity<'_> {
+    fn instant(&self, instant: Instant) -> i64 {
+        match instant {
+            Instant::At(micros) => micros,
+            Instant::CommitTime { plus_micros } => self.time.0.saturating_add(plus_micros),
+        }
+    }
+
+    fn term(&self, term: &Term) -> Value {
+        match term {
+            Term::Value(value) => value.clone(),
+            Term::CommitTime { plus_micros } => Value::Timestamp(self.time.0.saturating_add(*plus_micros)),
+            Term::CommitPosition => Value::Int64(i64::try_from(self.position.0).unwrap_or(i64::MAX)),
+        }
+    }
+
+    /// The row a put writes, commit terms filled and validated against its table.
+    fn row(&self, def: &TableDef, put: &PutRow, mutation: usize) -> Result<Row, Refusal> {
+        let invalid = || Refusal::InvalidMutation { mutation };
+        let valid = if def.valid_time {
+            let from = put.valid_from.map_or(self.time.0, |instant| self.instant(instant));
+            ValidTime::new(from, put.valid_to.map(|instant| self.instant(instant))).ok_or_else(invalid)?
+        } else if put.valid_from.is_none() && put.valid_to.is_none() {
+            ValidTime::ALWAYS
+        } else {
+            return Err(invalid());
         };
-        let (write, crossing_write) = match op {
-            Op::Put { key, value } => (Some(byte_write(key, value, current(key)?, mutation)?), None),
-            Op::Delete(key) => (Some(Write { key: key.clone(), value: None }), None),
-            Op::Add(spec) => (Some(counter(current(&spec.key)?, spec, mutation)?
-                .ok_or(Refusal::CounterBound { mutation })?), None),
+        let row = Row {
+            id: put.id.clone(),
+            place: put.place.clone(),
+            units: put.units.clone(),
+            valid,
+            expires: put.expires.map(|instant| self.instant(instant)),
+            columns: put.columns.iter().map(|(name, term)| (name.clone(), self.term(term))).collect(),
+        };
+        row.conforms(def).map_err(|_| invalid())?;
+        Ok(row)
+    }
+}
+
+/// The batch's view of definitions and rows: the predecessor overlaid with the batch's earlier writes.
+struct Overlay<'v, V> {
+    view: &'v V,
+    defs: BTreeMap<TableName, Option<TableDef>>,
+    rows: BTreeMap<(TableName, Vec<u8>), Option<Row>>,
+}
+
+impl<'v, V: Predecessor> Overlay<'v, V> {
+    fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
+        match self.defs.get(table) {
+            Some(def) => Ok(def.clone()),
+            None => Ok(self.view.definition(table)?.cloned()),
+        }
+    }
+
+    fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> { self.definition(table)?.ok_or(Refusal::UnknownTable) }
+
+    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> {
+        if self.defs.get(table).is_some() && !self.rows.contains_key(&(table.clone(), id.to_vec())) {
+            // A table defined or dropped in this batch starts empty.
+            return Ok(None);
+        }
+        match self.rows.get(&(table.clone(), id.to_vec())) {
+            Some(row) => Ok(row.clone()),
+            None => Ok(self.view.row(table, id)?.cloned()),
+        }
+    }
+
+    fn record(&mut self, write: &Write) {
+        match write {
+            Write::Define { def, replaces } => {
+                let table = def.table.clone();
+                if *replaces { self.rows.retain(|(name, _), _| *name != table); }
+                if *replaces || !self.defs.contains_key(&table) { self.defs.insert(table, Some(def.clone())); }
+            }
+            Write::Drop(table) => {
+                self.rows.retain(|(name, _), _| name != table);
+                self.defs.insert(table.clone(), None);
+            }
+            Write::Put { table, row } => { self.rows.insert((table.clone(), row.id.clone()), Some(row.clone())); }
+            Write::Delete { table, id } => { self.rows.insert((table.clone(), id.clone()), None); }
+            Write::Erase { table, id, .. } => { self.rows.insert((table.clone(), id.clone()), None); }
+        }
+    }
+}
+
+/// The `sys.held` copy of one erased version under `hold`, keyed by the hold, the source row and the version.
+fn held_copy(hold: &crate::adapter_request::Hold, source: &crate::adapter_request::UnitVersion) -> Row {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.typed.v1/held\0");
+    for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &source.row.id] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    digest.update(source.version.system_from.0.to_be_bytes());
+    digest.update(source.version.ordinal.to_be_bytes());
+    let id: Digest = digest.finalize().into();
+    Row {
+        id: id.to_vec(),
+        place: hold.place.clone(),
+        units: [hold_unit(&hold.id)].into(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: [
+            ("hold".to_owned(), Value::Id(hold.id.clone())),
+            ("source_table".to_owned(), Value::Utf8(source.table.to_string())),
+            ("source_id".to_owned(), Value::Id(source.row.id.clone())),
+            ("source_place".to_owned(), Value::Binary(source.row.place.clone())),
+            ("origin".to_owned(), Value::Int64(i64::try_from(source.origin).unwrap_or(i64::MAX))),
+            ("image".to_owned(), Value::Binary(cells::held_image(&source.row))),
+        ]
+        .into(),
+    }
+}
+
+fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops: &[Op], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
+    let mut overlay = Overlay { view, defs: BTreeMap::new(), rows: BTreeMap::new() };
+    for write in &writes { overlay.record(write); }
+    let mut writes = writes;
+    let mut adds = Vec::new();
+    let mut row_deadlines = Vec::new();
+    let mut erasures = Vec::new();
+    for (mutation, op) in ops.iter().enumerate() {
+        let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
+        let mut emitted = Vec::new();
+        match op {
+            Op::Define(def) => {
+                if def.table.schema != "app" { return Err(Refusal::InvalidMutation { mutation }); }
+                def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
+                let current = overlay.definition(&def.table)?;
+                if current.as_ref() != Some(def) {
+                    emitted.push(Write::Define { def: def.clone(), replaces: current.is_some() });
+                }
+            }
+            Op::Drop { table, .. } => {
+                overlay.defined(table)?;
+                if table.schema != "app" { return Err(Refusal::InvalidMutation { mutation }); }
+                emitted.push(Write::Drop(table.clone()));
+            }
+            Op::Put { table, row } => {
+                let def = overlay.defined(table)?;
+                emitted.push(Write::Put { table: table.clone(), row: identity.row(&def, row, mutation)? });
+            }
+            Op::Delete { table, id } => {
+                overlay.defined(table)?;
+                if overlay.row(table, id)?.is_some() {
+                    emitted.push(Write::Delete { table: table.clone(), id: id.clone() });
+                }
+            }
+            Op::Add(add) => {
+                let def = overlay.defined(&add.table)?;
+                int64_column(&def, &add.column, mutation)?;
+                if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
+                let current = overlay.row(&add.table, &add.id)?;
+                let before = counter_value(current.as_ref(), &add.column, mutation)?;
+                let delta = match add.overflow {
+                    Overflow::Refuse => {
+                        bounded_add::checked(before, add.delta, add.min, add.max).ok_or(Refusal::CounterBound { mutation })?;
+                        add.delta
+                    }
+                    Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),
+                };
+                adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
+                if delta != 0 || current.is_none() {
+                    emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta) });
+                }
+            }
+            Op::Erase(erase) => {
+                let mut rows: BTreeMap<(TableName, Vec<u8>), bool> = BTreeMap::new();
+                for source in view.unit_versions()?.iter().filter(|version| version.row.in_units(&erase.units)) {
+                    if let Some(hold) = &erase.hold {
+                        emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
+                    }
+                    *rows.entry((source.table.clone(), source.row.id.clone())).or_default() |= source.whole_row;
+                }
+                for ((table, id), whole_row) in rows {
+                    // A row with surviving versions keeps them: erased whole, then put back as it stands.
+                    let survivors = if whole_row {
+                        Vec::new()
+                    } else {
+                        view.versions(&table, &id)?.iter().filter(|row| !row.in_units(&erase.units)).cloned().collect()
+                    };
+                    emitted.push(Write::Erase { table: table.clone(), id, permit: erase.permit });
+                    emitted.extend(survivors.into_iter().map(|row| Write::Put { table: table.clone(), row }));
+                }
+                erasures.push(erasure_id(identity.position, ordinal));
+            }
             Op::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
-                (None, None)
             }
-            Op::SaturatingAdd(spec) => {
-                if spec.min > spec.max {
-                    return Err(Refusal::CounterBound { mutation });
-                }
-                let before = counter_value(current(&spec.key)?, mutation)?;
-                let eligible = match spec.if_predecessor_at_least {
-                    Some(floor) => counter_value(view.value(&spec.key)?, mutation)? >= floor,
-                    None => true,
-                };
-                let delta = if eligible {
-                    effective_delta(before, spec.requested_delta, spec.min, spec.max)
-                } else {
-                    0
-                };
-                let after = before + delta;
-                let crossing = spec.crossing.as_ref().filter(|crossing| before < crossing.at && after >= crossing.at);
-                let crossing_write = crossing.map(|crossing| {
-                    if crossing.put == spec.key {
-                        return Err(Refusal::CounterType { mutation });
-                    }
-                    byte_write(&crossing.put, &crossing.value, current(&crossing.put)?, mutation)
-                }).transpose()?;
-                saturating_adds.push(SaturatingAddResult {
-                    mutation_ordinal: u32::try_from(mutation).map_err(|_| Refusal::EvidenceUnavailable)?,
-                    effective_delta: delta,
-                    crossed: crossing.is_some(),
-                });
-                let write = (delta != 0).then(|| Write { key: spec.key.clone(), value: Some(Value::Counter(after)) });
-                (write, crossing_write)
-            }
-        };
-        for write in write.into_iter().chain(crossing_write) {
-            latest.insert(write.key.clone(), writes.len());
+        }
+        for write in emitted {
+            overlay.record(&write);
             writes.push(write);
         }
     }
     for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {
         let key = &edit.address.key;
-        let present = match latest.get(key) {
-            Some(&index) => writes[index].value.is_some(),
-            None => view.value(key)?.is_some(),
+        let present = match TableName::new(&key.table.schema, &key.table.table) {
+            Some(table) => overlay.row(&table, &key.bytes)?.is_some(),
+            None => false,
         };
         if !present { return Err(Refusal::RowDeadline { mutation: edit.mutation_ordinal as usize }); }
     }
-    Ok(BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines })
+    Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures })
 }
 
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {

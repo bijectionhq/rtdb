@@ -1,0 +1,237 @@
+//! How a typed row is stored: an ordinary row of its table, whose binary entity id is the row's `_id`, with the cells
+//! `_place` (Binary), `_units` (a list of Binary) and `_expires` (a UTC microsecond timestamp, only when set) beside one
+//! cell per non-null declared column.
+//! A null declared column is no cell.
+//! Reading a stored row back is directed by the table's definition, so a `Binary` cell of an `Id` column reads as an id.
+//!
+//! Definitions are rows of the registry table [`DEFINITIONS`], keyed by `schema.name`, whose `def` cell holds the
+//! definition's JSON.
+//! A declared table name never starts with `_`, so the registry cannot collide with a typed table.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::TableRef,
+    list_value::ListValue,
+    logical::TimeUnit,
+    ordered::StructFields,
+    time::Interval,
+    timestamp::Timestamp,
+    value::Value as Stored,
+};
+
+use super::model::{ColumnType, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
+
+/// The registry of typed table definitions.
+pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
+
+/// The registry cell holding a definition's JSON.
+pub const DEFINITION_CELL: &str = "def";
+
+/// The registry row id of `table`.
+pub fn definition_id(table: &TableName) -> Vec<u8> { table.to_string().into_bytes() }
+
+pub fn encode_definition(def: &TableDef) -> Result<Stored> {
+    serde_json::to_string(def).map(Stored::Utf8).map_err(|error| invalid(format!("A typed table definition does not encode: {error}")))
+}
+
+pub fn decode_definition(cells: &StructFields<Stored>) -> Result<TableDef> {
+    match cells.get(DEFINITION_CELL) {
+        Some(Stored::Utf8(json)) => serde_json::from_str(json).map_err(|error| invalid(format!("A stored typed table definition does not decode: {error}"))),
+        _ => Err(invalid("A typed table registry row has no definition")),
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.typed/stored-row", message.into()) }
+
+fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+
+fn micros(stored: &Stored) -> Option<i64> {
+    match stored {
+        Stored::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond).ok(),
+        _ => None,
+    }
+}
+
+/// The stored cell of a non-null value.
+pub fn stored(value: &Value) -> Result<Stored> {
+    Ok(match value {
+        Value::Null => Stored::Null,
+        Value::Bool(value) => Stored::Bool(*value),
+        Value::Int64(value) => Stored::I64(*value),
+        Value::Float64(value) => Stored::F64(value.0),
+        Value::Utf8(value) => Stored::Utf8(value.clone()),
+        Value::Binary(value) | Value::Id(value) => Stored::Binary(value.clone()),
+        Value::Timestamp(value) => timestamp(*value),
+        Value::Vector(values) => Stored::List(ListValue::try_from_cells(values.iter().map(|value| Ok(Stored::F32(value.0))))?),
+        Value::Point { lon, lat } => Stored::Struct(StructFields::from([("lon".to_owned(), Stored::F64(lon.0)), ("lat".to_owned(), Stored::F64(lat.0))])),
+        Value::List(values) => Stored::List(ListValue::try_from_cells(values.iter().map(stored))?),
+        Value::Struct(fields) => Stored::Struct(fields.iter().filter(|(_, value)| !value.is_null())
+            .map(|(name, value)| Ok((name.clone(), stored(value)?))).collect::<Result<_>>()?),
+    })
+}
+
+/// The value of a stored cell of type `ty`.
+pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
+    let mismatch = || invalid(format!("A stored cell does not have its column's type {ty:?}"));
+    let float = |cell: &Stored| match cell {
+        Stored::F64(value) => Some(*value),
+        Stored::F32(value) => Some(f64::from(*value)),
+        _ => None,
+    };
+    Ok(match (ty, cell) {
+        (_, Stored::Null | Stored::Undefined) => Value::Null,
+        (ColumnType::Bool, Stored::Bool(value)) => Value::Bool(*value),
+        (ColumnType::Int64, Stored::I64(value)) => Value::Int64(*value),
+        (ColumnType::Float64, cell) => Value::Float64(F64(float(cell).ok_or_else(mismatch)?)),
+        (ColumnType::Utf8, Stored::Utf8(value)) => Value::Utf8(value.clone()),
+        (ColumnType::Binary, Stored::Binary(value)) => Value::Binary(value.clone()),
+        (ColumnType::Id, Stored::Binary(value)) => Value::Id(value.clone()),
+        (ColumnType::Timestamp, cell) => Value::Timestamp(micros(cell).ok_or_else(mismatch)?),
+        (ColumnType::Vector { .. }, Stored::List(values) | Stored::FixedSizeList(values)) => Value::Vector(values.iter()
+            .map(|value| float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?),
+        (ColumnType::Point, Stored::Struct(fields)) => {
+            let coordinate = |name: &str| fields.get(name).and_then(float).map(F64).ok_or_else(mismatch);
+            Value::Point { lon: coordinate("lon")?, lat: coordinate("lat")? }
+        }
+        (ColumnType::List(item), Stored::List(values)) => Value::List(values.iter().map(|value| self::value(item, value.as_ref())).collect::<Result<_>>()?),
+        (ColumnType::Struct(fields), Stored::Struct(cells)) => Value::Struct(fields.iter().filter_map(|field| {
+            cells.get(&field.name).map(|cell| Ok((field.name.clone(), self::value(&field.ty, cell)?)))
+        }).collect::<Result<BTreeMap<_, _>>>()?),
+        _ => return Err(mismatch()),
+    })
+}
+
+/// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
+pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
+    let mut cells = StructFields::with_capacity(row.columns.len() + 3);
+    cells.insert(PLACE.to_owned(), Stored::Binary(row.place.clone()));
+    cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(row.units.iter().map(|unit| Ok(Stored::Binary(unit.clone()))))?));
+    if let Some(expires) = row.expires {
+        cells.insert(EXPIRES.to_owned(), timestamp(expires));
+    }
+    for (name, value) in &row.columns {
+        if !value.is_null() {
+            cells.insert(name.clone(), stored(value)?);
+        }
+    }
+    Ok(cells)
+}
+
+/// The stored valid time of a row: its own in a table with valid time, every valid time otherwise.
+pub fn interval(def: &TableDef, valid: ValidTime) -> Result<Interval> {
+    if !def.valid_time {
+        return Ok(Interval::ALL);
+    }
+    Interval::new(Timestamp(valid.from), Timestamp(valid.to.unwrap_or(i64::MAX)))
+}
+
+/// The typed row a stored version holds, read under `def`, with its valid time from the stored `valid` interval.
+pub fn row(def: &TableDef, id: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+    let place = match cells.get(PLACE) {
+        Some(Stored::Binary(place)) => place.clone(),
+        _ => return Err(invalid(format!("A row of {} has no place", def.table))),
+    };
+    let units = match cells.get(UNITS) {
+        Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
+            Stored::Binary(unit) => Ok(unit.clone()),
+            _ => Err(invalid(format!("A row of {} holds a unit that is not binary", def.table))),
+        }).collect::<Result<BTreeSet<_>>>()?,
+        None => BTreeSet::new(),
+        Some(_) => return Err(invalid(format!("A row of {} holds units that are not a list", def.table))),
+    };
+    let expires = cells.get(EXPIRES).map(|cell| micros(cell).ok_or_else(|| invalid("A stored expiry is not a timestamp"))).transpose()?;
+    let valid = if def.valid_time {
+        ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
+    } else {
+        ValidTime::ALWAYS
+    };
+    let columns = def.columns.iter().filter_map(|column| {
+        cells.get(&column.name).map(|cell| Ok((column.name.clone(), value(&column.ty, cell)?)))
+    }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
+    Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
+}
+
+/// The canonical JSON of an erased row version that a held copy keeps: the shape Bijection's port gives a row, with
+/// byte strings as arrays of numbers, valid time as `[from, to]` and each value tagged by its type.
+pub fn held_image(row: &Row) -> Vec<u8> {
+    use serde_json::{Value as Json, json};
+    fn bytes(bytes: &[u8]) -> Json { Json::Array(bytes.iter().map(|byte| json!(byte)).collect()) }
+    fn tagged(value: &Value) -> Json {
+        let (kind, content) = match value {
+            Value::Null => return json!({ "type": "null" }),
+            Value::Bool(value) => ("bool", json!(value)),
+            Value::Int64(value) => ("int64", json!(value)),
+            Value::Float64(value) => ("float64", json!(value.0)),
+            Value::Utf8(value) => ("utf8", json!(value)),
+            Value::Binary(value) => ("binary", bytes(value)),
+            Value::Timestamp(value) => ("timestamp", json!(value)),
+            Value::Id(value) => ("id", bytes(value)),
+            Value::Vector(values) => ("vector", Json::Array(values.iter().map(|value| json!(value.0)).collect())),
+            Value::Point { lon, lat } => ("point", json!({ "lon": lon.0, "lat": lat.0 })),
+            Value::List(values) => ("list", Json::Array(values.iter().map(tagged).collect())),
+            Value::Struct(fields) => ("struct", Json::Object(fields.iter().map(|(name, value)| (name.clone(), tagged(value))).collect())),
+        };
+        json!({ "type": kind, "value": content })
+    }
+    let image = json!({
+        "id": bytes(&row.id),
+        "place": bytes(&row.place),
+        "units": Json::Array(row.units.iter().map(|unit| bytes(unit)).collect()),
+        "valid": [row.valid.from, row.valid.to],
+        "expires": row.expires,
+        "columns": Json::Object(row.columns.iter().map(|(name, value)| (name.clone(), tagged(value))).collect()),
+    });
+    serde_json::to_vec(&image).expect("A JSON value always encodes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typed::model::{ColumnDef, FieldType};
+
+    fn def() -> TableDef {
+        let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true };
+        TableDef {
+            table: TableName::new("app", "t").unwrap(),
+            columns: vec![
+                column("owner", ColumnType::Id),
+                column("at", ColumnType::Timestamp),
+                column("where_", ColumnType::Point),
+                column("embedding", ColumnType::Vector { dims: 2 }),
+                column("tags", ColumnType::List(Box::new(ColumnType::Utf8))),
+                column("extra", ColumnType::Struct(vec![FieldType { name: "n".into(), ty: ColumnType::Int64, nullable: true }])),
+            ],
+            indexes: Vec::new(),
+            valid_time: true,
+            expires: true,
+        }
+    }
+
+    #[test]
+    fn a_stored_row_reads_back_under_its_definition() {
+        let row = Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::from([b"u".to_vec()]),
+            valid: ValidTime { from: 10, to: Some(20) }, expires: Some(99),
+            columns: BTreeMap::from([
+                ("owner".into(), Value::Id(b"o".to_vec())),
+                ("at".into(), Value::Timestamp(5)),
+                ("where_".into(), Value::Point { lon: F64(1.5), lat: F64(-2.0) }),
+                ("embedding".into(), Value::Vector(vec![F32(0.5), F32(1.0)])),
+                ("tags".into(), Value::List(vec![Value::Utf8("a".into())])),
+                ("extra".into(), Value::Struct(BTreeMap::from([("n".into(), Value::Int64(3))]))),
+            ]),
+        };
+        let stored = cells(&row).unwrap();
+        let valid = interval(&def(), row.valid).unwrap();
+        assert_eq!(self::row(&def(), b"k", valid, &stored).unwrap(), row);
+    }
+
+    #[test]
+    fn a_table_without_valid_time_stores_every_valid_time() {
+        let mut def = def();
+        def.valid_time = false;
+        assert_eq!(interval(&def, ValidTime::ALWAYS).unwrap(), Interval::ALL);
+    }
+}
