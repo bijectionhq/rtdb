@@ -13,8 +13,9 @@ Source, bound step by step in `shells/funded-clock-range.json`:
   and replay resume, of `begin_write_recovery`, and `install_writer`'s `Sequencer::home`.
 - `writer/src/speculation.rs`: `SpeculativeHead::{predecessor, speculative, durable_read}`, which the task names
   `TransactPipeline::predecessor` and `head_cut(speculative())`.
-- `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `resolve_workload`,
-  `resolve_funded` and `dispatch` take from `Frame::time`.
+- `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `tx/src/decide.rs` takes from
+  the decision context's `Frame::time`; with no grant it observes `now` (the funded receiver time and the workload and
+  funded resolvers were retired with 3006f24173).
 - `tx/src/system_time.rs` `assign`, modelled by `RTDB.Core.History.Time.assign`.
 - `log/src/frame_header.rs`: `FrameCoordinates::{version, lsn, own_lsn, check_aligned}` at an aligned offset `d ≥ 0`.
 
@@ -66,7 +67,8 @@ theorem lsn_eq {coordinates : Coordinates} {version lsn : Nat}
     omega
   · cases mapped
 
-/-- `Slots`: a transaction's own version, and the adjacent one of a timed or funded terminal. -/
+/-- `Slots`: a transaction's own version, and the adjacent one of a terminal. Since 3006f24173 no production request
+takes a terminal slot (`Transact::takes_terminal` is false); the sequencer still grants one to a framed ask. -/
 inductive Slots where
   | one
   | framed
@@ -683,21 +685,19 @@ def Pipeline.viewCut (pipeline : Pipeline) : Cut :=
 theorem the_predecessor_is_the_view_cut (pipeline : Pipeline) : pipeline.predecessor = pipeline.viewCut := rfl
 
 /-- `decide_request`'s cut for an appending decision at `receipt_position`, over `Input::time`. -/
-def decidedCut (head : Cut) (receiptPosition : Nat) (time : Option (Except TimeRefusal Int)) (now receiver : Int) :
+def decidedCut (head : Cut) (receiptPosition : Nat) (time : Option (Except TimeRefusal Int)) (now : Int) :
     Except TimeRefusal Cut :=
   match time with
   | some granted => granted.map fun t => ⟨receiptPosition, t⟩
-  | none => (assign none (previousOf head) (.observed (max now receiver))).map fun t => ⟨receiptPosition, t⟩
+  | none => (assign none (previousOf head) (.observed now)).map fun t => ⟨receiptPosition, t⟩
 
 /-- `decide_request` with `Some(granted)` stages the cut it staged with `None`: the grant followed
-`SpeculativeHead::predecessor`, which is `view.cut`, at the floor `now.max(receiver_time)`. A workload write is the
-instance `receiver = Timestamp::MIN`. -/
+`SpeculativeHead::predecessor`, which is `view.cut`, at the floor `now` (`GrantRequest::of(request, now, ..)`). -/
 theorem a_granted_decision_stages_the_cut_it_staged_alone (pipeline : Pipeline) (coordinates : Coordinates)
-    (nextLsn receiptPosition : Nat) (now receiver : Int) (terminal : Bool) :
+    (nextLsn receiptPosition : Nat) (now : Int) (terminal : Bool) :
     decidedCut pipeline.viewCut receiptPosition
-        (some (reservation coordinates ⟨nextLsn, previousOf pipeline.predecessor⟩ (max now receiver) terminal).time)
-        now receiver =
-      decidedCut pipeline.viewCut receiptPosition none now receiver :=
+        (some (reservation coordinates ⟨nextLsn, previousOf pipeline.predecessor⟩ now terminal).time) now =
+      decidedCut pipeline.viewCut receiptPosition none now :=
   rfl
 
 end RTDB.Writer.Sequencer
