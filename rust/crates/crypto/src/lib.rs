@@ -2,4 +2,4 @@ mod sign;
 pub mod signed;
 pub mod symmetric;
 
-pub use sign::{KeyDigest, PublicKey, SignatureAlgorithm, Signer};
+pub use sign::{ConnectionProof, KeyDigest, PublicKey, SignatureAlgorithm, Signer};

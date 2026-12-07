@@ -1,5 +1,6 @@
 use std::{fmt, sync::Arc};
 
+use rtdb_crypto::{ConnectionProof, KeyDigest, PublicKey};
 use rustls::{
     CertificateError, DigitallySignedStruct, DistinguishedName, Error, RootCertStore, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -110,6 +111,19 @@ fn invalid_certificate(error: webpki::Error) -> Error {
     Error::InvalidCertificate(CertificateError::Other(rustls::OtherError(Arc::new(error))))
 }
 
+pub fn proved_key(leaf: &CertificateDer<'_>) -> Result<KeyDigest, Error> {
+    PublicKey::from_x509_der(leaf.as_ref())
+        .map(|key| key.digest())
+        .map_err(|_| Error::InvalidCertificate(CertificateError::BadEncoding))
+}
+
+pub fn connection_proof(peer_certificates: Option<&[CertificateDer<'_>]>) -> Result<ConnectionProof, Error> {
+    match peer_certificates.and_then(|chain| chain.first()) {
+        Some(leaf) => Ok(ConnectionProof::Keyed(proved_key(leaf)?)),
+        None => Ok(ConnectionProof::Anonymous),
+    }
+}
+
 pub fn optional_client_possession(provider: &CryptoProvider) -> Arc<dyn ClientCertVerifier> {
     Arc::new(ClientVerifier {
         chain: None,
@@ -142,6 +156,7 @@ impl ClientCertVerifier for ClientVerifier {
     fn verify_client_cert(
         &self, leaf: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], now: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
+        proved_key(leaf)?;
         if let Some((chain, admit)) = &self.chain {
             chain.verify_client(leaf, intermediates, now)?;
             admit(leaf)?;
@@ -228,5 +243,17 @@ mod tests {
             Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure),
         );
         assert_eq!(verifier.supported_verify_schemes(), provider.signature_verification_algorithms.supported_schemes());
+    }
+
+    #[test]
+    fn possession_verifier_validates_spki_and_extracts_connection_proof() {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let verifier = optional_client_possession(&provider);
+        let now = UnixTime::since_unix_epoch(std::time::Duration::from_secs(1));
+        assert_eq!(connection_proof(None).unwrap(), ConnectionProof::Anonymous);
+        assert_eq!(connection_proof(Some(&[])).unwrap(), ConnectionProof::Anonymous);
+        let invalid = CertificateDer::from(&[1, 2, 3][..]);
+        assert!(verifier.verify_client_cert(&invalid, &[], now).is_err());
+        assert!(connection_proof(Some(&[invalid])).is_err());
     }
 }

@@ -322,7 +322,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         let origin = if origin.relayed {
             AdapterOrigin::Relay
         } else {
-            AdapterOrigin::Client { certificate: origin.certificate, remote: origin.remote }
+            AdapterOrigin::Client { proof: origin.proof, remote: origin.remote }
         };
         let wake = match purpose {
             WriterPurpose::Serving => WakeKind::Demand,
@@ -358,8 +358,8 @@ impl FlightIngress for PoolFlight {
         self.0.accept_pool_client(stream, remote)
     }
 
-    fn peer(&self, stream: Box<dyn rtdb_cell::peer::Transport>, certificate: Option<[u8; 32]>, remote: Option<SocketAddr>) -> Result<()> {
-        self.0.accept_pool_relay(stream, certificate, remote)
+    fn peer(&self, stream: Box<dyn rtdb_cell::peer::Transport>, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
+        self.0.accept_pool_relay(stream, proof, remote)
     }
 }
 

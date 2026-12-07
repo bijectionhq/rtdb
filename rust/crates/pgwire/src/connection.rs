@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method};
+use rtdb_crypto::ConnectionProof;
 use rtdb_observe::storage_trace::{PgwirePoint, trace};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{connection::{NativeSessionBackend, NativeSessionHost}};
@@ -22,22 +23,22 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}
 type Stream = Box<dyn Socket>;
 
 pub(crate) struct Startup { pub parameters: BTreeMap<String, String>, pub gateway_session_state: bool, pub gateway_settings: bool, pub _reservation: Arc<MemoryReservation> }
-pub(crate) struct ConnectionDriver<N: NativeSessionHost> { process: i32, stream: Stream, address: SocketAddr, encrypted: bool, node: N, auth: Arc<Authenticator>, config: Arc<ServerConfig<N::Attachment>>, registry: Arc<CancellationRegistry>, cancellation: CancellationToken, draining: CancellationToken }
+pub(crate) struct ConnectionDriver<N: NativeSessionHost> { process: i32, stream: Stream, address: SocketAddr, encrypted: bool, proof: ConnectionProof, node: N, auth: Arc<Authenticator>, config: Arc<ServerConfig<N::Attachment>>, registry: Arc<CancellationRegistry>, cancellation: CancellationToken, draining: CancellationToken }
 impl<N: NativeSessionHost> ConnectionDriver<N> {
     pub fn new(
         process: i32, stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
-        address: SocketAddr, encrypted: bool, node: N, auth: Arc<Authenticator>,
+        address: SocketAddr, encrypted: bool, proof: ConnectionProof, node: N, auth: Arc<Authenticator>,
         config: Arc<ServerConfig<N::Attachment>>, registry: Arc<CancellationRegistry>,
         cancellation: CancellationToken, draining: CancellationToken,
     ) -> Self {
-        Self { process, stream: Box::new(rtdb_cell::database_handle::delivery::protect_socket(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
+        Self { process, stream: Box::new(rtdb_cell::database_handle::delivery::protect_socket(stream)), address, encrypted, proof, node, auth, config, registry, cancellation, draining }
     }
     pub async fn run(self) -> Result<()> {
         let memory = Arc::clone(self.node.memory());
         let _region = memory.reserve(32 * 1024)?;
         let mut stream = Some(self.stream);
         let startup = self.cancellation.run_until_cancelled(tokio::time::timeout(self.config.authentication_timeout,
-            Box::pin(startup(self.process, &mut stream, self.address, self.encrypted, &self.node, &self.auth, &self.config, &self.registry, &self.cancellation)))).await;
+            Box::pin(startup(self.process, &mut stream, self.address, self.encrypted, self.proof, &self.node, &self.auth, &self.config, &self.registry, &self.cancellation)))).await;
         let (session, settings) = match startup {
             None | Some(Err(_)) | Some(Ok(Ok(None))) => return Ok(()),
             Some(Ok(Err(error))) => { if let Some(stream) = &mut stream { let mut writer = Writer::new(stream, Arc::clone(&memory)); let send = writer.error(&error, PgType::Json, matches!(error.typed_kind(), rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::Database))); let _ = tokio::time::timeout(std::time::Duration::from_secs(1), self.cancellation.run_until_cancelled(send)).await; } return Err(error); },
@@ -107,7 +108,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
     }
 }
 
-async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stream>, address: SocketAddr, mut encrypted: bool, node: &N, auth: &Arc<Authenticator>, config: &ServerConfig<N::Attachment>, registry: &CancellationRegistry, cancellation: &CancellationToken) -> Result<Option<(NativeSession<N::Backend>, Startup)>> {
+async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stream>, address: SocketAddr, mut encrypted: bool, mut proof: ConnectionProof, node: &N, auth: &Arc<Authenticator>, config: &ServerConfig<N::Attachment>, registry: &CancellationRegistry, cancellation: &CancellationToken) -> Result<Option<(NativeSession<N::Backend>, Startup)>> {
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
         let extra = if config.gateway_session_state {
@@ -124,12 +125,17 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
                 if enabled {
                     let stream = transport.take().ok_or_else(|| protocol("Missing TLS transport"))?;
                     let tls = tokio_rustls::TlsAcceptor::from(Arc::clone(config.tls.as_ref().ok_or_else(|| protocol("Missing TLS configuration"))?)).accept(stream).await.map_err(network)?;
+                    proof = match tls.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
+                        Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
+                        None => ConnectionProof::Anonymous,
+                    };
                     *transport = Some(Box::new(tls)); encrypted = true;
                 }
             }
             80877104 => return Err(protocol("GSSAPI is not supported")),
             80877102 => { let process = input.integer()?; let _secret = input.integer()?; input.end()?; registry.cancel(process); return Ok(None); }
             196608 => {
+                let _ = proof;
                 if config.require_tls && !encrypted {
                     return Err(protocol("This PostgreSQL listener requires TLS"));
                 }

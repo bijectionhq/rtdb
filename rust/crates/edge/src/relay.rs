@@ -75,10 +75,10 @@ impl Handler for NodeHandler {
                 Ok(acted) => Answer::Acted(acted),
                 Err(error) => Answer::refused(&error),
             },
-            Request::Adapter { client_certificate, client_addr } => {
+            Request::Adapter { proof, client_addr } => {
                 if self.node.cell().admits_pool_node(&peer).await && let Some(flight) = &self.flight {
                     if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
-                        let _ = flight.peer(stream, client_certificate, client_addr);
+                        let _ = flight.peer(stream, proof, client_addr);
                     }
                     return;
                 }

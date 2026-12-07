@@ -429,7 +429,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolRoute {
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin, _: rtdb_adapter_server::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
-        self.writer.accept_pool_relay(Box::new(target), origin.certificate, origin.remote)?;
+        self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
         Ok(rtdb_adapter_server::WriterTarget::Peer(Box::new(ingress)))
     }
 }

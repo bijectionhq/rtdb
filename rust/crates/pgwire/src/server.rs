@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::Authenticator;
+use rtdb_crypto::ConnectionProof;
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -82,7 +83,7 @@ pub struct ServerStatus { pub active_connections: usize, pub pending_connections
 
 trait AcceptedIo: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> AcceptedIo for T {}
-type PendingConnection = (Box<dyn AcceptedIo>, SocketAddr, bool);
+type PendingConnection = (Box<dyn AcceptedIo>, SocketAddr, bool, ConnectionProof);
 
 #[derive(Clone)]
 pub struct ServerHandle {
@@ -91,7 +92,7 @@ pub struct ServerHandle {
     status: watch::Receiver<ServerStatus>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     registry: Weak<CancellationRegistry>,
-    pooled: mpsc::Sender<(TlsStream<TcpStream>, SocketAddr)>,
+    pooled: mpsc::Sender<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>,
 }
 impl ServerHandle {
     pub fn address(&self) -> SocketAddr { self.address }
@@ -99,7 +100,11 @@ impl ServerHandle {
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
     pub fn accept_pool_client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
-        self.pooled.try_send((stream, remote))
+        let proof = match stream.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
+            Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
+            None => ConnectionProof::Anonymous,
+        };
+        self.pooled.try_send((stream, remote, proof))
             .map_err(|_| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.pgwire/pool-capacity", "The pool pgwire listener cannot accept this connection"))
     }
     /// The provider retains only published connection counts and their allocation ownership.
@@ -120,7 +125,7 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver<N: NativeSessionHost> { listener: TcpListener, pooled: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr)>, config: Arc<ServerConfig<N::Attachment>>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver<N: NativeSessionHost> { listener: TcpListener, pooled: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr, ConnectionProof)>, config: Arc<ServerConfig<N::Attachment>>, node: N, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl<N: NativeSessionHost> ServerDriver<N> {
     pub async fn bind(config: ServerConfig<N::Attachment>, node: N, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("xtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
@@ -144,9 +149,9 @@ impl<N: NativeSessionHost> ServerDriver<N> {
         let mut state = ServerStatus::default(); let mut failure = None;
         'accept: loop {
             while tasks.len() < self.config.maximum_connections {
-                let Some((stream, address, encrypted)) = pending.pop_front() else { break; };
+                let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
                 let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::fault("xtdb.pgwire/process-id", "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
-                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, self.node.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.node.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                 tasks.spawn(connection.run());
             }
             state.active_connections = tasks.len(); state.pending_connections = pending.len(); self.status.send_replace(state.clone());
@@ -159,14 +164,14 @@ impl<N: NativeSessionHost> ServerDriver<N> {
                 },
                 inspection = inspections.join_next(), if !inspections.is_empty() => match inspection {
                     Some(Err(error)) => { failure = Some(Anomaly::fault("xtdb.pgwire/startup-inspection", error.to_string())); break; }
-                    Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, address, false)),
+                    Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous)),
                     Some(Ok(None)) | None => None,
                 },
                 pooled = self.pooled.recv() => match pooled {
-                    Some((stream, address)) => {
+                    Some((stream, address, proof)) => {
                         state.accepted_connections = state.accepted_connections.saturating_add(1);
                         let _ = stream.get_ref().0.set_nodelay(true);
-                        Some((Box::new(stream) as Box<dyn AcceptedIo>, address, true))
+                        Some((Box::new(stream) as Box<dyn AcceptedIo>, address, true, proof))
                     }
                     None => None,
                 },
@@ -178,7 +183,7 @@ impl<N: NativeSessionHost> ServerDriver<N> {
                         let pending_places = pending.len() + inspections.len();
                         if !self.config.gateway_session_state {
                             if let Err(error) = stream.set_nodelay(true) { failure = Some(network(error)); break; }
-                            Some((Box::new(Rewound::new(stream)) as Box<dyn AcceptedIo>, address, false))
+                            Some((Box::new(Rewound::new(stream)) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous))
                         } else if tasks.len() + pending_places < self.config.maximum_connections.saturating_add(self.config.pending_connections) {
                             inspections.spawn(inspect_startup(stream, address, self.config.authentication_timeout));
                             None
@@ -191,9 +196,9 @@ impl<N: NativeSessionHost> ServerDriver<N> {
                     Err(error) => { failure = Some(network(error)); break; },
                 },
             };
-            if let Some((stream, address, encrypted)) = connection {
+            if let Some((stream, address, encrypted, proof)) = connection {
                 if tasks.len() < self.config.maximum_connections || pending.len() < self.config.pending_connections {
-                    pending.push_back((stream, address, encrypted));
+                    pending.push_back((stream, address, encrypted, proof));
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);
                     if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }

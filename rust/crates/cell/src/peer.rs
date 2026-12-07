@@ -111,8 +111,8 @@ pub enum Request {
     RootsRotated { pool: rtdb_store::directory::Pool, version: u64 },
     TimerChanged { key: String, armed: bool },
     DisposeRegisters { key: String },
-    /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
-    Adapter { client_certificate: Option<[u8; 32]>, client_addr: Option<std::net::SocketAddr> },
+    /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
+    Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
     ReadFootprintRoot { pool: rtdb_store::directory::Pool, root_id: String },
 }
 

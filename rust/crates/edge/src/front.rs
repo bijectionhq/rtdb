@@ -45,7 +45,7 @@ pub trait PgwireIngress: Send + Sync {
 pub trait FlightIngress: Send + Sync {
     fn client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()>;
     fn peer(&self, stream: Box<dyn rtdb_cell::peer::Transport>,
-        client_certificate: Option<[u8; 32]>, client_addr: Option<SocketAddr>) -> Result<()>;
+        proof: rtdb_crypto::ConnectionProof, client_addr: Option<SocketAddr>) -> Result<()>;
 }
 
 pub struct Front {

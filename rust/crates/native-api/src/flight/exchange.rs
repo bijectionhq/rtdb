@@ -3,6 +3,7 @@ use std::{pin::Pin, sync::Arc};
 use arrow_flight::FlightData;
 use futures::Stream;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_crypto::ConnectionProof;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
@@ -12,7 +13,7 @@ pub type ExchangeOutput<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send
 
 #[derive(Clone, Copy, Default)]
 pub struct RequestOrigin {
-    pub certificate: Option<[u8; 32]>,
+    pub proof: ConnectionProof,
     pub remote: Option<std::net::SocketAddr>,
     pub relayed: bool,
 }

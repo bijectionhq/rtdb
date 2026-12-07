@@ -13,7 +13,7 @@ use super::{member::MemberPresence, residency::{InUse, Residency, WakeKind, not_
 const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 
 pub enum AdapterOrigin {
-    Client { certificate: Option<[u8; 32]>, remote: Option<SocketAddr> },
+    Client { proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr> },
     Relay,
 }
 
@@ -51,7 +51,7 @@ impl Mover {
             hold,
         });
         if let Some(target) = local() { return Ok(target); }
-        let AdapterOrigin::Client { certificate, remote } = origin else { return Err(not_held()); };
+        let AdapterOrigin::Client { proof, remote } = origin else { return Err(not_held()); };
         let verdict = if let Some(writer) = self.residency.cell().remote_writer(Db(db_id.0)).await?
             && let Some(to) = self.presence.node_of(writer).await
         {
@@ -63,7 +63,7 @@ impl Mover {
             Verdict::Accept { .. } => local().ok_or_else(not_held),
             Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
                 let (answer, stream, peer) = self.dialer.request(&addr, &Request::Adapter {
-                    client_certificate: certificate, client_addr: remote,
+                    proof, client_addr: remote,
                 }).await?;
                 if !peer.scope.same_pool(&self.dialer.identity().scope()) || peer.node.to_string() != node
                     || answer != Answer::AdapterReady

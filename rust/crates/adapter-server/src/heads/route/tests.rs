@@ -470,7 +470,7 @@ struct FootprintCall {
 }
 
 impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for FootprintCall {
-    fn origin(&self) -> RequestOrigin { RequestOrigin { certificate: Some([7; 32]), ..Default::default() } }
+    fn origin(&self) -> RequestOrigin { RequestOrigin { proof: rtdb_crypto::ConnectionProof::Keyed([7; 32]), ..Default::default() } }
     fn principal(&self) -> &Arc<Principal> { &self.principal }
     fn authenticate_subscription(&self, _: &[u8]) -> Result<Arc<Principal>> { unreachable!() }
     fn database_name(&self) -> &str { self.database.unwrap_or_default() }

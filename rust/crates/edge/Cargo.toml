@@ -8,6 +8,7 @@ publish.workspace = true
 description = "RTDB edge: the SNI splice, the node's client front and its peer relay"
 
 [dependencies]
+rtdb-crypto.workspace = true
 rtdb-value.workspace = true
 rtdb-cell.workspace = true
 rtdb-identity.workspace = true

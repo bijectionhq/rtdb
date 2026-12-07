@@ -203,7 +203,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
     fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
     fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<rtdb_auth::Principal>> {
-        self.service.0.auth.subscription_principal(capability_chain, self.origin.certificate, self.service.0.node.now())
+        self.service.0.auth.subscription_principal(capability_chain, self.origin.proof.key(), self.service.0.node.now())
     }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
@@ -338,7 +338,7 @@ impl Service {
         let memory = self.memory();
         #[cfg(feature = "multi")]
         let memory = if matches!(kind, CallKind::AdapterWatch) {
-            if transport.is_none_or(|transport| transport.client_certificate.is_none() || transport.relayed)
+            if transport.is_none_or(|transport| !transport.proof.is_keyed() || transport.relayed)
                 || request.metadata().contains_key(FORWARDED_PEER_HEADER)
                 || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
             {
@@ -368,7 +368,7 @@ impl Service {
         let verb = kind.verb(pool_adapter);
         let admit_principal = |principal: &rtdb_auth::Principal, fresh_replica| {
             if let Some(grant) = principal.workload_grant() {
-                grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
+                grant.check_client_certificate(transport.and_then(|transport| transport.proof.key())).map_err(status)?;
                 if self.follower_only() || fresh_replica || forwarded_peer.is_some() {
                     return Err(Status::permission_denied("The credential requires its exact workload route"));
                 }
@@ -467,7 +467,7 @@ impl Service {
             };
             let caller = match capability_chain {
                 Some(chain) => self.0.auth.authenticate_capability_chain(
-                    chain, transport.and_then(|transport| transport.client_certificate), self.0.node.now(),
+                    chain, transport.and_then(|transport| transport.proof.key()), self.0.node.now(),
                 )?,
                 None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
             };
@@ -671,7 +671,7 @@ impl FlightService for Service {
                 .map_err(|status| adapter.admission_status(status))?;
             let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
                 rtdb_native_api::flight::exchange::RequestOrigin {
-                    certificate: transport.client_certificate, remote: transport.peer.remote_addr(), relayed: transport.relayed,
+                    proof: transport.proof, remote: transport.peer.remote_addr(), relayed: transport.relayed,
                 }
             }).unwrap_or_default();
             let context = AdapterExchangeCall { service: self.clone(), call, origin };

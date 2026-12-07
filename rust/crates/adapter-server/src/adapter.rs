@@ -1080,7 +1080,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if watch_session != metadata.contains_key(WATCH_SESSION_HEADER) {
             return Err(call.error(invalid_request_status("Watch sessions require the watch-session header and command")));
         }
-        if watch_session && (writer_epoch.is_some() || call.origin().certificate.is_none()) {
+        if watch_session && (writer_epoch.is_some() || !call.origin().proof.is_keyed()) {
             return Err(call.error(forbidden_status("Watch sessions require a TLS client certificate and cannot bind a writer epoch")));
         }
         if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Unhold | Verb::Handoff)) {

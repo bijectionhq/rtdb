@@ -11,6 +11,7 @@ description = "RTDB cell: names, routes, members, timers and the database lifecy
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true
+rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-columnar.workspace = true
