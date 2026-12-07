@@ -1038,7 +1038,9 @@ impl Reclamation<'_> {
         let mut collected = self.settle_records(&mut family, &mut evidence, db_id, retirements::pending(store, db_id).await?, false).await?;
         collected.deleted += self.collect_orphans(&mut family, &mut evidence, db_id, None).await?;
         collected.bytes_held_unknown = evidence.bytes_held_unknown();
-        if collected.pending > 0 {
+        if collected.pending > 0
+            && !self.certified_leaf_birth_release(&mut family, &mut evidence, db_id, &mut collected).await?
+        {
             // The disposal record waits on the objects a live database still reaches, condemned ones among them.
             let kept: Vec<ObjectKey> = retirements::pending(store, db_id).await?.into_iter()
                 .filter(|(_, record)| record.at == retirements::DISPOSED_AT)
@@ -1074,6 +1076,47 @@ impl Reclamation<'_> {
             ancestor = rtdb_unit_store::crypt::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
+    }
+
+    /// Two-phase birth release for a disposed leaf: once disposal is certified, no child or open fork edge remains
+    /// under `db_id`, its root registry has drained, and every still-stored object left in its pending retirement
+    /// records is covered by its incoming birth catalog, its own prefixes may be swept and `forget_ended` may release
+    /// the birth reference. Objects shared with any remaining reader stay referenced by that reader or the birth owner.
+    async fn certified_leaf_birth_release(
+        &self, family: &mut Reachability<'_>, evidence: &mut CollectionEvidence<'_>, db_id: Uuid, collected: &mut Collected,
+    ) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let incoming = lineage::incoming_birth_catalog(store, db_id).await?;
+        let check = rtdb_reclaim::collection::BirthReleaseCheck {
+            certified_disposal: matches!(evidence.decision, RemovalDecision::Disposed),
+            has_lineage_holds: self.has_lineage_holds(db_id).await?,
+            has_pending_registry: self.disposal_pending(db_id).await?.is_some(),
+            has_incoming_birth: incoming.is_some(),
+        };
+        if !check.ready() {
+            return Ok(false);
+        }
+        let Some((owner, (at, digest))) = incoming else { return Ok(false) };
+        let retry = self.settle_records(family, evidence, db_id, retirements::pending(store, db_id).await?, false).await?;
+        collected.deleted += retry.deleted;
+        collected.pending = retry.pending;
+        collected.bytes_held_unknown = evidence.bytes_held_unknown();
+        if collected.pending == 0 {
+            return Ok(true);
+        }
+        let mut kept = Vec::new();
+        for (_, record) in retirements::pending(store, db_id).await? {
+            let recorded = record.retired()?;
+            let expanded = super::erasure::with_successors(store, self.storage.units(), recorded).await?;
+            for key in expanded {
+                match store.head_fresh(&key).await {
+                    Ok(_) | Err(rtdb_store::error::Error::InvalidRange { .. } | rtdb_store::error::Error::CorruptUnit { .. }) => kept.push(key),
+                    Err(rtdb_store::error::Error::MissingObject(_)) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        rtdb_reclaim::collection::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await
     }
 
     /// Writes the last retirement record of `db_id`, about to be disposed, at [`retirements::DISPOSED_AT`]: everything its

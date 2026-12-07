@@ -500,6 +500,44 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
+    def test_two_phase_leaf_birth_release_guards_pending_disposal(self):
+        ready = (
+            "self.certified_disposal\n"
+            "            && !self.has_lineage_holds\n"
+            "            && !self.has_pending_registry\n"
+            "            && self.has_incoming_birth"
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "two-phase leaf birth release requires certified disposal without holds or registry and checks birth coverage",
+            ready,
+            (
+                ready.replace("self.certified_disposal\n            && ", ""),
+                ready.replace("            && !self.has_lineage_holds\n", ""),
+                ready.replace("            && !self.has_pending_registry\n", ""),
+                ready.replace("\n            && self.has_incoming_birth", ""),
+            ),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "two-phase leaf birth release requires certified disposal without holds or registry and checks birth coverage",
+            "if !edges.shares(birth, &wanted).await? {\n            return Ok(false);\n        }",
+            ("",),
+        )
+        for original, replacement in (
+            ("&& !self.certified_leaf_birth_release(&mut family, &mut evidence, db_id, &mut collected).await?", "&& false"),
+            ("certified_disposal: matches!(evidence.decision, RemovalDecision::Disposed),", "certified_disposal: true,"),
+            ("has_lineage_holds: self.has_lineage_holds(db_id).await?,", "has_lineage_holds: false,"),
+            ("has_pending_registry: self.disposal_pending(db_id).await?.is_some(),", "has_pending_registry: false,"),
+            ("rtdb_reclaim::collection::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await", "Ok(true)"),
+        ):
+            self.check_rejected_replacements(
+                "reverse-birth",
+                "disposal enters phase two only for a certified leaf whose kept objects are covered by its incoming birth",
+                original,
+                (replacement,),
+            )
+
     def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
         retired = "if family.reader(db, &key, Readers::OtherThan(db)).await?.is_some() {"
         disposed = "if family.reader(db_id, &key, Readers::Any).await?.is_some() {"

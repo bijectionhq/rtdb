@@ -106,6 +106,43 @@ pub async fn reach(
     Ok(None)
 }
 
+/// Prerequisites for a disposed leaf to enter phase two of disposal (sweeping its own prefixes and releasing its
+/// incoming birth reference) when its own retirement records still hold objects shared with its birth catalog.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BirthReleaseCheck {
+    pub certified_disposal: bool,
+    pub has_lineage_holds: bool,
+    pub has_pending_registry: bool,
+    pub has_incoming_birth: bool,
+}
+
+impl BirthReleaseCheck {
+    pub fn ready(self) -> bool {
+        self.certified_disposal
+            && !self.has_lineage_holds
+            && !self.has_pending_registry
+            && self.has_incoming_birth
+    }
+}
+
+/// Whether every still-stored object `kept` by a disposed leaf's pending retirement records is covered by its incoming
+/// `birth` catalog (either a protected index page of `birth`, or an object `birth` shares with its owner and remaining
+/// readers).
+pub async fn kept_covered_by_birth(
+    edges: &mut impl BirthEdges, birth: CatalogRoot, kept: &[ObjectKey],
+) -> Result<bool> {
+    for key in kept {
+        if edges.protects_page(birth, key).await? {
+            continue;
+        }
+        let wanted = BTreeSet::from([key.clone()]);
+        if !edges.shares(birth, &wanted).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +197,30 @@ mod tests {
 
         birth.shared = false;
         assert_eq!(reach(&mut ChildReader, &mut birth, PARENT, &file, Readers::Live).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn two_phase_birth_release_requires_certified_leaf_and_birth_coverage() {
+        let ready = BirthReleaseCheck {
+            certified_disposal: true,
+            has_lineage_holds: false,
+            has_pending_registry: false,
+            has_incoming_birth: true,
+        };
+        assert!(ready.ready());
+        assert!(!BirthReleaseCheck { certified_disposal: false, ..ready }.ready());
+        assert!(!BirthReleaseCheck { has_lineage_holds: true, ..ready }.ready());
+        assert!(!BirthReleaseCheck { has_pending_registry: true, ..ready }.ready());
+        assert!(!BirthReleaseCheck { has_incoming_birth: false, ..ready }.ready());
+
+        let page = ObjectKey::new("page").unwrap();
+        let shared = ObjectKey::new("file").unwrap();
+        let mut birth = Birth { shared: true };
+        assert!(kept_covered_by_birth(&mut birth, BIRTH, &[]).await.unwrap());
+        assert!(kept_covered_by_birth(&mut birth, BIRTH, &[page.clone(), shared.clone()]).await.unwrap());
+
+        birth.shared = false;
+        assert!(kept_covered_by_birth(&mut birth, BIRTH, &[page.clone()]).await.unwrap());
+        assert!(!kept_covered_by_birth(&mut birth, BIRTH, &[page, shared]).await.unwrap());
     }
 }

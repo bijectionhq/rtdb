@@ -261,3 +261,49 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
     store.put(&key, Bytes::new()).await.unwrap();
     assert_eq!(DisposalTombstone::read(&store, CHILD).await.unwrap_err().code, "rtdb/disposal-tombstone-format");
 }
+
+#[tokio::test]
+async fn certified_leaf_birth_release_withholds_until_disposal_is_certified_and_leaf_is_clear() {
+    let (cell, store) = fixture();
+    let store_ref = store.as_ref();
+    let reclamation = Reclamation::over(cell.storage());
+    let grandchild = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
+    let mut collected = Collected { pending: 1, ..Collected::default() };
+
+    let mut disposed_evidence = super::CollectionEvidence {
+        store: store_ref,
+        decision: super::RemovalDecision::Disposed,
+        held: std::collections::BTreeMap::new(),
+    };
+    assert!(
+        !reclamation.certified_leaf_birth_release(&mut family, &mut disposed_evidence, CHILD, &mut collected).await.unwrap(),
+        "a database without an incoming birth reference never enters leaf birth release"
+    );
+
+    lineage::record_child(store_ref, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    lineage::reference_birth_root(store_ref, DATABASE, CHILD, 1, [4; 32]).await.unwrap();
+
+    let mut unknown_evidence = super::CollectionEvidence {
+        store: store_ref,
+        decision: super::RemovalDecision::Unknown,
+        held: std::collections::BTreeMap::new(),
+    };
+    assert!(
+        !reclamation.certified_leaf_birth_release(&mut family, &mut unknown_evidence, CHILD, &mut collected).await.unwrap(),
+        "uncertified disposal never enters leaf birth release"
+    );
+
+    lineage::record_child(store_ref, CHILD, grandchild, lineage::Birth::Fork { at: 2, as_of: None }).await.unwrap();
+    assert!(
+        !reclamation.certified_leaf_birth_release(&mut family, &mut disposed_evidence, CHILD, &mut collected).await.unwrap(),
+        "a member with a live child never enters leaf birth release"
+    );
+    lineage::forget_child(store_ref, CHILD, grandchild).await.unwrap();
+
+    register_roots(store_ref, CHILD, 1, [(1, [5; 32])], None, Vec::new(), 0).await.unwrap();
+    assert!(
+        !reclamation.certified_leaf_birth_release(&mut family, &mut disposed_evidence, CHILD, &mut collected).await.unwrap(),
+        "a member with a pending live root registry never enters leaf birth release"
+    );
+}
