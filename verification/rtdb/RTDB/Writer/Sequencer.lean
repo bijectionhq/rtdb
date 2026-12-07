@@ -5,11 +5,15 @@ import RTDB.Core.History.Time
 sequencer's aligned grant at N = 1 is today's reservation.
 
 Source, bound step by step in `shells/funded-clock-range.json`:
-- `writer/src/multi.rs`: `Speculation::{reserve, grant_witnessed, took, resume}` and `WriteGrant::frame` (the SHARD-v1
-  multi-shard sequencer was retired in Pass E item 6/8); `resolve_at_next` (`writer/src/multi/writer.rs`)
-  decides at `WriteGrant::frame` and then takes the grant.
-- `writer/src/multi/writer.rs`: the `Speculation::resume` of `decide_terminal`'s `Refuse`, of `recover_writer`'s reload
-  and replay resume, of `begin_write_recovery`, and `install_writer`'s `last_version` initialisation.
+- `writer/src/multi/sequencer.rs` (restored with SHARD-v1 at c5e8f8b299 and 67f2e3c84e): `Sequencer::{grant, grant_on,
+  took, resume}`, `Grant::{frame, last}`, `Slots`, `GrantRequest`, `GlobalGate`, the model's `grant`, `took` and
+  `resume`.
+- `writer/src/multi.rs`: `Speculation::{reserve, grant, grant_witnessed, took}`; `resolve_at_next`
+  (`writer/src/multi/writer.rs`) decides at the grant's `frame` and then takes the grant.
+- `writer/src/multi/writer.rs`: the `Sequencer::resume` of `recover_writer`'s reload and replay resume and of
+  `begin_write_recovery`, and `install_writer`'s `Sequencer::home` at the head's version. `decide_terminal`'s `Refuse`
+  was an instance until the two-record timed protocol was deleted (Pass E, 9d2d9492d5); no live caller frees versions
+  by a `Refuse` any more.
 - `writer/src/speculation.rs`: `SpeculativeHead::{predecessor, speculative, durable_read}`, which the task names
   `TransactPipeline::predecessor` and `head_cut(speculative())`.
 - `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `tx/src/decide.rs` takes from
@@ -66,8 +70,9 @@ theorem lsn_eq {coordinates : Coordinates} {version lsn : Nat}
     omega
   · cases mapped
 
-/-- `Slots`: a transaction's own version, and the adjacent one of a terminal. Since 3006f24173 no production request
-takes a terminal slot (`Transact::takes_terminal` is false); the sequencer still grants one to a framed ask. -/
+/-- `Slots`: a transaction's own version, and the adjacent one of a terminal. No production request
+takes a terminal slot (`Kind::framed` is false on a shard writer and the two-record timed protocol is gone, Pass E
+9d2d9492d5); the sequencer still grants one to a framed ask. -/
 inductive Slots where
   | one
   | framed
@@ -610,9 +615,8 @@ theorem a_control_record_keeps_the_precondition {coordinates : Coordinates} {hom
 
 /-- `Sequencer::resume(decided)` with `self.next = max(next(acknowledged), next(own_lsn(decided)))`: the replay resume
 of `recover_writer` and the resume of `begin_write_recovery`, where `decided` is at least `version(acknowledged)`.
-`decide_terminal`'s `Refuse` (`next = next(own_lsn(position))`, `resume(position)`), the reload
-(`next = next(head)`, `resume(version(head))`) and `install_writer` are the instances
-`acknowledged = own_lsn(decided)`. -/
+The reload (`next = next(head)`, `resume(version(head))`) and `install_writer` are the instances
+`acknowledged = own_lsn(decided)` (so was `decide_terminal`'s `Refuse`, retired with the two-record timed protocol). -/
 def resume (coordinates : Coordinates) (acknowledged decided : Nat) : Option Home :=
   match checkedAdd acknowledged 1, coordinates.lsn decided with
   | some afterAcknowledged, some lsn =>
@@ -645,8 +649,9 @@ theorem a_resume_realigns {coordinates : Coordinates} {acknowledged decided : Na
         rw [pick]
         omega
 
-/-- Skipping `Sequencer::resume` after a `Refuse` that freed the versions after `position` leaves `last` at a version
-the writer took past it while `next` returns to `own_lsn(position) + 1`: the next grant is refused as misaligned. -/
+/-- Skipping `Sequencer::resume` when `next` returns to `own_lsn(position) + 1` below a version the writer took (as
+`begin_write_recovery` does after withdrawing staged decisions it had taken; formerly also a `Refuse` that freed the
+versions after `position`) leaves `last` past it: the next grant is refused as misaligned. -/
 theorem a_refuse_without_resume_is_misaligned {coordinates : Coordinates} {taken position lsn : Nat}
     {time : Option Int} {gate : Gate} {request : Request} {rest : List Request}
     (refused : coordinates.lsn position = some lsn) (freed : position < taken) (room : taken + 1 < wordLimit) :

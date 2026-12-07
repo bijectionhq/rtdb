@@ -19,13 +19,13 @@ the replayed head (`Home::resumed_own`) or a frame above the lease (the beacon).
 (it covers a frame of the own log), and below whose `through` the shard's own trim gate keeps no replay start.
 
 Production correspondence (`shells/own-wake.json`):
-- retired shard runtime: `MultiDatabase::{start_shards, wake_own_shards}`,
+- `rust/crates/writer/src/multi/shard/sharded.rs`: `WriterCore::{start_shards, wake_own_shards}`,
   `Sharded::{publish, flush_shard, trim_own}`.
-- retired shard runtime: `tail_across`.
-- retired shard runtime: `ShardWriter::{replay_stream, fold_copied}`.
-- retired shard runtime: `Home::resumed_own`; `home.rs`: `Home::open` (lease resume),
+- `rust/crates/writer/src/multi/shard/own_log.rs`: `tail_across`.
+- `rust/crates/writer/src/multi/shard/writer/adoption.rs`: `ShardWriter::{replay_stream, fold_copied}`.
+- `rust/crates/writer/src/multi/shard/home/own.rs`: `Home::resumed_own`; `home.rs`: `Home::open` (lease resume),
   `below_lost_lease`.
-- retired shard runtime: `LogShardDatabases::trim`; `flush.rs`: `TrimGate::trim`.
+- `rust/crates/writer/src/multi/shard/own_db.rs`: `LogShardDatabases::trim`; `flush.rs`: `TrimGate::trim`.
 -/
 
 namespace RTDB.Multi.OwnWake

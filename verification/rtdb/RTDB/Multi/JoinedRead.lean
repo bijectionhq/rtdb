@@ -22,8 +22,8 @@ Production correspondence (`shells/funded-clock-range.json`):
 - `rust/crates/session/src/node_runtime/database.rs`: `open_batch` and `open_across` hand the supplied read to the
   resolver.
 - `rust/crates/resolve/src/resolver/writer_batch.rs`: `SqlResolve::open_across` (`part_at(home, shards.cut)`),
-  `peers`, `WriterBatch::stage` (`entities_ever` on the base, then on each peer, `or_insert`; `claim_scope` of the
-  base's cut).
+  `peers`, `WriterBatch::stage` (`entities_ever` on the base, then on each peer, `or_insert`; the claim's
+  `ClaimEvidence::basis` is the base's cut, `base.cut().basis`, since f8c685522d replaced `claim_scope`).
 - `rust/crates/fold-persisted/src/read.rs`: `part_at`.
 - `rust/crates/cell/src/database_handle/placement.rs`: `Placement::anchor_write`.
 -/
@@ -62,7 +62,7 @@ def batchBase {H : Type} : View H → Option (Read H)
   | .one r => some r
   | .across c parts => (homePart parts).bind (fun h => partAt h c)
 
-/-- `claim_scope(base.cut().basis)`. -/
+/-- `ClaimEvidence { basis: base.cut().basis, .. }` (formerly `claim_scope(base.cut().basis)`). -/
 def claimScope {H : Type} (b : Read H) : Cut := b.cut
 
 theorem partAt_some {H : Type} (part : Read H) (c : Cut) (b : Read H) (h : partAt part c = some b) :

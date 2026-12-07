@@ -7,23 +7,22 @@ set_option linter.unusedVariables false
 SHARD-v1 V6, §13 A4: global records stamped at home's version on every shard (claim-basis v2 review
 counterexample 1).
 
-On a shard other than home, every effect of home's global record at `vg` (a definition, a catalog change, a custody
-group's creation or revocation) is stamped `(vg, home's time)`, never at the shard's own head, and the shard's cut is
-unchanged by the fold. A positional metadata lookup at the head reads every folded global record
+On a shard other than home, every effect of home's global record at `vg` (a definition or a catalog change; custody
+stamps left the fold metadata with the X13 custody exit, f2baec448d) is stamped `(vg, home's time)`, never at the
+shard's own head, and the shard's cut is unchanged by the fold. A positional metadata lookup at the head reads every folded global record
 (`lookup_basis(head) = ⊤`); one at any other basis `b` reads exactly the effects stamped at or below `b`. At N = 1,
 `apply_global(e, head.position, head.time) = apply(e)` and `lookup_basis` is the identity on every stamp home holds.
 
 Production correspondence (`shells/global-stamp.json`):
 - `rust/crates/fold-persisted/src/meta/fold_meta.rs`: `FoldMeta::{apply, apply_global, lookup_basis, table}`
   (`apply`, `applyGlobal`, `lookupBasis`, `visible`).
-- `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`definition`, `tables`),
-  `custody.rs` (`custody_inventory`) and `fold-persisted/src/read.rs`: every positional lookup goes through
-  `lookup_basis`.
+- `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`definition`, `tables`) and `fold-persisted/src/read.rs`:
+  every positional lookup goes through `lookup_basis`.
 - The fold paths that stamp home's record at its version and the time it took: `tx/src/transact/state.rs` and
   `writer/src/speculation.rs` (`fold_global`), `tx/src/replay.rs` (`Committed::fold_global_effects`),
-  retired shard runtime (`fold_table_free_meta`), retired shard runtime
+  `writer/src/multi/shard/exact.rs` (`fold_table_free_meta`), `writer/src/multi/shard/writer.rs`
   (`ShardWriter::apply_global`).
-- `fold_meta/restore.rs` `restored_global_replica`: the replica's custody goes back to home's `(position, cap)`.
+- `fold_meta/restore.rs` `restored_global_replica`: the replica's definitions go back to home's `cap`.
 
 The metadata is abstracted to its stamped effects; versions of one database are naturals, times integers, effects
 naturals.
@@ -31,7 +30,7 @@ naturals.
 
 namespace RTDB.Multi.GlobalStamp
 
-/-- An effect folded at a version and time: a definition's `defined_at`, a catalog change, a custody stamp. -/
+/-- An effect folded at a version and time: a definition's `defined_at` or a catalog change. -/
 structure Stamped where
   version : Nat
   time : Int

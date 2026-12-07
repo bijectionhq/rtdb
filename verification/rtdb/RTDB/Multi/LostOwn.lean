@@ -18,10 +18,10 @@ lost version (`lost_floor`), so it holds every lost frame that landed.
 (d) A copied adopted tail past `U` is refused (`copied_within`) before the receiver applies or appends anything.
 
 Production correspondence (`shells/lost-own.json`):
-- retired shard runtime: `OwnStreams::lost_through`, `Home::{lost_own, lost_mail_own,
+- `rust/crates/writer/src/multi/shard/home/own.rs`: `OwnStreams::lost_through`, `Home::{lost_own, lost_mail_own,
   lost_floor, resolve_lost_own, landed_own}`.
-- retired shard runtime: `Home::complete_through`, `ShardPort::completeness` for `Home`.
-- retired shard runtime: `OwnLogPort::{recover_held, reopen}`, `fail_over_own`,
+- `rust/crates/writer/src/multi/shard/home.rs`: `Home::complete_through`, `ShardPort::completeness` for `Home`.
+- `rust/crates/writer/src/multi/shard/own_log.rs`: `OwnLogPort::{recover_held, reopen}`, `fail_over_own`,
   `copied_within`, `adopt_own`, `merge_own_into_home`.
 -/
 
