@@ -65,7 +65,7 @@ impl TestExecution {
         let memory = MemoryBudget::new(bytes);
         let context = Arc::new(TestContext {
             memory: Arc::clone(&memory), timezone: "UTC".into(), options,
-            spill: Arc::new(SpillRegion::for_storage(u64::MAX, false, &rtdb_unit_store::spill::LocalSpillStorage)),
+            spill: Arc::new(SpillRegion::new(u64::MAX).unwrap()),
             cancellation: CancellationToken::new(), owner: CancellationToken::new(),
         });
         Self { expressions: ExpressionExecution { context: context.clone(),

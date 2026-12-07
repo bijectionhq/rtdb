@@ -35,7 +35,7 @@ use crate::{CompactionExecutor, CompactionJob, RecencyMode};
 use rtdb_fold_persisted::artefact_contracts::SnapshotSource;
 use rtdb_fold_persisted::io::{open_input, read_page};
 use rtdb_unit_store::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
-use rtdb_unit_store::spill::{LocalSpillStorage, SpillRegion, SpillWriter, SpilledFile};
+use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
@@ -547,7 +547,7 @@ impl SegmentCompactor {
         let mut retained_data = primary_data_budget(&self.memory);
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         let outputs = loop {
-            let spill = LocalSpillStorage::region_in(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
+            let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
             match self.merge_inputs(job, &entry.slug, &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted)
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
@@ -877,7 +877,7 @@ mod tests {
     use rtdb_value::{id::Iid, time::Interval, value::Value};
 
     fn spill_region(limit: u64) -> Arc<SpillRegion> {
-        LocalSpillStorage::region_in(&std::env::temp_dir(), limit).unwrap()
+        SpillRegion::in_directory(&std::env::temp_dir(), limit).unwrap()
     }
 
     #[test]
@@ -1589,7 +1589,7 @@ mod tests {
     }
 
     fn normalized_contents(output: layout::Normalized) -> (Arc<[u8]>, MetadataFile) {
-        (std::fs::read(output.data.path()).unwrap().into(), MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap())
+        (output.data.read_all().unwrap().into(), MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap())
     }
 
     fn decoded_compaction_pages(data: Arc<[u8]>) -> Vec<Vec<([u8; 32], Option<Timestamp>)>> {

@@ -11,7 +11,7 @@ use rtdb_value::{error::{AnomalyKind, Result}, id::{Iid, StatsSeed}, timestamp::
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
 use rtdb_fold_persisted::io::{open_input, read_page};
-use rtdb_unit_store::spill::{SpillWriter, SpilledFile};
+use rtdb_scratch::{ScratchFile as SpilledFile, ScratchWriter as SpillWriter};
 use super::planner::bucket;
 
 #[derive(Clone, Debug)]

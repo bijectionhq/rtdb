@@ -17,7 +17,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history java-date observe pg-codec seal text value',
-    'Storage and log': 'azure gcs identity identity-aws keys log s3 store store-fs tls trust unit-store',
+    'Storage and log': 'azure gcs identity identity-aws keys log s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
@@ -66,7 +66,7 @@ USES = {
     'identity-aws': 'identity',
     'trust': 'log',
     'store': 'log',
-    'unit-store': 'keys log store trust',
+    'unit-store': 'keys log scratch store trust',
     'azure': 'keys store unit-store',
     'gcs': 'keys store unit-store',
     's3': 'keys store unit-store',
@@ -83,7 +83,7 @@ USES = {
     'query-columnar': 'plan',
     'query-functions': 'expr plan query-columnar',
     'query-aggregate': 'expr plan query-columnar query-functions',
-    'query-operators': 'expr keys unit-store plan query-aggregate query-columnar query-functions store',
+    'query-operators': 'expr keys scratch plan query-aggregate query-columnar query-functions store',
     'query-scan': 'expr keys unit-store plan query-columnar query-functions store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
@@ -131,7 +131,7 @@ def permits(src_crate, dst_crate, kind):
         return target in {'Foundation', 'Storage and log'}
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
-            return dst in QUERY_CORE | {'keys', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
+            return dst in QUERY_CORE | {'keys', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
         if src in {'query-scan', 'query-operators'}:
             return target in LOWER_LAYERS[source]
         return target == 'Foundation'

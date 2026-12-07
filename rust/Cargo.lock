@@ -5904,6 +5904,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-log",
+ "rtdb-scratch",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-unit-store",
@@ -6322,14 +6323,12 @@ dependencies = [
 name = "rtdb-query-operators"
 version = "0.1.0"
 dependencies = [
- "aes",
  "arrow-array",
  "arrow-buffer",
  "arrow-ipc",
  "arrow-schema",
  "arrow-select",
  "async-trait",
- "ctr",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-expr",
@@ -6340,9 +6339,9 @@ dependencies = [
  "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-functions",
+ "rtdb-scratch",
  "rtdb-session",
  "rtdb-testkit",
- "rtdb-unit-store",
  "rtdb-value",
  "stacker",
  "tokio",
@@ -6464,6 +6463,19 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-scratch"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "ring",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-seal",
+ "rtdb-value",
+ "tempfile",
 ]
 
 [[package]]
@@ -6868,6 +6880,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
+ "rtdb-scratch",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-trust",

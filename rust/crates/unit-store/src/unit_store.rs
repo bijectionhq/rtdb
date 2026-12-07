@@ -100,6 +100,37 @@ impl Sealer<'_> {
         }
         Err(lease_ended(name.key()))
     }
+
+    async fn seal_scratch(&self, name: UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<SealedUnit> {
+        let mut assigned = self.keys.assign(name.key()).await?;
+        for _ in 0..SEAL_ATTEMPTS {
+            assigned = self.keys.renewed(name.key(), assigned).await?;
+            let seal = assigned.seal;
+            let (object, scratch) = (name.key().clone(), source.clone());
+            let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
+                use std::io::{Seek, SeekFrom};
+                let io = |error| Error::io(scratch.path(), error);
+                let length = scratch.len();
+                let mut reader = scratch.open().map_err(io)?;
+                let layout = page_layout::of_reader(form, &mut reader, length).map_err(|error| malformed(&object, error))?;
+                reader.seek(SeekFrom::Start(0)).map_err(io)?;
+                if !assigned.has_live_lease() { return Ok(Err(assigned)) }
+                let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
+                let Ok((sha256, _)) = unit::seal_stream(&assigned, seal, &object, &layout, &mut reader, sealed.as_file_mut())?
+                else { return Ok(Err(assigned)) };
+                sealed.as_file().sync_all().map_err(io)?;
+                Ok(Ok((sealed, sha256, length, layout.page_count() as u32)))
+            }).await.map_err(|error| Error::Task(error.to_string()))??;
+            match attempt {
+                Ok((sealed, sha256, length, pages)) => {
+                    let stored = StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) };
+                    return Ok(SealedUnit { name, body: SealedBody::File(sealed), stored });
+                }
+                Err(ended) => assigned = ended,
+            }
+        }
+        Err(lease_ended(name.key()))
+    }
 }
 
 /// How many times a unit is sealed before a keyring lease that keeps ending first refuses it.
@@ -701,6 +732,21 @@ impl ObjectStore for UnitStore {
             Some(stored) => Ok(stored),
             None => {
                 let plaintext = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
+                self.existing(name.key(), &plaintext).await
+            }
+        }
+    }
+
+    async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
+        let unit = self.sealer(name).await?.seal_scratch(name.clone(), form, source).await?;
+        match self.store(unit).await? {
+            Some(stored) => Ok(stored),
+            None => {
+                let scratch = source.clone();
+                let plaintext = tokio::task::spawn_blocking(move || scratch.read_all())
+                    .await
+                    .map_err(|error| Error::Task(error.to_string()))?
+                    .map_err(|error| Error::io(source.path(), error))?;
                 self.existing(name.key(), &plaintext).await
             }
         }

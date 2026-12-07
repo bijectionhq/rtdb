@@ -709,8 +709,8 @@ impl QueryContext {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
-        let spill_storage = catalog.database(&catalog.default_database)?.storage.spill_storage();
-        let spill = Arc::new(SpillRegion::for_storage(options.spill_limit_bytes, false, spill_storage));
+        let _ = catalog.database(&catalog.default_database)?;
+        let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
         Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None, cell_opener: None }))
     }
 

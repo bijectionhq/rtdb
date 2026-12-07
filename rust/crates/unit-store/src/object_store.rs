@@ -204,6 +204,10 @@ pub trait ObjectStore: ReservedReads {
     /// A sealing store seals it first; a leaf stores the bytes as given, through [`crate::raw_unit`].
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
     async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit>;
+    async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
+        let bytes = source.read_all().map_err(|error| Error::io(source.path(), error))?;
+        self.put_unit(name, form, Bytes::from(bytes)).await
+    }
 }
 
 #[async_trait]

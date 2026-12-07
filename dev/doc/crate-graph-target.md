@@ -31,7 +31,7 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
-**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-store` owns the byte-store contract, including conditional puts and tagged reads.
 A create-only put claims an absent key.
@@ -46,6 +46,7 @@ It also owns sealed log wire records and verifies their evidence, using lineage 
 Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns lineage secret derivation, claims and protected-read tokens.
+`rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns authenticated unit I/O, unit names and envelope codecs, keyring state, cache admission and storage custody ports.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns certificate identity.
@@ -59,7 +60,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Allowed dependencies.** Foundation plus these named edges within this layer.
 
-- `rtdb-unit-store -> rtdb-keys` for authenticated unit sealing and opening.
+- `rtdb-unit-store -> rtdb-keys` for authenticated unit sealing and opening, and `rtdb-unit-store -> rtdb-scratch` for plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
 - `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
 - The host assembles certificate identity with the keeper transport.
@@ -134,7 +135,7 @@ The search and vector plug-ins read their definition catalogs through fixed plan
 Keep writer orchestration, lifecycle and provider implementations out of query execution.
 
 **Allowed dependencies.** Every crate in this layer may use Foundation.
-The executor, query operators, scans, resolver and side-index plug-ins may also use Index and the named `rtdb-unit-store` and `rtdb-store` ports for admitted page access and spill.
+The executor, query operators, scans, resolver and side-index plug-ins may also use Index and the named `rtdb-unit-store`, `rtdb-scratch` and `rtdb-store` ports for admitted page access and always-sealed spill.
 Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-sql -> rtdb-plan`, `rtdb-sql -> rtdb-expr` and `rtdb-sql -> rtdb-xtql` supply plan binding, scalar semantics and embedded XTQL binding respectively.

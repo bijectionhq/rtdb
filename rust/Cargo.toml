@@ -40,6 +40,7 @@ rtdb-history = { path = "crates/history" }
 rtdb-seal = { path = "crates/seal" }
 rtdb-store = { path = "crates/store" }
 rtdb-store-fs = { path = "crates/store-fs" }
+rtdb-scratch = { path = "crates/scratch" }
 rtdb-keys = { path = "crates/keys" }
 rtdb-unit-store = { path = "crates/unit-store" }
 rtdb-identity = { path = "crates/identity" }

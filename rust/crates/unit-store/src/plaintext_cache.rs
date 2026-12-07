@@ -14,13 +14,11 @@
 //! Entries evicted for space may spill to a local directory, sealed under a key held only in this process's memory:
 //! a restart loses the key, which leaves every spilled file unreadable. Nothing here is offered to zone peers.
 
-use rtdb_store::ObjectStore as _;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_crypto::symmetric::{Aes256Gcm, GCM_TAG_BYTES};
 use rtdb_budget::{memory::MemoryBudget, memory::MemoryReservation, kernel::LineageId};
+use rtdb_scratch::{ScratchFile, ScratchRegion};
 
 use rtdb_store::sha256;
 use rtdb_store::{error::Error, key::ObjectKey, error::Result};
@@ -148,17 +146,8 @@ struct Spilled {
     tag: EntryTag,
     until: Duration,
     used: u64,
-    nonce: [u8; 12],
-    length: u64,
     sealed_digest: [u8; 32],
-    file: PathBuf,
-}
-
-/// The spill directory and the key that seals it, which exists only in this process.
-struct Spill {
-    directory: PathBuf,
-    capacity: u64,
-    key: Aes256Gcm,
+    file: ScratchFile,
 }
 
 #[derive(Default)]
@@ -166,7 +155,6 @@ struct State {
     entries: HashMap<ObjectKey, Entry>,
     spilled: HashMap<ObjectKey, Spilled>,
     resident: usize,
-    on_disk: u64,
     clock: u64,
     revocation: Arc<()>,
 }
@@ -184,8 +172,7 @@ pub struct PlaintextCache {
     capacity: usize,
     memory: Arc<MemoryBudget>,
     lock: Option<Arc<dyn PageLock>>,
-    spill: Option<Spill>,
-    random: SystemRandom,
+    spill: Option<Arc<ScratchRegion>>,
     state: parking_lot::Mutex<State>,
 }
 
@@ -214,10 +201,16 @@ impl PlaintextCache {
             }
         };
         drop(probe);
-        let random = SystemRandom::new();
-        let spill = config.spill.as_ref().map(|spill| Spill::open(spill, &random)).transpose()?;
+        let spill = config
+            .spill
+            .as_ref()
+            .map(|spill| {
+                ScratchRegion::open_clean(&spill.directory, spill.bytes)
+                    .map_err(|error| Error::io(&spill.directory, error))
+            })
+            .transpose()?;
         Ok(Some(Arc::new(Self {
-            capacity: config.memory_bytes, memory, lock, spill, random, state: parking_lot::Mutex::default(),
+            capacity: config.memory_bytes, memory, lock, spill, state: parking_lot::Mutex::default(),
         })))
     }
 
@@ -334,10 +327,10 @@ impl PlaintextCache {
             entry.used = used;
             return Some((entry.plaintext.clone(), entry.until, entry.sealed_digest, entry.tag));
         }
-        let (Some(spill), Some(spilled)) = (&self.spill, state.spilled.get_mut(key)) else { return None };
+        let Some(spilled) = state.spilled.get_mut(key) else { return None };
         spilled.used = used;
         let (until, sealed_digest, tag) = (spilled.until, spilled.sealed_digest, spilled.tag);
-        let Some(plaintext) = spill.read(key, spilled) else {
+        let Ok(plaintext) = spilled.file.read_all() else {
             Self::unspill(&mut state, key);
             return None;
         };
@@ -347,26 +340,21 @@ impl PlaintextCache {
 
     fn spill_entry(&self, state: &mut State, key: ObjectKey, entry: &Entry) {
         let Some(spill) = &self.spill else { return };
-        let length = entry.plaintext.len() as u64 + GCM_TAG_BYTES as u64;
-        if length > spill.capacity { return; }
-        while length > spill.capacity.saturating_sub(state.on_disk) {
+        let Some(length) = ScratchRegion::sealed_size_for(entry.plaintext.len() as u64) else { return };
+        if length > spill.limit_bytes() { return; }
+        while length > spill.limit_bytes().saturating_sub(spill.retained_bytes()) {
             let Some(coldest) = state.spilled.iter().min_by_key(|(_, spilled)| spilled.used).map(|(key, _)| key.clone()) else { return };
             Self::unspill(state, &coldest);
         }
-        let mut nonce = [0; 12];
-        if self.random.fill(&mut nonce).is_err() { return; }
-        let Ok(file) = spill.write(&key, &entry.plaintext, nonce) else {
+        let Ok(file) = spill.seal_bytes(&entry.plaintext) else {
             return;
         };
-        state.on_disk += length;
         state.spilled.insert(
             key,
             Spilled {
                 tag: entry.tag,
                 until: entry.until,
                 used: entry.used,
-                nonce,
-                length,
                 sealed_digest: entry.sealed_digest,
                 file,
             },
@@ -374,51 +362,7 @@ impl PlaintextCache {
     }
 
     fn unspill(state: &mut State, key: &ObjectKey) {
-        if let Some(spilled) = state.spilled.remove(key) {
-            if let Err(error) = std::fs::remove_file(&spilled.file)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!(path = %spilled.file.display(), %error, "The detached plaintext spill remains charged");
-                return;
-            }
-            state.on_disk -= spilled.length;
-        }
-    }
-}
-
-impl Spill {
-    fn open(config: &SpillConfig, random: &SystemRandom) -> Result<Self> {
-        let directory = config.directory.clone();
-        if directory.exists() {
-            std::fs::remove_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
-        }
-        std::fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
-        let mut bytes = [0; 32];
-        random.fill(&mut bytes).map_err(|_| Error::Task("No randomness for the plaintext spill key".into()))?;
-        let key = Aes256Gcm::new(&bytes);
-        bytes.fill(0);
-        Ok(Self { directory, capacity: config.bytes, key })
-    }
-
-    fn write(&self, key: &ObjectKey, plaintext: &[u8], nonce: [u8; 12]) -> Result<PathBuf> {
-        let mut sealed = plaintext.to_vec();
-        self.key.seal_in_place_append_tag(nonce, key.as_str().as_bytes(), &mut sealed)
-            .map_err(|_| Error::Task("The plaintext spill could not be sealed".into()))?;
-        let mut file = tempfile::NamedTempFile::new_in(&self.directory)
-            .map_err(|error| Error::io(&self.directory, error))?;
-        std::io::Write::write_all(&mut file, &sealed)
-            .map_err(|error| Error::io(file.path(), error))?;
-        let (_, path) = file
-            .keep()
-            .map_err(|error| Error::io(&self.directory, error.error))?;
-        Ok(path)
-    }
-
-    /// The plaintext of `spilled`, or `None` where the file is gone or does not open under this process's key.
-    fn read(&self, key: &ObjectKey, spilled: &Spilled) -> Option<Vec<u8>> {
-        let mut sealed = std::fs::read(&spilled.file).ok()?;
-        let opened = self.key.open(spilled.nonce, key.as_str().as_bytes(), &mut sealed).ok()?;
-        Some(opened.to_vec())
+        let _ = state.spilled.remove(key);
     }
 }
 
@@ -506,8 +450,8 @@ mod tests {
 
         let first_file = {
             let state = cache.state.lock();
-            assert_ne!(state.spilled[&first].file, state.spilled[&second].file);
-            state.spilled[&first].file.clone()
+            assert_ne!(state.spilled[&first].file.path(), state.spilled[&second].file.path());
+            state.spilled[&first].file.path().to_path_buf()
         };
         for (key, byte) in [(&first, 1), (&second, 2)] {
             let digest = [byte; 32];
@@ -530,57 +474,7 @@ mod tests {
             .unwrap()
             .map(|entry| entry.unwrap().metadata().unwrap().len())
             .sum();
-        assert_eq!(state.on_disk, on_disk);
-    }
-
-    #[test]
-    fn a_spill_that_cannot_be_unlinked_stays_charged_and_cannot_be_read() {
-        let directory = tempfile::tempdir().unwrap();
-        let spill = SpillConfig {
-            directory: directory.path().join("spill"),
-            bytes: 130,
-        };
-        let cache = PlaintextCache::enable(
-            &config(400, Some(spill), false),
-            MemoryBudget::new(1 << 20),
-            Arc::new(Granted),
-        )
-        .unwrap()
-        .unwrap();
-        let until = Duration::from_secs(30);
-        let first = ObjectKey::new("~objects/a/0").unwrap();
-        let second = ObjectKey::new("~objects/a/1").unwrap();
-        cache.insert(&cache.insertion(), &first, &[1; 100], [1; 32], tag(), until);
-        cache.insert(
-            &cache.insertion(),
-            &second,
-            &[2; 400],
-            [2; 32],
-            tag(),
-            until,
-        );
-        let (file, charged) = {
-            let state = cache.state.lock();
-            (state.spilled[&first].file.clone(), state.on_disk)
-        };
-        std::fs::remove_file(&file).unwrap();
-        std::fs::create_dir(&file).unwrap();
-
-        cache.evict(|_| true);
-        assert!(cache.lookup(&first).is_none());
-        assert_eq!(cache.state.lock().on_disk, charged);
-        cache.insert(&cache.insertion(), &first, &[1; 100], [1; 32], tag(), until);
-        cache.insert(
-            &cache.insertion(),
-            &second,
-            &[2; 400],
-            [2; 32],
-            tag(),
-            until,
-        );
-        let state = cache.state.lock();
-        assert!(state.spilled.is_empty());
-        assert_eq!(state.on_disk, charged);
+        assert_eq!(cache.spill.as_ref().unwrap().retained_bytes(), on_disk);
     }
 
     #[test]
@@ -607,17 +501,13 @@ mod tests {
             tag(),
             until,
         );
-        let spilled = before.state.lock().spilled.get(&first).map(|spilled| (spilled.file.clone(), spilled.nonce)).expect("the colder page spilled");
-        let sealed = std::fs::read(&spilled.0).unwrap();
+        let spilled_path = before.state.lock().spilled.get(&first).map(|spilled| spilled.file.path().to_path_buf()).expect("the colder page spilled");
+        let sealed = std::fs::read(&spilled_path).unwrap();
         assert!(!sealed.windows(9).any(|window| window == b"plaintext"), "the spill is sealed");
         drop(before);
 
         let after = PlaintextCache::enable(&config(400, Some(spill), false), memory, Arc::new(Granted)).unwrap().unwrap();
-        assert!(!spilled.0.exists(), "a restart empties the spill");
-        let mut copy = sealed.clone();
-        let reopened = after.spill.as_ref().unwrap().key
-            .open(spilled.1, first.as_str().as_bytes(), &mut copy);
-        assert!(reopened.is_err(), "the previous process's spill key died with it");
+        assert!(!spilled_path.exists(), "a restart empties the spill");
         assert!(after.lookup(&first).is_none());
     }
 }

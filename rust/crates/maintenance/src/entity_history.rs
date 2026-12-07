@@ -11,7 +11,7 @@ use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
 use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_unit_store::spill::LocalSpillStorage;
+use rtdb_scratch::ScratchRegion;
 use rtdb_value::{error::Result, id::TableRef, coord::Version};
 use tokio_util::sync::CancellationToken;
 
@@ -84,7 +84,7 @@ impl EntityHistoryBuilder {
                     Some(length) => length,
                     None => self.store.head(&key).await?.size,
                 };
-                let spill = LocalSpillStorage::region_in(temporary.path(), u64::MAX).map_err(crate::invalid)?;
+                let spill = ScratchRegion::in_directory(temporary.path(), u64::MAX).map_err(crate::invalid)?;
                 PrimaryData::stored(self.store.as_ref(), &key, expected.as_ref(), &spill, size,
                     &self.memory, &primary_data_budget(&self.memory), cancellation).await?
             }
