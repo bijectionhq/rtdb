@@ -1029,7 +1029,9 @@ mod tests {
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
             let signer = rtdb_trust::capability::PoolSigner::new(1, &[5; 32]);
             let roots = TrustRootFreshness::new(clock);
-            roots.install(rtdb_trust::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
+            roots.install(rtdb_trust::capability::RootSet {
+                version: 1, roots: [(rtdb_trust::capability::DUE_ROOT_ID.into(), signer.root())].into(),
+            }, std::time::Instant::now());
             Ok(Arc::new(roots))
         }
     }

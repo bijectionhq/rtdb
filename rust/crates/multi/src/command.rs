@@ -176,7 +176,6 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
 }
 
 pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
-    use rtdb_trust::capability::DUE_ROOT_ID;
 
     let scope = rtdb_identity::Scope::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;
@@ -191,17 +190,8 @@ pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_bud
     if registers.shared().pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
-    let current = rtdb_cell::registers::grant_roots::GrantRootRegisters::new(registers.shared().objects()).current(&pool).await?.map(|held| held.value).unwrap_or_default();
-    if current.roots.get(DUE_ROOT_ID).is_some_and(|root| root.version == version) {
-        return Ok(());
-    }
-    if current.version.checked_add(1) != Some(version) {
-        return Err(usage(format!("The next grant-root set version must follow {}", current.version)));
-    }
     let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
-    let signer = keys.stage(version).await.map_err(|error| Anomaly::new(AnomalyCategory::Unavailable,
-        "rtdb.multi/due-signing-key", format!("The due signing key could not be staged: {error}")))?;
-    rtdb_cell::grant_roots::GrantRoots::new(store, clock).replace_due(&pool, signer.root()).await
+    rtdb_cell::grant_roots::GrantRoots::new(store, clock).activate_signer(&pool, version, &keys).await
 }
 
 /// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.

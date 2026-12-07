@@ -129,11 +129,10 @@ mod grant_rotation_tests {
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
         let kms = Arc::new(MemoryKms::new(Key32::new([2; 32])));
         let home = || DueSigningKeys::new("domain", "cell", "pool", primary.clone(), replica.clone(), kms.clone()).unwrap();
-        let root = home().stage(1).await.unwrap().root();
         let clock = crate::process_runtime::process_clock();
         let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
-        GrantRoots::new(store.clone(), clock).replace_due(&pool, root).await.unwrap();
+        GrantRoots::new(store.clone(), clock).activate_signer(&pool, 1, &home()).await.unwrap();
         let registers = Registers::new(store);
         let node = || TrustRootFollower::new(clock, GrantSource::new(registers.shared().clone(), pool.clone()), home());
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));

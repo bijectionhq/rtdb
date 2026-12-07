@@ -1,3 +1,4 @@
+use rtdb_trust::capability::{PoolSigner as TestPoolSigner, RootEdit, SignerCustody};
 use rtdb_trust::rights::{Right, RightSet};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -403,6 +404,18 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     assert_eq!(split.successors[0].child.as_ref().unwrap().filter_digest.as_ref(), digest.as_slice());
 }
 
+struct SeedCustody(u8);
+
+impl SignerCustody for SeedCustody {
+    async fn stage(&self, version: u64) -> Result<TestPoolSigner> {
+        Ok(TestPoolSigner::new(version, &[self.0; 32]))
+    }
+
+    async fn open(&self, version: u64) -> Result<TestPoolSigner> {
+        self.stage(version).await
+    }
+}
+
 #[tokio::test]
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_cell::grant_roots::GrantRoots;
@@ -417,7 +430,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     let second = PoolSigner::new(2, &[2; 32]);
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
-    grants.replace_due(&pool, first.root()).await.unwrap();
+    grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(1).await.unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
@@ -443,7 +456,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     assert!(unscoped.grant_roots(request.clone()).await.is_err());
     assert!(foreign.grant_roots(request.clone()).await.is_err());
 
-    grants.replace_due(&pool, second.root()).await.unwrap();
+    grants.activate_signer(&pool, 2, &SeedCustody(2)).await.unwrap();
     assert!(new.grant_roots(request.clone()).await.is_err());
     assert_eq!(old.grant_roots(request.clone()).await.unwrap(), before);
     watch.roots.roots_rotated(2);
@@ -525,10 +538,10 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let scoped = Scope::Footprint { scope: Box::new(Scope::DatabaseId { database_id: *allowed.0.as_bytes() }) };
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
-    roots.replace(&Pool::new("pool"), 1, [("billing".into(), RootDefinition {
+    roots.edit(&Cell::new("cell"), &Pool::new("pool"), 1, RootEdit::Register { root_id: "billing".into(), definition: RootDefinition {
         maximum_scope: scoped.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
-    })].into()).await.unwrap();
+    }}).await.unwrap();
     let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
     let mut chain = PoolSigner::new(1, &[1; 32]).issue("cell", "pool", *allowed.0.as_bytes(), [7; 32], now).unwrap();
     chain.root_id = "billing".into();
@@ -930,7 +943,7 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
     let signer = PoolSigner::new(1, &[1; 32]);
-    rtdb_cell::grant_roots::GrantRoots::new(store, &rtdb_testkit::TestHostClock).replace_due(&pool, signer.root()).await.unwrap();
+    rtdb_cell::grant_roots::GrantRoots::new(store, &rtdb_testkit::TestHostClock).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     watch.roots.for_version(1).await.unwrap();
     let now = (&watch.clock).now();
@@ -994,7 +1007,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         maximum_scope: range.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     };
-    roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
+    roots.edit(&Cell::new("cell"), &pool, 1, RootEdit::Register { root_id: "range-reader".into(), definition }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
     let due = PoolSigner::new(2, &[1; 32]);
@@ -1035,7 +1048,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     tokio::pin!(next);
     assert!(futures::poll!(&mut next).is_pending());
 
-    roots.replace_due(&pool, due.root()).await.unwrap();
+    roots.activate_signer(&pool, 2, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(2).await.unwrap();
     fixture.feed.notifier().wake_summary(&pool_id(), b'a', [b"a".as_slice()]);
     let std::task::Poll::Ready(Some(Ok(page))) = futures::poll!(&mut next) else { panic!("expected a page after the range signal") };
@@ -1195,7 +1208,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         maximum_scope: range.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     };
-    roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
+    roots.edit(&Cell::new("cell"), &pool, 1, RootEdit::Register { root_id: "range-reader".into(), definition }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
     let due = PoolSigner::new(2, &[1; 32]);
@@ -1944,7 +1957,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
         maximum_scope: range.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     };
-    roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
+    roots.edit(&Cell::new("cell"), &pool, 1, RootEdit::Register { root_id: "range-reader".into(), definition }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
     let due = PoolSigner::new(2, &[1; 32]);
@@ -2291,10 +2304,10 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
     let pool_scope = Scope::Footprint { scope: Box::new(Scope::Pool) };
-    roots.replace(&source_pool, 1, [("billing".into(), RootDefinition {
+    roots.edit(&Cell::new("cell"), &source_pool, 1, RootEdit::Register { root_id: "billing".into(), definition: RootDefinition {
         maximum_scope: pool_scope.clone(),
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
-    })].into()).await.unwrap();
+    }}).await.unwrap();
     let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),

@@ -93,7 +93,7 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_native_api::admin::v1 as proto;
-    use rtdb_trust::capability::{PoolSigner, RootEdit, RootSet, Scope};
+    use rtdb_trust::capability::{PoolSigner, RootEdit, RootSet, RootTransition, Scope};
 
     #[derive(Default)]
     struct Grants(std::sync::Mutex<RootSet>);
@@ -103,7 +103,7 @@ mod tests {
         async fn edit(&self, pool: &str, version: u64, edit: RootEdit) -> rtdb_value::error::Result<()> {
             assert_eq!(pool, "pool");
             let mut roots = self.0.lock().unwrap();
-            *roots = roots.edit(version, edit, None).unwrap();
+            *roots = roots.apply(RootTransition::Edit { version, edit, database: None }).unwrap();
             Ok(())
         }
     }

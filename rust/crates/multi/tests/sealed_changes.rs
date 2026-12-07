@@ -528,7 +528,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32])));
     let due_keys = || DueSigningKeys::new("domain", "cell", "pool", due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone()).unwrap();
     let signer = due_keys().stage(1).await.unwrap();
-    GrantRoots::new(directory, &TestHostClock).replace_due(&pool, signer.root()).await.unwrap();
+    GrantRoots::new(directory, &TestHostClock).activate_signer(&pool, 1, &due_keys()).await.unwrap();
 
     let db = Db(Uuid::from_u128(31));
     register_database(&registers, "orders", db).await;

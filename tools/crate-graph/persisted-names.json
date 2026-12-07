@@ -5304,7 +5304,6 @@
    "Request::retired_predecessor_epoch_derivatives_retired",
    "Request::rotate_grant_root",
    "Request::route",
-   "Request::set_grant_roots",
    "Request::set_history_window",
    "Request::set_tier",
    "Request::stage",

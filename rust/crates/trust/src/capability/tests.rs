@@ -133,14 +133,19 @@ fn a_due_ticket_authorizes_only_its_database_and_certificate_until_expiry() {
 }
 
 #[test]
-fn operator_replacement_preserves_the_reserved_due_root() {
+fn operator_edits_cannot_use_the_reserved_due_root() {
     let due = PoolSigner::new(1, &[2; 32]).root();
-    let current = RootSet::default().replace_due(due.clone()).unwrap();
-    let next = current.replace(2, BTreeMap::new()).unwrap();
+    let current = RootSet::default().activate_signer(due.clone()).unwrap();
+    let register = |name: &str| RootTransition::Edit {
+        version: 2,
+        edit: RootEdit::Register { root_id: name.into(), definition: due.definition.clone() },
+        database: None,
+    };
+    let next = current.apply(register("operator")).unwrap();
     assert_eq!(next.roots[DUE_ROOT_ID], due);
-    assert!(current.replace(2, BTreeMap::from([(DUE_ROOT_ID.into(), due.definition.clone())])).is_none());
-    assert!(current.replace_due(PoolSigner::new(3, &[3; 32]).root()).is_none());
-    assert!(current.replace_due(PoolSigner::new(2, &[2; 32]).root()).is_none());
+    assert!(current.apply(register(DUE_ROOT_ID)).is_none());
+    assert!(current.activate_signer(PoolSigner::new(3, &[3; 32]).root()).is_none());
+    assert!(current.activate_signer(PoolSigner::new(2, &[2; 32]).root()).is_none());
 }
 
 fn quorum() -> RootRule {
@@ -176,10 +181,13 @@ fn accepts_four_distinct_signatures_and_rejects_three_duplicates_or_unknown_keys
 fn rejects_impossible_thresholds_and_shared_key_material_at_registration() {
     let RootRule::KOfN { keys, .. } = quorum() else { unreachable!() };
     let mut shared = keys.clone();
-    shared[1].public_key = keys[0].public_key.clone();
+    shared[1].key = keys[0].key.clone();
     for (k, keys) in [(0, keys.clone()), (6, keys), (4, shared)] {
-        let roots = BTreeMap::from([("root".into(), root(RootRule::KOfN { k, keys }, Scope::Pool).definition)]);
-        assert!(RootSet::default().replace(1, roots).is_none());
+        let edit = RootEdit::Register {
+            root_id: "root".into(),
+            definition: root(RootRule::KOfN { k, keys }, Scope::Pool).definition,
+        };
+        assert!(RootSet::default().apply(RootTransition::Edit { version: 1, edit, database: None }).is_none());
     }
 }
 
@@ -199,10 +207,12 @@ fn signs_p256_links_with_der_signatures() {
 
 #[test]
 fn rotation_replaces_only_the_named_root_at_the_next_version_and_kills_its_grants() {
-    let current = RootSet::default().replace(1, BTreeMap::from([
-        ("custodian".into(), root(quorum(), interval()).definition),
-        ("other".into(), root(single(&key(7)), Scope::Pool).definition),
-    ])).unwrap();
+    let register = |version, name: &str, definition| RootTransition::Edit {
+        version, edit: RootEdit::Register { root_id: name.into(), definition }, database: None,
+    };
+    let current = RootSet::default()
+        .apply(register(1, "custodian", root(quorum(), interval()).definition)).unwrap()
+        .apply(register(2, "other", root(single(&key(7)), Scope::Pool).definition)).unwrap();
     let mut old = chain(vec![link(interval(), 100, None, Some(CERT))]);
     old.links[0].signatures = four_signatures(&old.signing_bytes(0).unwrap());
     let target = Target::Database(DB, &[12]);
@@ -214,17 +224,17 @@ fn rotation_replaces_only_the_named_root_at_the_next_version_and_kills_its_grant
         rotation.signatures = four_signatures(&rotation.signing_bytes("cell", "pool").unwrap());
         rotation
     };
-    assert!(current.rotate("cell", "pool", &rotation(3, interval())).is_none());
-    assert!(current.rotate("cell", "pool", &rotation(2, Scope::Pool)).is_none());
-    assert!(current.rotate("cell", "other-pool", &rotation(2, interval())).is_none());
+    assert!(current.rotate("cell", "pool", &rotation(4, interval())).is_none());
+    assert!(current.rotate("cell", "pool", &rotation(3, Scope::Pool)).is_none());
+    assert!(current.rotate("cell", "other-pool", &rotation(3, interval())).is_none());
 
-    let signed = rotation(2, interval());
+    let signed = rotation(3, interval());
     let next = current.rotate("cell", "pool", &signed).unwrap();
     assert_eq!(next.roots["other"], current.roots["other"]);
     assert!(next.rotate("cell", "pool", &signed).is_none());
     assert!(old.admit(&next.roots["custodian"], target, CERT, Timestamp(20)).is_none());
     let mut renewed = old;
-    renewed.root_version = 2;
+    renewed.root_version = 3;
     renewed.links[0].signatures = vec![sign(&key(6), None, &renewed.signing_bytes(0).unwrap())];
     assert!(renewed.admit(&next.roots["custodian"], target, CERT, Timestamp(20)).is_some());
 }

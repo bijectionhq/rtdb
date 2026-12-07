@@ -11,7 +11,6 @@ use crate::seam::RestorePoints;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    SetGrantRoots { pool: Pool, version: u64, roots: std::collections::BTreeMap<String, rtdb_trust::capability::RootDefinition> },
     RotateGrantRoot { pool: Pool, rotation: rtdb_trust::capability::Rotation },
     /// A new, empty database named `name` in `pool`, of `tier` (default `standard`), keeping `window_secs` of history
     /// (default: the tier's, 1 day for `free`, 7 days for `standard`; at most the tier's cap).
@@ -100,6 +99,13 @@ pub enum Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_the_retired_bulk_root_operation() {
+        let request = serde_json::json!({ "operation": "set_grant_roots", "pool": "pool", "version": 1, "roots": {} });
+        assert!(serde_json::from_value::<Request>(request).is_err());
+    }
+
     use crate::seam::{ReadableFloor, RestorableRange};
 
     #[test]

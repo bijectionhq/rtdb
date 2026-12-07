@@ -238,7 +238,7 @@ mod tests {
         let roots = Arc::new(TrustRootFreshness::new(clock));
         let first = PoolSigner::new(1, &[1; 32]);
         let second = PoolSigner::new(2, &[2; 32]);
-        let installed = RootSet::default().replace_due(first.root()).unwrap();
+        let installed = RootSet::default().activate_signer(first.root()).unwrap();
         roots.install(installed.clone(), clock.steady_now());
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
         let target = Target::Database(db, &[0]);
@@ -247,7 +247,7 @@ mod tests {
         roots.observe_rotation(2);
         assert!(admitted.check(now).is_err());
         assert!(roots.admit(&ticket, target, cert, now).is_err());
-        roots.install(installed.replace_due(second.root()).unwrap(), clock.steady_now());
+        roots.install(installed.activate_signer(second.root()).unwrap(), clock.steady_now());
         assert!(admitted.check(now).is_err());
         assert!(roots.admit(&ticket, target, cert, now).is_err());
         assert!(roots.admit(&second.issue("cell", "pool", db, cert, now).unwrap(), target, cert, now).is_ok());
@@ -258,8 +258,8 @@ mod tests {
         let monitor = TrustRootFreshness::new(clock);
         let first = PoolSigner::new(1, &[1; 32]);
         let second = PoolSigner::new(2, &[2; 32]);
-        let initial = RootSet::default().replace_due(first.root()).unwrap();
-        let next = initial.replace_due(second.root()).unwrap();
+        let initial = RootSet::default().activate_signer(first.root()).unwrap();
+        let next = initial.activate_signer(second.root()).unwrap();
         monitor.install(initial.clone(), clock.steady_now());
         assert!(monitor.install_signer(PoolSigner::new(1, &[9; 32])).is_err());
         assert_eq!(monitor.due_root().unwrap(), Some(first.root()));

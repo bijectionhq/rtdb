@@ -483,7 +483,6 @@ The cell control listener exposes Flight actions `rtdb.admin.v1.RegisterGrantRoo
 Connect with a control-pool client certificate from the same cell and negotiate the TLS protocol `h2`.
 Each action names the pool, the next root-set version and the affected root ID.
 Registration installs the rule and maximum scope for a new ID, removal withdraws an installed ID and widening strictly expands the installed scope under the existing rule.
-The operator can also submit a root map through the `rtdb-multi admin` operation `set_grant_roots`, giving `pool`, the next `version`, and the `roots` map from root ID to definition.
 An installed root authorizes changes to its own signature rule.
 The reserved `rtdb-due` root stays in place during this replacement.
 An empty new set begins at version zero, and its first write is version one.

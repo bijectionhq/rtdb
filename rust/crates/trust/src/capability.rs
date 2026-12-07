@@ -198,6 +198,11 @@ pub enum RootEdit {
     Widen { root_id: String, maximum_scope: Scope },
 }
 
+pub enum RootTransition<'a> {
+    Edit { version: u64, edit: RootEdit, database: Option<([u8; 16], &'a [u8])> },
+    Rotate { cell: &'a str, pool: &'a str, rotation: &'a Rotation },
+}
+
 impl RootSet {
     pub fn valid(&self) -> bool {
         let due = usize::from(self.roots.contains_key(DUE_ROOT_ID));
@@ -208,25 +213,14 @@ impl RootSet {
         })
     }
 
-    pub fn replace(&self, version: u64, definitions: BTreeMap<String, RootDefinition>) -> Option<Self> {
-        if self.version.checked_add(1)? != version || definitions.contains_key(DUE_ROOT_ID) { return None; }
-        if definitions.iter().any(|(id, definition)| self.roots.get(id)
-            .is_some_and(|root| root.definition.rule != definition.rule))
-        {
-            return None;
+    pub fn apply(&self, transition: RootTransition<'_>) -> Option<Self> {
+        match transition {
+            RootTransition::Edit { version, edit, database } => self.edit(version, edit, database),
+            RootTransition::Rotate { cell, pool, rotation } => self.rotate(cell, pool, rotation),
         }
-        let mut roots: BTreeMap<_, _> = definitions.into_iter().map(|(id, definition)| {
-            let version = self.roots.get(&id).filter(|root| root.definition == definition).map_or(version, |root| root.version);
-            (id, Root { version, definition })
-        }).collect();
-        if let Some(due) = self.roots.get(DUE_ROOT_ID) {
-            roots.insert(DUE_ROOT_ID.into(), due.clone());
-        }
-        let next = Self { version, roots };
-        next.valid().then_some(next)
     }
 
-    pub fn edit(&self, version: u64, edit: RootEdit, database: Option<([u8; 16], &[u8])>) -> Option<Self> {
+    fn edit(&self, version: u64, edit: RootEdit, database: Option<([u8; 16], &[u8])>) -> Option<Self> {
         if self.version.checked_add(1)? != version { return None; }
         let mut next = self.clone();
         next.version = version;
@@ -247,7 +241,7 @@ impl RootSet {
         next.valid().then_some(next)
     }
 
-    pub fn replace_due(&self, root: Root) -> Option<Self> {
+    pub(crate) fn activate_signer(&self, root: Root) -> Option<Self> {
         if self.version.checked_add(1)? != root.version || !is_due_root(&root.definition)
             || self.roots.get(DUE_ROOT_ID).is_some_and(|prior| prior.definition == root.definition)
         {
@@ -259,7 +253,7 @@ impl RootSet {
         next.valid().then_some(next)
     }
 
-    pub fn rotate(&self, cell: &str, pool: &str, rotation: &Rotation) -> Option<Self> {
+    fn rotate(&self, cell: &str, pool: &str, rotation: &Rotation) -> Option<Self> {
         if self.version.checked_add(1)? != rotation.version || rotation.root_id == DUE_ROOT_ID { return None; }
         let current = self.roots.get(&rotation.root_id)?;
         if rotation.definition.maximum_scope != current.definition.maximum_scope

@@ -143,12 +143,6 @@ impl ControlPlane {
     /// Answers one admin request.
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         match request {
-            Request::SetGrantRoots { pool, version, roots } => {
-                peer::data_pool(pool.as_str())?;
-                self.grant_roots.replace(&pool, version, roots).await?;
-                self.push_grant_roots(&pool, version).await;
-                Ok(Reply::Done)
-            }
             Request::RotateGrantRoot { pool, rotation } => {
                 peer::data_pool(pool.as_str())?;
                 self.grant_roots.rotate(&self.control.cell, &pool, &rotation).await?;
