@@ -28,7 +28,10 @@ use {
 };
 
 use super::*;
-use crate::{ColdParked, ForkOrigin, ForkPoint, ReadTo, RecordedRestore, Restored, Roll, SeatGrant, SegmentReading};
+use crate::{
+    ColdParked, Drained, EquivocationReport, ForkOrigin, ForkPoint, Narrowing, ReadTo, RecordedRestore, Restored,
+    Roll, SeatGrant, SegmentReading,
+};
 
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
@@ -92,6 +95,9 @@ pub(super) enum WriterControl {
     ReleasePin { name: String, reply: Reply<()> },
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
+    SeatGrant(Reply<SeatGrant>),
+    Restrict { narrowing: Narrowing, reply: Reply<Drained> },
+    TakeEquivocation(Reply<Option<EquivocationReport>>),
     ReadFresh { probe: FreshProbe, reply: Reply<()> },
     LostParent(Reply<Option<Uuid>>),
     Refresh(Reply<()>),
@@ -431,6 +437,18 @@ impl WriterControl {
             }
             Self::OpenWriterWithGrant { won, grant, reply } => {
                 let result = db.seat_lifecycle().open_writer_with_grant(*won, grant).await;
+                finish(db, status, reply, result);
+            }
+            Self::SeatGrant(reply) => {
+                let result = Ok(db.seat_lifecycle().seat_grant());
+                finish(db, status, reply, result);
+            }
+            Self::Restrict { narrowing, reply } => {
+                let result = db.seat_lifecycle().restrict(narrowing);
+                finish(db, status, reply, result);
+            }
+            Self::TakeEquivocation(reply) => {
+                let result = Ok(db.seat_lifecycle().take_equivocation());
                 finish(db, status, reply, result);
             }
             Self::ReadFresh { probe, reply } => {
@@ -863,6 +881,18 @@ impl WriterHandle {
 
     pub async fn open_writer_with_grant(&self, won: Won, grant: SeatGrant) -> Result<Version> {
         self.call_control(|reply| WriterControl::OpenWriterWithGrant { won: Box::new(won), grant, reply }).await
+    }
+
+    pub async fn seat_grant(&self) -> Result<SeatGrant> {
+        self.call_control(WriterControl::SeatGrant).await
+    }
+
+    pub async fn restrict(&self, narrowing: Narrowing) -> Result<Drained> {
+        self.call_control(|reply| WriterControl::Restrict { narrowing, reply }).await
+    }
+
+    pub async fn take_equivocation(&self) -> Result<Option<EquivocationReport>> {
+        self.call_control(WriterControl::TakeEquivocation).await
     }
 
     pub async fn read_fresh(&self, probe: FreshProbe) -> Result<()> {

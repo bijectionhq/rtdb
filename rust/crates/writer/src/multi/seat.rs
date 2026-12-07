@@ -301,6 +301,7 @@ impl SeatLifecycle<'_> {
                     let _ = seat.writer.withdraw().await;
                 }
                 self.database.seat.epoch = None;
+                self.database.writes().withdraw_writer();
                 self.database.seat.seating = Seating::Unseated;
                 return Err(error);
             }

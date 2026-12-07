@@ -1703,6 +1703,7 @@ impl WriteView<'_> {
     }
 
     async fn retry_receipt(&self, request: &Transact, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
+        self.database.require_locally_clear()?;
         if request.adapter_submit().is_some() {
             return Ok(None);
         }
@@ -1716,6 +1717,7 @@ impl WriteView<'_> {
     }
 
     pub(super) async fn retry_source(&self, retry: &SourceRetry) -> Result<Option<Receipt>> {
+        self.database.require_locally_clear()?;
         if self.database.seat.health.prefix().is_none() {
             return Err(no_writer());
         }
@@ -1726,6 +1728,7 @@ impl WriteView<'_> {
     }
 
     pub(super) async fn retry_erasure(&self, request: &ErasureRequest) -> Result<Option<Receipt>> {
+        self.database.require_locally_clear()?;
         if self.database.seat.health.prefix().is_none() {
             return Err(no_writer());
         }
