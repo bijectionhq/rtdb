@@ -175,7 +175,7 @@ pub fn distinct_publications_admit_the_same_funded_grid_reading(
 }
 
 
-// LAW TIME-WITNESSED (Pass E-assign, §3.2, X1). `rtdb_tx::time::assign` gives a deadline-free row or catalog write
+// LAW TIME-WITNESSED (Pass E-assign, §3.2, X1). `rtdb_tx::time::assign` gives every seated row or catalog write, a timed one included,
 // this assignment with the keepers' witnessed upper bound as its observation and the pipeline's speculative
 // predecessor: the least addressable time at least the witnessed upper bound and strictly after the predecessor, and a
 // refusal only when no addressable time is both.

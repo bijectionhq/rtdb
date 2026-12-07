@@ -530,6 +530,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_timed_write_is_judged_at_ordering_in_one_receipted_record(self):
+        # E-deadline-at-ordering: RTDB.Writer.Window deadline laws and Controls.
+        shell = "window-pending"
+        judged = "a write's deadline is judged on its decision time, the later of its witnessed lower bound and its grant's assigned time"
+        expired = "a write at or past its deadline is refused rtdb/window-expired as a caller error"
+        for law, original, replacement in (
+            (judged, "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
+            (judged, "decide(now, decision_time, scope, None)", "decide(now, now, scope, None)"),
+            (expired, "|before| time >= before", "|before| sample >= before"),
+            (expired, 'AnomalyCategory::Conflict, "rtdb/window-expired"', 'AnomalyCategory::Busy, "rtdb/window-expired"'),
+            ("a caller refusal is decided as a receipted Refused outcome with no effects",
+             "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),\n", ""),
+            ("only a workload cutoff reserves a terminal position, so an ordinary timed write publishes at its own",
+             "workload.and_then(workload::Admission::cutoff)",
+             "workload.map_or(request.window.before, |admission| admission.cutoff())"),
+            ("only a workload with a cutoff takes a terminal slot",
+             "workload.is_some_and(|admission| admission.cutoff().is_some())",
+             "workload.map_or(self.window.before.is_some(), |admission| admission.cutoff().is_some())"),
+            ("a staged ordinary write never waits for a terminal record",
+             "            original_timed: false,\n            work,\n",
+             "            original_timed: work.request.window.before.is_some(),\n            work,\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_standing_ends_only_by_end_and_keeps_a_suspension_under_its_cas(self):
         shell = "standing"
         ended = ("let Self::Live { service, quarantine } = self else {\n"

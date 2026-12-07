@@ -66,6 +66,33 @@
       "require": {
         "a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame": "let\\s+floor\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};\\s*let\\s+kernel\\s*=\\s*rtdb_tx::request::Request::Write\\(Box::new\\(request\\.clone\\(\\)\\)\\);\\s*let\\s+context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*frame,\\s*floor,[\\s\\S]*?Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\)\\s*=>\\s*\\{\\s*return\\s+Ok\\(Decided::Answered\\(Err\\(rtdb_tx::decide::window_pending\\(retry_after\\)\\)\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "a write's deadline is judged on its decision time, the later of its witnessed lower bound and its grant's assigned time": "let\\s+decision_time\\s+=\\s+now\\.max\\(cut\\.system_time\\);[\\s\\S]*?\\}\\s+else\\s+\\{\\s+decide\\(now,\\s+decision_time,\\s+scope,\\s+None\\)\\s+\\};",
+        "a write at or past its deadline is refused rtdb/window-expired as a caller error": "if\\s+before\\.is_some_and\\(\\|before\\|\\s+time\\s+>=\\s+before\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s+\\\"rtdb/window-expired\\\"",
+        "a caller refusal is decided as a receipted Refused outcome with no effects": "Err\\(error\\)\\s+if\\s+error\\.is_caller_error\\(\\)\\s+=>\\s+\\(Outcome::Refused\\s+\\{\\s+error\\s+\\},\\s+Vec::new\\(\\)\\),",
+        "only a workload cutoff reserves a terminal position, so an ordinary timed write publishes at its own": "workload\\.and_then\\(workload::Admission::cutoff\\)\\s+\\};[\\s\\S]*?let\\s+receipt_position\\s+=\\s+if\\s+before\\.is_some\\(\\)\\s+\\|\\|\\s+funded_terminal\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "only a workload with a cutoff takes a terminal slot": "pub\\s+fn\\s+takes_terminal\\(&self,\\s+workload:\\s+Option<&workload::Admission>\\)\\s+->\\s+bool\\s+\\{\\s+workload\\.is_some_and\\(\\|admission\\|\\s+admission\\.cutoff\\(\\)\\.is_some\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a staged ordinary write never waits for a terminal record": "Ok\\(Planned::Append\\(write\\)\\)\\s+=>\\s+staged\\.push_back\\(Staged\\s+\\{\\s+original_timed:\\s+false,\\s+work,\\s+write,\\s+\\}\\),"
+      }
     }
   ]
 }

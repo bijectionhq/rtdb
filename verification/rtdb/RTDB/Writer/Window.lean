@@ -19,11 +19,18 @@ Production correspondence (`shells/window-pending.json`):
   grant's time.
 - `rust/crates/writer/src/speculation.rs`: `SpeculativeHead::decide_kernel` and `stage_decided` (`stageDecided`):
   only a `Decided` dispatch is staged; `deciding` holds a key until its record is acknowledged (`pending`).
-- `rust/crates/writer/src/multi.rs`: `Speculation::{grant_witnessed, grant_witnessed_timed, took}`: a grant takes
-  nothing, and `took` moves the next log position only for `Decision::Append` (`step`).
+- `rust/crates/writer/src/multi.rs`: `Speculation::{grant_witnessed, took}`: a grant takes nothing, and `took` moves
+  the next log position only for `Decision::Append` (`step`).
 - `rust/crates/writer/src/multi/writer.rs`: `WriteView::{retry_receipt, write_witness}`, `Writes::{decide_one,
-  decide_group}`: a request with `not_before` is witnessed, its `now` is the witness's `lo` and its grant the same
-  witness's time; a group decides each request through the same step (`stepAll`).
+  decide_group}`: every seated write is witnessed, its `now` is the witness's `lo` and its grant the same witness's
+  time; a group decides each request through the same step (`stepAll`).
+
+Deadline judged at ordering (Pass E item 6, `DeadlineJudgedAtOrdering`, RTDB e91b742fc2): a write with a deadline
+`before` is judged on its assigned time `t = assign(predecessor, hi)` (`decide_request`'s `decision_time`, the later of
+`lo` and the grant's time, which is `t` for a well-formed witness). `t < before` commits and `t ≥ before` decides
+`Refused(rtdb/window-expired)` (`decide_ops`, a caller error `decide_request` receipts), either way in one record at the
+grant's own position: `Transact::takes_terminal` reserves a terminal slot only for a workload cutoff, and
+`grant_witnessed_timed` is deleted. Both outcomes are `decidedReceipt`, staged by `step` at one position.
 
 The assignment `assign` is `system_time::assign` over the witnessed upper bound with exhaustion elided (Pass E-assign,
 `verification/verus/system_time/laws.rs`); times are integers.
@@ -348,6 +355,58 @@ theorem a_group_takes_one_position_per_decided_answer (items : List (Request Key
       simp only [stepAll, hstep, decidedCount, hweight]
       omega
 
+/-! ## The deadline, judged at ordering -/
+
+/-- A decided write takes exactly one log position and stages exactly its receipt under its key, whatever its window:
+no write reserves a second, terminal slot. -/
+theorem a_decided_write_takes_one_position (s : State Key Body) (r : Request Key Body) (w : Witness)
+    (receipt : Receipt Body) (h : decideRequest s r w = .decided receipt) :
+    (step s r w).2.position = s.position + 1 ∧ (step s r w).2.staged r.key = some receipt := by
+  simp [step, h, stageDecided, update]
+
+/-- A write whose assigned time is before its deadline commits, at that time, in one record. -/
+theorem a_timed_write_before_its_deadline_commits_in_one_record (s : State Key Body) (r : Request Key Body)
+    (w : Witness) (receipt : Receipt Body) (b : Int) (h : decideRequest s r w = .decided receipt)
+    (hw : r.window.empty = false) (hb : r.window.before = some b) (early : assign s.predecessor w.hi < b) :
+    receipt.committed = true ∧ receipt.time = assign s.predecessor w.hi ∧ (step s r w).2.position = s.position + 1 := by
+  have one := (a_decided_write_takes_one_position s r w receipt h).1
+  obtain ⟨_, _, _, hr⟩ := decided_shape h
+  subst hr
+  have notLate : ¬ b ≤ assign s.predecessor w.hi := by omega
+  refine ⟨?_, rfl, one⟩
+  simp [decidedReceipt, hw, Window.expired, hb, notLate]
+
+/-- A write whose assigned time is at or past its deadline is refused (`rtdb/window-expired`) in exactly one record:
+the refusal takes one position, is staged as the key's receipt and, once acknowledged, answers every retry of the
+request, so the request never takes a second record. The witnessed lower bound plays no part: a write whose `lo` is
+before the deadline is refused all the same once its assigned time reaches it. -/
+theorem a_timed_write_at_or_past_its_deadline_is_one_receipted_refusal (s : State Key Body) (r : Request Key Body)
+    (w : Witness) (receipt : Receipt Body) (b : Int) (h : decideRequest s r w = .decided receipt)
+    (hb : r.window.before = some b) (late : b ≤ assign s.predecessor w.hi) :
+    receipt.committed = false ∧ receipt.time = assign s.predecessor w.hi ∧ receipt.body = r.body ∧
+      (step s r w).2.position = s.position + 1 ∧ (step s r w).2.staged r.key = some receipt ∧
+      ∀ w' : Witness, decideRequest (acknowledge (step s r w).2 r.key) r w' = .answered receipt := by
+  have one := a_decided_write_takes_one_position s r w receipt h
+  have retry := fun w' => an_acknowledged_retry_answers_its_receipt s r w w' receipt h
+  obtain ⟨_, _, _, hr⟩ := decided_shape h
+  subst hr
+  refine ⟨?_, rfl, rfl, one.1, one.2, retry⟩
+  simp [decidedReceipt, Window.expired, hb, late]
+
+/-- Conversely, a decided write over a non-empty window is refused only when its assigned time has reached its
+deadline. -/
+theorem a_refused_write_is_past_its_deadline (s : State Key Body) (r : Request Key Body) (w : Witness)
+    (receipt : Receipt Body) (h : decideRequest s r w = .decided receipt) (hw : r.window.empty = false)
+    (refused : receipt.committed = false) : ∃ b, r.window.before = some b ∧ b ≤ receipt.time := by
+  obtain ⟨_, _, _, hr⟩ := decided_shape h
+  subst hr
+  cases hb : r.window.before with
+  | none => simp [decidedReceipt, hw, Window.expired, hb] at refused
+  | some b =>
+    by_cases late : b ≤ assign s.predecessor w.hi
+    · exact ⟨b, rfl, late⟩
+    · simp [decidedReceipt, hw, Window.expired, hb, late] at refused
+
 /-! ## Controls
 
 Each control is the decision with one guard ablated; the theorem exhibits the law it breaks. -/
@@ -414,6 +473,54 @@ theorem a_window_checked_before_the_ledger_hides_a_durable_receipt :
   constructor <;>
     simp [decideWindowFirst, decideRequest, answeredState, emptyState, early, pendingWindow, checkNotBefore,
       Window.empty, Window.expired]
+
+def timed : Request Nat Nat :=
+  { key := 1, body := 7, window := { notBefore := none, before := some 5 } }
+
+/-- Mutation: the deadline judged on the witnessed lower bound rather than on the assigned time. -/
+def decidedReceiptOnLower (s : State Nat Nat) (r : Request Nat Nat) (w : Witness) : Receipt Nat :=
+  { body := r.body, time := assign s.predecessor w.hi, committed := !(r.window.empty || r.window.expired w.lo) }
+
+/-- With the witness `[0, 8]` and the deadline 5, the ablated judgement commits a write at time 8, past its deadline;
+the write is refused at ordering. -/
+theorem a_deadline_judged_on_the_lower_bound_commits_past_it :
+    decidedReceiptOnLower emptyState timed { lo := 0, hi := 8 } = { body := 7, time := 8, committed := true } ∧
+      decideRequest emptyState timed { lo := 0, hi := 8 } = .decided { body := 7, time := 8, committed := false } := by
+  constructor <;>
+    simp [decidedReceiptOnLower, decideRequest, emptyState, timed, pendingWindow, checkNotBefore, Window.empty,
+      Window.expired, decidedReceipt, assign]
+
+/-- Mutation: a timed write reserves a second, terminal slot (the deleted `grant_witnessed_timed`). -/
+def stepWithTerminalSlot (s : State Nat Nat) (r : Request Nat Nat) (w : Witness) : Dispatched Nat × State Nat Nat :=
+  match decideRequest s r w with
+  | .decided receipt =>
+    let staged := stageDecided s r.key receipt
+    (.decided receipt, if r.window.before.isSome then { staged with position := staged.position + 1 } else staged)
+  | other => (other, s)
+
+theorem a_terminal_slot_takes_a_second_position :
+    (stepWithTerminalSlot emptyState timed { lo := 0, hi := 0 }).2.position = 2 ∧
+      (step emptyState timed { lo := 0, hi := 0 }).2.position = 1 := by
+  constructor <;>
+    simp [stepWithTerminalSlot, step, stageDecided, decideRequest, emptyState, timed, pendingWindow, checkNotBefore,
+      Window.empty, Window.expired, decidedReceipt, assign]
+
+/-- Mutation: a refused write is answered without a receipt, as a non-terminal reply would be. -/
+def stepRefusingUnreceipted (s : State Nat Nat) (r : Request Nat Nat) (w : Witness) : Dispatched Nat × State Nat Nat :=
+  match decideRequest s r w with
+  | .decided receipt => if receipt.committed then (.decided receipt, stageDecided s r.key receipt) else (.decided receipt, s)
+  | other => (other, s)
+
+/-- Unreceipted, the expired write is decided again on its retry and takes a second record; receipted, the retry
+answers the one refusal. -/
+theorem an_unreceipted_refusal_takes_a_second_record :
+    decideRequest (acknowledge (stepRefusingUnreceipted emptyState timed { lo := 0, hi := 8 }).2 1) timed
+        { lo := 0, hi := 8 } = .decided { body := 7, time := 8, committed := false } ∧
+      decideRequest (acknowledge (step emptyState timed { lo := 0, hi := 8 }).2 1) timed { lo := 0, hi := 8 } =
+        .answered { body := 7, time := 8, committed := false } := by
+  constructor <;>
+    simp [stepRefusingUnreceipted, step, acknowledge, stageDecided, update, decideRequest, emptyState, timed,
+      pendingWindow, checkNotBefore, Window.empty, Window.expired, decidedReceipt, assign]
 
 end Controls
 
