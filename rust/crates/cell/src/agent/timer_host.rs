@@ -605,7 +605,13 @@ mod tests {
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
         let due = SystemClock.unix_millis();
-        let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
+        let set = ObligationSet {
+            through: 3,
+            obligations: vec![Obligation {
+                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(due * 1_000)),
+                reason: ObligationReason::Erase,
+            }],
+        };
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(AlwaysUnfinished::default());
         let runner = DueTimers {

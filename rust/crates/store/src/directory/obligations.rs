@@ -2,14 +2,15 @@
 
 use std::{future::Future, pin::Pin};
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_log::{Due, WitnessedDeadline};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A time by which the database's pool must act for it, and why.
+/// When the database's pool must act for it, and why.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Obligation {
-    pub at: Timestamp,
+    pub due: Due,
     pub reason: ObligationReason,
 }
 
@@ -27,13 +28,11 @@ pub struct ObligationSet {
 /// arms its timers from it when the writer parks.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Owing {
-    /// The writer's clock when it read them, which orders the timers due at once.
-    pub now: Timestamp,
     pub obligations: ObligationSet,
     /// Whether this writer cut a root past the one it opened from, so that files may have retired since.
     pub root_moved: bool,
     /// When each live history pin expires, and stops holding collection back.
-    pub pin_expiries: Vec<Timestamp>,
+    pub pin_expiries: Vec<WitnessedDeadline>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

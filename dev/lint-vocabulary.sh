@@ -150,12 +150,6 @@ clock_files=(
 clock_reads=(
   # When the next disposal pass runs.
   'rust/crates/erasure/src/passes/collection.rs:Timestamp((self.storage.options().clock)().0.saturating_add(micros(self.storage.options().disposal_pace)))'
-  # What the parked database's timers are ordered from, and when the weekly sampled sweep is due.
-  'rust/crates/writer/src/multi/obligations.rs:let now = (self.database.clock)();'
-  # A failed custody key destroy's due item, due at once.
-  'rust/crates/writer/src/multi/reclaim.rs:let set = ObligationSet { through, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Revoke }] };'
-  # A failed erase on a newly published root needs a due item at once.
-  'rust/crates/writer/src/multi/erasure.rs:let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };'
   # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.
   'rust/crates/writer/src/multi/store_hold.rs:let wall = SystemTime::now();'
 )

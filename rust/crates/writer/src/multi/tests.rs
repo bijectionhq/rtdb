@@ -1668,8 +1668,8 @@ impl DueItems {
         self.set(database).map(|set| set.obligations).unwrap_or_default()
     }
 
-    fn at(&self, database: Uuid, reason: rtdb_store::directory::obligations::ObligationReason) -> Option<i64> {
-        self.armed(database).into_iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
+    fn due(&self, database: Uuid, reason: rtdb_store::directory::obligations::ObligationReason) -> Option<rtdb_log::Due> {
+        self.armed(database).into_iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.due)
     }
 }
 
@@ -1683,7 +1683,7 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_j
     writer.options.obligation_sink = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     writer.apply_transaction(&erase(2, 1)).await.unwrap();
-    assert!(due.at(DATABASE, ObligationReason::Erase).is_some(), "the erase's reply waits for its armed job");
+    assert!(due.due(DATABASE, ObligationReason::Erase).is_some(), "the erase's reply waits for its armed job");
     assert_eq!(due.set(DATABASE), Some(writer.erasure().obligations().await.unwrap()), "the sink holds the full set, not a delta");
 }
 
@@ -1731,7 +1731,7 @@ async fn a_failed_custody_key_destroy_arms_a_revoke_due_item_now() {
     let due = Arc::new(DueItems::default());
     writer.options.obligation_sink = Some(due.clone());
     writer.erasure().arm_revocation().await;
-    assert!(due.at(DATABASE, rtdb_store::directory::obligations::ObligationReason::Revoke).is_some(), "the retry is armed as a due item");
+    assert!(due.due(DATABASE, rtdb_store::directory::obligations::ObligationReason::Revoke).is_some(), "the retry is armed as a due item");
 }
 
 #[tokio::test]
@@ -1750,7 +1750,7 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 
     due.failing.store(false, Ordering::SeqCst);
     writer.erasure_work().reclaim_keys().await.unwrap();
-    assert!(due.at(DATABASE, ObligationReason::Erase).is_some(), "the next reclaim pass arms what the erase owes");
+    assert!(due.due(DATABASE, ObligationReason::Erase).is_some(), "the next reclaim pass arms what the erase owes");
     assert_eq!(due.set(DATABASE), Some(writer.erasure().obligations().await.unwrap()));
 }
 
@@ -3830,7 +3830,7 @@ async fn a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.apply_transaction(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     assert_eq!(parent.erasure_work().reclaim_keys().await.unwrap().custody_groups, [group]);
-    assert!(due.at(CHILD, ObligationReason::Revoke).is_none());
+    assert!(due.due(CHILD, ObligationReason::Revoke).is_none());
 
     let mut child = cell.writer(CHILD, 2).await.with_row_custody().unwrap();
     assert!(custody_vault(&child).destroyed(group).await.unwrap());
@@ -3873,7 +3873,7 @@ async fn an_idle_childs_obligations_list_no_revocation_record_until_it_refreshes
 
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.apply_transaction(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    assert!(due.at(CHILD, ObligationReason::Revoke).is_none());
+    assert!(due.due(CHILD, ObligationReason::Revoke).is_none());
     let armed = lists();
     child.erasure_work().refresh_ledgers_now().await.unwrap();
     assert_eq!(lists() - armed, 1);
@@ -4141,8 +4141,8 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
 }
 
-fn owed(obligations: &[rtdb_store::directory::obligations::Obligation], reason: rtdb_store::directory::obligations::ObligationReason) -> Option<i64> {
-    obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
+fn owed(obligations: &[rtdb_store::directory::obligations::Obligation], reason: rtdb_store::directory::obligations::ObligationReason) -> Option<rtdb_log::Due> {
+    obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.due)
 }
 
 #[tokio::test]

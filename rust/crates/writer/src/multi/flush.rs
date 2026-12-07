@@ -40,7 +40,6 @@ use rtdb_fold_persisted::placed_roots::RootRef;
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
-const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
 
 /// The catalog page codec an `RootPublish` names.
 pub(crate) const CATALOG_CODEC: u64 = 1;
@@ -870,13 +869,10 @@ impl FlushRead<'_> {
     /// within one window arms the same create-only marker. A failure leaves the record for the next event that collects.
     pub(super) async fn arm_collect(&self) {
         let Some(sink) = self.database.options.obligation_sink.clone() else { return };
-        let window = i64::try_from(COLLECT_ROUNDING.as_micros()).unwrap_or(i64::MAX);
-        let now = (self.database.clock)().0;
-        let at = Timestamp(now.saturating_add(window - now.rem_euclid(window)));
         let state = self.database.state();
         let armed = match state.stream.version(state.head).map(|version| version.0) {
             Ok(through) => {
-                let set = ObligationSet { through, obligations: vec![Obligation { at, reason: ObligationReason::Collect }] };
+                let set = ObligationSet { through, obligations: vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Collect }] };
                 sink.arm(self.database.options.database, &set).await
             }
             Err(error) => Err(error),

@@ -38,10 +38,8 @@ pub(super) async fn loss_declared(pool_log: &PoolLog, db: Db, lost_parent: Optio
     Ok(pool_log.lost_end(parent).await?.map(rtdb_log::lost_end::LostEnd::successor) == Some(db.0))
 }
 
-fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
-
-fn owed(owing: &rtdb_store::directory::obligations::Owing) -> Vec<Owed> {
-    crate::due::due(owing).into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
+fn owed(owing: &rtdb_store::directory::obligations::Owing, now_millis: Millis) -> Vec<Owed> {
+    crate::due::due(owing, now_millis).into_iter().map(|due| Owed { kind: due.kind, at: due.at }).collect()
 }
 
 fn fork_from(at: ForkAt) -> ForkFrom {
@@ -447,7 +445,10 @@ impl SeatWriter for NodeWriter {
     }
 
     fn owed(&self) -> Fut<'_, Vec<Owed>> {
-        Box::pin(async move { Ok(owed(&self.serving.writer().owing().await?)) })
+        Box::pin(async move {
+            let now = self.storage.options().runtime_clock.unix_millis();
+            Ok(owed(&self.serving.writer().owing().await?, now))
+        })
     }
 
     fn unflushed_bytes(&self) -> u64 {
@@ -466,8 +467,9 @@ impl ParkWriter for NodeWriter {
     fn prepare_park(&self) -> Fut<'_, PreparedPark<'_>> {
         Box::pin(async move {
             let parked = self.serving.writer().park_cold().await?;
+            let now = self.storage.options().runtime_clock.unix_millis();
             Ok(PreparedPark {
-                owed: owed(&parked.owing),
+                owed: owed(&parked.owing, now),
                 settled_head: self.settled_head(),
                 seal: Box::pin(async move {
                     self.serving.writer().seal_parked(parked).await

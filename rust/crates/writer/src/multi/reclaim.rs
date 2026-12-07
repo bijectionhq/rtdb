@@ -135,7 +135,7 @@ impl ErasureView<'_> {
         let state = self.database.state();
         let armed = match state.stream.version(state.head).map(|version| version.0) {
             Ok(through) => {
-                let set = ObligationSet { through, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Revoke }] };
+                let set = ObligationSet { through, obligations: vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Revoke }] };
                 sink.arm(self.database.options.database, &set).await
             }
             Err(error) => Err(error),
@@ -200,7 +200,7 @@ impl ErasureView<'_> {
         self.owe_custody_destroys(&meta, &groups).await?;
         self.record_revocations(&meta).await?;
         let Some(sink) = self.database.options.obligation_sink.clone() else { return Ok(()) };
-        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: meta.head().system_time, reason: ObligationReason::Collect }] };
+        let set = ObligationSet { through: 0, obligations: vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Collect }] };
         sink.arm(self.database.options.database, &set).await
     }
 

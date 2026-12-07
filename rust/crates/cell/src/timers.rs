@@ -136,7 +136,10 @@ impl TimerSink {
     /// The timers an obligation set needs, in milliseconds.
     pub fn owed(set: &rtdb_store::directory::obligations::ObligationSet) -> Vec<Owed> {
         let mut owed: Vec<Owed> = set.obligations.iter().map(|obligation| {
-            let at = obligation.at.0.div_euclid(1_000);
+            let at = match obligation.due {
+                rtdb_log::Due::Now => 0,
+                rtdb_log::Due::By(deadline) => deadline.pacing_millis(),
+            };
             match obligation.reason {
                 rtdb_store::directory::obligations::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
                 // A sweep runs a reclaim pass on the writer, which destroys every revoked key still readable.
@@ -614,7 +617,10 @@ mod tests {
         let sink = TimerSink::new(registers.clone(), p.clone(), "x");
         let set = rtdb_store::directory::obligations::ObligationSet {
             through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_value::timestamp::Timestamp(5_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Erase }],
+            obligations: vec![rtdb_store::directory::obligations::Obligation {
+                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(5_000_000)),
+                reason: rtdb_store::directory::obligations::ObligationReason::Erase,
+            }],
         };
         sink.arm(db.0, &set).await.expect("arm");
         let armed = markers(&registers, &p, db, DueKind::Erasure).await;
@@ -631,7 +637,10 @@ mod tests {
         let sink = TimerSink::new(registers.clone(), p.clone(), "x");
         let set = rtdb_store::directory::obligations::ObligationSet {
             through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_value::timestamp::Timestamp(60_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Collect }],
+            obligations: vec![rtdb_store::directory::obligations::Obligation {
+                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(60_000_000)),
+                reason: rtdb_store::directory::obligations::ObligationReason::Collect,
+            }],
         };
         sink.arm(db.0, &set).await.expect("arm");
         assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
@@ -646,7 +655,10 @@ mod tests {
         let sink = TimerSink::new(registers.clone(), p.clone(), "x");
         let set = rtdb_store::directory::obligations::ObligationSet {
             through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_value::timestamp::Timestamp(7_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Revoke }],
+            obligations: vec![rtdb_store::directory::obligations::Obligation {
+                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(7_000_000)),
+                reason: rtdb_store::directory::obligations::ObligationReason::Revoke,
+            }],
         };
         sink.arm(db.0, &set).await.expect("arm");
         assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);

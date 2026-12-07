@@ -144,7 +144,7 @@ impl ErasureView<'_> {
     /// whether the control plane holds it.
     pub(super) async fn arm_erasure(&self, issuer: Uuid) -> bool {
         let Some(sink) = self.database.options.obligation_sink.clone() else { return false };
-        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };
+        let set = ObligationSet { through: 0, obligations: vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Erase }] };
         match sink.arm(issuer, &set).await {
             Ok(()) => true,
             Err(error) => {

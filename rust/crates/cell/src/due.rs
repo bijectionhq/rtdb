@@ -7,42 +7,50 @@
 
 use std::time::Duration;
 
-use rtdb_store::directory::obligations::{ObligationReason, Owing};
+use rtdb_store::directory::{Millis, obligations::{ObligationReason, Owing}};
 use crate::registers::due::DueKind;
-use rtdb_value::timestamp::Timestamp;
 
 /// The cadence of the sampled erasure-verification sweep.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// One timer a database owes: `kind` at `at`.
+/// One timer a database owes: `kind` at `at` (pacing milliseconds).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Due {
     pub kind: DueKind,
-    pub at: Timestamp,
+    pub at: Millis,
+}
+
+fn pacing_millis(due: rtdb_log::Due) -> Millis {
+    match due {
+        rtdb_log::Due::Now => 0,
+        rtdb_log::Due::By(deadline) => deadline.pacing_millis(),
+    }
 }
 
 /// The timers `owing` calls for, earliest first.
 ///
 /// - `Erasure`: now, while an erase is open, for its erase job.
-/// - `Sweep`: a sampled verification, `SWEEP_EVERY` after now, while any erasure deadline is owed.
+/// - `Sweep`: a sampled verification, `SWEEP_EVERY` after `now_millis`, while any erasure deadline is owed.
 /// - `Sweep`: now, while a revoked custody key's destroy or a Store closure scan step is owed; it wakes the database.
 /// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
 /// - `Collect`: at each live pin's expiry, when the pin stops holding back collection.
-pub fn due(owing: &Owing) -> Vec<Due> {
-    let now = owing.now;
-    let mut due: Vec<Due> = owing.obligations.obligations.iter().map(|obligation| match obligation.reason {
-        ObligationReason::Erase => Due { kind: DueKind::Erasure, at: obligation.at },
-        ObligationReason::Collect => Due { kind: DueKind::Collect, at: obligation.at },
-        ObligationReason::Revoke | ObligationReason::Closure => Due { kind: DueKind::Sweep, at: obligation.at },
+pub fn due(owing: &Owing, now_millis: Millis) -> Vec<Due> {
+    let mut due: Vec<Due> = owing.obligations.obligations.iter().map(|obligation| {
+        let at = pacing_millis(obligation.due);
+        match obligation.reason {
+            ObligationReason::Erase => Due { kind: DueKind::Erasure, at },
+            ObligationReason::Collect => Due { kind: DueKind::Collect, at },
+            ObligationReason::Revoke | ObligationReason::Closure => Due { kind: DueKind::Sweep, at },
+        }
     }).collect();
     if !due.is_empty() {
-        let micros = i64::try_from(SWEEP_EVERY.as_micros()).unwrap_or(i64::MAX);
-        due.push(Due { kind: DueKind::Sweep, at: Timestamp(now.0.saturating_add(micros)) });
+        let millis = i64::try_from(SWEEP_EVERY.as_millis()).unwrap_or(i64::MAX);
+        due.push(Due { kind: DueKind::Sweep, at: now_millis.saturating_add(millis) });
     }
     if owing.root_moved {
-        due.push(Due { kind: DueKind::Collect, at: now });
+        due.push(Due { kind: DueKind::Collect, at: 0 });
     }
-    due.extend(owing.pin_expiries.iter().map(|&at| Due { kind: DueKind::Collect, at }));
+    due.extend(owing.pin_expiries.iter().map(|deadline| Due { kind: DueKind::Collect, at: deadline.pacing_millis() }));
     due.sort_by_key(|due| (due.at, due.kind));
     due.dedup();
     due
@@ -50,31 +58,38 @@ pub fn due(owing: &Owing) -> Vec<Due> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_log::WitnessedDeadline;
     use rtdb_store::directory::obligations::{Obligation, ObligationSet};
 
     use super::*;
 
     fn owing(obligations: Vec<Obligation>) -> Owing {
         Owing {
-            now: Timestamp(100), obligations: ObligationSet { through: 7, obligations }, root_moved: false,
+            obligations: ObligationSet { through: 7, obligations },
+            root_moved: false,
             pin_expiries: Vec::new(),
         }
     }
 
     #[test]
     fn an_open_erase_owes_its_job_now_and_a_sampled_sweep_a_week_on() {
-        let sweep_at = Timestamp(100 + i64::try_from(SWEEP_EVERY.as_micros()).unwrap());
-        assert_eq!(due(&owing(vec![Obligation { at: Timestamp(100), reason: ObligationReason::Erase }])),
-            [Due { kind: DueKind::Erasure, at: Timestamp(100) }, Due { kind: DueKind::Sweep, at: sweep_at }]);
-        assert!(due(&owing(Vec::new())).is_empty(), "nothing owed arms nothing");
+        let sweep_at = 100 + i64::try_from(SWEEP_EVERY.as_millis()).unwrap();
+        assert_eq!(due(&owing(vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Erase }]), 100),
+            [Due { kind: DueKind::Erasure, at: 0 }, Due { kind: DueKind::Sweep, at: sweep_at }]);
+        assert!(due(&owing(Vec::new()), 100).is_empty(), "nothing owed arms nothing");
     }
 
     #[test]
     fn a_running_source_owes_no_timer_beside_collection_for_a_moved_root_and_pins() {
-        let owing = Owing { root_moved: true, pin_expiries: vec![Timestamp(300), Timestamp(100)], ..owing(Vec::new()) };
-        assert_eq!(due(&owing), [
-            Due { kind: DueKind::Collect, at: Timestamp(100) },
-            Due { kind: DueKind::Collect, at: Timestamp(300) },
+        let owing = Owing {
+            root_moved: true,
+            pin_expiries: vec![WitnessedDeadline::from_micros(300_000), WitnessedDeadline::from_micros(100_000)],
+            ..owing(Vec::new())
+        };
+        assert_eq!(due(&owing, 50), [
+            Due { kind: DueKind::Collect, at: 0 },
+            Due { kind: DueKind::Collect, at: 100 },
+            Due { kind: DueKind::Collect, at: 300 },
         ]);
     }
 }
