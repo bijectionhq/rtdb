@@ -7,7 +7,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
 use crate::source::canonical;
-use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, normalized_document_array, normalized_field, overflow, plain_scalar_field};
+use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, overflow, plain_scalar_field};
+use rtdb_columnar::documents::{compatible_document_metadata, normalized_document_array, normalized_field};
 
 impl SqlArguments {
     pub(crate) fn source_columnar_batch(&self, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
@@ -203,7 +204,7 @@ pub fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>
 }
 
 fn canonical_argument_field(field: &Field) -> bool {
-    if !super::compatible_document_metadata(field) { return false; }
+    if !compatible_document_metadata(field) { return false; }
     match field.data_type() {
         DataType::List(item) | DataType::FixedSizeList(item, _) => canonical_float_field(item),
         DataType::Struct(fields) => fields.iter().all(|field| canonical_argument_field(field)),

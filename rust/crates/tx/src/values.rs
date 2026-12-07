@@ -4,18 +4,18 @@ use rtdb_format::decision_clock::FundedClockSlot;
 use std::collections::BTreeSet;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, ListArray, PrimitiveArray, RecordBatch, StructArray, cast::AsArray, types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type}};
+use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, cast::AsArray};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use rtdb_format::transaction_result::RetainedBytes;
 #[cfg(test)]
 use crate::transaction_api::submission::SubmitOptions;
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, OwnedBatch, from_field};
+use rtdb_columnar::documents::{compatible_document_field, normalized_document_array, normalized_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{ListKind, LogicalType}, timestamp::Timestamp, value::Value};
 
 pub mod arguments;
-mod union;
 
 #[derive(Clone, Debug)]
 pub struct Documents(Arc<DocumentBatch>);
@@ -299,7 +299,7 @@ impl ArrowDocuments {
 
     pub fn from_record_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let schema = batch.schema();
-        if batch.num_rows() == 0 || schema.fields().iter().any(|field| !Self::compatible(field, true)) {
+        if batch.num_rows() == 0 || schema.fields().iter().any(|field| !compatible_document_field(field, true)) {
             return Ok(None);
         }
         for (field, array) in schema.fields().iter().zip(batch.columns()) {
@@ -350,24 +350,6 @@ impl ArrowDocuments {
         Ok(Some(Self { array, layout, source_bytes: None, input: DocumentInput::Arrow }))
     }
 
-    fn compatible(field: &arrow_schema::Field, normalize: bool) -> bool {
-        compatible_document_metadata(field) && match field.data_type() {
-            DataType::Struct(fields) => fields.iter().all(|field| Self::compatible(field, normalize)),
-            DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
-            | DataType::RunEndEncoded(_, field) => Self::compatible(field, normalize),
-            DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().all(|(_, field)| {
-                Self::compatible(field, normalize) && (normalize || from_field(field).is_ok_and(|ty| rtdb_columnar::execution_type(&ty) == ty))
-            }),
-            DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
-            DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
-            DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) |
-            DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) |
-            DataType::Timestamp(..) | DataType::Interval(_) | DataType::Decimal32(..) | DataType::Decimal64(..)
-            | DataType::Decimal128(..) | DataType::Decimal256(..) => true,
-            _ => false,
-        }
-    }
-
     pub(crate) fn from_source(array: &StructArray, layout: Arc<DecodedDocumentLayout>, source_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         if array.null_count() != 0 { return Ok(None); }
         let fixed = || array.fields().iter().zip(array.columns()).filter(|(field, _)| contains_fixed_size_list(field.data_type()));
@@ -411,7 +393,7 @@ impl ArrowDocuments {
 
     pub fn from_owned_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let batch = batch.batch();
-        if batch.num_rows() == 0 || !batch.schema_ref().fields().iter().all(|field| Self::compatible(field, false)) {
+        if batch.num_rows() == 0 || !batch.schema_ref().fields().iter().all(|field| compatible_document_field(field, false)) {
             return Ok(None);
         }
         if batch.schema_ref().fields().iter().map(|field| field.name()).collect::<BTreeSet<_>>().len() != batch.num_columns() {
@@ -636,12 +618,6 @@ pub(crate) fn contains_fixed_size_list(layout: &DataType) -> bool {
 
 
 
-
-pub(crate) fn compatible_document_metadata(field: &arrow_schema::Field) -> bool {
-    let metadata = field.metadata();
-    metadata.is_empty() || from_field(field).and_then(|ty| rtdb_columnar::to_field(field.name(), &ty))
-        .is_ok_and(|canonical| canonical.metadata() == metadata)
-}
 
 fn uuid_field(field: &arrow_schema::Field) -> bool {
     let metadata = field.metadata();
@@ -942,91 +918,6 @@ fn nested_ingest_compacts_list_offsets_and_uses_the_canonical_source_layout() {
     let arrow_operation = TxOp::PutArrowDocs { table, documents: docs };
     let encoded = |operation| crate::source::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
     assert_eq!(encoded(arrow_operation).as_slice(), encoded(row_operation).as_slice());
-}
-
-fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
-    Ok(Some(match array.data_type() {
-        DataType::UInt8 => signed_column::<UInt8Type, Int8Type>(array.as_ref()),
-        DataType::UInt16 => signed_column::<UInt16Type, Int16Type>(array.as_ref()),
-        DataType::UInt32 => signed_column::<UInt32Type, Int32Type>(array.as_ref()),
-        DataType::UInt64 => signed_column::<UInt64Type, Int64Type>(array.as_ref()),
-        DataType::Struct(fields) => {
-            let source = array.as_struct();
-            let children = source.columns().iter().map(|child| normalized_document_array(child, memory)).collect::<Result<Vec<_>>>()?;
-            let Some(children) = children.into_iter().collect::<Option<Vec<_>>>() else { return Ok(None); };
-            if source.columns().iter().zip(&children).all(|(source, child)| Arc::ptr_eq(source, child)) { return Ok(Some(Arc::clone(array))); }
-            let fields = fields.iter().zip(&children).map(|(field, child)| normalized_field(field, child)).collect::<Fields>();
-            match StructArray::try_new_with_length(fields, children, source.nulls().cloned(), source.len()) {
-                Ok(array) => Arc::new(array),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::List(field) => {
-            let source = array.as_list::<i32>();
-            let Some(values) = normalized_document_array(source.values(), memory)? else { return Ok(None); };
-            if Arc::ptr_eq(source.values(), &values) { return Ok(Some(Arc::clone(array))); }
-            let field = normalized_field(field, &values);
-            match ListArray::try_new(Arc::new(field), source.offsets().clone(), values, source.nulls().cloned()) {
-                Ok(array) => Arc::new(array),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::FixedSizeList(field, width) => {
-            let source = array.as_fixed_size_list();
-            let Some(values) = normalized_document_array(source.values(), memory)? else { return Ok(None); };
-            if Arc::ptr_eq(source.values(), &values) { return Ok(Some(Arc::clone(array))); }
-            let field = Arc::new(normalized_field(field, &values));
-            let result = source.to_data().into_builder().data_type(DataType::FixedSizeList(field, *width))
-                .child_data(vec![values.to_data()]).build();
-            match result {
-                Ok(data) => arrow_array::make_array(data),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::Map(field, sorted) => {
-            let source = array.as_map();
-            let entries = Arc::new(source.entries().clone()) as ArrayRef;
-            let Some(values) = normalized_document_array(&entries, memory)? else { return Ok(None); };
-            if Arc::ptr_eq(&values, &entries) { return Ok(Some(Arc::clone(array))); }
-            let field = Arc::new(normalized_field(field, &values));
-            let result = source.to_data().into_builder().data_type(DataType::Map(field, *sorted))
-                .child_data(vec![values.to_data()]).build();
-            match result {
-                Ok(data) => arrow_array::make_array(data),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::RunEndEncoded(ends, values) => {
-            let source = arrow_schema::Field::new("", DataType::RunEndEncoded(Arc::clone(ends), Arc::clone(values)), false);
-            let mut target = values.as_ref().clone();
-            if array.logical_null_count() != 0 { target = target.with_nullable(true); }
-            let bytes = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &source, &target)?;
-            let _scratch = memory.reserve(bytes)?;
-            let (_, expanded) = rtdb_columnar::relayout_arrow_column(Arc::clone(array), &source, &target)?;
-            let owned = memory.reserve(expanded.get_array_memory_size())?;
-            let expanded = rtdb_columnar::retain_array(expanded, &owned)?;
-            return normalized_document_array(&expanded, memory);
-        }
-        DataType::Union(_, arrow_schema::UnionMode::Dense) => return union::normalize(array, memory),
-        _ => Arc::clone(array),
-    }))
-}
-
-fn normalized_field(field: &arrow_schema::Field, array: &ArrayRef) -> arrow_schema::Field {
-    let changed = array.data_type() != field.data_type();
-    if changed && array.data_type() == &DataType::Null {
-        return arrow_schema::Field::new(field.name(), DataType::Null, true);
-    }
-    let nullable = field.is_nullable() || (changed && !matches!(array.data_type(), DataType::Union(..)) && (
-        array.is_nullable() || (matches!(field.data_type(), DataType::Union(..)) && from_field(field).is_ok_and(|ty| ty.nullable()))
-    ));
-    field.clone().with_data_type(array.data_type().clone()).with_nullable(nullable)
-}
-
-fn signed_column<From: ArrowPrimitiveType, To: ArrowPrimitiveType>(array: &dyn Array) -> ArrayRef {
-    let source = array.as_primitive::<From>();
-    let values = arrow_buffer::ScalarBuffer::from(source.values().inner().clone());
-    Arc::new(PrimitiveArray::<To>::new(values, source.nulls().cloned()))
 }
 
 #[derive(Clone, Debug)]

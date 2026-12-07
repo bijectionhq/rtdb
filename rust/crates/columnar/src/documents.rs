@@ -1,0 +1,122 @@
+use std::sync::Arc;
+
+use arrow_array::{
+    Array, ArrayRef, ArrowPrimitiveType, ListArray, PrimitiveArray, StructArray, cast::AsArray,
+    types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
+};
+use arrow_schema::{DataType, Fields};
+use rtdb_budget::{allocation::allocation_overflow as overflow, memory::MemoryBudget};
+use rtdb_value::error::Result;
+
+use crate::{arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, retain_array, to_field};
+
+mod union;
+
+pub fn compatible_document_field(field: &arrow_schema::Field, normalize: bool) -> bool {
+        compatible_document_metadata(field) && match field.data_type() {
+            DataType::Struct(fields) => fields.iter().all(|field| compatible_document_field(field, normalize)),
+            DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
+            | DataType::RunEndEncoded(_, field) => compatible_document_field(field, normalize),
+            DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().all(|(_, field)| {
+                compatible_document_field(field, normalize) && (normalize || from_field(field).is_ok_and(|ty| execution_type(&ty) == ty))
+            }),
+            DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
+            DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
+            DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) |
+            DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) |
+            DataType::Timestamp(..) | DataType::Interval(_) | DataType::Decimal32(..) | DataType::Decimal64(..)
+            | DataType::Decimal128(..) | DataType::Decimal256(..) => true,
+            _ => false,
+        }
+    }
+
+pub fn compatible_document_metadata(field: &arrow_schema::Field) -> bool {
+    let metadata = field.metadata();
+    metadata.is_empty() || from_field(field).and_then(|ty| to_field(field.name(), &ty))
+        .is_ok_and(|canonical| canonical.metadata() == metadata)
+}
+
+pub fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    Ok(Some(match array.data_type() {
+        DataType::UInt8 => signed_column::<UInt8Type, Int8Type>(array.as_ref()),
+        DataType::UInt16 => signed_column::<UInt16Type, Int16Type>(array.as_ref()),
+        DataType::UInt32 => signed_column::<UInt32Type, Int32Type>(array.as_ref()),
+        DataType::UInt64 => signed_column::<UInt64Type, Int64Type>(array.as_ref()),
+        DataType::Struct(fields) => {
+            let source = array.as_struct();
+            let children = source.columns().iter().map(|child| normalized_document_array(child, memory)).collect::<Result<Vec<_>>>()?;
+            let Some(children) = children.into_iter().collect::<Option<Vec<_>>>() else { return Ok(None); };
+            if source.columns().iter().zip(&children).all(|(source, child)| Arc::ptr_eq(source, child)) { return Ok(Some(Arc::clone(array))); }
+            let fields = fields.iter().zip(&children).map(|(field, child)| normalized_field(field, child)).collect::<Fields>();
+            match StructArray::try_new_with_length(fields, children, source.nulls().cloned(), source.len()) {
+                Ok(array) => Arc::new(array),
+                Err(_) => return Ok(None),
+            }
+        }
+        DataType::List(field) => {
+            let source = array.as_list::<i32>();
+            let Some(values) = normalized_document_array(source.values(), memory)? else { return Ok(None); };
+            if Arc::ptr_eq(source.values(), &values) { return Ok(Some(Arc::clone(array))); }
+            let field = normalized_field(field, &values);
+            match ListArray::try_new(Arc::new(field), source.offsets().clone(), values, source.nulls().cloned()) {
+                Ok(array) => Arc::new(array),
+                Err(_) => return Ok(None),
+            }
+        }
+        DataType::FixedSizeList(field, width) => {
+            let source = array.as_fixed_size_list();
+            let Some(values) = normalized_document_array(source.values(), memory)? else { return Ok(None); };
+            if Arc::ptr_eq(source.values(), &values) { return Ok(Some(Arc::clone(array))); }
+            let field = Arc::new(normalized_field(field, &values));
+            let result = source.to_data().into_builder().data_type(DataType::FixedSizeList(field, *width))
+                .child_data(vec![values.to_data()]).build();
+            match result {
+                Ok(data) => arrow_array::make_array(data),
+                Err(_) => return Ok(None),
+            }
+        }
+        DataType::Map(field, sorted) => {
+            let source = array.as_map();
+            let entries = Arc::new(source.entries().clone()) as ArrayRef;
+            let Some(values) = normalized_document_array(&entries, memory)? else { return Ok(None); };
+            if Arc::ptr_eq(&values, &entries) { return Ok(Some(Arc::clone(array))); }
+            let field = Arc::new(normalized_field(field, &values));
+            let result = source.to_data().into_builder().data_type(DataType::Map(field, *sorted))
+                .child_data(vec![values.to_data()]).build();
+            match result {
+                Ok(data) => arrow_array::make_array(data),
+                Err(_) => return Ok(None),
+            }
+        }
+        DataType::RunEndEncoded(ends, values) => {
+            let source = arrow_schema::Field::new("", DataType::RunEndEncoded(Arc::clone(ends), Arc::clone(values)), false);
+            let mut target = values.as_ref().clone();
+            if array.logical_null_count() != 0 { target = target.with_nullable(true); }
+            let bytes = arrow_relayout_bound(array.as_ref(), &source, &target)?;
+            let _scratch = memory.reserve(bytes)?;
+            let (_, expanded) = relayout_arrow_column(Arc::clone(array), &source, &target)?;
+            let owned = memory.reserve(expanded.get_array_memory_size())?;
+            let expanded = retain_array(expanded, &owned)?;
+            return normalized_document_array(&expanded, memory);
+        }
+        DataType::Union(_, arrow_schema::UnionMode::Dense) => return union::normalize(array, memory),
+        _ => Arc::clone(array),
+    }))
+}
+
+pub fn normalized_field(field: &arrow_schema::Field, array: &ArrayRef) -> arrow_schema::Field {
+    let changed = array.data_type() != field.data_type();
+    if changed && array.data_type() == &DataType::Null {
+        return arrow_schema::Field::new(field.name(), DataType::Null, true);
+    }
+    let nullable = field.is_nullable() || (changed && !matches!(array.data_type(), DataType::Union(..)) && (
+        array.is_nullable() || (matches!(field.data_type(), DataType::Union(..)) && from_field(field).is_ok_and(|ty| ty.nullable()))
+    ));
+    field.clone().with_data_type(array.data_type().clone()).with_nullable(nullable)
+}
+
+fn signed_column<From: ArrowPrimitiveType, To: ArrowPrimitiveType>(array: &dyn Array) -> ArrayRef {
+    let source = array.as_primitive::<From>();
+    let values = arrow_buffer::ScalarBuffer::from(source.values().inner().clone());
+    Arc::new(PrimitiveArray::<To>::new(values, source.nulls().cloned()))
+}

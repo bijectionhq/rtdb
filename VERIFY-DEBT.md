@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(columnar): document layout normalization lives with Arrow` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx nested_ingest` and `cargo test --locked -p rtdb-tx canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors`.
+
 - `tidy(log): the append monitor lives in seat` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log seat::tests` and `cargo test --locked -p rtdb-writer seated`.
 
 - `tidy(tx): the session resolution port lives in resolution` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-resolve --test resolution keyed_writes_resolve_the_same_whether_their_plans_are_reused_or_planned_afresh` and `cargo test --locked -p rtdb-node --test native each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wrote`.

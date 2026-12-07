@@ -3,11 +3,13 @@ use std::{collections::BTreeMap, sync::Arc};
 use arrow_array::{Array, ArrayRef, UnionArray, cast::AsArray};
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_columnar::{arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, retain_array, retain_buffer, to_field};
+use crate::{arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, retain_array, retain_buffer, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
-use super::{normalized_document_array, normalized_field, overflow};
+use rtdb_budget::allocation::allocation_overflow as overflow;
+
+use super::{compatible_document_field, normalized_document_array, normalized_field};
 
 pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     let union = input.as_union();
@@ -31,7 +33,7 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         let plain = match &logical { LogicalType::Maybe(value) => value.as_ref(), plain => plain };
         if matches!(plain, LogicalType::Union(_) | LogicalType::Nothing) {
             let field = Field::new("", union.data_type().clone(), false);
-            return Ok(super::ArrowDocuments::compatible(&field, false).then(|| Arc::clone(input)));
+            return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
         }
         let name = leg_name(plain)?;
         if let Some(previous) = names.insert(name.clone(), plain.clone()) {
@@ -44,7 +46,7 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
     let logical = LogicalType::join_all(sources.iter().map(|(_, _, _, ty, _)| ty));
     if distinct_layouts {
         let field = Field::new("", union.data_type().clone(), false);
-        return Ok(super::ArrowDocuments::compatible(&field, false).then(|| Arc::clone(input)));
+        return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
     }
     if matches!(logical, LogicalType::Union(_)) && !repackage {
         if !changed { return Ok(Some(Arc::clone(input))); }

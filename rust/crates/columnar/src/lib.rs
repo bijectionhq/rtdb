@@ -5,6 +5,7 @@ pub mod arrow_flow;
 mod cell;
 pub mod conform;
 mod decimal;
+pub mod documents;
 mod entity_id;
 mod execution;
 mod iid;
