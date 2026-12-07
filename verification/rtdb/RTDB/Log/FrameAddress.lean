@@ -1,0 +1,178 @@
+import Std
+
+/-!
+SHARD-v1 F3: a frame's payload opens only at its version-line address (SHARD-v1 §3 step 4, §11 F3).
+
+Source, bound in `shells/frame-address.json`:
+- `log/src/frame_header.rs`: `FrameCoordinates::version(at)` is `at + offset` (signed, refused below zero);
+  `FrameCoordinates::address(at)` is `FrameAddress { stream: stream.ordinal(), version, ordinal }`;
+  `FrameHeader::address(at)` is its coordinates' address; `FrameHeader::coordinates` returns the coordinates either
+  header kind was built with; `FrameAddress::birth(at)` is the default coordinates' address (home, offset 0,
+  ordinal 0).
+- `unit-store/src/record_payload.rs`: `record_object(database, address)` is
+  `log-records/{database}/{stream:08x}/{version:016x}/{ordinal:08x}`, fixed-width fields, never the log position;
+  `RecordKeys::{seal, open, puncture, stage_fork_filter, open_staged_fork_filter, seal_fork_birth}` each name the unit
+  `record_object(self.database, address)` of the address they are given. The name is the unit's associated data.
+- `writer/src/record_protection.rs`: `LogRecordProtection::seal` takes `coordinates.address(at)` and builds the
+  header with those `coordinates`; `open_payload` and `puncture` take `opening.header.address(at)`.
+- `writer/src/domain.rs`: a fork's filter is staged and opened at `FrameAddress::birth(at)`; `tx/src/log_entry.rs`
+  seals the genesis frame under `stream.require_aligned()` coordinates.
+
+The fixed-width hex formatting of `record_object` is bound in the shell; here a name is its fields. The 64-bit upper
+bound of `checked_add_signed` is not modeled.
+-/
+
+namespace RTDB.Log.FrameAddress
+
+/-- `FrameCoordinates`: the stream's ordinal, `version − lsn`, and the frame's ordinal at its version. -/
+structure Coordinates where
+  stream : Nat
+  offset : Int
+  ordinal : Nat
+  deriving DecidableEq
+
+/-- `FrameCoordinates::default()`: home's stream, offset 0, ordinal 0. -/
+def Coordinates.home : Coordinates := ⟨0, 0, 0⟩
+
+/-- `FrameAddress`. -/
+structure Address where
+  stream : Nat
+  version : Nat
+  ordinal : Nat
+  deriving DecidableEq
+
+/-- `FrameCoordinates::version`: `lsn + offset`, refused below zero. -/
+def version (coordinates : Coordinates) (lsn : Nat) : Option Nat :=
+  if 0 ≤ (lsn : Int) + coordinates.offset then some ((lsn : Int) + coordinates.offset).toNat else none
+
+/-- `FrameCoordinates::address`. -/
+def address (coordinates : Coordinates) (lsn : Nat) : Option Address :=
+  (version coordinates lsn).map fun at_version => ⟨coordinates.stream, at_version, coordinates.ordinal⟩
+
+/-- `FrameAddress::birth`: home's frame at the version of its log position. -/
+def birth (lsn : Nat) : Address := ⟨0, lsn, 0⟩
+
+/-- The keyring unit's name, `record_object(database, address)`: its database and its address fields. -/
+structure UnitName (Database : Type) where
+  database : Database
+  stream : Nat
+  version : Nat
+  ordinal : Nat
+  deriving DecidableEq
+
+def recordObject {Database : Type} (database : Database) (frame : Address) : UnitName Database :=
+  ⟨database, frame.stream, frame.version, frame.ordinal⟩
+
+/-- A frame header, as far as naming reads it: the coordinates it was built with (`FrameHeader::coordinates`). -/
+structure Header where
+  coordinates : Coordinates
+  genesis : Bool
+
+/-- `FrameHeader::address`. -/
+def Header.address (header : Header) (lsn : Nat) : Option Address := FrameAddress.address header.coordinates lsn
+
+variable {Database : Type}
+
+/-- The unit `LogRecordProtection::seal` names, and the header it builds. -/
+def sealName (database : Database) (coordinates : Coordinates) (lsn : Nat) : Option (UnitName Database) :=
+  (address coordinates lsn).map (recordObject database)
+
+def sealHeader (coordinates : Coordinates) (genesis : Bool) : Header := ⟨coordinates, genesis⟩
+
+/-- The unit `open_payload` and `puncture` name: the header's address at the frame's log position. -/
+def openName (database : Database) (header : Header) (lsn : Nat) : Option (UnitName Database) :=
+  (header.address lsn).map (recordObject database)
+
+/-- The unit name is injective over `(database, stream, version, ordinal)`. -/
+theorem the_unit_name_is_injective {first second : Database} {one other : Address}
+    (same : recordObject first one = recordObject second other) : first = second ∧ one = other := by
+  cases one
+  cases other
+  simp only [recordObject, UnitName.mk.injEq] at same
+  obtain ⟨databases, streams, versions, ordinals⟩ := same
+  subst databases streams versions ordinals
+  exact ⟨rfl, rfl⟩
+
+/-- The version of a frame is its log position plus its stream's offset. -/
+theorem an_address_is_at_its_position_plus_the_offset {coordinates : Coordinates} {lsn : Nat} {frame : Address}
+    (addressed : address coordinates lsn = some frame) :
+    (frame.version : Int) = lsn + coordinates.offset ∧ frame.stream = coordinates.stream ∧
+      frame.ordinal = coordinates.ordinal := by
+  unfold address version at addressed
+  by_cases fits : 0 ≤ (lsn : Int) + coordinates.offset
+  · rw [if_pos fits] at addressed
+    simp only [Option.map_some, Option.some.injEq] at addressed
+    subst addressed
+    exact ⟨Int.toNat_of_nonneg fits, rfl, rfl⟩
+  · rw [if_neg fits] at addressed
+    cases addressed
+
+/-- The name does not depend on the log position: two frames of one stream and ordinal at one version, whatever their
+log positions and offsets, name one unit. -/
+theorem the_name_does_not_depend_on_the_log_position (database : Database) {first second : Coordinates}
+    {lsn lsn' : Nat} {one other : Address}
+    (sameStream : first.stream = second.stream) (sameOrdinal : first.ordinal = second.ordinal)
+    (oneAt : address first lsn = some one) (otherAt : address second lsn' = some other)
+    (sameVersion : one.version = other.version) :
+    sealName database first lsn = sealName database second lsn' := by
+  have oneFields := an_address_is_at_its_position_plus_the_offset oneAt
+  have otherFields := an_address_is_at_its_position_plus_the_offset otherAt
+  have frames : one = other := by
+    cases one
+    cases other
+    simp only at oneFields otherFields sameVersion
+    rw [oneFields.2.1, oneFields.2.2, otherFields.2.1, otherFields.2.2, sameStream, sameOrdinal, sameVersion]
+  unfold sealName
+  rw [oneAt, otherAt, frames]
+
+/-- Seal, open and puncture of one frame name one unit: seal names its coordinates' address at the frame's log
+position, and open and puncture name the address of the header seal built from those coordinates. -/
+theorem seal_open_and_puncture_name_one_unit (database : Database) (coordinates : Coordinates) (genesis : Bool)
+    (lsn : Nat) : openName database (sealHeader coordinates genesis) lsn = sealName database coordinates lsn :=
+  rfl
+
+/-- A fork birth's staged filter, named at `FrameAddress::birth(at)`, and its birth record, sealed at `at` under the
+genesis frame's home coordinates, share one unit, so puncturing the record erases both. -/
+theorem a_fork_birth_s_filter_and_record_share_a_unit (database : Database) (lsn : Nat) :
+    sealName database Coordinates.home lsn = some (recordObject database (birth lsn)) := by
+  simp [sealName, address, version, Coordinates.home, birth, recordObject]
+
+/-- Control: naming the unit by the log position, as before F3, names another unit than the address does whenever
+the offset is not zero, so a frame sealed at its address does not open under the position's name. -/
+theorem a_position_name_misses_the_address_under_an_offset (database : Database) {coordinates : Coordinates}
+    {lsn : Nat} {frame : Address} (offset : coordinates.offset ≠ 0)
+    (addressed : address coordinates lsn = some frame) :
+    recordObject database ⟨coordinates.stream, lsn, coordinates.ordinal⟩ ≠ recordObject database frame := by
+  intro same
+  have fields := an_address_is_at_its_position_plus_the_offset addressed
+  have versions := (the_unit_name_is_injective same).2
+  have atVersion : lsn = frame.version := congrArg Address.version versions
+  omega
+
+/-- Control: opening at an address that ignores the offset (`FrameAddress::birth(at)` for a frame whose offset is
+not zero) names another unit than the one the frame was sealed as, so the open is refused. -/
+theorem an_open_ignoring_the_offset_names_another_unit (database : Database) {coordinates : Coordinates}
+    {lsn : Nat} {frame : Address} (offset : coordinates.offset ≠ 0)
+    (addressed : address coordinates lsn = some frame) :
+    recordObject database (birth lsn) ≠ recordObject database frame := by
+  intro same
+  have fields := an_address_is_at_its_position_plus_the_offset addressed
+  have versions := (the_unit_name_is_injective same).2
+  have atVersion : lsn = frame.version := congrArg Address.version versions
+  omega
+
+/-- Control: a name without the stream gives two frames of different streams at one version one unit. -/
+theorem a_name_without_the_stream_is_not_injective :
+    let streamless : Address → Nat × Nat := fun frame => (frame.version, frame.ordinal)
+    streamless ⟨1, 7, 0⟩ = streamless ⟨2, 7, 0⟩ ∧ (⟨1, 7, 0⟩ : Address) ≠ ⟨2, 7, 0⟩ := by
+  refine ⟨rfl, ?_⟩
+  decide
+
+/-- Control: a name without the ordinal gives two frames of one stream at one version one unit. -/
+theorem a_name_without_the_ordinal_is_not_injective :
+    let ordinalless : Address → Nat × Nat := fun frame => (frame.stream, frame.version)
+    ordinalless ⟨1, 7, 0⟩ = ordinalless ⟨1, 7, 1⟩ ∧ (⟨1, 7, 0⟩ : Address) ≠ ⟨1, 7, 1⟩ := by
+  refine ⟨rfl, ?_⟩
+  decide
+
+end RTDB.Log.FrameAddress

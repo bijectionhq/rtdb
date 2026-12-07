@@ -1234,6 +1234,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_frame_payload_opens_only_at_its_version_line_address(self):
+        shell = "frame-address"
+        for law, original, replacement in (
+            ("a frame's address is its stream, its version and its ordinal, never its log position",
+             "let version = self.version(at).map_err(|_| malformed())?;", "let version = Version(at.0);"),
+            ("the unit name is the database and the address in fixed-width fields",
+             '"log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}"', '"log-records/{}/{:016x}/{ordinal:08x}"'),
+            ("the unit name is the database and the address in fixed-width fields",
+             '"log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}"', '"log-records/{}/{stream:08x}/{:016x}"'),
+            ("opening names the header's address at the frame's log position",
+             "self.keys.open(opening.header.address(at)?,", "self.keys.open(FrameAddress::birth(at),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (
@@ -2094,7 +2108,7 @@ class ShellTests(unittest.TestCase):
             "        }"
         )
         self.check_rejected_replacements(
-            "frame-commitment", "puncture uses the same record position",
+            "frame-commitment", "puncture names the unit at the frame's address",
             decoded_check,
             (
                 "if opening.header.restore_digest().is_some() {\n            return Ok(());\n        }",
@@ -2195,8 +2209,8 @@ class ShellTests(unittest.TestCase):
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
             ("segment puncture takes each original record with its batch",
              "if !clip.excludes_from_puncture(at.0) {", "if true {"),
-            ("puncture uses the same record position", "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),", ""),
-            ("puncture uses the same record position", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
+            ("puncture names the unit at the frame's address", "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),", ""),
+            ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
             ("a replica frame is a restore by its decoded record kind",
              "let is_restore = matches!(decoded, Record::Restored { .. });",
              "let is_restore = stored.opening.header.restore_digest().is_some();"),

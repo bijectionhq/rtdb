@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/frame_header.rs"
+      ],
+      "require": {
+        "a frame's version is its log position plus its signed offset": "pub\\s+fn\\s+version\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<Version>\\s+\\{\\s*at\\.0\\.checked_add_signed\\(self\\.offset\\)\\.map\\(Version\\)",
+        "a frame's address is its stream, its version and its ordinal, never its log position": "pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.version\\(at\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?;\\s*Ok\\(FrameAddress\\s+\\{\\s+stream:\\s+self\\.stream\\.ordinal\\(\\),\\s+version,\\s+ordinal:\\s+self\\.ordinal\\s+\\}\\)",
+        "an address holds a stream, a version and an ordinal": "pub\\s+struct\\s+FrameAddress\\s+\\{\\s*pub\\s+stream:\\s+u32,\\s*pub\\s+version:\\s+Version,\\s*pub\\s+ordinal:\\s+u32,\\s*\\}",
+        "a birth address is the default coordinates' address": "pub\\s+fn\\s+birth\\(at:\\s+Lsn\\)\\s+\\->\\s+Self\\s+\\{\\s*FrameCoordinates::default\\(\\)\\.address\\(at\\)\\.expect\\(\"A\\s+zero\\s+offset\\s+fits\\s+every\\s+log\\s+position\"\\)",
+        "a header's address is its coordinates' address, the ones either kind was built with": "Self::Genesis\\s+\\{\\s+coordinates,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\*coordinates,\\s*Self::Continuing\\(header\\)\\s+=>\\s+header\\.coordinates,[\\s\\S]*?pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s*self\\.coordinates\\(\\)\\.address\\(at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/record_payload.rs"
+      ],
+      "require": {
+        "the unit name is the database and the address in fixed-width fields": "let\\s+FrameAddress\\s+\\{\\s+stream,\\s+version,\\s+ordinal\\s+\\}\\s+=\\s+address;\\s*Ok\\(ObjectKey::new\\(format!\\(\"log\\-records/\\{\\}/\\{stream:08x\\}/\\{:016x\\}/\\{ordinal:08x\\}\",\\s+database\\.simple\\(\\),\\s+version\\.0\\)\\)\\?\\)",
+        "seal, staging, fork birth, open and puncture name the unit of the address they are given": "pub\\s+async\\s+fn\\s+seal\\(\\&self,\\s+address:\\s+FrameAddress,\\s+payload:\\s+\\&RecordPayload\\)\\s+\\->\\s+Result<Bytes>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+stage_fork_filter\\(\\&self,\\s+address:\\s+FrameAddress,\\s+filter:\\s+\\&ForkFilter\\)\\s+\\->\\s+Result<\\(\\[u8;\\s+32\\],\\s+Bytes\\)>\\s+\\{[\\s\\S]*?self\\.seal\\(address,\\s+\\&payload\\)\\.await\\?[\\s\\S]*?pub\\s+async\\s+fn\\s+open_staged_fork_filter\\(\\&self,\\s+address:\\s+FrameAddress,\\s+sealed:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Option<ForkFilterOpening>>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?\\&self,\\s+address:\\s+FrameAddress,\\s+filter:\\s+\\&ForkFilter,\\s+staged:\\s+\\&\\[u8\\],\\s+plain:\\s+\\&\\[u8\\],[\\s\\S]*?let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+open\\(\\&self,\\s+address:\\s+FrameAddress,\\s+header:\\s+\\&FrameHeader,\\s+commit:\\s+\\&\\[u8;\\s+32\\],\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Option<RecordPayload>>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+puncture\\(\\&self,\\s+address:\\s+FrameAddress,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+name\\s+=\\s+record_object\\(self\\.database,\\s+address\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/record_protection.rs"
+      ],
+      "require": {
+        "sealing names the coordinates' address and builds the header from those coordinates": "let\\s+address\\s+=\\s+coordinates\\.address\\(at\\)\\?;[\\s\\S]*?\\(FrameHeader::Genesis\\s+\\{\\s+birth,\\s+coordinates,\\s+digest\\s+\\},\\s+None\\)[\\s\\S]*?FrameHeader::Continuing\\(ContinuingHeader\\s+\\{\\s+time,\\s+coordinates,\\s+digest,\\s+restore_digest:\\s+None\\s+\\}\\),[\\s\\S]*?time:\\s+ContinuingTime::Untimed,\\s+coordinates,\\s+digest,\\s+restore_digest:\\s+Some\\(restored\\.digest\\(\\)\\?\\),",
+        "opening names the header's address at the frame's log position": "let\\s+Some\\(payload\\)\\s+=\\s+self\\.keys\\.open\\(opening\\.header\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};",
+        "puncture names the header's address at the frame's log position": "async\\s+fn\\s+puncture\\(\\&self,\\s+at:\\s+Lsn,\\s+opening:\\s+\\&FrameOpening,\\s+sealed:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+address\\s+=\\s+opening\\.header\\.address\\(at\\)\\?;[\\s\\S]*?self\\.keys\\.puncture\\(address,\\s+sealed\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/domain.rs"
+      ],
+      "require": {
+        "a fork's filter is staged and opened at the birth address": "\\.stage_fork_filter\\(rtdb_log::frame_header::FrameAddress::birth\\(at\\),\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(rtdb_log::frame_header::FrameAddress::birth\\(at\\),\\s+\\&image\\.sealed_filter\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a genesis frame is sealed under home's aligned coordinates": "let\\s+coordinates\\s+=\\s+stream\\.require_aligned\\(\\)\\?;[\\s\\S]*?let\\s+header\\s+=\\s+HeaderInput::Genesis\\s+\\{\\s+birth,\\s+filter\\s+\\};\\s*let\\s+frame\\s+=\\s+self\\.frame\\(lsn,\\s+coordinates,\\s+entry\\.epoch,\\s+\\&body\\.encode\\(\\)\\?,\\s+true,\\s+false,\\s+header\\)\\.await\\?;"
+      }
+    }
+  ]
+}

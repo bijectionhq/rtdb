@@ -79,6 +79,7 @@ import RTDB.Log.Logkeeper
 import RTDB.Log.RecordedPrefix
 import RTDB.Log.Controls
 import RTDB.Log.FrameCommitment
+import RTDB.Log.FrameAddress
 import RTDB.Reclaim
 import RTDB.Reclaim.Compaction
 import RTDB.Reclaim.LinkReference
