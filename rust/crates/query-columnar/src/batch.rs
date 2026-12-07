@@ -2341,6 +2341,8 @@ impl ColumnBatch {
 #[async_trait::async_trait]
 pub trait BatchCursor: Send {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>>;
+    /// A lower bound in the input's order on every row it has yet to emit.
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { None }
     fn skip_complete_pages(&mut self, _rows: u64) -> Result<u64> { Ok(0) }
     fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
     fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { None }

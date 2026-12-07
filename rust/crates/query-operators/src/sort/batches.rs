@@ -7,7 +7,10 @@ use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
 use crate::sort::{select_prefix, sort_scratch_bytes, sort_size_error, stable_sort};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{
+    error::Result, id::Iid, logical::{LogicalType, ScalarType},
+    order::{Direction, OrderBound, OrderKey}, value::Value, zone::ZoneId,
+};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey, ordered_keys::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
@@ -159,8 +162,11 @@ impl BatchSort {
                 &mut key_types,
                 &self.plan,
             )?;
+            let remaining = (block.native && runs.files.is_empty() && self.semantic_page_rows.is_none()
+                && retained_rows.is_some() && block.positions.len() >= limit)
+                .then(|| input.remaining()).flatten();
             if let Some(retained_rows) = retained_rows
-                && block.positions.len() >= retained_rows
+                && (remaining.is_some() || block.positions.len() >= retained_rows)
                 && self.orders_consistently(&block, &key_types)
             {
                 key_types.validate()?;
@@ -170,6 +176,11 @@ impl BatchSort {
                 );
                 self.used_native |= full.native;
                 let mut candidates = full.order(&self.plan, &self.key_columns, self.native.as_ref(), self.projected)?;
+                if let Some(bound) = remaining
+                    && candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?
+                {
+                    return Ok(Sorted::Memory(candidates));
+                }
                 while let Some(rows) = candidates.next(&self.plan, &self.projection, limit)? {
                     let payload_bytes = rows.working_set_bytes(context.memory())?;
                     block.append(
@@ -681,6 +692,39 @@ struct MemoryRun {
 }
 
 impl MemoryRun {
+    fn prefix_precedes(
+        &self, plan: &SortPlan, columns: &[usize], projected: bool, limit: usize, bound: &OrderBound,
+    ) -> Result<bool> {
+        let [key, tail @ ..] = plan.order.as_slice() else { return Ok(false); };
+        let direction = Direction::new(key.descending, key.nulls_first);
+        if direction != bound.direction() { return Ok(false); }
+        let key_type = &plan.schema.fields()[columns[0]].data_type;
+        match NativeKeyKind::of(key_type) {
+            Some(NativeKeyKind::Null | NativeKeyKind::Number | NativeKeyKind::Text
+                | NativeKeyKind::Binary | NativeKeyKind::Uuid | NativeKeyKind::Day | NativeKeyKind::Bool) => {}
+            _ => return Ok(false),
+        }
+        let Some(&cutoff) = limit.checked_sub(1).and_then(|index| self.order.as_slice().get(index)) else { return Ok(false); };
+        let (source, row) = self.positions[cutoff];
+        let batch = &self.batches[source].as_ref().expect("selected page still exists").batch;
+        let _scratch = plan.work.memory().reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
+        let value = batch.columns[columns[0]].execution_value(row, projected)?;
+        let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
+        let iid_column = match tail {
+            [] => return Ok(direction.compare_key(&key, bound.key()).is_lt()),
+            [tie] if tie.descending == direction.descending => columns[1],
+            _ => return Ok(false),
+        };
+        let field = &plan.schema.fields()[iid_column];
+        if field.name != rtdb_format::system_column::SystemColumn::Iid.name()
+            || field.data_type != LogicalType::Scalar(ScalarType::FixedSizeBinary(16))
+        {
+            return Ok(false);
+        }
+        let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, projected)? else { return Ok(false); };
+        Ok(bound.precedes(&key, Iid::from_slice(&iid)?))
+    }
+
     fn next(&mut self, plan: &SortPlan, columns: &[usize], maximum: usize) -> Result<Option<ColumnBatch>> {
         if self.order.len() == 0 {
             return Ok(None);
@@ -1282,5 +1326,100 @@ impl SortWork for TestWork {
 
     fn create_run(&self) -> Result<Box<dyn super::RunWriter>> {
         panic!("this kernel fixture sorts a block without spill")
+    }
+}
+
+#[cfg(test)]
+mod bound_tests {
+    use std::{collections::VecDeque, sync::atomic::{AtomicUsize, Ordering}};
+
+    use super::*;
+
+    struct Pages {
+        pages: VecDeque<(ColumnBatch, Option<OrderBound>)>,
+        remaining: Option<OrderBound>,
+        polls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl BatchCursor for Pages {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+            self.polls.fetch_add(1, Ordering::Relaxed);
+            let Some((page, remaining)) = self.pages.pop_front() else { return Ok(None); };
+            self.remaining = remaining;
+            Ok(Some(page))
+        }
+
+        fn remaining(&self) -> Option<OrderBound> { self.remaining.clone() }
+    }
+
+    fn page(values: &[i64], memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let mut batch = ColumnBatch::with_column_capacity(values.len(), 1, memory).unwrap();
+        batch.columns.push(Column::Values(values.iter().copied().map(Value::I64).collect()));
+        batch
+    }
+
+    #[tokio::test]
+    async fn limited_sort_stops_only_when_its_prefix_strictly_precedes_the_bound() {
+        let memory = MemoryBudget::new(1 << 20);
+        let key = rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let schema = Schema::new(vec![key.clone()]).unwrap();
+        let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
+        let bound = |key| Some(OrderBound::new(OrderKey::Int(key), None, Direction::ASC_NULLS_LAST));
+        for (remaining, expected_polls) in [(None, 3), (bound(3), 3), (bound(4), 1)] {
+            let polls = Arc::new(AtomicUsize::new(0));
+            let pages = Pages {
+                pages: VecDeque::from([(page(&[3, 1, 2], &memory), remaining), (page(&[4, 5], &memory), None)]),
+                remaining: None,
+                polls: Arc::clone(&polls),
+            };
+            let mut sort = BatchSort::new(Box::new(pages), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), false, 1, 3).unwrap();
+            let result = sort.next_batch().await.unwrap().unwrap();
+            assert_eq!(result.len, 2);
+            assert_eq!(result.columns[0].value(0).unwrap(), Value::I64(2));
+            assert_eq!(result.columns[0].value(1).unwrap(), Value::I64(3));
+            assert!(sort.next_batch().await.unwrap().is_none());
+            assert_eq!(polls.load(Ordering::Relaxed), expected_polls);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_matching_iid_breaks_a_tie_only_when_the_bound_names_an_iid() {
+        let memory = MemoryBudget::new(1 << 20);
+        let key = rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let iid = rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(1), name: "_iid".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
+        };
+        let schema = Schema::new(vec![key.clone(), iid.clone()]).unwrap();
+        let order = [key, iid].into_iter().map(|field| SortExpr {
+            expr: field.expression(), descending: true, nulls_first: false,
+        }).collect::<Vec<_>>();
+        let page = |iids: &[u8]| {
+            let mut batch = ColumnBatch::with_column_capacity(iids.len(), 2, &memory).unwrap();
+            batch.columns.push(Column::Values(vec![Value::I64(10); iids.len()]));
+            batch.columns.push(Column::Values(iids.iter().map(|iid| Value::FixedSizeBinary(vec![*iid; 16])).collect()));
+            batch
+        };
+        for (bound_iid, expected_polls) in [(None, 3), (Some(Iid([1; 16])), 1)] {
+            let polls = Arc::new(AtomicUsize::new(0));
+            let bound = OrderBound::new(OrderKey::Int(10), bound_iid, Direction::DESC_NULLS_LAST);
+            let pages = Pages {
+                pages: VecDeque::from([(page(&[2, 5]), Some(bound)), (page(&[1, 0]), None)]),
+                remaining: None,
+                polls: Arc::clone(&polls),
+            };
+            let mut sort = BatchSort::new(Box::new(pages), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), false, 0, 2).unwrap();
+            let result = sort.next_batch().await.unwrap().unwrap();
+            assert_eq!(result.columns[1].value(0).unwrap(), Value::FixedSizeBinary(vec![5; 16]));
+            assert_eq!(result.columns[1].value(1).unwrap(), Value::FixedSizeBinary(vec![2; 16]));
+            assert_eq!(polls.load(Ordering::Relaxed), expected_polls);
+        }
     }
 }

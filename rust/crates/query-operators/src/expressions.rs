@@ -158,6 +158,8 @@ impl BatchCursor for BatchFilter {
             return Ok(Some(batch));
         }
     }
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { self.input.remaining() }
+
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.input.trace_attributes(span);
         if let Some(count) = self.scalar_fallbacks {

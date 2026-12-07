@@ -1,0 +1,16 @@
+-- allium: 3
+-- Side-index ordering contract.
+-- The input cursor's remaining bound is a lower bound under the declared sort direction.
+-- Every unread row compares equal to or after the bound.
+-- A bound that omits an IID places no constraint on the IIDs of equal keys.
+-- Filtering can forward the input bound because it removes rows without altering their order keys or IIDs.
+-- Limited sort can stop pulling only after admitting offset + limit rows and finding that the last row of its prefix precedes the remaining bound strictly.
+-- In the absence of a comparable bound it consumes the input to exhaustion.
+-- See: rust/crates/value/src/order.rs and rust/crates/query-operators/src/sort/batches.rs.
+
+value OrderBound {
+    key: Bytes
+    iid: Bytes?
+    descending: Boolean
+    nulls_first: Boolean
+}
