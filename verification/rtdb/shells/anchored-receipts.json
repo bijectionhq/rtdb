@@ -1,0 +1,93 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding": "Ok\\(CanonicalRequest\\(match\\s+self\\.anchor\\s+\\{\\s*Place::Home\\s+=>\\s+payload,\\s+Place::At\\(place\\)\\s+=>\\s+\\[ANCHOR_CANONICAL,\\s+place\\.as_slice\\(\\),\\s+payload\\.as_slice\\(\\)\\]\\.concat\\(\\),",
+        "the anchor tag begins with a byte no varint length tag takes": "const\\s+ANCHOR_CANONICAL:\\s+\\&\\[u8\\]\\s+=\\s+b\"\\\\xffrtdb\\.place\\.anchor\\.v1\\\\0\";",
+        "split_anchor strips the tag and takes the next 4 bytes as the place, else reads Home and the whole encoding": "fn\\s+split_anchor\\(bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\(Place,\\s+\\&\\[u8\\]\\)\\s+\\{\\s*match\\s+bytes\\.strip_prefix\\(ANCHOR_CANONICAL\\)\\.and_then\\(\\|rest\\|\\s+rest\\.split_first_chunk::<4>\\(\\)\\)\\s+\\{\\s*Some\\(\\(place,\\s+rest\\)\\)\\s+=>\\s+\\(Place::At\\(\\*place\\),\\s+rest\\),\\s+None\\s+=>\\s+\\(Place::Home,\\s+bytes\\),",
+        "decoding a logged request takes its anchor from its canonical bytes and refuses non-canonical bytes": "let\\s+\\(anchor,\\s+payload\\)\\s+=\\s+split_anchor\\(bytes\\);[\\s\\S]*?request\\.anchor\\s+=\\s+anchor;[\\s\\S]*?if\\s+request\\.canonical_request\\(\\)\\?\\.as_bytes\\(\\)\\s+!=\\s+bytes\\s+\\{",
+        "a canonical request's anchor and a resolved transaction's are read from the canonical bytes": "pub\\s+fn\\s+anchor\\(\\&self\\)\\s+\\->\\s+Place\\s+\\{\\s+split_anchor\\(\\&self\\.0\\)\\.0\\s+\\}[\\s\\S]*?pub\\s+fn\\s+anchor\\(\\&self\\)\\s+\\->\\s+Place\\s+\\{\\s+self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s+CanonicalRequest::anchor\\)\\s+\\}",
+        "the request's first encoded field is its key": "pub\\s+struct\\s+Transact\\s+\\{\\s*pub\\s+key:\\s+Vec<u8>,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/encoding.rs"
+      ],
+      "require": {
+        "the positional encoding is bincode's default varint options": "fn\\s+options\\(\\)\\s+\\->\\s+impl\\s+Options\\s+\\{\\s*bincode::DefaultOptions::new\\(\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+encode<T:\\s+Serialize\\s+\\+\\s+\\?Sized>\\(value:\\s+\\&T\\)\\s+\\->\\s+Result<Vec<u8>,\\s+bincode::Error>\\s+\\{\\s*options\\(\\)\\.serialize\\(value\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/temporal/time_map.rs"
+      ],
+      "require": {
+        "an anchored receipt id is the home id at Home and the place and the home id's first 12 bytes at a place": "let\\s+home\\s+=\\s+receipt_id\\(namespace,\\s+key\\);\\s*match\\s+\\(anchor,\\s+home\\)\\s+\\{\\s*\\(Place::At\\(place\\),\\s+EntityId::Binary\\(digest\\)\\)\\s+=>\\s+EntityId::Binary\\(\\[place\\.as_slice\\(\\),\\s+\\&digest\\[\\.\\.12\\]\\]\\.concat\\(\\)\\),\\s+\\(_,\\s+home\\)\\s+=>\\s+home,",
+        "receipt_anchor reads Home from the home id and a place from a 16-byte id ending in the home id's first 12 bytes": "if\\s+\\*id\\s+==\\s+home\\s+\\{\\s+return\\s+Some\\(Place::Home\\);\\s+\\}\\s*let\\s+\\(EntityId::Binary\\(bytes\\),\\s+EntityId::Binary\\(digest\\)\\)\\s+=\\s+\\(id,\\s+home\\)\\s+else\\s+\\{\\s+return\\s+None;\\s+\\};\\s*let\\s+\\(place,\\s+rest\\)\\s+=\\s+bytes\\.split_first_chunk::<4>\\(\\)\\?;\\s*\\(rest\\.len\\(\\)\\s+==\\s+12\\s+\\&\\&\\s+\\*rest\\s+==\\s+digest\\[\\.\\.12\\]\\)\\.then_some\\(Place::At\\(\\*place\\)\\)",
+        "the home receipt id is a 16-byte digest": "EntityId::Binary\\(hash\\.finalize\\(\\)\\[\\.\\.16\\]\\.to_vec\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "a stored receipt takes its transaction's anchor and builds its row there": "anchor:\\s+tx\\.anchor\\(\\),[\\s\\S]*?Ok\\(ReceiptRow\\s+\\{\\s+namespace,\\s+key:\\s+self\\.receipt\\.key\\.clone\\(\\),\\s+encoded:\\s+self\\.encode\\(\\)\\?,\\s+anchor:\\s+self\\.anchor\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a receipt row's _id is its anchored id": "pub\\(crate\\)\\s+fn\\s+id\\(\\&self\\)\\s+\\->\\s+EntityId\\s+\\{\\s+anchored_receipt_id\\(self\\.anchor,\\s+self\\.namespace,\\s+\\&self\\.key\\)\\s+\\}[\\s\\S]*?\\(\"_id\"\\.into\\(\\),\\s+self\\.id\\(\\)\\.as_value\\(\\)\\),",
+        "from_cells recovers the anchor from _id alone": "let\\s+anchor\\s+=\\s+match\\s+cells\\.get\\(\"_id\"\\)\\s+\\{\\s*Some\\(Value::Binary\\(id\\)\\)\\s+=>\\s+receipt_anchor\\(\\&EntityId::Binary\\(id\\.clone\\(\\)\\),\\s+namespace,\\s+\\&key\\),",
+        "a receipt row is staged at its anchor's iid of its id": "let\\s+iid\\s+=\\s+buffer\\.iids\\(\\&table\\)\\.at\\(self\\.anchor,\\s+\\&self\\.id\\(\\)\\);",
+        "staging routes every receipt-table put through the receipt row": "Effect::Put\\s+\\{\\s+table,\\s+cells,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+receipts_table\\(\\)\\s+=>\\s+ReceiptRow::from_cells\\(cells\\)\\?\\.append\\(cut,\\s+\\&mut\\s+buffer\\)\\?,",
+        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s*let\\s+Some\\(cells\\)\\s+=\\s+self\\.set\\.receipt\\(anchor,\\s+namespace\\.as_ref\\(\\),\\s+key\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs",
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a decision reads its request's receipt at the request's anchor": "let\\s+stored\\s+=\\s+view\\.receipt_at\\(request\\.anchor,\\s+receipt_namespace,\\s+\\&request\\.key\\)\\?;",
+        "a request's read keys hold its receipt at its anchor": "keys\\.insert\\(ReceiptRow::read_key_at\\(request\\.anchor,\\s+namespace,\\s+\\&request\\.key\\)\\);",
+        "the view's receipt is the reads' at the same anchor": "self\\.reads\\.receipt_at\\(anchor,\\s+namespace,\\s+key\\)\\?\\.map\\(\\|bytes\\|\\s+StoredReceipt::decode\\(\\&bytes\\)\\)\\.transpose\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "a receipt read is at its anchor's iid of its anchored id and stored under its anchor": "let\\s+iid\\s+=\\s+reader\\.snapshot\\.iids\\(\\&table\\)\\.at\\(\\*anchor,\\s+\\&anchored_receipt_id\\(\\*anchor,\\s+\\*namespace,\\s+key\\)\\);[\\s\\S]*?set\\.receipts\\.insert\\(\\(\\*anchor,\\s+\\*namespace,\\s+key\\.clone\\(\\)\\),",
+        "a receipt lookup is by its anchor": "self\\.receipts\\.get\\(\\&\\(anchor,\\s+namespace\\.copied\\(\\),\\s+key\\.to_vec\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/lineage.rs"
+      ],
+      "require": {
+        "TableIids::at is of at Home and placed at a place": "pub\\s+fn\\s+at\\(\\&self,\\s+place:\\s+Place,\\s+id:\\s+\\&EntityId\\)\\s+\\->\\s+Iid\\s+\\{\\s*match\\s+place\\s+\\{\\s+Place::Home\\s+=>\\s+self\\.of\\(id\\),\\s+Place::At\\(place\\)\\s+=>\\s+self\\.placed\\(place,\\s+id\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/live/transaction.rs",
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "the buffer and the snapshot derive a table's iids from the same lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.base\\.lineage_keys\\(\\)\\.table\\(table\\)\\s+\\}",
+        "a snapshot derives a table's iids from its lineage keys": "pub\\s+fn\\s+iids\\(\\&self,\\s+table:\\s+\\&TableRef\\)\\s+\\->\\s+TableIids\\s+\\{\\s+self\\.visible\\.lineage_keys\\.table\\(table\\)\\s+\\}"
+      }
+    }
+  ]
+}

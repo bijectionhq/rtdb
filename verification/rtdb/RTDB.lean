@@ -69,6 +69,7 @@ import RTDB.Writer.Tenure
 import RTDB.Writer.ShardRecords
 import RTDB.Writer.Sequencer
 import RTDB.Writer.PlacedKeys
+import RTDB.Writer.AnchoredReceipts
 import RTDB.Erase
 import RTDB.Log.Port
 import RTDB.Log.Kafka

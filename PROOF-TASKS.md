@@ -1242,6 +1242,8 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the iid a decision reads a request's receipt under (`ReadKey::Receipt` at the request's anchor) is the iid staging writes its row under (`ReceiptRow::append` at the anchor `from_cells` recovers from `_id`), for every anchor; a record's anchor is recovered from its canonical request alone, so replay keys the row as the leader did; at `Home` both reduce to today's `receipt_id` and `TableIids::of`, and a home request's canonical bytes are unchanged.
 - maps-to: SHARD-v1 §11 F8.
 - mutation-controls: key an anchored row at its home iid, recover the anchor from the stored body instead of `_id`, or drop the anchor prefix from the canonical bytes the digest covers.
+- note (RT-A): the `ordered_effect_composition` Lean binding was deleted with the ordered-Store engine; the obligation is proved in `RTDB.Writer.AnchoredReceipts` and bound in `shells/anchored-receipts.json`. The home payload never begins with `ANCHOR_CANONICAL` because its first byte is the bincode varint length tag of `key`, never `0xff`; this is bound in the shell, not proved over bincode.
+- finding (RT-A): `receipt_anchor` reads `Home` whenever the `_id` equals the home id, so recovery assumes `place ‖ receipt_id[..12] ≠ receipt_id` (stated as `Separated`, a SHA-256 premise of probability about 2^-96). If it failed, staging would key the row at the home iid while the decision reads at the placed one.
 
 ## SHARD-v1 F6: `image_complete` per shard root of the root of roots
 

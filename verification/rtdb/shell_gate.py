@@ -1183,6 +1183,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_anchored_receipts_are_read_where_they_are_written(self):
+        shell = "anchored-receipts"
+        for law, original, replacement in (
+            ("a receipt row is staged at its anchor's iid of its id",
+             "let iid = buffer.iids(&table).at(self.anchor, &self.id());", "let iid = buffer.iids(&table).of(&self.id());"),
+            ("from_cells recovers the anchor from _id alone",
+             "Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, &key),",
+             "Some(Value::Binary(_)) => Some(Place::Home),"),
+            ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding",
+             "Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),",
+             "Place::At(_) => payload,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_fork_child_register_holds_only_positions_above_its_birth_edge(self):
         shell = "placed-reclaim-register"
         for law, original, replacement in (
