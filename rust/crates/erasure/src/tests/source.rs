@@ -14,7 +14,7 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
     let erase_s = async |parent: &mut MultiDatabase| {
         parent.apply_transaction(&erasable(8)).await.unwrap();
         let predicate = rtdb_tx::adapter_erase::EraseRows {
-            selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+            selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
         crate::passes::adapter_erase::erase_rows_direct(parent, predicate).await.unwrap();

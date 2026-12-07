@@ -4,9 +4,6 @@
 //! An entity erased at `(t_e, ordinal)` reads as absent at every cut for every version whose `(system time, ordinal)`
 //! is at or below it, including a descendant's own later versions up to it; a version written after it, even at `t_e`
 //! itself, is new data.
-//!
-//! A read's masks add, to those erases, the versions a revoked custody group placed: each reads as absent at every
-//! cut, and a later version of the same entity written outside the group stays visible.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -27,15 +24,6 @@ impl ErasedSubjects {
     pub fn of(&self, table: &TableRef) -> Option<&BTreeMap<Iid, u64>> {
         self.tables.get(table).filter(|subjects| !subjects.is_empty())
     }
-}
-
-/// Re-reads, once and bypassing any lease, the masking a read's ancestors may have advanced since its lineage erasures
-/// were read, for a read that met a key its erasures do not explain.
-#[async_trait::async_trait]
-pub trait Remask: Send + Sync {
-    /// `current` extended with every erase and revocation of an ancestor whose mark moved past what `current` read;
-    /// `None` where no mark moved.
-    async fn remasked(&self, current: &LineageErasures) -> rtdb_value::error::Result<Option<Arc<LineageErasures>>>;
 }
 
 /// Every erased `(table, iid)` of a lineage chain, with the latest admission time of an erase that named it.
@@ -209,10 +197,6 @@ impl LineageErasures {
     /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
     /// an earlier `t_e`, or not at all. Each erase's own recorded deadline counts, and `unrecorded` gives one for an
     /// erase that recorded none. Masks that read every ledger through the same entries hold the same erases.
-    ///
-    /// An iid keeps only the latest `t_e` that names it, so the erases of it `held` misses are not told apart from the
-    /// others admitted in between: every deadline recorded for a `t_e` above what `held` masks it through, up to the
-    /// retained one, counts. That is never later than the earliest missed erase's own.
     pub fn earliest_unheld_deadline(&self, held: &Self, unrecorded: impl Fn(Timestamp) -> Timestamp) -> Option<Timestamp> {
         use std::ops::Bound::{Excluded, Included, Unbounded};
         if self.own_read_through == held.own_read_through && self.read_through == held.read_through { return None; }
@@ -232,7 +216,6 @@ impl LineageErasures {
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
     /// `ancestors` is that ancestor's: the ledger it owes an entry to was read through `at`.
-    /// An erase whose entry is not yet written, or not yet read, is in no mask.
     pub fn hold_erase_at(&self, ancestors: &[Ancestor], at: u64) -> bool {
         let mut owner = None;
         for ancestor in ancestors {
@@ -255,6 +238,12 @@ impl LineageErasures {
     /// `table`'s erased iids; `None` while no erase of the chain named the table.
     pub fn table(&self, table: &TableRef) -> Option<&ErasedIids> {
         self.tables.get(table).filter(|iids| !iids.is_empty())
+    }
+
+    /// Whether a non-erase version of `iid` in `table` at `system_from` and event ordinal `ordinal`
+    /// is erased by this mask.
+    pub fn erases(&self, table: &TableRef, iid: Iid, system_from: Timestamp, ordinal: u64) -> bool {
+        self.table(table).is_some_and(|iids| iids.erases(iid, system_from, ordinal))
     }
 
     /// Whether a non-erase version of `iid` in `table` at `system_from` and event ordinal `ordinal`, valid over `valid`,

@@ -15,7 +15,7 @@ use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::Result, id::{EntityId, Iid, TableRef}},
-    rtdb_fold_persisted::erase_predicate::ErasePredicate,
+    rtdb_fold_core::erasure::ErasePredicate,
 };
 use uuid::Uuid;
 

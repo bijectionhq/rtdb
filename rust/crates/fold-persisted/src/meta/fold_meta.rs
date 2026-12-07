@@ -32,7 +32,6 @@ mod source;
 mod view;
 pub use view::FoldMetaView;
 pub use addresses::Addresses;
-pub use erasure::LEGAL_ERASURE_BOUND;
 pub(crate) use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
 pub use fork_pins::PinnedRoot;

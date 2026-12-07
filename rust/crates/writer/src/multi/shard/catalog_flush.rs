@@ -31,7 +31,7 @@ use rtdb_fold_persisted::{
     head::HeadState,
     pages::{BoundedCatalog, CatalogEvent, FoldImage, ShardRoot, catalog_id},
 };
-use rtdb_fold_core::erase_mask::{LedgerMark, LineageErasures};
+use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_fold_persisted::meta::FoldMetaView as _;
 use rtdb_unit_store::{ObjectStore, keyrings::PublicationKeys};

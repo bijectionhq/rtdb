@@ -107,12 +107,12 @@ impl HeadState {
     }
 
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
-    pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>) -> Self {
+    pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
     /// This head, whose reads ask `remask` once for what a missing key's explanation may have missed.
-    pub fn with_remask(&self, remask: Arc<dyn rtdb_fold_core::erase_mask::Remask>) -> Self {
+    pub fn with_remask(&self, remask: Arc<crate::ledger::erase_ledger::AncestorRemask>) -> Self {
         Self { snapshot: self.snapshot.clone().with_remask(remask), ..self.clone() }
     }
 
@@ -330,7 +330,7 @@ impl HeadState {
     }
 
     pub fn census_for_lineage_masks(
-        &self, at: Timestamp, masks: &rtdb_fold_core::erase_mask::LineageErasures,
+        &self, at: Timestamp, masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<crate::census::CensusFold> {
         let mut census = self.meta.census_fold().clone();
         let catalog = self.snapshot.table_catalog();
@@ -600,12 +600,12 @@ impl crate::snapshot::ReadBasis for HeadState {
     }
 }
 
-impl crate::meta::erase_inflight::EraseBasis for HeadState {
+impl rtdb_fold_core::erasure::EraseBasis for HeadState {
     fn erase_position(&self) -> u64 { self.cut().basis.position() }
-    fn erase_masks(&self) -> Arc<rtdb_fold_core::erase_mask::LineageErasures> { crate::read::masks(self) }
+    fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
 }
 
-impl crate::meta::erase_inflight::EraseHead for HeadState {
+impl rtdb_fold_core::erasure::EraseHead for HeadState {
     fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> { self.meta.erasure().erases_above(position) }
 }
 
@@ -953,17 +953,17 @@ mod tests {
     fn planning_reads_no_sketch_of_a_table_another_lineage_database_erased_from() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (flushed, _) = erased_head(&store);
-        let subjects = rtdb_fold_core::erase_mask::ErasedSubjects {
+        let subjects = rtdb_fold_core::erasure::ErasedSubjects {
             t_e: Timestamp(5), tables: BTreeMap::from([(docs(), BTreeMap::from([(event(&docs(), 2).iid, u64::MAX)]))]),
         };
-        let mut ledger = rtdb_fold_core::erase_mask::LineageErasures::default();
+        let mut ledger = rtdb_fold_core::erasure::LineageErasures::default();
         ledger.add(&subjects);
 
-        let mut own = rtdb_fold_core::erase_mask::LineageErasures::default();
+        let mut own = rtdb_fold_core::erasure::LineageErasures::default();
         own.extend(&ledger);
         assert!(flushed.with_lineage_erasures(Arc::new(own)).snapshot.column_sketches(&docs()).is_some(),
             "the database's own erase drops its sketches through its log");
-        let mut inherited = rtdb_fold_core::erase_mask::LineageErasures::default();
+        let mut inherited = rtdb_fold_core::erasure::LineageErasures::default();
         inherited.extend_inherited(&ledger);
         let descendant = flushed.with_lineage_erasures(Arc::new(inherited));
         assert_eq!(descendant.snapshot.column_sketches(&docs()), None);

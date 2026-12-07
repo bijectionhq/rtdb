@@ -149,7 +149,7 @@ impl Sharded {
     pub fn trim(&self) -> &TrimGate { &self.trim }
 
     /// Masks every later flush's files under `erased`, the lineage chain's erasures read at `mark` (SHARD-v1 §8).
-    pub(crate) fn erasures(&self, erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>, mark: Option<rtdb_fold_core::erase_mask::LedgerMark>) {
+    pub(crate) fn erasures(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>, mark: Option<rtdb_fold_core::erasure::LedgerMark>) {
         self.flush.erasures(erased, mark);
     }
 
@@ -163,7 +163,7 @@ impl Sharded {
     }
 
     /// Takes the earliest mark the shards' files written since the last take were masked under.
-    pub(crate) fn take_unrooted(&self) -> Option<rtdb_fold_core::erase_mask::LedgerMark> { self.flush.take_unrooted() }
+    pub(crate) fn take_unrooted(&self) -> Option<rtdb_fold_core::erasure::LedgerMark> { self.flush.take_unrooted() }
 
     /// Appends `record`, a control record of home's own stream such as a `Punctured`, through home's writer at rest.
     pub(crate) async fn append_home_control(&mut self, record: Record) -> Result<()> {
@@ -645,7 +645,7 @@ impl MultiDatabase {
 
     pub(in crate::multi) async fn apply_sharded_lineage_mask(
         &mut self, erases: Vec<([u8; 16], u64)>, revocations: Vec<([u8; 16], u64)>,
-        masks: &rtdb_fold_core::erase_mask::LineageErasures,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<()> {
         let epoch = self.authority()?;
         let publication = self.flush_read().publications_under(epoch).publication();

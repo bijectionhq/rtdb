@@ -505,7 +505,7 @@ mod tests {
     use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
     use super::*;
-    use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
+    use rtdb_fold_core::erasure::{LineageErasures, ErasedSubjects};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 

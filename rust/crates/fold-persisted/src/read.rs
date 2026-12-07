@@ -30,7 +30,7 @@ use crate::live::StagedWrite;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::history_window};
 use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE};
 use crate::table_catalog::TableCatalog;
-use rtdb_fold_core::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
+use rtdb_fold_core::erasure::{LineageErasures, MissingPage, RevokedVersion};
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
 #[derive(Clone, Copy)]
@@ -140,7 +140,7 @@ impl Read {
     }
 }
 
-impl crate::meta::erase_inflight::EraseBasis for Read {
+impl rtdb_fold_core::erasure::EraseBasis for Read {
     fn erase_position(&self) -> u64 { self.head().cut().basis.position() }
     fn erase_masks(&self) -> Arc<LineageErasures> { Arc::clone(self.snapshot().lineage_erasures()) }
 }
@@ -228,7 +228,7 @@ mod tests {
 
     use super::*;
     use crate::pages::PageCache;
-    use rtdb_fold_core::erase_mask::ErasedSubjects;
+    use rtdb_fold_core::erasure::ErasedSubjects;
 
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

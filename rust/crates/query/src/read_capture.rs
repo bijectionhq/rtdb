@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::read::Read;
-use rtdb_fold_core::erase_mask::EraseMark;
+use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_core::temporal::basis::Basis;
 use {rtdb_value::{id::{Iid, TableRef}, error::Result, coord::Version}, rtdb_budget::kernel::{Cut, Time}};
 

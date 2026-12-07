@@ -633,7 +633,6 @@ impl SegmentCompactor {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let mut outputs = vec![initial];
-        let mut mask = job.erasure.as_ref().map(|mask| (mask.witness(), mask.cursor(&self.memory)));
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let mut rows = Vec::new();
@@ -661,21 +660,10 @@ impl SegmentCompactor {
                 charges.push(event_reservation(&self.memory, &events, 2)?);
                 pages.push((page.segment, events));
             }
-            if let Some((witness, cursor)) = &mut mask {
-                let mut iids: Vec<Iid> = pages.iter().filter(|(segment, _)| job.inputs[*segment].admitted() < *witness)
-                    .flat_map(|(_, events)| events.iter().map(|event| event.iid)).collect();
-                iids.sort_unstable();
-                iids.dedup();
-                let latest = cursor.latest(&iids).await?;
-                for (segment, events) in &mut pages {
-                    let admitted = job.inputs[*segment].admitted();
-                    events.retain(|event| latest.get(&event.iid).is_none_or(|erased| *erased <= admitted));
-                }
-            }
-            if !job.scoped_erases.is_empty() {
+            if let Some(mask) = &job.mask {
                 for (_, events) in &mut pages {
                     events.retain(|event| event.op == EventOp::Erase
-                        || !job.scoped_erases.iter().any(|erase| erase.erases(event.iid, event.system_from, event.header().ordinal())));
+                        || !mask.erases(&job.table, event.iid, event.system_from, event.header().ordinal()));
                 }
             }
             for (segment, events) in pages {
@@ -919,7 +907,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                erasure: None, horizon: None, scoped_erases: Vec::new(),
+                absorbs_erase: None, horizon: None, mask: None,
             };
             let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
             let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -963,7 +951,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            erasure: None, horizon, scoped_erases: Vec::new(),
+            absorbs_erase: None, horizon, mask: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -982,8 +970,8 @@ mod tests {
     #[tokio::test]
     async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
         use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_value::coord::Version;
-        use crate::erase_mask::tests::{Paged, mask};
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -1008,15 +996,19 @@ mod tests {
             source_precedence: vec![0],
         };
         let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
-        let erasure = mask(Paged::new(16, vec![(Version(5), vec![Iid([1; 16]), Iid([4; 16])])]), Version(5)).await;
+        let table = TableRef::new("public", "docs");
+        let mut erased = LineageErasures::default();
+        erased.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), ordinal: u64::MAX });
+        erased.erase_through(&table, Iid([4; 16]), EraseMark { time: Timestamp(10), ordinal: u64::MAX });
+        erased.read_own_through(Some(5));
         let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
-        assert!(input.admitted() < erasure.witness(), "the input is tainted by the erase");
+        assert!(input.admitted() < Version(5), "the input is tainted by the erase");
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
         let job = CompactionJob {
-            table: TableRef::new("public", "docs"), base: Version(5), inputs: vec![input], part: Vec::new(),
+            table, base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
+            absorbs_erase: Some(Version(5)), horizon: None, mask: Some(Arc::new(erased)),
         };
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;

@@ -7,12 +7,12 @@ use rtdb_unit_store::crypt::{CustodyKeys, CustodyVault};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}}, rtdb_fold_persisted::erase_predicate::ErasePredicate};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}}, rtdb_fold_core::erasure::ErasePredicate};
 use uuid::Uuid;
 
 use super::{erasure::ErasureView, flush::Publications};
 use rtdb_fold_persisted::ledger::erase_ledger;
-use rtdb_fold_core::erase_mask::erase_predicate::{Resolver, key_id, request_digest};
+use rtdb_fold_core::erasure::predicate::{Resolver, key_id, request_digest};
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
 /// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.

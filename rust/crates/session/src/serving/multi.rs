@@ -941,7 +941,7 @@ impl MultiFollower {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::meta::erase_inflight::ERASED_SINCE_BASIS;
+    use rtdb_fold_core::erasure::ERASED_SINCE_BASIS;
     use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase};
@@ -1675,7 +1675,7 @@ mod tests {
         let below = rtdb_cell::database_handle::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         let memory = MemoryBudget::new(1 << 20);
         cut::require_erasures_masked(&head, below, &reads, &memory).await.unwrap();
-        let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erase_mask::LineageErasures::none());
+        let unread = writer.maintenance().applied_head().await.unwrap().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads, &memory).await.unwrap_err().code, "rtdb/erasure-pending");
         cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
     }
@@ -1707,7 +1707,7 @@ mod tests {
         writer.query().check_erased_since(&basis, &cancellation).await.unwrap();
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_fold_core::erasure::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -1738,7 +1738,7 @@ mod tests {
         let basis = InflightBasis::of(&rtdb_fold_persisted::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_fold_core::erasure::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -1748,7 +1748,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
-        use rtdb_fold_persisted::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
+        use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),

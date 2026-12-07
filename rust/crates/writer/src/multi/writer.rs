@@ -599,12 +599,12 @@ impl IngestPort for WriterHandle {
 impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
-    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erase_mask::LedgerMark) -> Result<CatalogDecision> {
+    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
         self.request(|reply| Command::PublishDerived(Box::new(PublicationRequest::new(record, planned)), reply)).await
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.
-    pub fn planned(&self, planned: rtdb_fold_core::erase_mask::LedgerMark) -> PlannedPublisher<'_> {
+    pub fn planned(&self, planned: rtdb_fold_core::erasure::LedgerMark) -> PlannedPublisher<'_> {
         PlannedPublisher { pipeline: self, planned }
     }
 }
@@ -613,7 +613,7 @@ impl WriterHandle {
 /// `planned` records them, so the writer refuses one an erase overtook while it was built.
 pub struct PlannedPublisher<'a> {
     pipeline: &'a WriterHandle,
-    planned: rtdb_fold_core::erase_mask::LedgerMark,
+    planned: rtdb_fold_core::erasure::LedgerMark,
 }
 
 #[async_trait::async_trait]
@@ -3118,7 +3118,7 @@ mod waiting_tests {
 
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
         let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
-        assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erase_mask::LedgerMark::default())), oneshot::channel().0).is_ok());
+        assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_ok());
     }
 
     #[test]
@@ -3197,7 +3197,7 @@ mod waiting_tests {
         for _ in 0..WAITING_CAPACITY {
             offer(&mut waiting, record(2, None), None);
         }
-        assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::new(*record(2, None), rtdb_fold_core::erase_mask::LedgerMark::default())), oneshot::channel().0).is_err());
+        assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::new(*record(2, None), rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_err());
     }
 }
 

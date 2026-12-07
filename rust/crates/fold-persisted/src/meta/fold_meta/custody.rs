@@ -178,10 +178,10 @@ impl FoldMeta {
     }
 
     /// Each group this database id created and has revoked, with the legal deadline by which its rows are unreadable
-    /// everywhere: the revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
+    /// everywhere: the revocation's system time plus [`rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND`].
     pub fn custody_erase_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
         let own = self.head.cut.basis.database_id();
-        let bound = i64::try_from(super::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         self.custody.groups.iter().filter(move |(_, group)| group.origin == own)
             .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
     }

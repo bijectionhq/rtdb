@@ -18,7 +18,7 @@ use crate::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::meta::FoldMeta;
 use crate::table_catalog::TableCatalog;
-use rtdb_fold_core::erase_mask::LineageErasures;
+use rtdb_fold_core::erasure::LineageErasures;
 
 mod read_selection;
 

@@ -10,8 +10,7 @@ use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ObjectName};
 
-use rtdb_fold_core::erase_mask::{ErasedSource, NoErasures};
-use crate::erase_mask::{EraseMask, ScopedErase};
+use rtdb_fold_core::erasure::LineageErasures;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
@@ -92,21 +91,20 @@ pub struct CompactionJob {
     pub(crate) part: Vec<u8>,
     pub(crate) output: TrieKey,
     pub(crate) recency_mode: RecencyMode,
-    /// For a job that consumes a file admitted before the table's latest erase: the erases its merge applies to such
-    /// files, which its publication witnesses.
-    pub(crate) erasure: Option<EraseMask>,
+    /// For a job that consumes a file admitted before the table's latest erase: the erase version
+    /// its publication witnesses, covered by `mask`.
+    pub(crate) absorbs_erase: Option<Version>,
     /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
     /// or before it, and the publication records it.
     pub(crate) horizon: Option<Timestamp>,
-    /// The erases whose versions the merge drops from every input by system time: an erase's successor's one erase,
-    /// or, for a compaction, every erase of the database's lineage chain as of the ledger state it was planned with.
-    pub scoped_erases: Vec<ScopedErase>,
+    /// The one lineage erasure mask this merge applies to every input row.
+    pub mask: Option<Arc<LineageErasures>>,
 }
 
 impl CompactionJob {
-    /// This job dropping, besides what it masks by position, every version `erases` name at or below their `t_e`.
-    pub fn with_scoped_erases(mut self, erases: Vec<ScopedErase>) -> Self {
-        self.scoped_erases.extend(erases);
+    /// Attaches `mask` to this job so its merge applies every erase of the lineage chain.
+    pub fn with_mask(mut self, mask: Arc<LineageErasures>) -> Self {
+        self.mask = Some(mask);
         self
     }
 
@@ -116,18 +114,18 @@ impl CompactionJob {
 
     /// Whether this job rewrites one historical file under the horizon.
     pub fn is_horizon_rewrite(&self) -> bool {
-        self.horizon.is_some() && self.erasure.is_none() && self.inputs.len() == 1
+        self.horizon.is_some() && self.absorbs_erase.is_none() && self.inputs.len() == 1
             && self.inputs[0].meta.class == FileClass::Historical
     }
 
     /// Whether this job rewrites one file a fork ancestor's cap still covers, which materializes the fork's image.
     pub fn is_cap_rewrite(&self) -> bool {
-        self.erasure.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap.is_some())
+        self.absorbs_erase.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap.is_some())
     }
 
     /// Where the planner orders this job, `indexed` saying whether its table declares an accelerated index.
     pub fn rank(&self, indexed: bool) -> JobRank {
-        if self.erasure.is_some() { JobRank::Erasure }
+        if self.absorbs_erase.is_some() { JobRank::Erasure }
         else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else { JobRank::Compaction }
@@ -196,35 +194,32 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
     Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
 }
 
-/// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with an
-/// erase source.
+/// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with a
+/// covering erasure mask.
 pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJob>> {
-    available_jobs_erasing(catalog, &(Arc::new(NoErasures) as Arc<dyn ErasedSource>), None).await
+    available_jobs_erasing(catalog, None, None).await
 }
 
-/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, in [`JobRank`] order.
+/// [`available_jobs`], with each table's tainted files planned under `mask`, in [`JobRank`] order.
 /// A job can prune system history only with the complete flushed catalog and every live file of its table.
-pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>, horizon: Option<Timestamp>)
-    -> Result<Vec<CompactionJob>>
-{
+pub async fn available_jobs_erasing(
+    catalog: &BoundedCatalog, mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>,
+) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.fold_meta::<FoldMeta>()?;
-    let revocations = BTreeSet::new();
+    let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
         if meta.as_ref().is_some_and(|meta| meta.declares_accelerators(table)) { indexed.insert(table.clone()); }
-        let mask = match (tries.last_erase(), oldest_tainted(&tries)) {
-            (Some(witness), Some(since)) => match erasures.erases(table, since, witness).await? {
-                Some(erases) => EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures), &revocations)?,
-                None => None,
-            },
+        let witness = match (tries.last_erase(), oldest_tainted(&tries)) {
+            (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
             _ => None,
         };
-        jobs.extend(table_jobs(&tries, base, mask.as_ref(), horizon, meta.as_ref())?);
+        jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?);
     }
     jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));
     Ok(jobs)
@@ -261,18 +256,24 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bo
 /// no compaction job takes is rewritten alone under its cap, at most [`FORK_CAP_REWRITES_PER_PLAN`] of them, so that
 /// the fork's capped image materializes.
 fn table_jobs(
-    tries: &TableTries, base: Version, mask: Option<&EraseMask>, horizon: Option<Timestamp>, fold: Option<&FoldMeta>,
+    tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+    horizon: Option<Timestamp>, fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().zip(tries.tainted())
         .filter(|(_, tainted)| *tainted).map(|(meta, _)| meta.object.name).collect();
-    let mut jobs = plan_compaction_jobs(tries, base, mask.is_some(), fold)?;
+    let mut jobs = plan_compaction_jobs(tries, base, witness.is_some(), fold)?;
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
-    jobs.extend(plan_fork_cap_jobs(tries, base, &taken, mask.is_some(), fold)?);
-    if let Some(mask) = mask {
+    jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold)?);
+    if let Some(witness) = witness {
         for job in &mut jobs {
             if job.names().any(|name| tainted.contains(&name)) {
-                job.erasure = Some(mask.clone());
+                job.absorbs_erase = Some(witness);
             }
+        }
+    }
+    if let Some(mask) = mask {
+        for job in &mut jobs {
+            job.mask = Some(Arc::clone(mask));
         }
     }
     for job in &mut jobs {
@@ -302,7 +303,7 @@ pub fn plan_fork_cap_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], erasure: None, horizon: None, scoped_erases: Vec::new(),
+                inputs: vec![input], absorbs_erase: None, horizon: None, mask: None,
             })
         })
         .collect()
@@ -330,7 +331,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, erasure: None,
-            horizon: None, scoped_erases: Vec::new(),
+            horizon: None, mask: None,
         });
         return Ok(jobs);
     }
@@ -345,7 +346,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
-            erasure: None, horizon: None, scoped_erases: Vec::new(),
+            absorbs_erase: None, horizon: None, mask: None,
         });
     }
     Ok(jobs)
@@ -371,24 +372,23 @@ pub(crate) mod tests {
         }
     }
 
-    fn job(table: &str, inputs: Vec<CompactionInput>, erasure: Option<EraseMask>, horizon: Option<Timestamp>) -> CompactionJob {
+    fn job(table: &str, inputs: Vec<CompactionInput>, absorbs_erase: Option<Version>, horizon: Option<Timestamp>) -> CompactionJob {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            erasure, horizon, scoped_erases: Vec::new(),
+            absorbs_erase, horizon, mask: None,
         }
     }
 
     #[test]
     fn an_indexed_tables_cap_rewrites_are_planned_after_erasures_and_before_compaction_and_an_unindexed_tables_last() {
-        let mask = EraseMask::new(Version(1), TableRef::new("public", "plain"), Vec::new(), Arc::new(NoErasures));
         let capped = Some(Timestamp(5));
         let mut jobs = vec![
             job("plain", vec![input(1, FileClass::Current, capped)], None, None),
             job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None),
             job("plain", vec![input(6, FileClass::Historical, None)], None, Some(Timestamp(9))),
             job("indexed", vec![input(7, FileClass::Historical, capped)], None, Some(Timestamp(9))),
-            job("plain", vec![input(8, FileClass::Current, None)], Some(mask), None),
+            job("plain", vec![input(8, FileClass::Current, None)], Some(Version(1)), None),
         ];
         let indexed = BTreeSet::from([TableRef::new("public", "indexed")]);
         jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));

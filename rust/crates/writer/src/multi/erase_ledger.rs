@@ -4,7 +4,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
-use rtdb_fold_core::erase_mask::LedgerMark;
+use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::exact_mirror::ExactMasking;
 use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
 use rtdb_reclaim::erase::{
@@ -197,7 +197,7 @@ impl ErasureView<'_> {
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         let predicate = match self.database.state().transactions.pending_erasure_key() {
             Some(key) => {
-                let request = rtdb_fold_core::erase_mask::erase_predicate::request_digest(key);
+                let request = rtdb_fold_core::erasure::predicate::request_digest(key);
                 rtdb_fold_persisted::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
             }
             None => None,

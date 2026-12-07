@@ -90,7 +90,7 @@ async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
     assert_eq!(crate::passes::adapter_erase::erase_rows_direct(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
 
     let nothing = rtdb_tx::adapter_erase::EraseRows {
-        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"x".to_vec(), Some(b"y".to_vec()))]).unwrap()),
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"x".to_vec(), Some(b"y".to_vec()))]).unwrap()),
         ..adapter_erase(10, IssuerAndDescendants)
     };
     let unmatched = crate::passes::adapter_erase::erase_rows_direct(&mut writer, nothing).await.unwrap();
@@ -256,7 +256,7 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
     assert_eq!(visible_adapter_rows(&writer).await, 2);
 
     let predicate = |key| rtdb_tx::adapter_erase::EraseRows {
-        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     let first = crate::passes::adapter_erase::erase_rows_direct(&mut writer, predicate(9)).await.unwrap();
@@ -274,7 +274,7 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
     put_adapter_key(&mut writer, 1, b"subject").await;
     writer.apply_transaction(&erasable(3)).await.unwrap();
     let predicate = |key, end: &[u8]| rtdb_tx::adapter_erase::EraseRows {
-        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     crate::passes::adapter_erase::erase_rows_direct(&mut writer, predicate(9, b"t")).await.unwrap();

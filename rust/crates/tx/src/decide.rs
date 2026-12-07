@@ -144,7 +144,7 @@ mod tests {
         kernel::{DatabaseId, ObjectName, Publication},
         memory::MemoryBudget,
     };
-    use rtdb_fold_core::erase_mask::LedgerMark;
+    use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{
         meta::FoldMeta,
         pages::PageCache,
@@ -430,7 +430,7 @@ mod tests {
             Vec::new(),
         )
         .unwrap();
-        let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::default()));
+        let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
         assert_eq!(pub_req.kind(), RequestKind::Publication);
         let horizon_err = decide_all(&mut pipeline, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame7, Timestamp(70), Timestamp(50), &claims))
             .await

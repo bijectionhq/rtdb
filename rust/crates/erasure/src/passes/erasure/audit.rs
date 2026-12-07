@@ -6,7 +6,7 @@ use rtdb_columnar::object_keys::TableSlug;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::NoSuccessors;
 use rtdb_fold_persisted::io::SearchAudit;
-use rtdb_fold_core::erase_mask::ErasedSubjects;
+use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;

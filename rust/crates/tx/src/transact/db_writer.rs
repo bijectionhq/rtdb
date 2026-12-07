@@ -18,7 +18,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::table_catalog::TableCatalog;
-use rtdb_fold_core::erase_mask::LineageErasures;
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};

@@ -2,7 +2,8 @@ use rtdb_fold_persisted::meta::{FoldMetaView, ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
+use rtdb_fold_core::erasure::EraseBasis;
+use rtdb_fold_persisted::{HeadState, persisted::basis_ahead, read::Read};
 use super::read_files::DatabaseFiles;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::Cut as Basis},
@@ -105,7 +106,7 @@ impl EraseBasis for CapturedHead {
         self.0.erase_position()
     }
 
-    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold_core::erase_mask::LineageErasures> {
+    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold_core::erasure::LineageErasures> {
         self.0.erase_masks()
     }
 }
@@ -238,7 +239,7 @@ impl EraseBasis for DatabaseRead {
         self.0.erase_position()
     }
 
-    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold_core::erase_mask::LineageErasures> {
+    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold_core::erasure::LineageErasures> {
         self.0.erase_masks()
     }
 }

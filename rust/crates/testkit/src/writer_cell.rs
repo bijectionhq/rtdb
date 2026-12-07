@@ -183,7 +183,7 @@ macro_rules! writer_cell_fixture {
                     erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
                     erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                     adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-                    erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
+                    erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
                 };
                 let marks = Arc::new(Marks {
                     inner: $crate::memory_store::MemoryStore::default(), failing: Default::default(),

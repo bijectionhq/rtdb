@@ -12,7 +12,7 @@ mod ack;
 #[allow(unexpected_cfgs)]
 mod cover;
 pub mod digest;
-pub mod erase_mask;
+pub mod erasure;
 #[allow(unexpected_cfgs)]
 pub mod intake;
 #[cfg(test)]

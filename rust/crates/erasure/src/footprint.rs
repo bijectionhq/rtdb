@@ -14,7 +14,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
-use rtdb_fold_core::erase_mask::ErasedSubjects;
+use rtdb_fold_core::erasure::ErasedSubjects;
 
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
-use rtdb_fold_persisted::meta::erase_inflight::EraseInflight;
+use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::ObjectStore;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};

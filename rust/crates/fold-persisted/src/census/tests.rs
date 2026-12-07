@@ -285,7 +285,7 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
 
 #[test]
 fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_cut() -> Result<()> {
-    use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
 
@@ -433,7 +433,7 @@ fn census_custody_group_revocation_removes_protected_rows() -> Result<()> {
 
 #[test]
 fn census_inherited_custody_revocation_recounts_through_overwrites_and_valid_time_cuts() -> Result<()> {
-    use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
 

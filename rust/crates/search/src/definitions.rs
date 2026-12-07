@@ -152,7 +152,7 @@ mod tests {
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{FoldMeta};
-    use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
+    use rtdb_fold_core::erasure::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;

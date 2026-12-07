@@ -45,7 +45,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     std::collections::BTreeMap,
-    rtdb_fold_persisted::erase_predicate::ErasePredicate,
+    rtdb_fold_core::erasure::ErasePredicate,
 };
 
 use crate::erasure_writer::{EraseSite, PREDICATE_READ_BYTES, Publication, WriterHandle};

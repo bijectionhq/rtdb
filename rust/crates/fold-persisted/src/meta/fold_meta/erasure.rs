@@ -1,14 +1,9 @@
 //! The legal deadline of each erase whose deadline has not yet passed.
 
-use std::time::Duration;
-
+use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::kernel::EraseBy};
 
 use super::{Cut, FoldMeta, Map};
-
-/// The longest the law allows from an erase's recorded system time until its rows are unreadable everywhere. Every
-/// erasure deadline, the eraser's and each descendant's, is capped at that time plus this bound.
-pub const LEGAL_ERASURE_BOUND: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
 /// earlier for every erase it then stands for.

@@ -78,7 +78,7 @@ pub struct DomainOptions {
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
     /// Each database's `MultiOptions::erase_inflight`.
-    pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
 }
 
 pub struct PlacedDomainInputs {
@@ -91,7 +91,7 @@ pub struct PlacedDomainInputs {
     pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
     pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
-    pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
 }
 
 impl DomainOptions {
@@ -246,7 +246,7 @@ impl DomainStorage {
 
     /// The same domain, whose databases opened from here on record `erase_inflight` on each erase: a changed cell bound,
     /// which an erase recorded before it keeps its own.
-    pub fn with_erase_inflight(self, erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight) -> Self {
+    pub fn with_erase_inflight(self, erase_inflight: rtdb_fold_core::erasure::EraseInflight) -> Self {
         Self { options: DomainOptions { erase_inflight, ..self.options.clone() }, ..self }
     }
 

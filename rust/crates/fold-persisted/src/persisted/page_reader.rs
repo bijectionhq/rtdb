@@ -740,7 +740,7 @@ pub async fn erased_pages_of(
 /// matches, read page by page: what an erase job resolves a predicate to in a root it walks.
 pub async fn predicate_iids_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, predicate: &crate::erase_predicate::ErasePredicate, t_e: Timestamp,
+    slug: &TableSlug, trie: &CatalogTrie, predicate: &rtdb_fold_core::erasure::ErasePredicate, t_e: Timestamp,
 ) -> Result<BTreeSet<Iid>> {
     let mut iids = BTreeSet::new();
     visit_trie_events(storage, memory, cancellation, slug, trie, &["_id".to_owned()], |events| {

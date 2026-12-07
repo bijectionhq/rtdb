@@ -1,22 +1,55 @@
-//! How long work in flight goes on reading under masks from before an erase (rtdb-multi `ErasedWorkInFlightIsBounded`).
-//! A read, stream or cursor holds the masks its snapshot was opened with; once keeper-witnessed time passes an erase's
-//! admission time plus `T_INFLIGHT`, work whose masks do not hold that erase is refused `rtdb/erased-since-basis` and
-//! re-bases.
+//! Deployment-wide erasure policy: legal deadline bound, rewrite bound, in-flight read bound,
+//! and the deployment-wide valid-time grain equal to the longest history window (35 days).
 
 use std::{sync::Arc, time::Duration};
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
-use crate::meta::LEGAL_ERASURE_BOUND;
-use rtdb_fold_core::erase_mask::LineageErasures;
+use super::LineageErasures;
+
+/// The legal deadline bound from an erase's admission to physical unreadability (30 days).
+pub const LEGAL_ERASURE_BOUND: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
+pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
+
+/// The deployment-wide valid-time grain held outside a sealed unit: equal to the longest history window (35 days).
+pub const VALID_TIME_GRAIN_MICROS: i64 = 35 * 86_400_000_000;
 
 /// Retryable: a re-opened read holds every erase acknowledged so far.
 pub const ERASED_SINCE_BASIS: &str = "rtdb/erased-since-basis";
 
 pub const INVALID_ERASE_INFLIGHT: &str = "rtdb/invalid-erase-inflight";
 
-/// What the erase job is given past an erase's in-flight deadline to land its rewrite and its punctures.
-pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60);
+/// Deployment-wide erasure policy fixed per storage root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ErasurePolicy {
+    pub legal_bound: Duration,
+    pub rewrite_bound: Duration,
+    pub inflight: EraseInflight,
+    pub valid_time_grain_micros: i64,
+}
+
+impl ErasurePolicy {
+    pub fn new(inflight: EraseInflight) -> Self {
+        Self {
+            legal_bound: LEGAL_ERASURE_BOUND,
+            rewrite_bound: ERASE_REWRITE_BOUND,
+            inflight,
+            valid_time_grain_micros: VALID_TIME_GRAIN_MICROS,
+        }
+    }
+
+    pub fn valid_time_grain_micros(&self) -> i64 {
+        self.valid_time_grain_micros
+    }
+}
+
+impl Default for ErasurePolicy {
+    fn default() -> Self {
+        Self::new(EraseInflight::DEFAULT)
+    }
+}
 
 /// `T_INFLIGHT`: a cell's bound on how long after an erase's admission work opened before it may still read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +89,6 @@ impl EraseInflight {
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
         Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
     }
-
 }
 
 /// Refuses [`ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past
@@ -89,7 +121,7 @@ mod tests {
     use rtdb_value::id::{Iid, TableRef};
 
     use super::*;
-    use rtdb_fold_core::erase_mask::ErasedSubjects;
+    use crate::erasure::ErasedSubjects;
 
     const HOUR: Duration = Duration::from_secs(60 * 60);
 
@@ -136,7 +168,7 @@ mod tests {
         current.add(&erased(20, &[2]));
         current.read_own_through(Some(9));
         assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(1_020)));
-        assert_eq!(held.earliest_unheld_deadline(&current, unrecorded), None, "older masks hold nothing newer ones miss");
+        assert_eq!(held.earliest_unheld_deadline(&current, unrecorded), None);
     }
 
     #[test]
@@ -151,14 +183,12 @@ mod tests {
         current.record_inflight_until(Timestamp(200), Timestamp(200 + day));
         current.read_own_through(Some(3));
         let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + day);
-        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(100 + hour)),
-            "the iid keeps only the later t_e, and the earlier erase's shorter bound still holds the read");
+        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(100 + hour)));
         assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
 
         let mut through_first = held.clone();
         through_first.add(&erased(100, &[1]));
-        assert_eq!(current.earliest_unheld_deadline(&through_first, unrecorded), Some(Timestamp(200 + day)),
-            "masks that hold the earlier erase miss only the later one");
+        assert_eq!(current.earliest_unheld_deadline(&through_first, unrecorded), Some(Timestamp(200 + day)));
     }
 
     #[test]
@@ -172,7 +202,7 @@ mod tests {
         current.read_own_through(Some(2));
         let raised = EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).unwrap();
         let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
-        assert_eq!(deadline, Timestamp(100 + hour), "a later raise of T_INFLIGHT does not extend an earlier erase's bound");
+        assert_eq!(deadline, Timestamp(100 + hour));
         assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
     }
 }

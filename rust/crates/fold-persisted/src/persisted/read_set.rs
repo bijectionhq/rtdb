@@ -10,7 +10,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyKind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    crate::erase_predicate::ErasePredicate,
+    rtdb_fold_core::erasure::ErasePredicate,
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_value::lineage::ForkFilter;

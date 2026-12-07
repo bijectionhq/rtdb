@@ -38,7 +38,7 @@ impl RowTimeline {
 
     pub(super) fn contribution(&self) -> Option<Contribution> { self.current }
 
-    pub(super) fn covered_by(&self, mark: rtdb_fold_core::erase_mask::EraseMark) -> bool {
+    pub(super) fn covered_by(&self, mark: rtdb_fold_core::erasure::EraseMark) -> bool {
         self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
     }
 
@@ -138,7 +138,7 @@ impl RowTimeline {
         self.mask(|contribution| contribution.custody_group == Some(group))
     }
 
-    pub(super) fn erase_through(&mut self, mark: rtdb_fold_core::erase_mask::EraseMark) -> bool {
+    pub(super) fn erase_through(&mut self, mark: rtdb_fold_core::erasure::EraseMark) -> bool {
         self.mask(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
     }
 

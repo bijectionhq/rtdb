@@ -12,7 +12,7 @@ use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::read::Read;
-use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::sealing::{PlaintextDelivery, PlaintextView};

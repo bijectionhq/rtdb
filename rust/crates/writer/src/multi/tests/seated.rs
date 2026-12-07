@@ -2294,8 +2294,8 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
         Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
     // The files are masked under the ledgers as the database read them, and held unrooted at that mark.
-    let mark = rtdb_fold_core::erase_mask::LedgerMark(vec![([7; 16], Some(4))]);
-    flush.erasures(rtdb_fold_core::erase_mask::LineageErasures::none(), Some(mark.clone()));
+    let mark = rtdb_fold_core::erasure::LedgerMark(vec![([7; 16], Some(4))]);
+    flush.erasures(rtdb_fold_core::erasure::LineageErasures::none(), Some(mark.clone()));
     let root = flush.flush(&mut one, Version(written)).await.unwrap();
     assert_eq!(flush.take_unrooted(), Some(mark), "a flush that wrote files holds the mark it masked them under");
     assert_eq!(flush.take_unrooted(), None);
@@ -2346,7 +2346,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_the_erased_table_s_sketches() {
     use rtdb_tx::log_entry::RecordLog as _;
     use crate::multi::shard::CatalogFlush;
-    use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_format::log_record::Record;
     use rtdb_value::{id::{EntityId, Place, TableRef}, timestamp::Timestamp};
 

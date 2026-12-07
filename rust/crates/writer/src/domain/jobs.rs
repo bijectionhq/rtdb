@@ -19,8 +19,8 @@ use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::pages::{BoundedCatalog, root_name};
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_fold_core::erase_mask::LedgerMark;
-use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
+use rtdb_fold_core::erasure::LedgerMark;
+use rtdb_maintenance::{CompactionExecutor, MergeConfig, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_maintenance::{EntityHistoryPublication, available_artefact_jobs, retired_artefacts};
@@ -108,9 +108,12 @@ impl DomainStorage {
     /// `db_id`'s lineage chain as they stand now.
     pub async fn compaction_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
-        let ledger = self.ledger_mark(db_id, &catalog).await?;
-        let erasures = Arc::new(self.erasures(db_id, &catalog)?) as Arc<dyn rtdb_fold_core::erase_mask::ErasedSource>;
-        Ok(available_jobs_erasing(&catalog, &erasures, root.compaction_horizon()).await?.iter()
+        let chain = self.lineage_chain(db_id, &catalog).await?;
+        let ledger = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let erased = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(
+            self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.options.erase_ledger_bytes,
+        ).await?);
+        Ok(available_jobs_erasing(&catalog, Some(erased), root.compaction_horizon()).await?.iter()
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
@@ -128,26 +131,11 @@ impl DomainStorage {
         Ok(std::iter::once(db_id).chain(rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
     }
 
-    /// The erase ledgers of `db_id`'s lineage chain as they stand now.
-    async fn ledger_mark(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<LedgerMark> {
-        rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &self.lineage_chain(db_id, catalog).await?).await
-    }
-
     /// Whether some erase ledger of `db_id`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
     /// that a job planned against `planned` may carry versions that entry erases into a new object.
     pub(crate) async fn ledger_overtaken(&self, db_id: Uuid, ancestors: Vec<Uuid>, planned: &LedgerMark) -> Result<bool> {
         let chain = self.chain_of(db_id, ancestors).await?;
         rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
-    }
-
-    /// Every erase of `db_id`'s lineage chain through `ledger`, as the scoped erases of each table a merge drops by
-    /// system time and event ordinal.
-    async fn scoped_erases(&self, db_id: Uuid, catalog: &BoundedCatalog, ledger: &LedgerMark, table: &rtdb_value::id::TableRef)
-        -> Result<Vec<ScopedErase>>
-    {
-        let chain = self.lineage_chain(db_id, catalog).await?;
-        let erased = rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
-        Ok(erased.by_mark(table).into_iter().map(|(mark, iids)| ScopedErase { t_e: mark.time, ordinal: mark.ordinal, iids: Arc::new(iids) }).collect())
     }
 
     /// The fork family `root` of `db_id` belongs to, or `None` once collection has removed the root.
@@ -166,7 +154,7 @@ impl DomainStorage {
     }
 
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
-    pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_fold_core::erase_mask::LineageErasures>> {
+    pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {
         let chain = self.lineage_chain(db_id, catalog).await?;
         let mark = rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let erased = rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
@@ -179,7 +167,7 @@ impl DomainStorage {
 /// root's log position.
 pub(super) async fn partition_of(
     catalog: &BoundedCatalog, frontier: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_keys::lineage::LineageKeys,
-    erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>,
+    erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     {
         let meta = catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?
@@ -204,19 +192,15 @@ impl DomainStorage {
         store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let erasures = Arc::new(self.erasures(db_id, &catalog)?) as Arc<dyn rtdb_fold_core::erase_mask::ErasedSource>;
-        let Some(job) = offered_compaction(&catalog, &erasures, table, output, root.compaction_horizon()).await? else { return Ok(None); };
-        let job = job.with_scoped_erases(self.scoped_erases(db_id, &catalog, ledger, table).await?);
+        let chain = self.lineage_chain(db_id, &catalog).await?;
+        let erased = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::chain_erasures(
+            self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes,
+        ).await?);
+        let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon()).await? else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.options.memory), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
-    }
-
-    /// The erases `db_id`'s erasure rewrites of `catalog` mask, from its erase ledger and those of the ancestors it records.
-    pub(crate) fn erasures(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<rtdb_fold_persisted::ledger::erase_ledger::LedgerErasures> {
-        let ancestors = catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| meta.ancestors().to_vec()).unwrap_or_default();
-        Ok(rtdb_fold_persisted::ledger::erase_ledger::LedgerErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), database: db_id, ancestors })
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.

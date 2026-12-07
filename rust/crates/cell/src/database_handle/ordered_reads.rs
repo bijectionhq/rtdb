@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use {

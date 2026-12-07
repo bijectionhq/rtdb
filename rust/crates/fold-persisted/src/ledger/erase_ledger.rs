@@ -15,17 +15,17 @@ use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_columnar::page_layout::ObjectForm;
-use crate::meta::erase_inflight::EraseInflight;
+use rtdb_fold_core::erasure::{
+    EraseInflight, ErasePredicate, ErasedSubjects, LedgerMark, LineageErasures, PredicateErase,
+    PublicationAdmission, ReadResolve, Resolutions, Resolver, admit_publication,
+};
 use rtdb_format::source::SourceCursor;
-use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
-use rtdb_fold_core::erase_mask::LedgerMark;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, coord::Version}, crate::erase_predicate::ErasePredicate};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_fold_core::erase_mask::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver};
 use rtdb_observe::reclaim::erasure_incidents::{PREDICATE_SPENT_TOTAL, record_predicate_spent};
 
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
@@ -132,9 +132,8 @@ pub struct AncestorRemask {
     pub limit: u64,
 }
 
-#[async_trait::async_trait]
-impl rtdb_fold_core::erase_mask::Remask for AncestorRemask {
-    async fn remasked(&self, current: &LineageErasures) -> Result<Option<Arc<LineageErasures>>> {
+impl AncestorRemask {
+    pub async fn remasked(&self, current: &LineageErasures) -> Result<Option<Arc<LineageErasures>>> {
         let domain = self.marks.domain.as_str();
         let store = self.store.as_ref();
         let mut delta = LineageErasures::default();
@@ -860,13 +859,10 @@ pub async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Resu
     Ok(LedgerMark(mark))
 }
 
-/// Whether some ledger of `chain` holds an entry newer than `mark` records.
-pub async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark) -> Result<bool> {
-    for db in chain {
-        let newest = listed(store, domain, *db).await?.last().copied();
-        if newest > mark.newest(*db.as_bytes()) { return Ok(true); }
-    }
-    Ok(false)
+/// Whether some ledger of `chain` holds an entry newer than `planned` records.
+pub async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], planned: &LedgerMark) -> Result<bool> {
+    let current = mark(store, domain, chain).await?;
+    Ok(admit_publication(planned, &current) == PublicationAdmission::Overtaken)
 }
 
 /// The erases of every ledger of `chain`, read whole: what a job built against them applies.
@@ -887,64 +883,6 @@ pub async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid
         }
     }
     Ok(erased)
-}
-
-/// The ordered erase source of one database: its own entries, then each ancestor's through the position its history
-/// is this database's, read in place.
-pub struct LedgerErasures {
-    pub store: Arc<dyn ObjectStore>,
-    pub domain: String,
-    pub database: Uuid,
-    pub ancestors: Vec<rtdb_fold_core::ancestry::Ancestor>,
-}
-
-impl LedgerErasures {
-    /// The database whose entry the shared position `at` names.
-    fn owner(&self, at: Version) -> Uuid {
-        let mut owner = self.database;
-        for ancestor in &self.ancestors {
-            if at.0 > ancestor.forked_at { break; }
-            owner = Uuid::from_bytes(ancestor.database_id);
-        }
-        owner
-    }
-
-    /// Each database of the chain, with the highest of its positions this database shares.
-    fn chain(&self) -> impl Iterator<Item = (Uuid, u64)> + '_ {
-        std::iter::once((self.database, u64::MAX))
-            .chain(self.ancestors.iter().map(|ancestor| (Uuid::from_bytes(ancestor.database_id), ancestor.forked_at)))
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_fold_core::erase_mask::ErasedSource for LedgerErasures {
-    async fn erases(&self, table: &TableRef, since: Version, through: Version) -> Result<Option<Vec<rtdb_fold_core::erase_mask::Erased>>> {
-        let mut erases = Vec::new();
-        for (database, shared) in self.chain() {
-            for position in listed(self.store.as_ref(), &self.domain, database).await? {
-                if position <= since.0 || position > through.0.min(shared) { continue; }
-                let Entry { tables, predicate, .. } = entry(self.store.as_ref(), &self.domain, database, position).await?;
-                if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
-                    // An erase by predicate's recorded resolutions read as one page past the entry's own.
-                    let pages = pages + u32::from(predicate.is_some());
-                    erases.push(rtdb_fold_core::erase_mask::Erased { at: Version(position), pages });
-                }
-            }
-        }
-        erases.sort_unstable_by_key(|erased| erased.at);
-        Ok(Some(erases))
-    }
-
-    async fn subjects(&self, table: &TableRef, at: Version, number: u32) -> Result<Vec<Iid>> {
-        let owner = self.owner(at);
-        let Entry { tables, predicate, .. } = entry(self.store.as_ref(), &self.domain, owner, at.0).await?;
-        let index = tables.iter().position(|(erased, _)| erased == table)
-            .ok_or_else(|| corrupt(format!("The erase ledger entry at {} names no {table}", at.0)))?;
-        if predicate.is_some() && number == tables[index].1 {
-            return Ok(resolutions(self.store.as_ref(), &self.domain, owner, at.0).await?.all().into_iter().collect());
-        }
-        Ok(page(self.store.as_ref(), &self.domain, owner, at.0, index, number).await?.into_iter().map(|(iid, _)| iid).collect())
-    }
 }
 
 #[cfg(test)]

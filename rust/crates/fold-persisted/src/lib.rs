@@ -43,8 +43,6 @@ pub trait TableOids {
 
 pub mod custody_release;
 
-pub mod erase_predicate;
-
 pub mod scoped_hold;
 
 pub mod range_evidence;

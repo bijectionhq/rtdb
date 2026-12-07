@@ -1,4 +1,4 @@
-use rtdb_fold_core::erase_mask::LedgerMark;
+use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_format::PublishRecord;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 

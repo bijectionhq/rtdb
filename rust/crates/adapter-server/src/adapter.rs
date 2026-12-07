@@ -386,11 +386,9 @@ fn lower_erase(principal: &Principal, request: &EraseRequest) -> Result<rtdb_tx:
                 .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_tx::adapter_erase::EraseKey::Id))
                 .collect(),
         ),
-        Some(Selector::Predicate(predicate)) => rtdb_tx::adapter_erase::EraseSelector::Predicate(
-            rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys(
-                predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
-            ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
-        ),
+        Some(Selector::Predicate(predicate)) => rtdb_tx::adapter_erase::EraseSelector::predicate_over_keys(
+            predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
+        ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
         None => return Err(Reason::InvalidPredicate(proto::Empty {})),
     };
     let reach = match request.scope() {

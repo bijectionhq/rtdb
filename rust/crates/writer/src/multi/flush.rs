@@ -60,7 +60,7 @@ pub(crate) struct FlushCut {
     policy: FlushPolicy,
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
-    pub(super) unrooted: Option<rtdb_fold_core::erase_mask::LedgerMark>,
+    pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,

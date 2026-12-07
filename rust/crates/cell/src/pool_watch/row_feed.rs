@@ -6,7 +6,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Refusal};
-use rtdb_fold_core::erase_mask::LineageErasures;
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_log::{feed_key::{FeedInterval, prefix_upper_bound}, log_error};
 use rtdb_store::directory::{Cell, Db, Pool};
@@ -695,7 +695,7 @@ impl RowFeedReader for DomainRowFeedReader {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::erase_mask::EraseMark;
+    use rtdb_fold_core::erasure::EraseMark;
     use rtdb_format::CUSTODY_GROUP_COLUMN;
     use rtdb_value::{id::Iid, ordered::StructFields, time::Interval};
 

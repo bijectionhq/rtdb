@@ -13,7 +13,7 @@ use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
-use rtdb_fold_core::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
+use rtdb_fold_core::erasure::{ErasedSubjects, predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_blob::key::ObjectKey;
 use rtdb_store::directory::log_ended::{EndKind, Ended};
 use rtdb_unit_store::ObjectStore;
@@ -301,7 +301,7 @@ impl<'a> ErasePlan<'a> {
     /// The keyed iids of every entity of `table` a put at or below `t_e` holds under `predicate`, in `member`'s newest
     /// root and every named root of it.
     async fn predicate_iids(
-        &self, member: &Member, table: &rtdb_value::id::TableRef, predicate: &rtdb_fold_persisted::erase_predicate::ErasePredicate, t_e: Timestamp,
+        &self, member: &Member, table: &rtdb_value::id::TableRef, predicate: &rtdb_fold_core::erasure::ErasePredicate, t_e: Timestamp,
     ) -> Result<BTreeSet<rtdb_value::id::Iid>> {
         let buffers = self.storage.unshared_buffers(self.storage.options().buffer_bytes);
         let cancellation = CancellationToken::new();
@@ -382,7 +382,7 @@ impl<'a> ErasePlan<'a> {
 
     /// `issuer`'s predicate of its erase under `request`, opened under its predicate key; a fault once the key is gone,
     /// since the job only opens it for a member that still has to resolve it.
-    async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_fold_persisted::erase_predicate::ErasePredicate> {
+    async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_fold_core::erasure::ErasePredicate> {
         let sealed = erase_ledger::sealed_predicate(self.storage.store().as_ref(), self.storage.domain_name(), issuer, request).await?
             .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
         let (vault, group) = (self.predicate_vault(issuer), key_id(issuer, request));

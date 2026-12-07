@@ -3,7 +3,6 @@ mod artefact;
 mod compact;
 mod driver;
 mod entity_history;
-mod erase_mask;
 mod failure;
 mod job;
 pub mod jobs;
@@ -17,7 +16,6 @@ pub use artefact::{ArtefactDriver, ArtefactHandle, available_artefact_jobs, reti
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
 pub use entity_history::EntityHistoryPublication;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
-pub use erase_mask::{EraseMask, MaskCursor, ScopedErase};
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, RecencyMode,
     available_jobs, available_jobs_erasing, cap_rewrite, capped_files_remain, inherited_files_remain,

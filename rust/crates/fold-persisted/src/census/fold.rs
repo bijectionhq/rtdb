@@ -202,7 +202,7 @@ impl CensusFold {
 
     pub(crate) fn apply_masks<'a>(
         &mut self, at: Timestamp, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
-        erasures: &rtdb_fold_core::erase_mask::LineageErasures,
+        erasures: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<()> {
         self.moment_time = self.moment_time.max(at);
         for table in tables {
@@ -225,7 +225,7 @@ impl CensusFold {
 
     pub fn aggregate_with_erases<'a>(
         &self, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
-        erasures: &rtdb_fold_core::erase_mask::LineageErasures,
+        erasures: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<Aggregate> {
         let mut totals = self.aggregate.clone();
         let revoked_groups = erasures.revoked_groups();

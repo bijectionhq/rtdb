@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Lsn, Versioned};
-use rtdb_fold_persisted::{meta::{HeldPin, erase_inflight::EraseInflight}, persisted::history::{ForkFrom, RestorableRange}, placed_roots::{ColdImage, recovery::Withdrawn}, table_catalog::Decision};
+use rtdb_fold_core::erasure::EraseInflight;
+use rtdb_fold_persisted::{meta::HeldPin, persisted::history::{ForkFrom, RestorableRange}, placed_roots::{ColdImage, recovery::Withdrawn}, table_catalog::Decision};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_store::directory::{obligations::{ObligationSet, Owing}, registers::suspension::WriterAdmission};
 use rtdb_tx::transact::workload::ManagedAppointment;
@@ -169,7 +170,7 @@ impl WriterHandle {
     pub async fn seal_predicate(
         &self,
         key: &[u8],
-        predicate: &rtdb_fold_persisted::erase_predicate::ErasePredicate,
+        predicate: &rtdb_fold_core::erasure::ErasePredicate,
     ) -> Result<()> {
         let (key, predicate) = (key.to_vec(), predicate.clone());
         self.ordered(move |db| Box::pin(async move { db.erasure().seal_predicate(&key, &predicate).await })).await

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{HeadState};
-use rtdb_fold_core::{erase_mask::LineageErasures};
-use rtdb_fold_persisted::meta::erase_inflight::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
+use rtdb_fold_core::{erasure::LineageErasures};
+use rtdb_fold_core::erasure::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;

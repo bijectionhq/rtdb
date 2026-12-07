@@ -813,7 +813,7 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     use rtdb_observe::reclaim::erasure_incidents;
     let (cell, _parent, _child) = erased_in_a_family().await;
     let before = erasure_incidents::puncture_late();
-    let bound = i64::try_from(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.time_witnesses.sign(&[(3_000 + bound, 3_000 + bound + 5)]);
     let raised = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, crate::passes::erasure::ERASURE_INCIDENT, "the pass that found it fails with it");
@@ -1358,7 +1358,7 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
     writer.apply_transaction(&erasable(2)).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
     let predicate = rtdb_tx::adapter_erase::EraseRows {
-        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(9, IssuerAndDescendants)
     };
     crate::passes::adapter_erase::erase_rows_direct(&mut writer, predicate).await.unwrap();
@@ -1391,7 +1391,7 @@ async fn a_key_range_names_no_id_of_another_type_and_a_key_reports_it_unmatched(
         writer.apply_transaction(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
         writer.apply_transaction(&erasable(2)).await.unwrap();
         let predicate = rtdb_tx::adapter_erase::EraseRows {
-            selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(Vec::new(), Some(vec![0xff]))]).unwrap()),
+            selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(Vec::new(), Some(vec![0xff]))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
         assert_eq!(crate::passes::adapter_erase::erase_rows_direct(&mut writer, predicate).await.unwrap().resolved, 0, "{kind}: a key range names string and binary ids");
@@ -1585,7 +1585,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
 
 fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> rtdb_tx::adapter_erase::EraseRows {
     rtdb_tx::adapter_erase::EraseRows {
-        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(lo.to_vec(), Some(hi.to_vec()))]).unwrap()),
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(lo.to_vec(), Some(hi.to_vec()))]).unwrap()),
         ..adapter_erase(key, rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants)
     }
 }
@@ -1669,8 +1669,8 @@ async fn a_family_with_rows_in_range() -> (Cell, MultiDatabase, MultiDatabase) {
 
 /// Whether the predicate key of the erase under the request key `[key; 16]` is destroyed.
 async fn predicate_key_destroyed(cell: &Cell, key: u8) -> bool {
-    let request = rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[key; 16]);
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroyed(rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, request)).await.unwrap()
+    let request = rtdb_fold_core::erasure::predicate::request_digest(&[key; 16]);
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroyed(rtdb_fold_core::erasure::predicate::key_id(DATABASE, request)).await.unwrap()
 }
 
 #[tokio::test]
@@ -1747,7 +1747,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     let erased = crate::passes::adapter_erase::erase_rows_direct(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!((erased.resolved, erased.scope.clone()), (0, vec![DATABASE, CHILD]), "{erased:?}");
-    assert_eq!(erased.inflight, rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT.duration());
+    assert_eq!(erased.inflight, rtdb_fold_core::erasure::EraseInflight::DEFAULT.duration());
     assert_eq!(visible_docs(&parent).await, 1);
 
     cell.past_lease();
@@ -1794,7 +1794,7 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the child ended before the erase and never refreshed its ledgers");
 
     let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
-    let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Collector::over(&cell.storage).dispose(ended).await.unwrap_err();
@@ -1946,7 +1946,7 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     assert!(!resolved(&cell, erased.basis.position(), CHILD, erased.system_time).await);
 
     let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
-    let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
@@ -2114,7 +2114,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     drop(child);
     let ended = cell.end(CHILD).await;
     let erased = crate::passes::adapter_erase::erase_rows_direct(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
-    let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
     let margin = i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -2133,7 +2133,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
     use rtdb_observe::reclaim::erasure_incidents::predicate_spent;
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     crate::passes::adapter_erase::erase_rows_direct(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
-    let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
     let before = predicate_spent();

@@ -1,11 +1,17 @@
 use rtdb_log::writer_seal::WriterSeal;
-use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis}, rtdb_fold_persisted::erase_predicate::ErasePredicate};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis}, rtdb_fold_core::erasure::ErasePredicate};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EraseSelector {
     Keys(Vec<EraseKey>),
     Predicate(ErasePredicate),
+}
+
+impl EraseSelector {
+    pub fn predicate_over_keys(ranges: impl IntoIterator<Item = (Vec<u8>, Option<Vec<u8>>)>) -> rtdb_value::error::Result<Self> {
+        Ok(Self::Predicate(ErasePredicate::over_keys(ranges)?))
+    }
 }
 
 /// One key an erase names: an adapter key, naming the entity whose binary or string id it spells, or a typed id.

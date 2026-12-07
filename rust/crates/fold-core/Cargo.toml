@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-async-trait.workspace = true
 serde.workspace = true
 sha2.workspace = true
 uuid.workspace = true

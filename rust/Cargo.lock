@@ -5040,6 +5040,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-erasure",
+ "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-host",
@@ -5284,7 +5285,6 @@ dependencies = [
 name = "rtdb-fold-core"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "rtdb-budget",
  "rtdb-format",
  "rtdb-value",
@@ -5468,6 +5468,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-expr",
  "rtdb-flight-sql",
+ "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-gcs",

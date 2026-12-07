@@ -4,7 +4,6 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::table_catalog::TableCatalog;
-use rtdb_fold_core::erase_mask::{ErasedSource, NoErasures};
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
@@ -80,29 +79,27 @@ async fn a_job_is_planned_at_the_catalog_position_it_read() {
 
 #[tokio::test]
 async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
-    let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
     let horizon = Some(Timestamp(25));
     let complete = catalog(vec![file(1, 0, &[])]);
-    let jobs = available_jobs_erasing(&complete, &source, horizon).await.unwrap();
+    let jobs = available_jobs_erasing(&complete, None, horizon).await.unwrap();
     assert_eq!(jobs[0].horizon(), horizon);
 
     let untouched = catalog(vec![file(1, 0, &[]), file(2, 2, &[1])]);
-    let jobs = available_jobs_erasing(&untouched, &source, horizon).await.unwrap();
+    let jobs = available_jobs_erasing(&untouched, None, horizon).await.unwrap();
     assert_eq!(jobs[0].horizon(), None);
 
     let touched = CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "foo")], at: Version(3) };
     let unflushed = complete.step(Version(3), &touched).unwrap();
-    let jobs = available_jobs_erasing(&unflushed, &source, horizon).await.unwrap();
+    let jobs = available_jobs_erasing(&unflushed, None, horizon).await.unwrap();
     assert_eq!(jobs[0].horizon(), None);
 }
 
 #[tokio::test]
 async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
-    let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
     let mut historical = file(1, 1, &[]);
     let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, 1).unwrap();
     historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Version(1)).unwrap().to_string());
-    let jobs = available_jobs_erasing(&catalog(vec![historical]), &source, Some(Timestamp(25))).await.unwrap();
+    let jobs = available_jobs_erasing(&catalog(vec![historical]), None, Some(Timestamp(25))).await.unwrap();
     assert!(jobs.is_empty());
 }
 
@@ -137,8 +134,7 @@ async fn per_reason_planners_do_not_schedule_erasure_alone_rewrites_above_level_
     let table = TableRef::new("public", "foo");
     let (taints, _notice) = Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
     let erased = catalog.step(Version(5), &taints[0]).unwrap();
-    let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
-    assert!(available_jobs_erasing(&erased, &source, None).await.unwrap().is_empty(),
+    assert!(available_jobs_erasing(&erased, None, None).await.unwrap().is_empty(),
         "tainted files above level 0 wait for ordinary merges or fork-cap rewrites rather than erasure-alone jobs");
 }
 

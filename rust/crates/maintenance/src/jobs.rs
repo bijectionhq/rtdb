@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
-use rtdb_fold_core::erase_mask::{ErasedSource, LedgerMark};
+use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
@@ -145,10 +145,10 @@ pub trait JobBuilder: Send + Sync {
 
 /// The compaction `output` of `table` among the jobs `catalog` offers under `horizon`.
 pub async fn offered_compaction(
-    catalog: &rtdb_fold_persisted::pages::BoundedCatalog, erasures: &std::sync::Arc<dyn ErasedSource>, table: &TableRef, output: &str,
+    catalog: &rtdb_fold_persisted::pages::BoundedCatalog, mask: Option<std::sync::Arc<LineageErasures>>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::available_jobs_erasing(catalog, erasures, horizon).await?.into_iter()
+    Ok(crate::available_jobs_erasing(catalog, mask, horizon).await?.into_iter()
         .find(|job| &job.table == table && job.output.to_string() == output))
 }
 
@@ -250,7 +250,7 @@ use std::sync::Mutex;
     fn request(output: &str) -> JobRequest {
         JobRequest {
             database_id: [1; 16], root: JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1),
-            ledger: LedgerMark::default(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
+            ledger: LedgerMark::empty(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }
 
