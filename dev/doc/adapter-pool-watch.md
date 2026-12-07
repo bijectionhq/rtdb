@@ -143,7 +143,7 @@ The pool membership ring locates each key interval's feed brokers and splits hot
 Each node opens one filtered notification stream per active broker interval, registers its feed-key intervals and held per-database keys with the broker, and receives only matching Changes and Summary keys.
 Feed brokers admit subscriber streams and registered filters against a byte budget rather than a fixed stream cap.
 
-The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
+The request, reply and seal encodings are defined in [rtdb.data.v1.proto](../../rust/proto/rtdb.data.v1.proto) and [rtdb.cell.v1.proto](../../rust/proto/rtdb.cell.v1.proto).
 
 
 ## Pool head replay

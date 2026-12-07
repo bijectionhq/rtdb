@@ -124,11 +124,11 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.adapter.v1.proto"
+        "rust/proto/rtdb.cell.v1.proto"
       ],
       "require": {
         "fork and split wire messages reserve the clear filter fields": "message\\s+Forked\\s+\\{\\s+reserved\\s+5,\\s+6;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?message\\s+SplitChild\\s+\\{\\s+reserved\\s+2,\\s+3;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?bytes\\s+filter_digest\\s+=\\s+4;\\s+\\}",
-        "fork request reserves the retired single-filter fields and carries repeated key ranges": "message\\s+ForkRequest\\s+\\{\\s+reserved\\s+1,\\s+3,\\s+4,\\s+9,\\s+10;\\s+reserved\\s+\"database_id\",\\s+\"child_name\",\\s+\"at\",\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?repeated\\s+ByteRange\\s+key_ranges\\s+=\\s+12;\\s+\\}"
+        "fork request reserves the retired single-filter fields and carries repeated key ranges": "message\\s+ForkRequest\\s+\\{\\s+reserved\\s+1,\\s+3,\\s+4,\\s+9,\\s+10;\\s+reserved\\s+\"database_id\",\\s+\"child_name\",\\s+\"at\",\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?repeated\\s+rtdb\\.data\\.v1\\.ByteRange\\s+key_ranges\\s+=\\s+12;\\s+\\}"
       }
     },
     {

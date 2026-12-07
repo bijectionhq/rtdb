@@ -1,0 +1,1390 @@
+syntax = "proto3";
+
+package rtdb.cell.v1;
+
+import "rtdb.data.v1.proto";
+
+// Flight DoExchange commands for the cell control, head inspection, watch
+// session and pool-feed seam are the UTF-8 bytes "rtdb.cell.v1." followed by
+// heads, serving_scope, confirm_scopes, pool_watch, pool_head_replay,
+// feed_position, watch_session, seals_after, restore_chain,
+// fork_filter_opening, grant_roots, create, drop, fork, discard_fork, attach,
+// restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
+// read_suspension or resume.
+
+// rtdb.cell.v1.heads. Unary; the request carries no rows, and is served on
+// any node of the cell for databases of any pool, with no database route.
+// Each database's scope, cut, recorded time and frame digest come from a
+// single observation of its head register. The read never wakes or attaches
+// a database. A parked checkpoint carries its matching retained Exact seal or its verified FenceBacked evidence.
+// For a scoped confirmation, the final check validates the selected remote observation's epoch and reads suspension before replying.
+// Each database is authorized as a read of it is; one the principal may not
+// read is refused Unauthorized in its own entry, and the others are answered.
+
+message HeadsRequest {
+  // At most 1024 entries, with distinct database ids.
+  repeated rtdb.data.v1.HeadQuery databases = 1;
+}
+
+message HeadsRead {
+  // One entry per query, in request order.
+  repeated HeadEvidence heads = 1;
+}
+
+message HeadsReply {
+  oneof outcome {
+    HeadsRead read = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.seals_after. Unary, with no rows.
+
+message SealsAfterRequest {
+  bytes database_id = 1;
+  oneof start {
+    // A signed batch end with inline genesis. The next batch must link to it.
+    rtdb.data.v1.SealEvidence after = 2;
+    // The first returned batch must link directly to this admitted genesis.
+    GenesisStart genesis = 4;
+  }
+  rtdb.data.v1.Cut through = 3;
+}
+
+message GenesisStart {
+  // The admitted segment's 16-byte SegmentGenesis::id, in big-endian order.
+  bytes segment_id = 1;
+  // The 32-byte Logkeeper chain_base(segment_id).
+  bytes chain_base = 2;
+  // The cut immediately before the segment's first record (genesis.base - 1).
+  uint64 position = 3;
+}
+
+// A keyless opening of one position in SealEvidence.seal's plaintext root.
+
+message FrameEvidence {
+  // Canonical RTDB frame header bytes. Includes recorded time and a hiding digest.
+  bytes header = 1;
+  bytes record_leaf = 2;
+  uint64 batch_index = 3;
+  // 32-byte sibling digests in leaf-to-root order.
+  repeated bytes siblings = 4;
+}
+
+message SealedFrames {
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // Every frame in the signed batch in position order.
+  repeated FrameEvidence frames = 2;
+}
+
+message CreatedBirthEvidence {
+  // The database's singleton birth batch at position 1 with genesis inline
+  // (Predecessor::Empty, base 1, binding database_id, cell, pool and feed_key).
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // The birth header carries database_id, history_id and birth writer_epoch.
+  FrameEvidence frame = 2;
+}
+
+message ForkBirthEvidence {
+  // The child's singleton birth batch with genesis inline.
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // The birth header carries the child, parent cut and optional hiding filter digest.
+  FrameEvidence frame = 2;
+}
+
+// Every database has exactly one immutable signed singleton birth: either
+// created empty or forked from a parent cut.
+
+message BirthEvidence {
+  oneof birth {
+    CreatedBirthEvidence created = 1;
+    ForkBirthEvidence forked = 2;
+  }
+}
+
+// rtdb.cell.v1.fork_filter_opening. Unary, with no rows. Send to a node serving the child's pool.
+// Requires a feed grant covering the child's immutable feed key or current read access to the child.
+
+message ForkFilterOpeningRequest {
+  bytes child_database_id = 1;
+}
+
+message ForkFilterOpening {
+  // Canonical ForkFilter::split_bytes: compact JSON with byte arrays of unsigned integers,
+  // {"ranges":[{"start":[...],"end":[...]},{"start":[...],"end":null}]}, sorted, non-overlapping,
+  // non-adjacent and containing 1 to 64 ranges. A bounded range uses a byte array for end.
+  bytes canonical_filter = 1;
+  // The derived 32-byte fork-filter sub-salt salt_f = SHA-256("rtdb/fork-filter-salt/v1\0" || record_salt).
+  // Verify the signed birth header, then check its filter digest against
+  // SHA-256("rtdb/fork-filter/v2\0" || salt_f || canonical_filter). Never the birth record's salt.
+  bytes salt = 2;
+}
+
+message ForkFilterOpeningReply {
+  oneof outcome {
+    ForkFilterOpening opening = 1;
+    // CutUnsealable if the child has no readable filtered birth, including after erasure.
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message SealsAfterPage {
+  // Writer-signed batches in chain order with inline genesis.
+  repeated SealedFrames entries = 1;
+  // Echo as after with the same through cut. Absent once a batch holds through.
+  rtdb.data.v1.SealEvidence continuation = 2;
+}
+
+message SealsAfterReply {
+  oneof outcome {
+    SealsAfterPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// Keyless opening of a Restored control record's four control fields
+// {marker, cap, previous_marker, restore_time} against FrameHeader.restore_digest.
+// Carries the derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt)
+// and the closed canonical encoding of those four fields; never reveals the record salt,
+// record key, other control fields, or tenant row data.
+
+message RestoredRecordOpening {
+  // The Restored marker position (log version).
+  uint64 marker_position = 1;
+  // The surviving cut the restore rolled back to.
+  rtdb.data.v1.Cut cap = 2;
+  // The immediately preceding Restored marker position, or absent for the first restore after birth.
+  optional uint64 previous_marker = 3;
+  // The shared restore-cap cut time already public in Heads, or absent when untimed.
+  optional int64 restore_time_micros = 4;
+  // Derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt).
+  // FrameHeader.restore_digest equals SHA-256("rtdb/restore-open/v1\0" || salt_r || plaintext).
+  bytes salt = 5;
+  // Closed canonical encoding of {marker, cap, previous_marker, restore_time}; extra bytes are refused.
+  bytes plaintext = 6;
+}
+
+// One authenticated Restored control record in a database's restore chain.
+
+message SealedRestore {
+  // Exact batch seal authenticating the Restored marker frame at opening.marker_position.
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // Keyless opening of the marker frame in sealed's plaintext root.
+  FrameEvidence frame = 2;
+  // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
+  RestoredRecordOpening opening = 3;
+}
+
+// rtdb.cell.v1.restore_chain. Unary, with no rows. Authorized like heads.
+// Returns successive authenticated Restored-record openings backward from
+// from_marker (or the head's newest restore when absent) to birth or to the restorable floor.
+
+message RestoreChainRequest {
+  // 16 bytes.
+  bytes database_id = 1;
+  // Optional starting Restored marker position (inclusive). When absent, starts
+  // from the newest restore recorded on the database's head.
+  optional uint64 from_marker = 2;
+}
+
+message RestoreChainPage {
+  // Authenticated Restored-record openings in reverse marker order (newest to oldest).
+  repeated SealedRestore entries = 1;
+  oneof end {
+    // Pass as from_marker for the next page.
+    uint64 next_marker = 2;
+    // The chain reached birth (the oldest entry has no previous_marker, or the database has no restores).
+    rtdb.data.v1.Empty birth = 3;
+    // The chain reached the database's restorable floor; earlier openings lie below this authenticated floor.
+    RestorableFloor floor = 4;
+  }
+}
+
+message RestoreChainReply {
+  oneof outcome {
+    RestoreChainPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.grant_roots. Unary, with no rows. Any current v8 grant for
+// the pool authorizes this read of the node's cached public trust roots.
+
+message GrantRootsRequest {
+  string pool = 1;
+}
+
+message GrantRoot {
+  string root_id = 1;
+  // The pool version that installed this root's current definition.
+  uint64 version = 2;
+  // UTF-8 JSON signature rule and scope, encoded as at the top of this file.
+  bytes rule = 3;
+  bytes maximum_scope = 4;
+}
+
+message GrantRootSet {
+  uint64 version = 1;
+  repeated GrantRoot roots = 2;
+}
+
+message GrantRootsReply {
+  oneof outcome {
+    GrantRootSet roots = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// The native key space selected by a row-prefix pool watch.
+
+enum RowKeySpace {
+  ROW_KEY_SPACE_UNSPECIFIED = 0;
+  // Adapter data rows (bytes and counters).
+  ROW_KEY_SPACE_DATA = 1;
+}
+
+// Selects physical rows matching prefix within key_space on a pool watch.
+
+message RowFeedSelection {
+  RowKeySpace key_space = 1;
+  // Physical row key prefix in unsigned lexicographic byte order (at most 4096 bytes).
+  bytes prefix = 2;
+  // Optional adapter table. When omitted, selects every byte table in key_space.
+  rtdb.data.v1.Table table = 3;
+}
+
+// Per-database exclusive cut cursor for a row-prefix pool watch.
+
+message RowDatabaseCursor {
+  bytes database_id = 1;
+  uint64 through = 2;
+}
+
+// Exclusive resume point within a multi-page selected prefix snapshot.
+
+message RowSnapshotResume {
+  bytes database_id = 1;
+  rtdb.data.v1.Table table = 2;
+  bytes after_key = 3;
+}
+
+// One physical row change delivered by a row-prefix pool watch.
+
+message RowChange {
+  // 16-byte database id. A fork keeps the physical row key under its own database id.
+  bytes database_id = 1;
+  RowKeySpace key_space = 2;
+  rtdb.data.v1.Table table = 3;
+  // Physical row key bytes.
+  bytes row_key = 4;
+  // Cut at which the change committed, or the snapshot cut on a cold/reset snapshot.
+  rtdb.data.v1.Cut cut = 5;
+  // Zero-based deterministic ordinal within the commit cut (or snapshot).
+  uint32 ordinal = 6;
+  oneof op {
+    // Resulting row value bytes after a put.
+    bytes put = 7;
+    // The row was deleted.
+    rtdb.data.v1.Empty delete = 8;
+    // Resulting counter value after an adapter counter update.
+    sint64 counter = 9;
+  }
+  // Fired deadlines still pending for this row in a prefix snapshot.
+  repeated rtdb.data.v1.RowDueEvent fired_pending = 10;
+}
+
+// rtdb.cell.v1.feed_position. Unary, with no rows. Served by a node of pool.
+
+message FeedPositionRequest {
+  string pool = 1;
+  repeated rtdb.data.v1.FeedKeyInterval intervals = 2;
+  // Optional row-prefix selections bound into the returned PoolWatchPosition.
+  repeated RowFeedSelection row_selections = 3;
+  // Optional 16-byte database filter; when set, binds the selection to that database.
+  optional bytes database_id = 4;
+}
+
+message FeedPositionReply {
+  oneof outcome {
+    PoolWatchPosition position = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
+// Replay the retained public transitions in (after, through] for one exact interval.
+// Keeper repair also selects committed writers through the sampled range horizon.
+// Through is a sampled feed_position. Omit after to establish an initial baseline.
+
+message PoolHeadReplayRequest {
+  string pool = 1;
+  rtdb.data.v1.FeedKeyInterval interval = 2;
+  PoolWatchPosition after = 3;
+  PoolWatchPosition through = 4;
+  // The exclusive resume floor reported for one expired range of after.
+  // The cursor carries its original source vector.
+  rtdb.data.v1.KeeperFeedCursor keeper_floor = 5;
+  optional bytes continuation = 6;
+}
+
+message PoolHeadReplayReply {
+  oneof outcome {
+    PoolHeadReplayPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message PoolHeadReplayPage {
+  PoolWatchPosition from = 1;
+  PoolWatchPosition through = 2;
+  // A database can appear more than once. Its transitions are in publication order.
+  repeated PoolWatchChange changes = 3;
+  oneof remainder {
+    bytes continuation = 4;
+    rtdb.data.v1.Empty complete = 5;
+  }
+  rtdb.data.v1.FeedKeyInterval interval = 6;
+  // Present on completion of keeper repair. Adopt this one cursor after verifying
+  // all selected writer evidence. Keep the rest of the caller's position.
+  rtdb.data.v1.KeeperFeedCursor repaired_keeper = 7;
+}
+
+// Opaque to clients. The binding covers the original request, point and floor.
+
+message PoolHeadReplayContinuation {
+  reserved 1, 2, 7;
+  reserved "feed_key", "database_id";
+  message SnapshotPoint {
+    bytes feed_key = 1;
+    bytes database_id = 2;
+  }
+  message TransitionPoint {
+    uint32 fragment = 1;
+    uint64 sequence = 2;
+  }
+  message KeeperPoint {
+    uint32 fragment = 1;
+    rtdb.data.v1.KeeperSourcePosition position = 2;
+  }
+  bytes selection_digest = 3;
+  oneof point {
+    SnapshotPoint snapshot = 4;
+    TransitionPoint transition = 5;
+    KeeperPoint keeper = 8;
+  }
+  bytes floor_digest = 6;
+}
+
+// rtdb.cell.v1.pool_watch. Unary, with no rows. Served by a node of pool.
+
+message PoolWatchRequest {
+  reserved 2, 3, 7, 12;
+  reserved "after_name", "cursors", "wait_millis", "deadline_shards";
+  string pool = 1;
+  PoolWatchPosition position = 4;
+  // Echo the last database cursor returned for each relevant database.
+  repeated PoolWatchDatabaseCursor databases = 5;
+  repeated rtdb.data.v1.FeedKeyInterval intervals = 6;
+  // Row-prefix selections carried by the pool watch and watch_session's pool_feed arm.
+  // Capped at Capabilities.max_row_selections.
+  repeated RowFeedSelection row_selections = 8;
+  // Optional 16-byte database filter for addressed row-prefix watches.
+  optional bytes database_id = 9;
+}
+
+message PoolWatchPosition {
+  repeated HeadFeedCursor head_shards = 1;
+  repeated rtdb.data.v1.KeeperFeedCursor keeper_streams = 2;
+  uint32 next_source = 3;
+  repeated rtdb.data.v1.FeedKeyInterval intervals = 4;
+  string cell = 5;
+  string pool = 6;
+  reserved 7 to 10;
+  uint64 root_set_version = 11;
+  // Bound row-prefix selections for a row-prefix pool watch.
+  repeated RowFeedSelection row_selections = 12;
+  // Bound 16-byte database filter when the row-prefix watch targets one database.
+  optional bytes database_id = 13;
+  // Per-database exclusive cut cursor for incremental row-prefix delivery.
+  repeated RowDatabaseCursor row_databases = 14;
+  // Present while a cold-start or CursorExpired selected prefix snapshot spans multiple pages.
+  RowSnapshotResume row_snapshot = 15;
+}
+
+message HeadFeedCursor {
+  // A hex first byte followed by the binary path of splits below it.
+  string shard = 1;
+  // The exclusive resume position and the observed tail of this range.
+  uint64 sequence = 2;
+  uint64 through = 3;
+  // On a sampled head horizon, the exclusive base of the active shard run.
+  optional uint64 replay_base = 4;
+}
+
+message PoolWatchDatabaseCursor {
+  bytes database_id = 1;
+  PoolWatchHead head = 2;
+  rtdb.data.v1.SealEvidence last = 3;
+  rtdb.data.v1.Cut committed = 4;
+  reserved 5 to 7;
+}
+
+message PoolWatchReply {
+  oneof outcome {
+    PoolWatchPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message PoolWatchPage {
+  reserved 1, 12;
+  reserved "next_name", "deadline_shards";
+  repeated PoolWatchChange changes = 2;
+  PoolWatchPosition position = 3;
+  repeated PoolWatchLifecycle pool_lifecycle = 4;
+  // Ordered row changes for a row-prefix pool watch.
+  repeated RowChange row_changes = 5;
+  // True once the selected prefix snapshot is complete (always true on incremental pages).
+  bool snapshot_complete = 6;
+  // True on the first page of a cold-start or CursorExpired selected prefix snapshot reset.
+  bool snapshot_reset = 7;
+  // Incremental due notices in the order covered by the head-shard cursors.
+  repeated rtdb.data.v1.RowDueEvent row_dues = 8;
+}
+
+message PoolWatchChange {
+  reserved 2, 3, 4;
+  reserved "changed", "refusal", "name";
+  bytes database_id = 1;
+  bytes feed_key = 5;
+  rtdb.data.v1.ServingScope scope = 6;
+  rtdb.data.v1.Cut committed = 7;
+  PoolWatchDatabaseCursor cursor = 8;
+  repeated PoolWatchLifecycle lifecycle = 9;
+  reserved 10 to 13;
+  // The writer segment to reconcile through committed, for a keeper replay selection.
+  optional bytes replay_segment_id = 14;
+}
+
+message PoolWatchLifecycle {
+  enum Kind {
+    UNSPECIFIED = 0;
+    CREATED = 1;
+    FORKED = 2;
+    PARKED = 3;
+    WOKEN = 4;
+    RESTORED = 5;
+    DROPPED = 6;
+    LOST = 7;
+    MOVED = 8;
+    SUSPENDED = 9;
+    RESUMED = 10;
+    CONTINUED = 11;
+    DUE = 12;
+    ROOTS_ROTATED = 13;
+    SPLIT = 14;
+  }
+  Kind kind = 1;
+  PoolWatchHead head = 2;
+  oneof detail {
+    // The durable Restored receipt and its signed frame marker.
+    bytes restored = 3;
+    SuspensionReceipt suspension = 4;
+    ResumptionReceipt resumption = 5;
+    Due due = 6;
+    PoolRootsRotated roots_rotated = 7;
+    ForkBirthEvidence forked = 8;
+  }
+  // Previous public writer scope when a head transition changes it.
+  rtdb.data.v1.ServingScope previous_scope = 9;
+}
+
+// Committed with the pool's grant trust root set.
+
+message PoolRootsRotated {
+  string pool = 1;
+  uint64 root_set_version = 2;
+}
+
+message PoolWatchHead {
+  uint64 version = 1;
+  rtdb.data.v1.ServingScope scope = 2;
+  rtdb.data.v1.Cut cut = 3;
+  optional bytes frame_digest = 4;
+  oneof head {
+    AwakeHead awake = 5;
+    ParkedHead parked = 6;
+    PoolWatchEnded ended = 7;
+  }
+  reserved 8 to 11;
+}
+
+message PoolWatchEnded {
+  bytes chain = 1;
+  optional bytes root = 2;
+  bytes basis = 3;
+  uint64 last_masking = 4;
+  oneof cause {
+    Destination moved = 5;
+    Loss lost = 6;
+    Terminal terminal = 7;
+    Split split = 8;
+  }
+  message Destination {
+    string pool = 1;
+    bytes database_id = 2;
+  }
+  message Loss { Destination successor = 1; }
+  message Terminal { SealEvidence last_segment = 1; }
+  // The split head retains its final cut and basis, and names each child at its birth pool.
+  message Split {
+    repeated Successor successors = 1;
+    message Successor {
+      string pool = 1;
+      SplitChild child = 2;
+    }
+  }
+  reserved 9 to 11;
+}
+
+// A named role's elapsed deadline. Repeated delivery uses the same event id.
+
+message Due {
+  reserved 1, 2, 4;
+  reserved "slot", "at_millis", "shard";
+  bytes event_id = 3;
+  uint64 sequence = 5;
+  string range_shard = 6;
+  // UTF-8 capability_chain JSON, issued to this feed connection's certificate.
+  // The pool's built-in rtdb-due root signs one link for this database.
+  // The chain names the root's activation version in the pool grant root set.
+  bytes ticket = 7;
+  string role = 8;
+  sint64 at_micros = 9;
+}
+
+// rtdb.cell.v1.edit_deadline. Unary, with no rows.
+// A set arms an unused role, a move replaces an armed role's deadline, and a cancel disarms a role if armed.
+// A fire or cancel frees the role for a new set.
+// A set for a new role at 32 armed deadlines is refused LimitExceeded{LIMIT_KIND_DEADLINES, limit: 32}.
+// Retrying an edit with the same retry key returns its original outcome, including a refusal.
+
+message EditDeadlineRequest {
+  reserved 2, 4, 5;
+  reserved "slot", "set_at_millis", "move_at_millis";
+  bytes database_id = 1;
+  bytes retry_key = 3;
+  oneof edit {
+    rtdb.data.v1.Empty cancel = 6;
+    sint64 set_at_micros = 8;
+    sint64 move_at_micros = 9;
+  }
+  // Case-sensitive, 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
+  string role = 7;
+}
+
+message DeadlineEdited {
+  reserved 2;
+  reserved "slot";
+  bytes database_id = 1;
+  // Empty for a cancellation. A set or move supplies the id of the future Due entry.
+  bytes event_id = 3;
+  string role = 4;
+}
+
+message EditDeadlineReply {
+  bytes database_id = 100;
+  oneof outcome {
+    DeadlineEdited edited = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// One database's head, as its head register held it at version.
+
+message HeadEvidence {
+  reserved 5;
+  reserved "ended";
+
+  bytes database_id = 1;
+  // The register's version, which rises with each seal and floor advance.
+  // Zero with a refusal.
+  uint64 version = 2;
+  oneof head {
+    AwakeHead awake = 3;
+    ParkedHead parked = 4;
+    rtdb.data.v1.Refusal refusal = 6;
+  }
+  // The serving scope at this version. Absent on a refusal.
+  rtdb.data.v1.ServingScope scope = 7;
+  // The position recorded in the register and its cut time.
+  // At a restore marker the time is the restore cap, omitted if absent.
+  // Otherwise the time is the newest batch time at or below the position, if any.
+  // An awake head records the end preceding its current segment.
+  rtdb.data.v1.Cut cut = 8;
+  // 32 bytes when the cut names a frame in this database's log.
+  optional bytes frame_digest = 9;
+  // Every awake or parked head carries its inclusive restore boundary from this same register version.
+  // An awake floor can lie in the current segment, above cut.
+  // A fork or declared-loss successor starts at its inherited cut.
+  // The first completed raise replaces that cut with a retained cut of its own.
+  RestorableFloor restorable_floor = 10;
+  // The database's immutable signed singleton birth (created or forked),
+  // read from this same register observation and retained after restorable_floor
+  // advances past birth. Absent on a refusal or before the first writer seals
+  // the birth batch.
+  BirthEvidence birth = 11;
+  // The newest in-place restore committed to this database, read from this
+  // same register observation. Absent on a refusal or when there was no restore.
+  LastRestoreEvidence last_restore = 12;
+}
+
+// The newest in-place restore committed to a database, from the same head
+// register observation as HeadEvidence.
+
+message LastRestoreEvidence {
+  // The Restored marker cut in this database. Its time is the restore cap,
+  // omitted if absent.
+  rtdb.data.v1.Cut marker = 1;
+  // The surviving cut the restore rolled back to, in this database.
+  rtdb.data.v1.Cut cap = 2;
+  // Exact batch seal authenticating the Restored marker frame at marker.position.
+  rtdb.data.v1.SealEvidence sealed = 3;
+  // Keyless opening of the marker frame in sealed's plaintext root.
+  FrameEvidence frame = 4;
+  // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
+  RestoredRecordOpening opening = 5;
+}
+
+message RestorableFloor {
+  // This cut is in the database named by HeadEvidence.
+  rtdb.data.v1.Cut cut = 1;
+  oneof evidence {
+    rtdb.data.v1.SealEvidence exact = 2;
+    // At position zero. Segment id and chain are empty until a genesis exists.
+    GenesisStart genesis = 3;
+    // The child's Exact birth batch authenticates the parent cut in its frame header.
+    ForkBirthEvidence fork_birth = 4;
+    DeclaredLossFloor declared_loss = 5;
+  }
+}
+
+message DeclaredLossFloor {
+  // The surviving prefix in the lost predecessor's database.
+  rtdb.data.v1.Cut surviving_prefix = 1;
+  // RootBasis::put of the checked lost End that names this successor.
+  bytes basis = 2;
+}
+
+// Hot: one segment, one writer.
+
+message AwakeHead {
+  reserved 2;
+  reserved "path";
+
+  // The observed segment's inline genesis. The batch seal is empty.
+  rtdb.data.v1.SealEvidence sealed = 1;
+}
+
+// Cold: parked, and no keeper holds anything for it. The register's root
+// stands for the whole history through through.
+
+message ParkedHead {
+  uint64 through = 1;
+  // 32 bytes: the chain digest at through.
+  bytes chain = 2;
+  // The root reference bytes, which basis names by root_digest.
+  bytes root = 3;
+  // RootBasis::put: the checkpoint, fork, re-root or loss evidence for root.
+  // A checkpoint's Committed evidence is the writer's seal at through; its
+  // Sealed evidence is the keepers' fence certificate of the parked segment.
+  bytes basis = 4;
+  uint64 last_masking = 5;
+  oneof evidence {
+    // The retained inline genesis and Exact batch seal at the checkpoint cut.
+    rtdb.data.v1.SealEvidence exact = 6;
+    // The checkpoint's certified fenced end, with the signing keepers' certificate chains.
+    // It binds scope.writer_epoch and cut, and confers no batch coverage.
+    FenceBacked fence_backed = 7;
+  }
+}
+
+// The lifecycle actions rtdb.cell.v1.create, drop, fork and restore are
+// unary, carry no rows, and are served by the control plane. Each is
+// idempotent under a 16- to 64-byte retry key scoped to the authenticated principal.
+// An identical retry returns the original outcome until the key expires.
+
+// rtdb.cell.v1.create. Seals the database's singleton birth batch under name
+// and returns its immutable signed birth evidence alongside its serving scope.
+
+message CreateRequest {
+  string name = 1;
+  bytes retry_key = 2;
+  // The history window fixed at birth. Absent selects the default window.
+  optional uint64 window_micros = 3;
+  // The external source the database ingests from birth, read from
+  // upstream's start. Absent creates a database with no source. The new
+  // database's writer binds it before the name binds it: a create whose
+  // source is refused creates nothing.
+  SourceSpec source = 4;
+  // Nonzero, caller-reserved UUIDs, encoded as 16 bytes each.
+  bytes database_id = 5;
+  bytes history_id = 6;
+  // Exact authenticated principal IDs. Every other principal is denied.
+  repeated string grants = 7;
+  // Immutable byte key for interval subscriptions. Empty selects the database id.
+  bytes feed_key = 8;
+  // The initial census declaration. Absent selects version 1 with all keys ungrouped.
+  CensusRegister census_register = 9;
+}
+
+message CensusRegister {
+  uint32 version = 1;
+  repeated CensusGroup groups = 2;
+  repeated CensusCounter counters = 3;
+}
+
+message CensusCounter {
+  string name = 1;
+  rtdb.data.v1.Table table = 2;
+  bytes key = 3;
+  // The BoundedAdd field, "n".
+  string field = 4;
+}
+
+message CensusGroup {
+  string name = 1;
+  bytes prefix = 2;
+}
+
+// An external source a database ingests through its own writer. A source
+// runs only on the database that declared it: a fork carries the binding but
+// never runs it.
+
+message SourceSpec {
+  // The source configuration's type, as the node's source kinds register it:
+  // xtdb.postgres.proto.PostgresSourceConfig or
+  // xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig.
+  string kind = 1;
+  // The source's connection settings, encoded as kind's message. They hold no
+  // secret.
+  bytes settings = 2;
+  // The name of the source's credential in the storage domain's key home,
+  // which holds the connection and its secret. The request never carries
+  // the secret.
+  string credential = 3;
+}
+
+// Where a source resumes reading: the next upstream position it has not
+// ingested.
+
+message SourceCursor {
+  // A Postgres snapshot's batch, under the snapshot exported at lsn.
+  message PgSnapshot {
+    uint64 lsn = 1;
+    uint64 batch_seq = 2;
+  }
+  // The Postgres change stream, from lsn.
+  message PgStream {
+    uint64 lsn = 1;
+  }
+  // A Kafka topic's next offset, by partition.
+  message Partitions {
+    map<int32, int64> next = 1;
+  }
+  oneof position {
+    PgSnapshot pg_snapshot = 1;
+    PgStream pg_stream = 2;
+    Partitions partitions = 3;
+  }
+}
+
+message Created {
+  bytes database_id = 1;
+  rtdb.data.v1.ServingScope scope = 2;
+  bytes history_id = 3;
+  // The database's immutable signed singleton birth: created for Create,
+  // forked for Attach.
+  BirthEvidence birth = 4;
+}
+
+message CreateReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Created created = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.drop. Afterwards the name refuses Gone{DROPPED}.
+// An identical retry returns the first receipt for as long as its key is retained.
+// Recovery of a lost reply uses the persisted Drop record, including after
+// disposal collects the database's sealed evidence archive.
+// The scope names the original writer epoch, including while a suspension runs an erase-only writer at a higher epoch.
+
+message DropRequest {
+  reserved 1;
+  reserved "database_id";
+  rtdb.data.v1.ScopeRef scope = 4;
+  bytes retry_key = 2;
+  // Opaque origin or tenant label, at most 256 bytes. Omission means empty.
+  bytes caller_label = 3;
+}
+
+message Dropped {
+  bytes database_id = 1;
+  // The legal deadline by which the dropped database's data is unreadable,
+  // as the database's first drop recorded it: the keepers' witnessed time
+  // its drop act was admitted, plus the legal erasure bound of 30 days, as
+  // an erase's erase_by. Every answer for the drop reads the same record. A
+  // fork child's own reads of what it inherited are the child's, and its
+  // drop bounds them.
+  sint64 unreadable_by_micros = 2;
+  // The label in the first Drop record, returned to the authenticated principal and retry key that admitted it.
+  // Present even when empty.
+  optional bytes caller_label = 3;
+}
+
+message DropReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Dropped dropped = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// How a lifecycle request acts under its retry key. The mode is not part of
+// the request a retry key binds: an ordered request and its replay are the
+// same request.
+
+enum LifecycleMode {
+  // Decide the request, or answer the decision its retry key already holds.
+  LIFECYCLE_MODE_ORDER = 0;
+  // Replay an existing decision. A fork may complete an earlier attempt under
+  // this key. NoDecision means the key holds no decision or attempt.
+  // KeyConflict means it belongs to another request.
+  LIFECYCLE_MODE_REPLAY_ONLY = 1;
+}
+
+// rtdb.cell.v1.fork. The reserved child is parked and has no route until Attach.
+// Replay returns the original receipt until the Store expires the retry key.
+// Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
+// An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
+// An expired key always returns ForkNeverAdmitted, including in ORDER mode.
+
+message ForkRequest {
+  reserved 1, 3, 4, 9, 10;
+  reserved "database_id", "child_name", "at", "key_prefix", "key_range";
+  // 16 to 64 bytes. The first eight encode issuance time as big-endian Unix milliseconds (0 through INT64_MAX).
+  // Choose the remaining bytes uniquely for each request and reuse the whole key on replay and Attach.
+  // The key expires 24 hours after issuance and issuance must be no later than witnessed Store time.
+  bytes retry_key = 2;
+  LifecycleMode mode = 5;
+  rtdb.data.v1.Cut parent_cut = 6;
+  // Exact writer seal of parent_cut, with its segment genesis inline.
+  rtdb.data.v1.SealEvidence parent_seal = 7;
+  bytes child_database_id = 8;
+  // Immutable byte key of the child. Empty selects the child database id.
+  bytes feed_key = 11;
+  // Selects the inherited byte keys across the parent's tables at parent_cut.
+  // Each range is half-open in unsigned lexicographic byte order. No end means unbounded.
+  // Must be sorted, non-overlapping, non-adjacent, and contain at most 64 ranges; a prefix is written as its range.
+  // Empty inherits the whole database.
+  repeated rtdb.data.v1.ByteRange key_ranges = 12;
+}
+
+message Forked {
+  reserved 5, 6;
+  reserved "key_prefix", "key_range";
+  bytes database_id = 1;
+  rtdb.data.v1.Cut at = 2;
+  // The Exact seal of at, with its segment genesis inline on every answer.
+  rtdb.data.v1.SealEvidence sealed = 3;
+  rtdb.data.v1.ServingScope scope = 4;
+  // The signed birth header carries the salted filter digest for a filtered fork.
+  ForkBirthEvidence birth = 7;
+}
+
+message ForkReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Forked forked = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.discard_fork takes the original ForkRequest in ORDER mode.
+// The original scoped provisioning principal and immutable reservation authenticate disposal.
+// Each admitted staging attempt arms its own durable collection before writing any child storage.
+// After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.
+// Azure fences an armed block list by observing its uncommitted payload block. GCS cancels or observes the exact resumable session.
+// The hidden object's physical publication precedes the signed birth. Public Attach controls name and grant visibility.
+// Disposal can answer Unavailable while that settlement or reclamation runs. Retry the original request.
+// An unborn receipt can settle while durable collection still owns the fenced child's staging.
+// A retry returns the saved receipt even after the fork retry key expires.
+
+message ForkDiscardReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ForkDiscarded discarded = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message ForkDiscarded {
+  bytes database_id = 1;
+  string cell = 2;
+  string pool = 3;
+  bytes feed_key = 4;
+  bytes reservation = 5;
+  bytes decision = 6;
+  oneof fence {
+    // The canonical Logkeeper UnbornFenceReceipt, with no writer cut.
+    bytes retired_unborn = 7;
+    DiscardedForkHead ended = 8;
+  }
+}
+
+message DiscardedForkHead {
+  uint64 head_version = 1;
+  uint64 position = 2;
+  int64 unreadable_by_micros = 3;
+  oneof birth {
+    ForkBirthEvidence sealed = 4;
+    rtdb.data.v1.Empty ended_before_birth_seal = 5;
+  }
+}
+
+// rtdb.cell.v1.attach. Publishes a fork ordered by the same principal.
+// Repeating the same name and grants returns the attached database.
+
+message AttachRequest {
+  bytes child_database_id = 1;
+  // The full timestamped key from ForkRequest.
+  bytes fork_retry_key = 2;
+  string name = 3;
+  repeated string grants = 4;
+}
+
+message AttachReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Created attached = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message KeepUndone {
+  // The name the fork that keeps the undone head is bound to.
+  string keep_as = 1;
+}
+
+// rtdb.cell.v1.restore is the same-database Rewind operation.
+// The scope identifies the writer epoch to rewind, and to names an exact committed, surviving cut of the same database.
+// A position that was never written returns CutUnsealable, and a cut outside the surviving history returns CutRetired.
+// The database keeps its id, and a rewind replies with evidence for exactly the requested cut.
+// A rewind commits a Restored record as the first batch of the successor epoch.
+// The retry receipt is durable before the successor becomes visible, and feeds report the record with ChangesRestored.
+
+message RestoreRequest {
+  reserved 1, 3;
+  reserved "database_id", "to_micros";
+  rtdb.data.v1.ScopeRef scope = 5;
+  bytes retry_key = 2;
+  rtdb.data.v1.Cut to = 6;
+  // Keeps the undone head as a fork under a name. Absent discards it.
+  KeepUndone keep_undone = 4;
+}
+
+message RestoreDone {
+  // The marker every feed crossing it receives. Absent for a restore to the
+  // head, which undoes nothing and records nothing.
+  rtdb.data.v1.ChangesRestored restored = 1;
+  // The fork that keeps the undone head, when keep_undone was given.
+  optional bytes kept_database_id = 2;
+  // The scopes immediately before the restore and at its installed head.
+  // They are identical for a restore that undoes nothing.
+  rtdb.data.v1.ServingScope predecessor = 3;
+  rtdb.data.v1.ServingScope successor = 4;
+  RestoreCutEvidence cut_evidence = 5;
+  // The committed marker's cut and its own Exact evidence. Present on every rewind.
+  RestoreMarkerEvidence marker_evidence = 6;
+}
+
+message RestoreMarkerEvidence {
+  rtdb.data.v1.Cut cut = 1;
+  // The marker frame digest and Exact batch seal with inline segment genesis.
+  rtdb.data.v1.ReadCutEvidence exact = 2;
+}
+
+message RestoreCutEvidence {
+  rtdb.data.v1.Cut surviving_cut = 1;
+  // The position and 32-byte top-page digest of the published root whose history supplied the cut.
+  uint64 source_through = 2;
+  bytes source_root = 3;
+  oneof proof {
+    // The cut's original frame digest and Exact batch seal, or the genesis anchor at position zero.
+    rtdb.data.v1.ReadCutEvidence exact = 4;
+    // The child's singleton birth batch authenticates the inherited parent cut and filter digest.
+    ForkBirthEvidence fork_birth = 5;
+    // The checked lost End backs the surviving prefix inherited by this successor.
+    DeclaredLossFloor declared_loss = 6;
+  }
+}
+
+message RestoreReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RestoreDone restored = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.seal_terminal. Permanently ends the database at expected_head.
+// A single successor must be a direct fork at that cut.
+// A split names distinct reserved filtered forks at its source cut, which defaults to expected_head.
+// Each child's signed birth must bind the source database, position, recorded time and supplied filter digest.
+// A mismatched child receives a definite SplitChildRejected before the end is ordered.
+// After a split, appends and further closing fences receive Gone{ENDED}.
+// History remains readable within its window, and erasure obligations reach the descendants.
+// A matching ordered retry returns the identical receipt while the database remains bound.
+// REPLAY_ONLY reads the decision by database_id under its original authorization scope and returns the identical receipt after a later drop.
+// REPLAY_ONLY returns NoDecision for an unsettled decision, or Gone for a dropped database once its terminal register is absent.
+// Before checking an awake writer's head, RTDB parks it at a confirmed cut.
+// Refusing a mismatched cut or successor leaves the log open, possibly parked.
+// An order on a plain-dropped database without a terminal register returns Gone and leaves the register absent.
+
+message SealTerminalRequest {
+  bytes database_id = 1;
+  oneof cause {
+    // A direct fork in the same storage domain.
+    bytes successor_database_id = 2;
+    TerminalSplit split = 7;
+  }
+  // The position and cut time of the observed head, using the same time as Heads.
+  // At a restore marker the expected time is the restore cap, omitted if absent.
+  // An order receives HeadMoved unless the parked head matches both fields.
+  rtdb.data.v1.Cut expected_head = 3;
+  // A 32-byte caller digest echoed in the receipt.
+  bytes capture_digest = 4;
+  bytes retry_key = 5;
+  LifecycleMode mode = 6;
+  // Required duration in seconds, up to the database's tier cap. Zero requests no hold.
+  optional uint64 retain_for = 8;
+}
+
+message TerminalSplit {
+  // Ordered list of 2 to 16 distinct children, or 1 to 16 with an explicit source.
+  repeated SplitChild children = 1;
+  // The cut inherited by every child. When present it must have a positive position and recorded time.
+  rtdb.data.v1.Cut source = 2;
+}
+
+message SplitChild {
+  reserved 2, 3;
+  reserved "key_prefix", "key_range";
+  bytes database_id = 1;
+  // The 32-byte salted filter digest in the child's signed birth header.
+  bytes filter_digest = 4;
+}
+
+message TerminalSealed {
+  bytes database_id = 1;
+  oneof cause {
+    bytes successor_database_id = 2;
+    TerminalSplit split = 9;
+  }
+  // The database's final cut, equal to expected_head.
+  rtdb.data.v1.Cut final = 3;
+  bytes capture_digest = 4;
+  // Evidence is kept beside the terminal decision before publication and returned on replay, including after a drop.
+  // At cut zero the log is empty and evidence is absent.
+  oneof evidence {
+    // The writer's Exact seal of the batch holding final, with its inline segment genesis.
+    rtdb.data.v1.SealEvidence exact = 5;
+    // The empty continuation's exact fenced end, proved by a keeper quorum.
+    FenceBacked fence_backed = 6;
+  }
+  // The epoch and chain of the parked cut settled by the terminal decision, present for FenceBacked evidence.
+  optional uint64 writer_epoch = 7;
+  bytes fenced_chain = 8;
+  // The accepted retention duration in seconds, including zero.
+  optional uint64 retain_for = 10;
+}
+
+// An exact fenced end proved by a keeper quorum. It carries no writer signature and confers no batch coverage.
+// Among custody receipts, only TerminalSealed can carry this arm. Erase, revocation and fork receipts use Exact anchors.
+
+message FenceBacked {
+  // Canonical Logkeeper Checkpoint bytes, with Sealed evidence and the signing members' cell-CA certificate chains.
+  // Verify the checkpoint offline against the trusted cell CA, including its database, cut and chain.
+  // Terminality and the RTDB epoch come from the settled head.
+  bytes checkpoint = 1;
+  // The epoch of the parked checkpoint. For a terminal receipt it equals the decision's writer_epoch.
+  uint64 writer_epoch = 2;
+}
+
+message SealTerminalReply {
+  bytes database_id = 100;
+  oneof outcome {
+    TerminalSealed sealed = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.bind_source. Binds the database's external source,
+// replacing the one it runs, and its writer starts ingesting it. A batch read
+// under the replaced binding is refused, and an erase recorded while either
+// ran keeps its rows erased when they are read again. Idempotent under its
+// retry key.
+
+message BindSourceRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+  SourceSpec source = 3;
+  // Where the binding starts reading, as a restore that rewound the source
+  // requires. Absent reads from upstream's start, a snapshot first.
+  SourceCursor cursor = 4;
+}
+
+message SourceBound {
+  bytes database_id = 1;
+  // The position of the record that bound the source.
+  uint64 bound_at = 2;
+}
+
+message BindSourceReply {
+  bytes database_id = 100;
+  oneof outcome {
+    SourceBound bound = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.unbind_source. Stops the database's external source. The
+// rows it ingested stay; a later binding starts afresh. Releasing the
+// upstream slot or consumer is the operator's. Idempotent under its retry
+// key.
+
+message UnbindSourceRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+}
+
+message SourceUnbound {
+  bytes database_id = 1;
+}
+
+message UnbindSourceReply {
+  bytes database_id = 100;
+  oneof outcome {
+    SourceUnbound unbound = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.serving_scope is a unary exchange with no rows.
+// It requires read access to the named database and returns the scope from its directory head register.
+// It works on a parked database without waking it and never reads the log history.
+
+message ServingScopeRequest {
+  bytes database_id = 1;
+}
+
+message ServingScopeReply {
+  bytes database_id = 100;
+  oneof outcome {
+    rtdb.data.v1.ServingScope scope = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// Confirm up to 1024 distinct serving scopes without opening any database.
+
+message ConfirmScopesRequest {
+  repeated bytes database_ids = 1;
+}
+
+// One result, with its database_id, per input id in input order.
+
+message ConfirmScopesReply {
+  repeated ServingScopeReply scopes = 1;
+}
+
+// A new subscription ID must exceed all previously sent subscription IDs.
+
+message WatchSessionRequest {
+  uint64 subscription_id = 1;
+  oneof command {
+    SubscribeRequest subscribe = 2;
+    rtdb.data.v1.Empty unsubscribe = 3;
+    PoolFeedRequest pool_feed = 4;
+  }
+}
+
+message WatchSessionReply {
+  uint64 subscription_id = 1;
+  oneof outcome {
+    rtdb.data.v1.Empty subscribed = 2;
+    rtdb.data.v1.Empty unsubscribed = 3;
+    SubscriptionEvent event = 4;
+    rtdb.data.v1.Refusal refusal = 5;
+    PoolWatchReply pool_feed = 6;
+  }
+}
+
+message PoolFeedRequest {
+  // The selection includes its starting position and any held database cursors.
+  PoolWatchRequest selection = 1;
+  bytes capability_chain = 2;
+}
+
+message SubscribeRequest {
+  bytes database_id = 1;
+  // Exclusive starting cut. Its database id must match database_id.
+  rtdb.data.v1.Cut from = 2;
+  // Echo the last resume cursor after processing the corresponding event.
+  bytes resume_cursor = 3;
+  // Optional capability_chain JSON bound to the session's client certificate.
+  // An empty value selects the feed grant presented when opening the session.
+  bytes capability_chain = 4;
+}
+
+message SubscriptionEvent {
+  bytes database_id = 1;
+  // Present after the final event in a resumable feed page.
+  bytes resume_cursor = 2;
+  oneof event {
+    SubscriptionChanged changed = 3;
+    SubscriptionRescoped rescoped = 4;
+    SubscriptionEnded ended = 5;
+    SubscriptionRescan rescan = 6;
+  }
+}
+
+message SubscriptionChanged {
+  rtdb.data.v1.Cut through = 1;
+  rtdb.data.v1.SealEvidence sealed = 2;
+}
+
+message SubscriptionRescoped {
+  // A new writer epoch in the same pool, if known.
+  rtdb.data.v1.ServingScope scope = 1;
+  // The destination of a pool move, when its writer epoch is not yet known.
+  string pool = 2;
+  bytes successor_database_id = 3;
+}
+
+message SubscriptionEnded {
+  rtdb.data.v1.Cut through = 1;
+  // The replacement database if termination names one.
+  bytes successor_database_id = 2;
+}
+
+message SubscriptionRescan {
+  // The feed window or a history discontinuity prevents resume at this cut.
+  rtdb.data.v1.Refusal refusal = 1;
+}
+
+// rtdb.cell.v1.suspend. Parks the database and records, before it
+// answers, that no commit is admitted until a resume: not under the scope's
+// epoch, nor under any epoch a node wakes the database at meanwhile. Every
+// commit from any route is refused Suspended, but an erase that names no
+// writer epoch, which is admitted, carries its own exact seal and moves the
+// head past fence_cut. Reads, changes and holds that name no writer epoch
+// are served: they commit nothing.
+// A retry with the same scope and retry key returns the original receipt
+// while the database is Suspended.
+// Once the suspension reaches Resuming, that retry returns the definite
+// retirement refusal (Gone on the wire), including after resume completes.
+// A suspend of a database already suspended under another retry key or scope
+// is refused Suspended.
+// The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
+// A newer epoch is refused Fenced.
+
+message SuspendRequest {
+  rtdb.data.v1.ScopeRef scope = 1;
+  bytes retry_key = 2;
+}
+
+message SuspensionReceipt {
+  rtdb.data.v1.ServingScope scope = 1;
+  bytes retry_key = 2;
+  // The parked head the suspension fixed, with its recorded time.
+  rtdb.data.v1.Cut fence_cut = 3;
+  // The frame digest at fence_cut, or the genesis anchor at position zero,
+  // with the exact seal in sealed.
+  rtdb.data.v1.ReadCutEvidence cut_evidence = 4;
+  // The exact seal of the batch holding fence_cut, its segment genesis
+  // inlined (SEALREC-v1), taken before the first answer and kept with the
+  // suspension, so every answer carries the same one. Absent only at
+  // position zero, which no batch holds.
+  rtdb.data.v1.SealEvidence sealed = 5;
+  // The head register version of fence_cut, used to request its logical census.
+  uint64 fence_head_version = 6;
+}
+
+message SuspendReply {
+  bytes database_id = 100;
+  oneof result {
+    SuspensionReceipt suspended = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// rtdb.cell.v1.read_suspension. Reads the suspension register alone,
+// waking nothing: the receipt while the scope is suspended, else the scope
+// as asked, which nothing suspends. A scope a resume retired is refused
+// Gone.
+
+message ReadSuspensionRequest {
+  rtdb.data.v1.ScopeRef scope = 1;
+}
+
+message ReadSuspensionReply {
+  bytes database_id = 100;
+  oneof state {
+    rtdb.data.v1.ServingScope running = 1;
+    SuspensionReceipt suspended = 2;
+    rtdb.data.v1.Refusal refusal = 3;
+  }
+}
+
+// rtdb.cell.v1.resume. Clears the suspension of scope and admits a new
+// writer epoch at the database's current head, which lies past the fence
+// cut only by erases.
+// The Resuming decision retires every epoch through the head version it
+// observed after parking, including a suspended wake visible in that head.
+// A writer-scoped call naming a retired epoch is refused Gone.
+// Idempotent under the retry key: an exact retry answers the same receipt. A
+// scope with no suspension to resume is refused NoDecision. expected_head is
+// mandatory and compared under the held suspension before committing the new
+// epoch; a mismatch is refused HeadMoved.
+
+message ResumeRequest {
+  rtdb.data.v1.ScopeRef scope = 1;
+  bytes retry_key = 2;
+  rtdb.data.v1.Cut expected_head = 3;
+}
+
+message ResumptionReceipt {
+  SuspensionReceipt suspension = 1;
+  // The database under the epoch the resume admitted.
+  rtdb.data.v1.ServingScope successor = 2;
+  bytes retry_key = 3;
+  // The head the successor epoch starts from: fence_cut, or the head the
+  // erases admitted while suspended moved it to.
+  rtdb.data.v1.Cut resumed_cut = 4;
+  // The exact seal of the batch holding resumed_cut, genesis inlined, so a
+  // verifier holding both seals checks that everything between them is an
+  // erase. Absent only at position zero.
+  rtdb.data.v1.SealEvidence sealed = 5;
+}
+
+message ResumeReply {
+  bytes database_id = 100;
+  oneof result {
+    ResumptionReceipt resumed = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}

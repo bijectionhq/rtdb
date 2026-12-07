@@ -2,7 +2,10 @@ use std::cell::Cell;
 
 use bytes::Bytes;
 use {rtdb_value::id::TableRef, rtdb_budget::kernel::{Cut, DatabaseId}};
-use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, ByteRange, Change, CounterCrossing, Key, SaturatingBoundedAdd};
+use crate::adapter_request::{
+    Alternative, AssertionGroup, BoundedAddGroup, ByteRange, Change, CounterCrossing, HistoryWindow,
+    Key, SaturatingBoundedAdd, WindowSide,
+};
 
 use super::*;
 
@@ -108,11 +111,10 @@ fn submit() -> Submit {
     Submit {
         database_id: DATABASE_ID.0,
         retry_key: vec![9; 16],
-        requested: Timestamp(110),
         guards: Vec::new(),
         ops: Vec::new(),
         alternative: None,
-        anchor: None,
+        within: None,
     }
 }
 
@@ -187,7 +189,21 @@ fn saturating_add_checks_predecessor_eligibility_and_crosses_in_mutation_order()
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
-    resolve(view, PRINCIPAL, submit, Timestamp(120), 0)
+    decide_at(view, submit, Timestamp(120))
+}
+
+fn decide_at(view: &View, submit: &Submit, witnessed: Timestamp) -> Result<Resolution, Refusal> {
+    SubmitJudge::judge_at(view, PRINCIPAL, submit, witnessed, |previous| {
+        let assigned = match previous {
+            Some(prev) if witnessed.0 <= prev => prev.checked_add(1).ok_or(Refusal::ClockExhausted)?,
+            _ => witnessed.0,
+        };
+        if assigned == i64::MAX {
+            Err(Refusal::ClockExhausted)
+        } else {
+            Ok(Timestamp(assigned))
+        }
+    })
 }
 
 fn append(result: Result<Resolution, Refusal>) -> PreparedBatch {
@@ -342,13 +358,12 @@ fn a_conditional_add_applies_before_primary_adds_and_starts_at_zero() {
 }
 
 #[test]
-fn validation_uses_the_confirmed_cut_and_resend_revalidates_without_time_assignment() {
+fn validation_uses_the_confirmed_cut_and_resend_revalidates_at_current_head() {
     let mut view = View {
         head: head(2, None),
         ..Default::default()
     };
     let mut request = submit();
-    request.requested = Timestamp::MAX;
     request.ops = vec![put(b"primary")];
     request.alternative = Some(Alternative {
         condition: Condition::Assert(unchanged(b"k", b"m", 1)),
@@ -366,7 +381,6 @@ fn validation_uses_the_confirmed_cut_and_resend_revalidates_without_time_assignm
         Ok(Resolution::Validated {
             head: head(2, None),
             branch: Branch::Alternative,
-            requested: Timestamp::MAX
         })
     );
     view.head = head(6, Some(200));
@@ -375,23 +389,22 @@ fn validation_uses_the_confirmed_cut_and_resend_revalidates_without_time_assignm
         Ok(Resolution::Validated {
             head: head(6, Some(200)),
             branch: Branch::Alternative,
-            requested: Timestamp::MAX
         })
     );
 }
 
 #[test]
-fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
+fn witnessed_time_is_recorded_and_replays_before_guard_or_clock() {
     let mut view = View::default();
     let mut request = submit();
     request.ops.push(put(b"body"));
     request.guards.push(Guard::Absent(key(b"body")));
     let prepared = append(decide(&view, &request));
     assert_eq!(prepared.position, Version(6));
-    assert_eq!(prepared.time, Timestamp(110));
+    assert_eq!(prepared.time, Timestamp(120));
     assert_eq!(prepared.observed, Timestamp(120));
     let recorded = Recorded::Applied {
-        head: head(6, Some(110)),
+        head: head(6, Some(120)),
         branch: Branch::Primary,
         batch_digest: [4; 32],
         saturating_adds: vec![],
@@ -406,7 +419,7 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
     view.value_reads.set(0);
     assert_eq!(decide(&view, &request), Ok(Resolution::Replay(recorded)));
     assert_eq!(view.value_reads.get(), 0);
-    request.requested = Timestamp(999);
+    request.within = Some(HistoryWindow::from_bounds(Some(Timestamp(100)), Some(Timestamp(200))).unwrap());
     assert_eq!(decide(&view, &request), Err(Refusal::KeyConflict));
     view.receipt = Some(RetainedReceipt::Redacted { position: Version(6) });
     assert_eq!(
@@ -417,39 +430,31 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
 }
 
 #[test]
-fn a_nonadvancing_time_leaves_the_retry_key_available() {
+fn history_window_refuses_early_or_late_with_a_receipted_batch_before_guards() {
+    let mut view = View::default();
+    view.values.insert(key(b"body"), Value::Bytes(Bytes::new()));
     let mut request = submit();
+    request.guards.push(Guard::Absent(key(b"body")));
     request.ops.push(put(b"body"));
-    let view = View::default();
-    request.requested = Timestamp(100);
-    assert_eq!(
-        decide(&view, &request),
-        Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(100) })
-    );
 
-    request.requested = Timestamp(101);
-    let accepted = append(decide(&view, &request));
-    assert_eq!(accepted.time, Timestamp(101));
-    assert!(matches!(accepted.outcome, BatchOutcome::Writes { .. }));
-}
+    assert!(HistoryWindow::between(Timestamp(120), Timestamp(120)).is_none());
+    assert!(HistoryWindow::between(Timestamp(121), Timestamp(120)).is_none());
 
-#[test]
-fn excessive_times_refuse_at_the_ordered_fallback() {
-    let mut request = submit();
-    request.ops.push(put(b"body"));
-    let view = View::default();
-    request.requested = Timestamp(121);
+    request.within = HistoryWindow::from_bounds(Some(Timestamp(121)), None);
+    let early = append(decide_at(&view, &request, Timestamp(120)));
+    assert_eq!(early.time, Timestamp(120));
+    assert_eq!(early.outcome, BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)));
+
+    request.within = HistoryWindow::from_bounds(None, Some(Timestamp(120)));
+    let late = append(decide_at(&view, &request, Timestamp(120)));
+    assert_eq!(late.time, Timestamp(120));
+    assert_eq!(late.outcome, BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)));
+
+    request.within = HistoryWindow::between(Timestamp(120), Timestamp(121));
+    assert_eq!(decide_at(&view, &request, Timestamp(120)), Err(Refusal::AssertFailed { guard: 0 }));
+
     assert_eq!(
-        append(decide(&view, &request)).outcome,
-        BatchOutcome::Refused(Refusal::LeadsTooFar)
-    );
-    assert_eq!(
-        append(resolve(&view, PRINCIPAL, &request, Timestamp(120), 1)).time,
-        Timestamp(121)
-    );
-    request.requested = Timestamp::MAX;
-    assert_eq!(
-        resolve(&view, PRINCIPAL, &request, Timestamp::MAX, 0),
+        decide_at(&view, &request, Timestamp::MAX),
         Err(Refusal::ClockExhausted)
     );
 }
@@ -520,7 +525,6 @@ fn a_group_applies_only_the_fallback_if_any_counter_fails_its_bound() {
         Ok(Resolution::Validated {
             head: view.head,
             branch: Branch::Alternative,
-            requested: request.requested,
         })
     );
 }
@@ -585,7 +589,7 @@ fn shared_bytes_and_streaming_preserve_the_canonical_receipt_fingerprint() {
         value: shared,
     });
     let mut previous = Sha256::new();
-    previous.update(b"rtdb.adapter.v1/submit\0");
+    previous.update(b"rtdb.data.v1/submit\0");
     previous.update(encoding::encode(&request).unwrap());
     let expected: Digest = previous.finalize().into();
     assert_eq!(
@@ -595,57 +599,31 @@ fn shared_bytes_and_streaming_preserve_the_canonical_receipt_fingerprint() {
 }
 
 #[test]
-fn an_anchor_enters_the_submit_fingerprint_and_an_absent_anchor_keeps_it() {
-    use crate::transaction_api::request::Anchor;
-    use rtdb_value::id::EntityId;
-
-    let mut request = submit();
-    request.ops.push(put(b"body"));
-    let mut previous = Sha256::new();
-    previous.update(b"rtdb.adapter.v1/submit\0");
-    previous.update(encoding::encode(&request).unwrap());
-    let unanchored: Digest = previous.finalize().into();
-    assert_eq!(fingerprint(&request).unwrap(), unanchored, "no anchor, no change");
-
-    let anchored = |group: &str, locality: &[u8]| Submit {
-        anchor: Some(Anchor { group: group.into(), locality: EntityId::Binary(locality.to_vec()) }),
-        ..request.clone()
-    };
-    let accounts = anchored("accounts", b"acme");
-    assert_eq!(encoding::encode(&accounts).unwrap(), encoding::encode(&request).unwrap(), "the positional encoding never carries it");
-    let digest = fingerprint(&accounts).unwrap();
-    assert_ne!(digest, unanchored);
-    assert_ne!(digest, fingerprint(&anchored("accounts", b"globex")).unwrap());
-    assert_ne!(digest, fingerprint(&anchored("", b"acme")).unwrap());
-    assert_eq!(digest, fingerprint(&anchored("accounts", b"acme")).unwrap());
-}
-
-#[test]
 fn a_retry_expires_only_at_the_confirmed_history_time() {
     let mut request = submit();
     request.ops.push(put(b"body"));
     let mut view = View::default();
     let prepared = append(decide(&view, &request));
     let recorded = Recorded::Applied {
-        head: head(6, Some(110)),
+        head: head(6, Some(120)),
         branch: Branch::Primary,
         batch_digest: [4; 32],
         saturating_adds: vec![],
         row_deadlines: vec![],
     };
-    view.head = head(6, Some(110));
+    view.head = head(6, Some(120));
     view.receipt = Some(RetainedReceipt::Comparable {
         fingerprint: prepared.fingerprint,
         recorded: recorded.clone(),
     });
     view.receipt_expires_at = Some(Timestamp(200));
     assert_eq!(
-        resolve(&view, PRINCIPAL, &request, Timestamp::MAX, 0),
+        decide_at(&view, &request, Timestamp::MAX),
         Ok(Resolution::Replay(recorded))
     );
     view.head = head(7, Some(200));
     assert_eq!(
-        resolve(&view, PRINCIPAL, &request, Timestamp(99), 0),
+        decide_at(&view, &request, Timestamp(99)),
         Err(Refusal::KeyExpired)
     );
 }
@@ -688,30 +666,30 @@ fn grouped_assertions_choose_one_branch_from_the_same_predecessor() {
 }
 
 #[test]
-fn a_refused_batch_replays_its_original_cut_after_the_requested_time_becomes_admissible() {
+fn a_refused_batch_replays_its_original_cut_after_the_window_becomes_admissible() {
     let mut request = submit();
-    request.requested = Timestamp(130);
+    request.within = HistoryWindow::from_bounds(Some(Timestamp(130)), None);
     request.ops.push(put(b"body"));
     let mut view = View::default();
     let prepared = append(decide(&view, &request));
     assert_eq!(
         prepared.outcome,
-        BatchOutcome::Refused(Refusal::LeadsTooFar)
+        BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early))
     );
     let recorded = Recorded::Refused {
         head: head(prepared.position.0, Some(prepared.time.0)),
-        cause: Refusal::LeadsTooFar,
+        cause: Refusal::OutsideWindow(WindowSide::Early),
     };
     view.head = head(7, Some(125));
-    let new = append(resolve(&view, PRINCIPAL, &request, Timestamp(135), 0));
-    assert_eq!(new.time, request.requested);
+    let new = append(decide_at(&view, &request, Timestamp(135)));
+    assert_eq!(new.time, Timestamp(135));
     assert!(matches!(new.outcome, BatchOutcome::Writes { .. }));
     view.receipt = Some(RetainedReceipt::Comparable {
         fingerprint: prepared.fingerprint,
         recorded: recorded.clone(),
     });
     assert_eq!(
-        resolve(&view, PRINCIPAL, &request, Timestamp(135), 0),
+        decide_at(&view, &request, Timestamp(135)),
         Ok(Resolution::Replay(recorded))
     );
 }
@@ -735,7 +713,7 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
     assert_eq!(prepared.encode_frame().unwrap(), bytes);
     let frame = SubmitFrame::decode(&bytes).unwrap();
     assert_eq!(frame.predecessor(), view.head);
-    assert_eq!(frame.head(), head(6, Some(110)));
+    assert_eq!(frame.head(), head(6, Some(120)));
     assert_eq!(frame.observed(), Timestamp(120));
     assert_eq!(frame.principal(), &PRINCIPAL);
     assert_eq!(frame.retry_key(), request.retry_key);
@@ -764,14 +742,14 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
     let stored_frame_digest = [32; 32];
     view.receipt = Some(
         frame
-            .retained_receipt(head(6, Some(110)), stored_frame_digest)
+            .retained_receipt(head(6, Some(120)), stored_frame_digest)
             .unwrap(),
     );
     view.head = head(9, Some(200));
     assert_eq!(
         decide(&view, &request),
         Ok(Resolution::Replay(Recorded::Applied {
-            head: head(6, Some(110)),
+            head: head(6, Some(120)),
             branch: Branch::Alternative,
             batch_digest: stored_frame_digest,
             saturating_adds: vec![],
@@ -783,20 +761,20 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
 }
 
 #[test]
-fn submit_frame_recovers_each_recorded_time_refusal() {
-    for (requested, lead, cause) in [
-        (111, 10, Refusal::LeadsTooFar),
-        (i64::MAX, u64::MAX, Refusal::ClockExhausted),
+fn submit_frame_recovers_each_recorded_window_refusal() {
+    for (window, cause) in [
+        (HistoryWindow::from_bounds(Some(Timestamp(121)), None).unwrap(), Refusal::OutsideWindow(WindowSide::Early)),
+        (HistoryWindow::from_bounds(None, Some(Timestamp(120))).unwrap(), Refusal::OutsideWindow(WindowSide::Late)),
     ] {
         let mut view = View::default();
         let mut request = submit();
-        request.requested = Timestamp(requested);
+        request.within = Some(window);
         request.ops.push(put(b"x"));
-        let prepared = append(resolve(&view, PRINCIPAL, &request, Timestamp(100), lead));
+        let prepared = append(decide_at(&view, &request, Timestamp(120)));
         let bytes = prepared.encode_frame().unwrap();
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause));
-        let applied = head(6, Some(101));
+        let applied = head(6, Some(120));
         view.receipt = Some(frame.retained_receipt(applied, [4; 32]).unwrap());
         view.head = head(9, Some(210));
         assert_eq!(
@@ -822,12 +800,12 @@ fn submit_frame_refuses_invalid_bytes_and_mismatched_application_identity() {
             database_id: DatabaseId([7; 32]),
             through: Version(6),
         },
-        time: Some(Timestamp(110)),
+        time: Some(Timestamp(120)),
     };
     for wrong_head in [
         foreign,
-        head(5, Some(110)),
-        head(6, Some(111)),
+        head(5, Some(120)),
+        head(6, Some(121)),
         head(6, None),
     ] {
         assert_eq!(

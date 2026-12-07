@@ -529,10 +529,11 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
 
+    let before = writer.head().cut().system_time;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let applied = submit(&mut writer, epoch, first.clone()).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "{applied:?}");
-    assert_eq!(applied.system_time, first.requested, "the batch is stored at exactly its requested time");
+    assert!(applied.system_time > before, "the batch advances history time");
 
     let read = submission(&cell, &writer, 2, vec![Guard::Absent(key(b"k"))], vec![put_value(b"other", b"x")]);
     let present = submit(&mut writer, epoch, read).await;
@@ -542,8 +543,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     assert!(retried.replayed);
     assert_eq!((retried.basis, retried.adapter), (applied.basis, applied.adapter), "a retry returns the original receipt");
 
-    let mut conflicting = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"two")]);
-    conflicting.requested = applied.system_time;
+    let conflicting = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"two")]);
     let refused = submit(&mut writer, epoch, conflicting).await;
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)), "another submission under the same retry key");
 }
@@ -555,6 +555,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
+    let before = writer.head().cut().system_time;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
     let pipeline = crate::WriterHandle::new(writer);
@@ -563,7 +564,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
     seals_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
-    assert_eq!(retried.system_time, first.requested);
+    assert!(retried.system_time > before);
     assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
 }
 
@@ -619,7 +620,7 @@ async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"after the beacon")]);
     let applied = submit(&mut writer, epoch, write.clone()).await;
     assert_eq!(applied.basis.position(), beacon.0 + 1);
-    assert_eq!(applied.system_time, write.requested);
+    assert!(applied.system_time > data_cut.system_time);
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
 
     let mut follower = cell.reader(DATABASE).await;

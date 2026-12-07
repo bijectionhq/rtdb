@@ -1,23 +1,16 @@
 use std::{
-    collections::HashMap,
     future::Future,
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
-use arrow_array::{Array, BinaryArray, Int64Array, RecordBatch};
-use arrow_buffer::Buffer;
-use arrow_flight::{FlightData, FlightDescriptor, SchemaAsIpc, flight_descriptor::DescriptorType};
-use arrow_ipc::{
-    Endianness, Type,
-    reader::read_record_batch,
-    root_as_message,
-    writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions},
-};
-use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use arrow_flight::FlightData;
+use arrow_ipc::writer::IpcWriteOptions;
 use async_stream::try_stream;
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
+use rtdb_adapter_api::codec::{self, FrameError};
+pub use rtdb_adapter_api::codec::{Row, Rows, Verb};
 use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
 
@@ -36,215 +29,19 @@ use crate::protocol::{
     validate,
 };
 
-static SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| {
-    Arc::new(Schema::new(vec![
-        Field::new("key", DataType::Binary, false),
-        Field::new("value", DataType::Binary, true),
-        Field::new("counter", DataType::Int64, true),
-    ]))
-});
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Verb {
-    Submit,
-    Read,
-    Changes,
-    SealedChanges,
-    PendingRowDues,
-    Hold,
-    Unhold,
-    Handoff,
-    Erase,
-    Heads,
-    RetainedFootprint,
-    LogicalCensus,
-    PoolWatch,
-    PoolHeadReplay,
-    FeedPosition,
-    SealsAfter,
-    RestoreChain,
-    ForkFilterOpening,
-    GrantRoots,
-    Capabilities,
-    ServingScope,
-    ConfirmScopes,
-    WatchSession,
-    Create,
-    Drop,
-    Fork,
-    DiscardFork,
-    Attach,
-    Restore,
-    SealTerminal,
-    BindSource,
-    UnbindSource,
-    EditDeadline,
-    Suspend,
-    ReadSuspension,
-    Resume,
+pub(crate) fn verb_from_frame(frame: &FlightData) -> Result<Verb, Status> {
+    Verb::from_frame(frame).map_err(frame_error_status)
 }
 
-impl Verb {
-    /// Validate the command descriptor and its Arrow schema before backend admission.
-    pub fn from_frame(frame: &FlightData) -> Result<Self, Status> {
-        let verb = frame
-            .flight_descriptor
-            .as_ref()
-            .and_then(Self::from_descriptor)
-            .ok_or_else(|| unsupported_status("adapter.command", "unknown adapter command"))?;
-        check_schema(frame)?;
-        Ok(verb)
+fn frame_error_status(error: FrameError) -> Status {
+    match error {
+        FrameError::UnknownCommand => unsupported_status("adapter.command", error.to_string()),
+        FrameError::Encode => internal_status(error.to_string(), RefusalEffect::NotApplied),
+        FrameError::InvalidSchema
+        | FrameError::InvalidBatch
+        | FrameError::InvalidMessage
+        | FrameError::UnexpectedRows => invalid_request_status(error.to_string()),
     }
-
-    pub fn from_descriptor(descriptor: &FlightDescriptor) -> Option<Self> {
-        if descriptor.r#type != DescriptorType::Cmd as i32 || !descriptor.path.is_empty() {
-            return None;
-        }
-        match descriptor.cmd.as_ref() {
-            b"rtdb.adapter.v1.submit" => Some(Self::Submit),
-            b"rtdb.adapter.v1.read" => Some(Self::Read),
-            b"rtdb.adapter.v1.changes" => Some(Self::Changes),
-            b"rtdb.adapter.v1.sealed_changes" => Some(Self::SealedChanges),
-            b"rtdb.adapter.v1.pending_row_dues" => Some(Self::PendingRowDues),
-            b"rtdb.adapter.v1.hold" => Some(Self::Hold),
-            b"rtdb.adapter.v1.unhold" => Some(Self::Unhold),
-            b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
-            b"rtdb.adapter.v1.erase" => Some(Self::Erase),
-            b"rtdb.adapter.v1.heads" => Some(Self::Heads),
-            b"rtdb.adapter.v1.retained_footprint" => Some(Self::RetainedFootprint),
-            b"rtdb.adapter.v1.logical_census" => Some(Self::LogicalCensus),
-            b"rtdb.adapter.v1.seals_after" => Some(Self::SealsAfter),
-            b"rtdb.adapter.v1.restore_chain" => Some(Self::RestoreChain),
-            b"rtdb.adapter.v1.fork_filter_opening" => Some(Self::ForkFilterOpening),
-            b"rtdb.adapter.v1.grant_roots" => Some(Self::GrantRoots),
-            b"rtdb.adapter.v1.capabilities" => Some(Self::Capabilities),
-            b"rtdb.adapter.v1.feed_position" => Some(Self::FeedPosition),
-            b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
-            b"rtdb.adapter.v1.pool_head_replay" => Some(Self::PoolHeadReplay),
-            b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
-            b"rtdb.adapter.v1.confirm_scopes" => Some(Self::ConfirmScopes),
-            b"rtdb.adapter.v1.watch_session" => Some(Self::WatchSession),
-            b"rtdb.adapter.v1.create" => Some(Self::Create),
-            b"rtdb.adapter.v1.drop" => Some(Self::Drop),
-            b"rtdb.adapter.v1.fork" => Some(Self::Fork),
-            b"rtdb.adapter.v1.discard_fork" => Some(Self::DiscardFork),
-            b"rtdb.adapter.v1.attach" => Some(Self::Attach),
-            b"rtdb.adapter.v1.restore" => Some(Self::Restore),
-            b"rtdb.adapter.v1.seal_terminal" => Some(Self::SealTerminal),
-            b"rtdb.adapter.v1.bind_source" => Some(Self::BindSource),
-            b"rtdb.adapter.v1.unbind_source" => Some(Self::UnbindSource),
-            b"rtdb.adapter.v1.edit_deadline" => Some(Self::EditDeadline),
-            b"rtdb.adapter.v1.suspend" => Some(Self::Suspend),
-            b"rtdb.adapter.v1.read_suspension" => Some(Self::ReadSuspension),
-            b"rtdb.adapter.v1.resume" => Some(Self::Resume),
-            _ => None,
-        }
-    }
-
-    /// Served by the control plane through `lifecycle_exchange`, not by a database route.
-    pub fn is_lifecycle(self) -> bool {
-        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::DiscardFork | Self::Attach | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource | Self::EditDeadline
-            | Self::Suspend | Self::ReadSuspension | Self::Resume)
-    }
-
-    /// Whether this command can mutate durable state.
-    pub fn is_mutating(self) -> bool {
-        matches!(
-            self,
-            Self::Submit
-                | Self::Hold
-                | Self::Unhold
-                | Self::Handoff
-                | Self::Erase
-                | Self::Create
-                | Self::Drop
-                | Self::Fork
-                | Self::DiscardFork
-                | Self::Attach
-                | Self::Restore
-                | Self::SealTerminal
-                | Self::BindSource
-                | Self::UnbindSource
-                | Self::EditDeadline
-                | Self::Suspend
-                | Self::Resume
-        )
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Row<'a> {
-    pub key: &'a [u8],
-    pub value: Option<&'a [u8]>,
-    pub counter: Option<i64>,
-}
-
-/// Arrow-buffer-backed rows. Access borrows the received byte columns.
-pub struct Rows(RecordBatch);
-
-impl Rows {
-    pub fn schema() -> SchemaRef {
-        SCHEMA.clone()
-    }
-
-    pub fn new(batch: RecordBatch) -> Option<Self> {
-        (batch.schema_ref() == &*SCHEMA).then_some(Self(batch))
-    }
-
-    pub fn empty() -> Self {
-        Self(RecordBatch::new_empty(Self::schema()))
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.num_rows()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    pub fn get(&self, index: usize) -> Option<Row<'_>> {
-        if index >= self.len() {
-            return None;
-        }
-        let keys = self.0.column(0).as_any().downcast_ref::<BinaryArray>()?;
-        let values = self.0.column(1).as_any().downcast_ref::<BinaryArray>()?;
-        let counters = self.0.column(2).as_any().downcast_ref::<Int64Array>()?;
-        Some(Row {
-            key: keys.value(index),
-            value: (!values.is_null(index)).then(|| values.value(index)),
-            counter: (!counters.is_null(index)).then(|| counters.value(index)),
-        })
-    }
-
-    pub(crate) fn shared_bytes(&self, index: usize) -> Option<(Bytes, Option<Bytes>)> {
-        if index >= self.len() {
-            return None;
-        }
-        let keys = self.0.column(0).as_any().downcast_ref::<BinaryArray>()?;
-        let values = self.0.column(1).as_any().downcast_ref::<BinaryArray>()?;
-        Some((
-            shared_binary(keys, index),
-            (!values.is_null(index)).then(|| shared_binary(values, index)),
-        ))
-    }
-}
-
-struct SharedArrowSlice(Buffer);
-
-impl AsRef<[u8]> for SharedArrowSlice {
-    fn as_ref(&self) -> &[u8] {
-        self.0.as_slice()
-    }
-}
-
-fn shared_binary(array: &BinaryArray, index: usize) -> Bytes {
-    let offsets = array.value_offsets();
-    let start = offsets[index] as usize;
-    let end = offsets[index + 1] as usize;
-    Bytes::from_owner(SharedArrowSlice(
-        array.values().slice_with_length(start, end - start),
-    ))
 }
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
@@ -511,7 +308,7 @@ pub fn read_exchange<F>(
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'static,
 {
-    if Verb::from_frame(&first)? != Verb::Read {
+    if verb_from_frame(&first)? != Verb::Read {
         return Err(unsupported_status("adapter.command", "expected adapter Read command"));
     }
     Ok(read_frames(bound, reader, requests))
@@ -523,7 +320,7 @@ pub fn submit_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if Verb::from_frame(&first)? != Verb::Submit {
+    if verb_from_frame(&first)? != Verb::Submit {
         return Err(unsupported_status("adapter.command", "expected adapter Submit command"));
     }
     Ok(submit_frames(backend, requests))
@@ -536,7 +333,7 @@ pub fn erase_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if Verb::from_frame(&first)? != Verb::Erase {
+    if verb_from_frame(&first)? != Verb::Erase {
         return Err(unsupported_status("adapter.command", "expected adapter Erase command"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
@@ -551,7 +348,7 @@ pub fn hold_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    match Verb::from_frame(&first)? {
+    match verb_from_frame(&first)? {
         Verb::Hold => Ok(unary_frames(requests, move |frame, options| async move {
             hold(bound, &backend, frame, &options).await
         })),
@@ -569,7 +366,7 @@ pub fn handoff_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if Verb::from_frame(&first)? != Verb::Handoff {
+    if verb_from_frame(&first)? != Verb::Handoff {
         return Err(unsupported_status("adapter.command", "expected adapter Handoff command"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
@@ -584,7 +381,7 @@ pub fn changes_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if Verb::from_frame(&first)? != Verb::Changes {
+    if verb_from_frame(&first)? != Verb::Changes {
         return Err(unsupported_status("adapter.command", "expected adapter Changes command"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
@@ -598,7 +395,7 @@ pub fn lifecycle_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    let verb = Verb::from_frame(&first)?;
+    let verb = verb_from_frame(&first)?;
     if !verb.is_lifecycle() {
         return Err(unsupported_status("adapter.command", "expected an adapter lifecycle command"));
     }
@@ -613,7 +410,7 @@ pub fn heads_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    let verb = Verb::from_frame(&first)?;
+    let verb = verb_from_frame(&first)?;
     if !matches!(verb, Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::RestoreChain | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
         | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
     {
@@ -649,7 +446,7 @@ pub fn exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    match Verb::from_frame(&first)? {
+    match verb_from_frame(&first)? {
         Verb::Submit => Ok(submit_frames(backend, requests)),
         Verb::Read => Ok(try_stream! {
             let mut output = read_frames(bound, |request| backend.read(request), requests);
@@ -743,7 +540,7 @@ where
     use futures::{future::AbortHandle, stream::FuturesUnordered};
     use proto::watch_session_request::Command;
 
-    if Verb::from_frame(&first)? != Verb::WatchSession {
+    if verb_from_frame(&first)? != Verb::WatchSession {
         return Err(invalid_request_status("Expected the watch_session command"));
     }
     enum WatchStep<F, E> { Frame(F), Event(E) }
@@ -759,7 +556,7 @@ where
         let mut high = 0;
         let mut subscriptions = HashMap::<u64, AbortHandle>::new();
         let mut events = FuturesUnordered::new();
-        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        yield codec::schema_frame(None, &options);
         loop {
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
@@ -888,7 +685,7 @@ where
         let options = IpcWriteOptions::default();
         let frame = one_request(Box::pin(requests)).await?;
         let response = reply(frame, options.clone()).await?;
-        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        yield codec::schema_frame(None, &options);
         yield response;
     }
     .boxed()
@@ -903,7 +700,7 @@ fn submit_frames(
         let options = IpcWriteOptions::default();
         let mut requests = Box::pin(requests);
         let mut carried_genesis: Option<Bytes> = None;
-        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        yield codec::schema_frame(None, &options);
         while let Some(frame) = requests.next().await {
             let frame = frame.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
             let wire_bytes = frame.encoded_len();
@@ -915,7 +712,6 @@ fn submit_frames(
             };
             use proto::{refusal::Reason, submit_reply::Outcome};
             let database = request.database_id.clone();
-            let requested = request.requested_micros;
             let seal_kind = request.seal_evidence();
             let mut after_handoff = false;
             let resolved = match &writer {
@@ -933,7 +729,7 @@ fn submit_frames(
             let outcome = (|| -> Result<Outcome, Status> {
                 Ok(match resolved {
                     Ok(SubmitResult::Applied(mut applied)) => {
-                        validate::applied(&applied, &database, requested)?;
+                        validate::applied(&applied, &database)?;
                         validate::seal_kind(applied.sealed.as_ref(), seal_kind)?;
                         if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
                             match carried_genesis.as_ref() == Some(&sealed.segment_id) {
@@ -943,9 +739,8 @@ fn submit_frames(
                         }
                         Outcome::Applied(applied)
                     }
-                    Ok(SubmitResult::Validated(mut validated)) => {
+                    Ok(SubmitResult::Validated(validated)) => {
                         validate::outcome_cut(validated.cut.as_ref(), &database)?;
-                        validated.requested_micros = requested;
                         Outcome::Validated(validated)
                     }
                     Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
@@ -1010,7 +805,7 @@ where
         let options = IpcWriteOptions::default();
         let request = decode_control(one_request(Box::pin(requests)).await?)?;
         validate::read(&request)?;
-        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        yield codec::schema_frame(None, &options);
         let mut responses = Box::pin(read(bound, reader, request, &options));
         while let Some(response) = responses.next().await {
             yield response?;
@@ -1886,86 +1681,12 @@ async fn lifecycle(
     }
 }
 
-fn check_schema(frame: &FlightData) -> Result<(), Status> {
-    let invalid = || invalid_request_status("expected adapter Arrow schema");
-    if !frame.data_body.is_empty() || !frame.app_metadata.is_empty() {
-        return Err(invalid());
-    }
-    let message = root_as_message(&frame.data_header).map_err(|_| invalid())?;
-    let schema = message.header_as_schema().ok_or_else(invalid)?;
-    let fields = schema.fields().ok_or_else(invalid)?;
-    if message.bodyLength() != 0
-        || schema.endianness() != Endianness::Little
-        || fields.len() != SCHEMA.fields().len()
-    {
-        return Err(invalid());
-    }
-    for (field, expected) in fields.iter().zip(SCHEMA.fields()) {
-        let matching_type = match expected.data_type() {
-            DataType::Binary => {
-                field.type_type() == Type::Binary && field.type_as_binary().is_some()
-            }
-            DataType::Int64 => field
-                .type_as_int()
-                .is_some_and(|ty| ty.bitWidth() == 64 && ty.is_signed()),
-            _ => false,
-        };
-        if !matching_type
-            || field.name() != Some(expected.name())
-            || field.nullable() != expected.is_nullable()
-            || field.dictionary().is_some()
-            || field
-                .children()
-                .is_some_and(|children| !children.is_empty())
-        {
-            return Err(invalid());
-        }
-    }
-    Ok(())
-}
-
 fn decode_frame<M: Message + Default>(frame: FlightData) -> Result<(M, Rows), Status> {
-    let invalid =
-        || invalid_request_status("expected an uncompressed adapter Arrow record batch");
-    if frame.flight_descriptor.is_some() {
-        return Err(invalid());
-    }
-    let message = root_as_message(&frame.data_header).map_err(|_| invalid())?;
-    let batch = message.header_as_record_batch().ok_or_else(invalid)?;
-    if batch.compression().is_some()
-        || usize::try_from(message.bodyLength()).ok() != Some(frame.data_body.len())
-        || batch.nodes().is_none_or(|nodes| {
-            nodes.len() != 3
-                || nodes.iter().any(|node| {
-                    node.length() != batch.length()
-                        || !(0..=node.length()).contains(&node.null_count())
-                })
-        })
-        || batch.buffers().is_none_or(|buffers| buffers.len() != 8)
-    {
-        return Err(invalid());
-    }
-    let body = Buffer::from(frame.data_body);
-    let batch = read_record_batch(
-        &body,
-        batch,
-        Rows::schema(),
-        &HashMap::new(),
-        None,
-        &message.version(),
-    )
-    .map_err(|_| invalid())?;
-    let control = M::decode(frame.app_metadata)
-        .map_err(|_| invalid_request_status("invalid adapter message"))?;
-    Ok((control, Rows(batch)))
+    codec::decode_frame(frame).map_err(frame_error_status)
 }
 
 fn decode_control<M: Message + Default>(frame: FlightData) -> Result<M, Status> {
-    let (control, rows) = decode_frame(frame)?;
-    if !rows.is_empty() {
-        return Err(invalid_request_status("unexpected adapter request rows"));
-    }
-    Ok(control)
+    codec::decode_control(frame).map_err(frame_error_status)
 }
 
 pub(crate) fn read_refusal_frame(database: DatabaseId, reason: proto::refusal::Reason) -> Result<FlightData, Status> {
@@ -1978,17 +1699,7 @@ fn encode_frame(
     rows: Rows,
     options: &IpcWriteOptions,
 ) -> Result<FlightData, Status> {
-    let (_, encoded) = IpcDataGenerator::default()
-        .encode(
-            &rows.0,
-            &mut DictionaryTracker::new(false),
-            options,
-            &mut CompressionContext::default(),
-        )
-        .map_err(|_| internal_status("could not encode adapter Arrow record batch", RefusalEffect::NotApplied))?;
-    let mut frame: FlightData = encoded.into();
-    frame.app_metadata = Bytes::from(control.encode_to_vec());
-    Ok(frame)
+    codec::encode_frame(&control, &rows, options).map_err(frame_error_status)
 }
 
 #[cfg(test)]

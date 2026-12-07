@@ -34,7 +34,7 @@ The configured retention defaults to one day.
 The retry gate needs to preserve an expired verdict across a history-window widening, with both a retained receipt and a receipt already outside readable history. [Receipt expiry](https://github.com/bijectionhq/rtdb/commit/c8da9200fc) · [Database retention option](https://github.com/bijectionhq/rtdb/commit/29d85957976b31ef6ad1b69bb6a0aaa2730c32d2)
 Bijection CC-RV-16 restores the byte-exact takeover descriptor from RTDB `396a8616d8`.
 That descriptor's refusal oneof ends at tag 36, and current RTDB emits the newer `HoldConflict` and `NameTaken` forms at tags 37 and 38.
-The live release gate needs agreement on these refusals through Flight. [RTDB descriptor](../rust/proto/rtdb.adapter.v1.proto) · [Bijection takeover pin](https://github.com/bijectionhq/bijection/commit/c48372b71e2b76b564bb0c8c562c41356189c446)
+The live release gate needs agreement on these refusals through Flight. [RTDB data descriptor](../rust/proto/rtdb.data.v1.proto) · [RTDB cell descriptor](../rust/proto/rtdb.cell.v1.proto) · [Bijection takeover pin](https://github.com/bijectionhq/bijection/commit/c48372b71e2b76b564bb0c8c562c41356189c446)
 Bijection's lifecycle client uses the authenticated adapter exchanges for create, drop, fork and restore.
 Its fork receipt names the child and exact parent cut, and a restore preserves the original database identifier. [Draft 4 lifecycle port](https://github.com/bijectionhq/bijection/commit/f00d916ad90ad9431b1ec351d477ea9c0a039ba3)
 

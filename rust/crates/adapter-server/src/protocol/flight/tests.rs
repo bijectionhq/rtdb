@@ -17,42 +17,43 @@ fn ungrouped_register() -> (u32, Bytes) {
 }
 
 fn schema(verb: &'static str) -> FlightData {
-    let mut frame: FlightData = SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();
+    let schema = Rows::schema();
+    let mut frame: FlightData = SchemaAsIpc::new(&schema, &IpcWriteOptions::default()).into();
     frame.flight_descriptor = Some(FlightDescriptor::new_cmd(verb));
     frame
 }
 
 #[test]
 fn adapter_command_frame_rejects_invalid_submit_schema() {
-    let mut first = schema("rtdb.adapter.v1.submit");
-    assert_eq!(Verb::from_frame(&first).unwrap(), Verb::Submit);
+    let mut first = schema("rtdb.data.v1.submit");
+    assert_eq!(verb_from_frame(&first).unwrap(), Verb::Submit);
 
     first.app_metadata = Bytes::from_static(b"unexpected");
     assert_eq!(
-        Verb::from_frame(&first).unwrap_err().code(),
+        verb_from_frame(&first).unwrap_err().code(),
         tonic::Code::InvalidArgument
     );
 
     let wrong = Schema::empty();
     let mut first: FlightData = SchemaAsIpc::new(&wrong, &IpcWriteOptions::default()).into();
-    first.flight_descriptor = Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.submit"));
+    first.flight_descriptor = Some(FlightDescriptor::new_cmd("rtdb.data.v1.submit"));
     assert_eq!(
-        Verb::from_frame(&first).unwrap_err().code(),
+        verb_from_frame(&first).unwrap_err().code(),
         tonic::Code::InvalidArgument
     );
 
     first.data_header = Bytes::new();
     assert_eq!(
-        Verb::from_frame(&first).unwrap_err().code(),
+        verb_from_frame(&first).unwrap_err().code(),
         tonic::Code::InvalidArgument
     );
 }
 
 #[test]
 fn adapter_command_frame_rejects_an_unknown_descriptor() {
-    let first = schema("rtdb.adapter.v1.unknown");
+    let first = schema("rtdb.data.v1.unknown");
     assert_eq!(
-        Verb::from_frame(&first).unwrap_err().code(),
+        verb_from_frame(&first).unwrap_err().code(),
         tonic::Code::Unimplemented
     );
 }
@@ -79,13 +80,18 @@ fn opaque_rows() -> Rows {
     .unwrap()
 }
 
-fn submit(time: i64) -> proto::SubmitRequest {
+fn submit(tag: i64) -> proto::SubmitRequest {
+    let mut key = [0u8; 16];
+    key[..8].copy_from_slice(&tag.to_le_bytes());
     proto::SubmitRequest {
         database_id: Bytes::from_static(&DATABASE),
-        retry_key: Bytes::from_static(b"0123456789abcdef"),
-        requested_micros: Some(time),
+        retry_key: Bytes::copy_from_slice(&key),
         ..Default::default()
     }
+}
+
+fn submit_tag(request: &proto::SubmitRequest) -> i64 {
+    i64::from_le_bytes(request.retry_key[..8].try_into().unwrap())
 }
 
 fn cut(position: u64) -> proto::Cut {
@@ -137,7 +143,7 @@ impl TestBackend {
             .lock()
             .unwrap()
             .iter()
-            .map(|request| request.requested_micros.unwrap())
+            .map(submit_tag)
             .collect()
     }
 }
@@ -164,7 +170,7 @@ impl SubmitBackend for TestBackend {
                 epoch: Some(epoch),
             }));
         }
-        let time = request.requested_micros.unwrap();
+        let time = submit_tag(&request);
         self.started.lock().unwrap().push(request);
         if time == 51 {
             self.release_first.acquire().await.unwrap().forget();
@@ -181,7 +187,6 @@ impl SubmitBackend for TestBackend {
         Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(cut(time as u64)),
             took_alternative: false,
-            requested_micros: None,
         }))
     }
 }
@@ -373,7 +378,7 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
     let mut output = exchange(
         BOUND,
         backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([
             frame(submit(51), Rows::empty()),
             frame(submit(52), Rows::empty()),
@@ -393,7 +398,7 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
 
     let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(value))
-        if value.cut == Some(cut(52)) && value.requested_micros == Some(52)));
+        if value.cut == Some(cut(52))));
     assert_eq!(backend.started_times(), vec![51, 52]);
     assert!(output.next().await.is_none());
 }
@@ -445,7 +450,7 @@ impl SubmitBackend for SealedSubmits {
     }
 
     async fn submit(&self, _: WriterBinding, request: proto::SubmitRequest, _: Rows) -> Outcome<SubmitResult> {
-        let time = request.requested_micros.unwrap();
+        let time = submit_tag(&request);
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
         let last = u64::try_from(time).unwrap();
@@ -467,7 +472,7 @@ async fn a_submit_exchange_carries_each_segments_genesis_once() {
 
     let mut output = submit_exchange(
         SealedSubmits::new(2),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([1, 2, 11].map(|time| frame(submit(time), Rows::empty()))),
     )
     .unwrap();
@@ -485,7 +490,7 @@ async fn applied_seals(backend: SealedSubmits, kind: proto::SealKind) -> Vec<Res
     use proto::submit_reply::Outcome;
 
     let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
-    let mut output = submit_exchange(backend, schema("rtdb.adapter.v1.submit"), stream::iter([1, 2].map(|time| frame(request(time), Rows::empty())))).unwrap();
+    let mut output = submit_exchange(backend, schema("rtdb.data.v1.submit"), stream::iter([1, 2].map(|time| frame(request(time), Rows::empty())))).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let mut seals = Vec::new();
     while let Some(reply) = output.next().await {
@@ -532,19 +537,19 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         saturating_adds: vec![],
         row_deadlines: vec![],
     };
-    assert!(validate::applied(&applied(3), &DATABASE, Some(51)).is_ok());
-    assert!(validate::applied(&applied(4), &DATABASE, Some(51)).is_ok(), "a covering seal of a later batch end");
+    assert!(validate::applied(&applied(3), &DATABASE).is_ok());
+    assert!(validate::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
     let exact = |last: u64| {
         let mut applied = applied(last);
         applied.sealed.as_mut().unwrap().kind = proto::SealKind::Exact.into();
         applied
     };
-    assert!(validate::applied(&exact(3), &DATABASE, Some(51)).is_ok(), "an exact seal of the batch ending at the cut");
-    assert!(validate::applied(&exact(4), &DATABASE, Some(51)).is_err(), "an exact seal is of the cut's own batch");
-    assert!(validate::applied(&applied(2), &DATABASE, Some(51)).is_err(), "a seal of a batch end below the cut does not cover it");
+    assert!(validate::applied(&exact(3), &DATABASE).is_ok(), "an exact seal of the batch ending at the cut");
+    assert!(validate::applied(&exact(4), &DATABASE).is_err(), "an exact seal is of the cut's own batch");
+    assert!(validate::applied(&applied(2), &DATABASE).is_err(), "a seal of a batch end below the cut does not cover it");
     let mut other = applied(3);
     other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
-    assert!(validate::applied(&other, &DATABASE, Some(51)).is_err(), "the genesis digests to the segment id it names");
+    assert!(validate::applied(&other, &DATABASE).is_err(), "the genesis digests to the segment id it names");
 }
 
 #[tokio::test]
@@ -557,10 +562,10 @@ async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
         backend: backend.clone(),
         admissions: admissions.clone(),
     };
-    let mut invalid_schema = schema("rtdb.adapter.v1.submit");
+    let mut invalid_schema = schema("rtdb.data.v1.submit");
     invalid_schema.app_metadata = Bytes::from_static(b"unexpected schema metadata");
     for (first, code) in [
-        (schema("rtdb.adapter.v1.read"), tonic::Code::Unimplemented),
+        (schema("rtdb.data.v1.read"), tonic::Code::Unimplemented),
         (invalid_schema, tonic::Code::InvalidArgument),
     ] {
         let error = submit_exchange(submit_only(), first, stream::empty())
@@ -572,7 +577,7 @@ async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
 
     let mut output = submit_exchange(
         submit_only(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([
             frame(submit(51), Rows::empty()),
             frame(submit(52), Rows::empty()),
@@ -621,7 +626,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         let mut output = exchange(
             BOUND,
             backend.clone(),
-            schema("rtdb.adapter.v1.submit"),
+            schema("rtdb.data.v1.submit"),
             stream::iter([
                 frame(submit(51), Rows::empty()),
                 frame(submit(52), Rows::empty()),
@@ -652,7 +657,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
         exchange(
             BOUND,
             backend.clone(),
-            schema("rtdb.adapter.v1.submit"),
+            schema("rtdb.data.v1.submit"),
             stream::iter(times.map(|time| frame(submit(time), Rows::empty()))),
         )
         .unwrap()
@@ -673,7 +678,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
     let mut output = exchange(
         BOUND,
         backend.clone(),
-        schema("rtdb.adapter.v1.handoff"),
+        schema("rtdb.data.v1.handoff"),
         stream::iter([frame(handoff, Rows::empty())]),
     )
     .unwrap();
@@ -719,7 +724,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
     let mut output = exchange(
         BOUND,
         backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([
             frame(request, Rows::empty()),
             frame(submit(53), Rows::empty()),
@@ -763,7 +768,7 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
     let mut output = exchange(
         BOUND,
         backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -791,12 +796,12 @@ async fn one<M: Message + Default>(verb: &'static str, request: impl Message) ->
 
 #[tokio::test]
 async fn adapter_feed_single_request_verbs_return_typed_replies() {
-    let read: proto::ReadReply = one("rtdb.adapter.v1.read", proto::ReadRequest::default()).await;
+    let read: proto::ReadReply = one("rtdb.data.v1.read", proto::ReadRequest::default()).await;
     assert!(
         matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
     );
     let changes: proto::ChangesReply = one(
-        "rtdb.adapter.v1.changes",
+        "rtdb.data.v1.changes",
         proto::ChangesRequest {
             database_id: Bytes::from_static(&DATABASE),
             projection: proto::ChangeProjection::FirstTouch.into(),
@@ -816,7 +821,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         )))
     );
     let hold: proto::HoldReply = one(
-        "rtdb.adapter.v1.hold",
+        "rtdb.data.v1.hold",
         proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
@@ -830,13 +835,13 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         Some(proto::hold_reply::Outcome::Recorded(cut(2)))
     );
     let unhold: proto::UnholdReply = one(
-        "rtdb.adapter.v1.unhold",
+        "rtdb.data.v1.unhold",
         proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3 },
     ).await;
     assert_eq!(unhold.database_id, BOUND.to_wire());
     assert_eq!(unhold.outcome, Some(proto::unhold_reply::Outcome::Released(proto::Empty {})));
     let handoff: proto::HandoffReply = one(
-        "rtdb.adapter.v1.handoff",
+        "rtdb.data.v1.handoff",
         proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
             from_epoch: Some(7),
@@ -862,7 +867,7 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
         let mut output = exchange(
             BOUND,
             backend.clone(),
-            schema("rtdb.adapter.v1.handoff"),
+            schema("rtdb.data.v1.handoff"),
             stream::iter([frame(request, Rows::empty())]),
         )
         .unwrap();
@@ -900,7 +905,7 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
         let mut output = exchange(
             BOUND,
             backend,
-            schema("rtdb.adapter.v1.handoff"),
+            schema("rtdb.data.v1.handoff"),
             stream::iter([frame(request, Rows::empty())]),
         )
         .unwrap();
@@ -924,7 +929,7 @@ async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.handoff"),
+        schema("rtdb.data.v1.handoff"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -944,7 +949,7 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.handoff"),
+        schema("rtdb.data.v1.handoff"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -973,7 +978,7 @@ async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.hold"),
+        schema("rtdb.data.v1.hold"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -993,7 +998,7 @@ async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch()
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.handoff"),
+        schema("rtdb.data.v1.handoff"),
         stream::iter([frame(request.clone(), Rows::empty())]),
     )
     .unwrap();
@@ -1006,7 +1011,7 @@ async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch()
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.handoff"),
+        schema("rtdb.data.v1.handoff"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -1051,7 +1056,7 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
     let mut output = exchange(
         BOUND,
         backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([frame(request.clone(), opaque_rows())]),
     )
     .unwrap();
@@ -1129,7 +1134,7 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
     let mut output = read_exchange(
         BOUND,
         reader,
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(proto::ReadRequest { stream_all: true, ..Default::default() }, Rows::empty())]),
     )
     .unwrap();
@@ -1170,7 +1175,7 @@ async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(proto::ReadRequest::default(), Rows::empty())]),
     )
     .unwrap();
@@ -1206,7 +1211,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     let mut output = read_exchange(
         BOUND,
         reader,
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -1227,7 +1232,7 @@ async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
     let mut output = exchange(
         BOUND,
         TestBackend::new(),
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(streamed_read(), Rows::empty())]),
     )
     .unwrap();
@@ -1254,7 +1259,7 @@ async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(streamed_read(), Rows::empty())]),
     )
     .unwrap();
@@ -1275,7 +1280,7 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([frame(submit(52), Rows::empty())]),
     )
     .unwrap();
@@ -1291,7 +1296,7 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
 }
 
 #[test]
-fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
+fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     let mut applied = proto::Applied {
         cut: Some(cut(1)),
         took_alternative: false,
@@ -1300,10 +1305,12 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
         saturating_adds: vec![],
         row_deadlines: vec![],
     };
-    assert!(validate::applied(&applied, &DATABASE, Some(51)).is_ok());
-    assert!(validate::applied(&applied, &DATABASE, Some(52)).is_err());
+    assert!(validate::applied(&applied, &DATABASE).is_ok());
+    let mut untimed = applied.clone();
+    untimed.cut.as_mut().unwrap().time_micros = None;
+    assert!(validate::applied(&untimed, &DATABASE).is_err());
     applied.batch_digest = Bytes::new();
-    assert!(validate::applied(&applied, &DATABASE, Some(51)).is_err());
+    assert!(validate::applied(&applied, &DATABASE).is_err());
 }
 
 #[tokio::test]
@@ -1324,7 +1331,7 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.changes"),
+        schema("rtdb.data.v1.changes"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -1358,7 +1365,7 @@ async fn changes_reply(
     let mut output = exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.changes"),
+        schema("rtdb.data.v1.changes"),
         stream::iter([frame(request, Rows::empty())]),
     )?;
     let first = output.next().await.unwrap()?;
@@ -1444,7 +1451,7 @@ async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
 #[tokio::test]
 async fn adapter_hold_without_an_until_is_out_of_window() {
     let reply: proto::HoldReply = one(
-        "rtdb.adapter.v1.hold",
+        "rtdb.data.v1.hold",
         proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
@@ -1600,7 +1607,7 @@ async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
     let mut output = exchange(
         BOUND,
         backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([frame(request.clone(), opaque_rows())]),
     )
     .unwrap();
@@ -1716,7 +1723,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     oversized.guards = vec![append_envelope_guard(); APPEND_ENVELOPE.max_guards as usize + 1];
     let mut output = submit_exchange(
         backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
+        schema("rtdb.data.v1.submit"),
         stream::iter([frame(oversized, Rows::empty()), frame(submit(53), Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -1873,7 +1880,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let mut output = read_exchange(
         BOUND,
         reader,
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -1926,7 +1933,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
         let mut output = read_exchange(
             BOUND,
             reader,
-            schema("rtdb.adapter.v1.read"),
+            schema("rtdb.data.v1.read"),
             stream::iter([frame(request, Rows::empty())]),
         )
         .unwrap();
@@ -1978,7 +1985,7 @@ async fn erase_reply(backend: TestBackend, request: proto::EraseRequest) -> prot
     let mut output = erase_exchange(
         BOUND,
         backend,
-        schema("rtdb.adapter.v1.erase"),
+        schema("rtdb.data.v1.erase"),
         stream::iter([frame(request, Rows::empty())]),
     )
     .unwrap();
@@ -2080,15 +2087,16 @@ async fn adapter_erase_for_a_database_whose_name_was_rebound_is_gone() {
 #[test]
 fn adapter_erase_is_its_own_command_and_lifecycle_belongs_to_the_control_plane() {
     assert_eq!(
-        Verb::from_frame(&schema("rtdb.adapter.v1.erase")).unwrap(),
+        verb_from_frame(&schema("rtdb.data.v1.erase")).unwrap(),
         Verb::Erase
     );
+    let rows_schema = Rows::schema();
     for verb in ["create", "drop", "fork", "restore", "seal_terminal", "bind_source", "unbind_source", "suspend", "read_suspension", "resume"] {
-        let command = format!("rtdb.adapter.v1.{verb}");
+        let command = format!("rtdb.cell.v1.{verb}");
         let mut first: FlightData =
-            SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();
+            SchemaAsIpc::new(&rows_schema, &IpcWriteOptions::default()).into();
         first.flight_descriptor = Some(FlightDescriptor::new_cmd(command));
-        assert!(Verb::from_frame(&first).unwrap().is_lifecycle());
+        assert!(verb_from_frame(&first).unwrap().is_lifecycle());
         assert_eq!(
             exchange(BOUND, TestBackend::new(), first, stream::empty())
                 .err()
@@ -2270,7 +2278,7 @@ impl HeadsBackend for ParkedHeads {
 
 #[tokio::test]
 async fn grant_roots_uses_the_directory_exchange_without_rows() {
-    let command = schema("rtdb.adapter.v1.grant_roots");
+    let command = schema("rtdb.cell.v1.grant_roots");
     let request = proto::GrantRootsRequest { pool: "p".into() };
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request, Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2281,7 +2289,7 @@ async fn grant_roots_uses_the_directory_exchange_without_rows() {
 
 #[tokio::test]
 async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
-    let command = schema("rtdb.adapter.v1.pool_head_replay");
+    let command = schema("rtdb.cell.v1.pool_head_replay");
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let range = rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
     let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
@@ -2312,7 +2320,7 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
 
 #[tokio::test]
 async fn append_envelope_capability_returns_the_admission_contract() {
-    let command = schema("rtdb.adapter.v1.capabilities");
+    let command = schema("rtdb.data.v1.capabilities");
     let request = frame(proto::Empty {}, Rows::empty());
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([request])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2335,7 +2343,7 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
         })),
         through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
     };
-    let command = schema("rtdb.adapter.v1.seals_after");
+    let command = schema("rtdb.cell.v1.seals_after");
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::SealsAfterReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
@@ -2357,7 +2365,7 @@ async fn seals_after_uses_the_directory_exchange_and_requires_the_same_database(
 async fn restore_chain_uses_the_directory_exchange_and_validates_from_marker() {
     let database_id = head_query(1).database_id;
     let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None };
-    let command = schema("rtdb.adapter.v1.restore_chain");
+    let command = schema("rtdb.cell.v1.restore_chain");
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::RestoreChainReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
@@ -2381,7 +2389,7 @@ async fn feed_position_uses_the_directory_exchange() {
         pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         row_selections: Vec::new(), database_id: None,
     };
-    let command = schema("rtdb.adapter.v1.feed_position");
+    let command = schema("rtdb.cell.v1.feed_position");
     let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::FeedPositionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
@@ -2400,7 +2408,7 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), row_selections: Vec::new(), database_id: None,
     };
-    let command = || schema("rtdb.adapter.v1.pool_watch");
+    let command = || schema("rtdb.cell.v1.pool_watch");
     assert_eq!(exchange(BOUND, TestBackend::new(), command(), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
     let mut output = heads_exchange(ParkedHeads, command(), stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2430,7 +2438,7 @@ async fn a_serving_scope_exchange_names_its_own_database() {
     let database_id = head_query(3).database_id;
     let mut output = heads_exchange(
         ParkedHeads,
-        schema("rtdb.adapter.v1.serving_scope"),
+        schema("rtdb.cell.v1.serving_scope"),
         stream::iter([frame(proto::ServingScopeRequest { database_id: database_id.clone() }, Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2445,7 +2453,7 @@ async fn a_serving_scope_exchange_names_its_own_database() {
 async fn confirm_scopes_answers_each_database_in_order_and_bounds_the_batch() {
     let ids = (0u128..1024).map(|id| Bytes::copy_from_slice(&id.to_be_bytes())).collect::<Vec<_>>();
     let exchange = |database_ids| heads_exchange(
-        ParkedHeads, schema("rtdb.adapter.v1.confirm_scopes"),
+        ParkedHeads, schema("rtdb.cell.v1.confirm_scopes"),
         stream::iter([frame(proto::ConfirmScopesRequest { database_ids }, Rows::empty())]),
     ).unwrap();
     let mut replies = exchange(ids.clone());
@@ -2465,10 +2473,10 @@ async fn confirm_scopes_answers_each_database_in_order_and_bounds_the_batch() {
 async fn a_heads_exchange_needs_no_database_route() {
     use proto::heads_reply::Outcome;
 
-    assert_eq!(exchange(BOUND, TestBackend::new(), schema("rtdb.adapter.v1.heads"), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
+    assert_eq!(exchange(BOUND, TestBackend::new(), schema("rtdb.cell.v1.heads"), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);
     let mut output = heads_exchange(
         ParkedHeads,
-        schema("rtdb.adapter.v1.heads"),
+        schema("rtdb.cell.v1.heads"),
         stream::iter([frame(proto::HeadsRequest { databases: vec![head_query(3), head_query(4)] }, Rows::empty())]),
     )
     .unwrap();
@@ -2480,7 +2488,7 @@ async fn a_heads_exchange_needs_no_database_route() {
 
 #[tokio::test]
 async fn retained_footprint_uses_the_directory_exchange_without_rows() {
-    let command = "rtdb.adapter.v1.retained_footprint";
+    let command = "rtdb.data.v1.retained_footprint";
     assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
         tonic::Code::Unimplemented);
 
@@ -2497,7 +2505,7 @@ async fn retained_footprint_uses_the_directory_exchange_without_rows() {
 
 #[tokio::test]
 async fn logical_census_uses_the_directory_exchange_without_rows() {
-    let command = "rtdb.adapter.v1.logical_census";
+    let command = "rtdb.data.v1.logical_census";
     assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
         tonic::Code::Unimplemented);
 
@@ -2658,7 +2666,7 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let mut output = read_exchange(
         BOUND,
         move |_| async move { Err(retired) },
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(request, Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2679,7 +2687,7 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     let mut output = read_exchange(
         BOUND,
         move |_| async move { Err(undone) },
-        schema("rtdb.adapter.v1.read"),
+        schema("rtdb.data.v1.read"),
         stream::iter([frame(request, Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2774,7 +2782,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     let (page_sender, pages) = futures::channel::mpsc::unbounded();
     let mut pages = Some(pages);
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        schema("rtdb.cell.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
             let subscription = match request {
                 WatchRequest::Database(request) => {
@@ -2883,7 +2891,7 @@ async fn watch_session_unsubscribe_releases_a_pending_pool_feed() {
     let (sender, pages) = futures::channel::mpsc::unbounded();
     let mut pages = Some(pages);
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        schema("rtdb.cell.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |_, _| futures::future::ready(Ok(WatchSubscription::PoolFeed(pages.take().unwrap().boxed()))),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -2907,7 +2915,7 @@ async fn watch_session_rejects_pool_feed_without_a_bounded_selection_and_positio
     let no_position = proto::PoolWatchRequest { position: None, ..pool_feed_selection(1) };
     for selection in [no_position, pool_feed_selection(rtdb_log::feed_key::MAX_FEED_INTERVALS + 1)] {
         let mut output = watch_session_exchange(
-            schema("rtdb.adapter.v1.watch_session"),
+            schema("rtdb.cell.v1.watch_session"),
             stream::iter([frame(pool_feed_command(1, selection), Rows::empty())]),
             rtdb_budget::memory::MemoryBudget::new(1 << 20),
             |_, _| async { panic!("invalid selection reached the backend") },
@@ -2950,7 +2958,7 @@ async fn watch_session_admits_cold_start_row_selection_pool_feed_and_enforces_ca
     let (_sender, pages) = futures::channel::mpsc::unbounded();
     let mut pages = Some(pages);
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"),
+        schema("rtdb.cell.v1.watch_session"),
         requests,
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |_, _| futures::future::ready(Ok(WatchSubscription::PoolFeed(pages.take().unwrap().boxed()))),
@@ -2998,7 +3006,7 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(4096),
+        schema("rtdb.cell.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(4096),
         |_, _| async { panic!("the subscription had no memory reservation") },
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -3023,7 +3031,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     let (events_tx, events_rx) = futures::channel::mpsc::unbounded();
     let mut events_rx = Some(events_rx);
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"),
+        schema("rtdb.cell.v1.watch_session"),
         requests,
         memory,
         move |request, _| {
@@ -3083,7 +3091,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     let session_memory = watch_memory(&rtdb_budget::memory::MemoryBudget::new(1 << 20));
     let scoped = Arc::clone(&session_memory);
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"),
+        schema("rtdb.cell.v1.watch_session"),
         requests,
         session_memory,
         move |request, _| {
@@ -3138,7 +3146,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     let (events_tx, events_rx) = futures::channel::mpsc::unbounded();
     let mut events_rx = Some(events_rx);
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"),
+        schema("rtdb.cell.v1.watch_session"),
         requests,
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
@@ -3233,7 +3241,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(ChangeResponse::Page(page(invalid), Rows::empty())))));
         let mut output = heads_exchange(
             backend,
-            schema("rtdb.adapter.v1.sealed_changes"),
+            schema("rtdb.data.v1.sealed_changes"),
             stream::iter([frame(request.clone(), Rows::empty())]),
         ).unwrap();
         assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::Internal);
@@ -3245,7 +3253,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
     )))));
     let mut output = heads_exchange(
         backend,
-        schema("rtdb.adapter.v1.sealed_changes"),
+        schema("rtdb.data.v1.sealed_changes"),
         stream::iter([frame(request.clone(), Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -3275,7 +3283,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
     let backend = SealedBackend(std::sync::Mutex::new(Some(Err(expired.clone()))));
     let mut output = heads_exchange(
         backend,
-        schema("rtdb.adapter.v1.sealed_changes"),
+        schema("rtdb.data.v1.sealed_changes"),
         stream::iter([frame(request, Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -3313,7 +3321,7 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
     }))));
     let mut output = heads_exchange(
         restored_backend,
-        schema("rtdb.adapter.v1.pending_row_dues"),
+        schema("rtdb.data.v1.pending_row_dues"),
         stream::iter([frame(request.clone(), Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
@@ -3337,7 +3345,7 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
     let page_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Page(page)))));
     let mut output = heads_exchange(
         page_backend,
-        schema("rtdb.adapter.v1.pending_row_dues"),
+        schema("rtdb.data.v1.pending_row_dues"),
         stream::iter([frame(proto::PendingRowDuesRequest { continuation: None, ..request }, Rows::empty())]),
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();

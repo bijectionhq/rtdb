@@ -195,14 +195,13 @@ macro_rules! writer_case_helpers {
             let submit = adapter::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
-                requested: Timestamp(writer.head().cut().system_time.0.max(0) + 1),
                 guards: vec![],
                 ops: vec![adapter::Op::Put {
                     key: adapter::Key { table: table(), bytes: bytes::Bytes::from_static(key) },
                     value: bytes::Bytes::from_static(b"kept"),
                 }],
                 alternative: None,
-                anchor: None,
+                within: None,
             };
             writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
         }
@@ -283,18 +282,17 @@ macro_rules! byte_submission_fixture {
             Key { table: bytes_table(), bytes: Bytes::from_static(bytes) }
         }
 
-        /// A submission of `ops` under `guards`, requested just after the writer's head, with the clock moved there.
+        /// A submission of `ops` under `guards`, with the cell clock moved just after the writer's head.
         fn submission(cell: &Cell, writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
-            let requested = writer.head().cut().system_time.0.max(0) + 1;
-            cell.reach(requested);
+            let next = writer.head().cut().system_time.0.max(0) + 1;
+            cell.reach(next);
             adapter::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
-                requested: Timestamp(requested),
                 guards,
                 ops,
                 alternative: None,
-                anchor: None,
+                within: None,
             }
         }
 

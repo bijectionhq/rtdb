@@ -9,7 +9,8 @@ use bytes::Bytes;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    system_time::{self, TimeRefusal, TimeReq},
+    system_time::TimeRefusal,
+    time::{self, SystemTime},
     transact::encoding,
 };
 
@@ -88,7 +89,6 @@ pub enum Resolution {
     Validated {
         head: Head,
         branch: Branch,
-        requested: Timestamp,
     },
     Append(PreparedBatch),
 }
@@ -359,152 +359,126 @@ fn materialize(
     Ok(BatchOutcome::Writes { branch, writes, saturating_adds, row_deadlines })
 }
 
-/// An unanchored submission's fingerprint is its positional encoding under `rtdb.adapter.v1/submit`, as before
-/// anchors; an anchored one is taken under its own domain over its anchor's group and locality value first.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     let mut digest = Sha256::new();
-    match &submit.anchor {
-        None => digest.update(b"rtdb.adapter.v1/submit\0"),
-        Some(anchor) => {
-            digest.update(b"rtdb.adapter.v1/anchored-submit\0");
-            encoding::encode_into(&mut digest, &(&anchor.group, &anchor.locality)).map_err(|_| Refusal::EvidenceUnavailable)?;
-        }
-    }
+    digest.update(b"rtdb.data.v1/submit\0");
     encoding::encode_into(&mut digest, submit).map_err(|_| Refusal::EvidenceUnavailable)?;
     Ok(digest.finalize().into())
 }
 
-/// Resolve without applying state or sampling a clock.
-/// The log driver must confirm the same predecessor before appending, and publish an applied receipt only after read-back and application.
-/// A validation answers at this head and leaves its retry key available for revalidation.
-pub fn resolve(
-    view: &impl Predecessor,
-    principal: Digest,
-    submit: &Submit,
-    observed: Timestamp,
-    lead_micros: u64,
-) -> Result<Resolution, Refusal> {
-    resolve_at(view, principal, submit, observed, |previous| assign_time(lead_micros, previous, submit.requested, observed))
-}
+/// Passive judge for one `Submit` at one ordered predecessor (Pass A §2).
+///
+/// Order: assign witnessed history time through `rtdb_tx::time::assign`, test
+/// `submit.within`, then test guards, bounds and alternative selection. Holds
+/// no state across calls.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SubmitJudge;
 
-/// The time a submission that appends takes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AssignedTime {
-    /// Its requested time.
-    Requested(Timestamp),
-    /// The observed time it falls back to, its requested time refused for `refusal`, which its batch records.
-    Fallback { time: Timestamp, refusal: Refusal },
-}
+impl SubmitJudge {
+    /// Judge one submission against `view` using a keeper-witnessed sample.
+    pub fn judge(
+        view: &impl Predecessor,
+        principal: Digest,
+        submit: &Submit,
+        witnessed: &rtdb_log::Witnessed,
+    ) -> Result<Resolution, Refusal> {
+        let observed = witnessed.upper();
+        Self::judge_at(view, principal, submit, observed, |previous| {
+            let previous = previous
+                .map(|micros| SystemTime::from_persisted(Timestamp(micros)))
+                .transpose()
+                .map_err(|_| Refusal::ClockExhausted)?;
+            time::assign(previous, witnessed)
+                .map(SystemTime::into_persisted)
+                .map_err(|_| Refusal::ClockExhausted)
+        })
+    }
 
-impl AssignedTime {
-    pub fn time(self) -> Timestamp {
-        match self {
-            Self::Requested(time) | Self::Fallback { time, .. } => time,
+    /// Judge one submission against `view`, taking the assigned witnessed time from `assign_time`.
+    pub fn judge_at(
+        view: &impl Predecessor,
+        principal: Digest,
+        submit: &Submit,
+        observed: Timestamp,
+        assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
+    ) -> Result<Resolution, Refusal> {
+        let head = view.head();
+        if submit.database_id != head.cut.database_id.0 {
+            return Err(Refusal::HistoryRegressed { head });
         }
-    }
-}
-
-/// The adapter's time rule against the predecessor's time `previous`: the `requested` time when it lies after the
-/// predecessor and within `lead_micros` of `observed`. A requested time not after the predecessor is refused unrecorded,
-/// since the caller may propose another under the same key; any other refusal falls back to the observed time.
-pub fn assign_time(lead_micros: u64, previous: Option<i64>, requested: Timestamp, observed: Timestamp) -> Result<AssignedTime, Refusal> {
-    let lead = Some(lead_micros);
-    let request = TimeReq::Explicit {
-        requested: requested.0,
-        observed: observed.0,
-    };
-    match system_time::assign(lead, previous, request) {
-        Ok(time) => Ok(AssignedTime::Requested(Timestamp(time))),
-        // The caller can propose a new time under the same key after this check.
-        Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }) => Err(refusal.into()),
-        Err(refusal) => {
-            let automatic = system_time::assign(lead, previous, TimeReq::Observed(observed.0))?;
-            Ok(AssignedTime::Fallback { time: Timestamp(automatic), refusal: refusal.into() })
+        if !(16..=64).contains(&submit.retry_key.len()) {
+            return Err(Refusal::InvalidKey);
         }
-    }
-}
-
-/// The adapter's time rule as a grant applied it (SHARD-v1 §5): the explicit `time` the sequencer assigned within the
-/// lead against the database-wide predecessor, and the observed time it falls back to where it refused the explicit one.
-/// At one shard it is [`assign_time`] against the writer's own predecessor.
-pub fn granted_time(time: crate::transact::GrantedTime, fallback: Option<crate::transact::GrantedTime>) -> Result<AssignedTime, Refusal> {
-    match (time, fallback) {
-        (Ok(time), _) => Ok(AssignedTime::Requested(time)),
-        (Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }), _) => Err(refusal.into()),
-        (Err(refusal), Some(Ok(time))) => Ok(AssignedTime::Fallback { time, refusal: refusal.into() }),
-        (Err(_), Some(Err(fallback))) => Err(fallback.into()),
-        (Err(refusal), None) => Err(refusal.into()),
-    }
-}
-
-/// [`resolve`], with the time a submission that appends takes from `time`, given the predecessor's time.
-pub fn resolve_at(
-    view: &impl Predecessor,
-    principal: Digest,
-    submit: &Submit,
-    observed: Timestamp,
-    time: impl FnOnce(Option<i64>) -> Result<AssignedTime, Refusal>,
-) -> Result<Resolution, Refusal> {
-    let head = view.head();
-    if submit.database_id != head.cut.database_id.0 {
-        return Err(Refusal::HistoryRegressed { head });
-    }
-    if !(16..=64).contains(&submit.retry_key.len()) {
-        return Err(Refusal::InvalidKey);
-    }
-    match view.receipt(&principal, &submit.retry_key)? {
-        None => {}
-        Some(RetainedReceipt::Redacted { position }) => {
-            return Err(Refusal::RetryUnverifiable { position });
+        match view.receipt(&principal, &submit.retry_key)? {
+            None => {}
+            Some(RetainedReceipt::Redacted { position }) => {
+                return Err(Refusal::RetryUnverifiable { position });
+            }
+            Some(RetainedReceipt::Expired) => return Err(Refusal::KeyExpired),
+            Some(RetainedReceipt::Comparable {
+                fingerprint: original,
+                recorded,
+            }) => {
+                return if original == fingerprint(submit)? {
+                    Ok(Resolution::Replay(recorded))
+                } else {
+                    Err(Refusal::KeyConflict)
+                };
+            }
         }
-        Some(RetainedReceipt::Expired) => return Err(Refusal::KeyExpired),
-        Some(RetainedReceipt::Comparable {
-            fingerprint: original,
-            recorded,
-        }) => {
-            return if original == fingerprint(submit)? {
-                Ok(Resolution::Replay(recorded))
-            } else {
-                Err(Refusal::KeyConflict)
-            };
+        if head.time == Some(Timestamp::MAX) {
+            return Err(Refusal::EvidenceUnavailable);
         }
-    }
-    if head.time == Some(Timestamp::MAX) {
-        return Err(Refusal::EvidenceUnavailable);
-    }
-    let (branch, writes, ops) = selected(view, head, submit)?;
-    if writes.is_empty() && ops.is_empty() {
-        return Ok(Resolution::Validated {
-            head,
+        let position = head
+            .cut
+            .through
+            .0
+            .checked_add(1)
+            .map(Version)
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let previous = head.time.map(|time| time.0);
+        let time = assign_time(previous)?;
+        let fingerprint = fingerprint(submit)?;
+        if let Some(window) = submit.within
+            && let Err(side) = window.judge(time)
+        {
+            return Ok(Resolution::Append(PreparedBatch {
+                predecessor: head,
+                position,
+                time,
+                observed,
+                principal,
+                retry_key: submit.retry_key.clone(),
+                fingerprint,
+                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side)),
+            }));
+        }
+        let (branch, writes, ops) = selected(view, head, submit)?;
+        if writes.is_empty() && ops.is_empty() {
+            return Ok(Resolution::Validated { head, branch });
+        }
+        let outcome = materialize(
+            view,
             branch,
-            requested: submit.requested,
-        });
+            writes,
+            ops,
+            BatchIdentity {
+                fingerprint: &fingerprint,
+                time,
+                position,
+            },
+        )?;
+        Ok(Resolution::Append(PreparedBatch {
+            predecessor: head,
+            position,
+            time,
+            observed,
+            principal,
+            retry_key: submit.retry_key.clone(),
+            fingerprint,
+            outcome,
+        }))
     }
-    let position = head
-        .cut
-        .through
-        .0
-        .checked_add(1)
-        .map(Version)
-        .ok_or(Refusal::EvidenceUnavailable)?;
-    let previous = head.time.map(|time| time.0);
-    let fingerprint = fingerprint(submit)?;
-    let (time, outcome) = match time(previous)? {
-        AssignedTime::Requested(time) => {
-            (time, materialize(view, branch, writes, ops, BatchIdentity { fingerprint: &fingerprint, time, position })?)
-        }
-        AssignedTime::Fallback { time, refusal } => (time, BatchOutcome::Refused(refusal)),
-    };
-    Ok(Resolution::Append(PreparedBatch {
-        predecessor: head,
-        position,
-        time,
-        observed,
-        principal,
-        retry_key: submit.retry_key.clone(),
-        fingerprint,
-        outcome,
-    }))
 }
 
 #[cfg(test)]

@@ -924,10 +924,6 @@ impl MultiDatabase {
     pub(crate) async fn shard_adapter(
         &self, epoch: u64, transact: Transact, grant_expiry: Option<rtdb_value::timestamp::Timestamp>,
     ) -> Result<ShardRequest> {
-        if transact.adapter_anchored() {
-            return Err(Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
-                "An adapter submission may not anchor its receipt at a place yet"));
-        }
         match grant_expiry {
             Some(expiry) => {
                 self.shard_granted(epoch, expiry).await?;

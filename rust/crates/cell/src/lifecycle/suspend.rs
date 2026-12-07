@@ -49,7 +49,7 @@ impl CellLifecycle {
     }
 
 
-    /// `rtdb.adapter.v1.suspend` on this node: suspends the database `name` binds under `writer_epoch`, keyed on its
+    /// `rtdb.cell.v1.suspend` on this node: suspends the database `name` binds under `writer_epoch`, keyed on its
     /// suspension register.
     ///
     /// It checks the epoch, writes `Suspending` before anything else, so every writer opened from then on, here or on any
@@ -120,7 +120,7 @@ impl CellLifecycle {
         }
     }
 
-    /// `rtdb.adapter.v1.resume` on this node: clears the suspension of the database `name` binds under `writer_epoch`
+    /// `rtdb.cell.v1.resume` on this node: clears the suspension of the database `name` binds under `writer_epoch`
     /// and admits a writer epoch above every one it ran under.
     ///
     /// It parks the database, waking it under the suspension first if it is parked, so the resumed head is exact; the

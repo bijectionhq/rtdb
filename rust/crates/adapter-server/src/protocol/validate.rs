@@ -234,10 +234,14 @@ pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows, wire_bytes: us
 
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
-    require(
-        request.requested_micros.is_some(),
-        "missing explicit adapter system time",
-    )?;
+    if let Some(window) = &request.within {
+        if let (Some(not_before), Some(before)) = (window.not_before_micros, window.before_micros) {
+            require(
+                not_before < before,
+                "adapter history window requires not_before_micros < before_micros",
+            )?;
+        }
+    }
     let alternative = request.alternative.as_ref();
     let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
         Some(Condition::Assert(_)) => (1, 0),
@@ -294,12 +298,11 @@ pub(super) fn outcome_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(
 pub(super) fn applied(
     applied: &proto::Applied,
     database: &[u8],
-    requested: Option<i64>,
 ) -> Result<(), Status> {
     let cut = applied.cut.as_ref();
     outcome_cut(cut, database)?;
     if applied.batch_digest.len() != 32
-        || cut.is_none_or(|cut| cut.position == 0 || cut.time_micros != requested)
+        || cut.is_none_or(|cut| cut.position == 0 || cut.time_micros.is_none())
     {
         return Err(internal(
             "adapter commit has invalid frame identity or time",

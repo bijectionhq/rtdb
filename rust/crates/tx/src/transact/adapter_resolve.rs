@@ -1,4 +1,4 @@
-//! `rtdb.adapter.v1.Submit`, resolved in the ordered transaction pipeline (`dev/doc/ordered-bytes-store.adoc`).
+//! `rtdb.data.v1.Submit`, resolved in the ordered transaction pipeline (`dev/doc/ordered-bytes-store.adoc`).
 //!
 //! An adapter byte table is an ordinary table: each row's entity id is its key bytes under the keyed iid, with its
 //! value in a Binary cell `v` or a counter in an I64 cell `n`. A submission resolves against [`ViewPredecessor`], the
@@ -16,7 +16,7 @@ use super::db_writer::{Effect, Version as HistoryVersion, point, visible};
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
-use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, granted_time, resolve, resolve_at};
+use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
 use super::pipeline::GrantedTime;
 use crate::adapter_request::{self as adapter, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
 
@@ -101,7 +101,6 @@ impl ViewPredecessor {
         let receipt = match stored {
             Some(stored) if expired(stored.receipt.system_time) => Some(RetainedReceipt::Expired),
             Some(stored) => Some(retained(stored, head.cut.database_id)?),
-            None if expired(submit.requested) => Some(RetainedReceipt::Expired),
             None => None,
         };
         let mut values = BTreeMap::new();
@@ -252,10 +251,8 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) submit: &'a adapter::Submit,
     pub(super) stored: Option<&'a StoredReceipt>,
     pub(super) position: u64,
-    /// The time the grant of `position` assigned the submission's explicit time, and the observed time it falls back to
-    /// where it refused it (SHARD-v1 §5); `None` where no grant assigned one, and the adapter's rule assigns it here.
+    /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
     pub(super) time: Option<GrantedTime>,
-    pub(super) fallback: Option<GrantedTime>,
     pub(super) commit_ts: Option<Timestamp>,
     pub(super) now: Timestamp,
     pub(super) canonical_request: CanonicalRequest,
@@ -265,7 +262,7 @@ pub(super) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, fallback, commit_ts, now, canonical_request, receipt_retention } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention } = input;
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
         || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
         || !request.requires.is_empty() || request.custody_request_digest.is_some()
@@ -274,10 +271,13 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     }
     view.settlement.require_ready()?;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
-    let resolved = match time {
-        Some(time) => resolve_at(&predecessor, *principal, submit, now, |_| granted_time(time, fallback)),
-        None => resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS),
-    };
+    let resolved = SubmitJudge::judge_at(&predecessor, *principal, submit, now, |previous| match time {
+        Some(Ok(granted)) => Ok(granted),
+        Some(Err(refusal)) => Err(refusal.into()),
+        None => crate::system_time::assign(None, previous, crate::system_time::TimeReq::Observed(now.0))
+            .map(Timestamp)
+            .map_err(Refusal::from),
+    });
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
@@ -287,8 +287,8 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             let stored = stored.ok_or_else(|| Anomaly::fault("rtdb.adapter/replay", "A replayed submission has no stored receipt"))?;
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
-        Resolution::Validated { head, branch, requested } => {
-            return Ok(Decision::Answer(answer(request, view.cut, Evidence::Validated { head, branch, requested })));
+        Resolution::Validated { head, branch } => {
+            return Ok(Decision::Answer(answer(request, view.cut, Evidence::Validated { head, branch })));
         }
         Resolution::Append(batch) => batch,
     };
@@ -456,17 +456,16 @@ mod tests {
         adapter::Submit {
             database_id: rtdb_budget::kernel::log_database_id(DATABASE).0,
             retry_key: vec![1; 16],
-            requested: Timestamp(100),
             guards: Vec::new(),
             ops: vec![adapter::Op::Put { key: key(b"k"), value: Bytes::from_static(b"value") }],
             alternative: None,
-            anchor: None,
+            within: None,
         }
     }
 
     fn put_effect(id: &[u8]) -> Effect {
         Effect::Put {
-            table: table(), valid: Interval::new(Timestamp(100), Timestamp::MAX).unwrap(),
+            table: table(), valid: Interval::new(Timestamp(120), Timestamp::MAX).unwrap(),
             cells: StructFields::from([("_id".into(), Value::Binary(id.to_vec())), (VALUE_CELL.into(), Value::Binary(b"value".to_vec()))]),
         }
     }
@@ -474,7 +473,7 @@ mod tests {
     /// The record `resolve_adapter` writes for `submit()` at genesis, with its row effect given rather than staged.
     fn record() -> ResolvedTransact {
         let request = Transact::adapter(PRINCIPAL, submit());
-        let Ok(Resolution::Append(batch)) = resolve(&Genesis, PRINCIPAL, &submit(), Timestamp(120), 0) else {
+        let Ok(Resolution::Append(batch)) = SubmitJudge::judge_at(&Genesis, PRINCIPAL, &submit(), Timestamp(120), |_| Ok(Timestamp(120))) else {
             panic!("a fresh put appends");
         };
         let frame = batch.encode_frame().unwrap();
@@ -502,20 +501,6 @@ mod tests {
     }
 
     #[test]
-    fn an_anchored_adapter_request_is_refused_and_an_unanchored_one_keeps_its_canonical_bytes() {
-        let home = Transact::adapter(PRINCIPAL, submit());
-        let bytes = home.canonical_request().unwrap();
-        let anchor = crate::transaction_api::request::Anchor {
-            group: "accounts".into(), locality: rtdb_value::id::EntityId::Binary(b"acme".to_vec()),
-        };
-        let anchored = Transact::adapter(PRINCIPAL, adapter::Submit { anchor: Some(anchor), ..submit() });
-        assert!(anchored.adapter_anchored() && !home.adapter_anchored());
-        assert_eq!(anchored.canonical_request().unwrap_err().code, ANCHOR_UNSUPPORTED);
-        assert_eq!(anchored.logical_sha256().unwrap_err().code, ANCHOR_UNSUPPORTED);
-        assert_eq!(Transact::adapter(PRINCIPAL, submit()).canonical_request().unwrap().as_bytes(), bytes.as_bytes());
-    }
-
-    #[test]
     fn the_receipt_key_is_scoped_to_the_principal() {
         assert_ne!(adapter::receipt_key(&[1; 32], &[1; 16]), adapter::receipt_key(&[2; 32], &[1; 16]));
     }
@@ -540,7 +525,7 @@ mod tests {
         let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&encoded).unwrap() else { panic!("a transaction record") };
         assert_eq!(decoded.adapter_frame, record().adapter_frame);
         assert_eq!(decoded.admitted_at, Timestamp(120));
-        assert_eq!(decoded.receipt.system_time, Timestamp(100));
+        assert_eq!(decoded.receipt.system_time, Timestamp(120));
         assert_eq!(decoded.receipt.adapter, record().receipt.adapter, "replay restores the receipt from the frame");
         check_record(&decoded, genesis()).unwrap();
 

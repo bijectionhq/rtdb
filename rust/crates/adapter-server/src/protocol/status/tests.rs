@@ -8,6 +8,7 @@ use super::*;
 use crate::{
     AdapterServer,
     protocol::{
+        flight::verb_from_frame,
         proto::{self, refusal},
         validate,
     },
@@ -160,6 +161,9 @@ fn all_reasons() -> Vec<Reason> {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::Deadlines.into(),
             limit: Some(32),
+        }),
+        Reason::OutsideWindow(refusal::OutsideWindow {
+            side: refusal::outside_window::Side::Early.into(),
         }),
         Reason::InvalidRequest(Empty {}),
         Reason::Internal(Empty {}),
@@ -344,11 +348,11 @@ fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds
 
     // Unknown command descriptor -> Unsupported.
     let bad_cmd = FlightData {
-        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.does_not_exist")),
+        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.data.v1.does_not_exist")),
         ..Default::default()
     };
     assert_refusal(
-        Verb::from_frame(&bad_cmd).unwrap_err(),
+        verb_from_frame(&bad_cmd).unwrap_err(),
         Reason::Unsupported(Unsupported {
             feature: "adapter.command".into(),
         }),
@@ -356,11 +360,11 @@ fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds
 
     // Malformed Arrow schema -> InvalidRequest.
     let bad_schema = FlightData {
-        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.read")),
+        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.data.v1.read")),
         ..Default::default()
     };
     assert_refusal(
-        Verb::from_frame(&bad_schema).unwrap_err(),
+        verb_from_frame(&bad_schema).unwrap_err(),
         Reason::InvalidRequest(Empty {}),
     );
 

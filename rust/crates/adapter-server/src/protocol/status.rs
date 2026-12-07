@@ -1,4 +1,4 @@
-//! The total typed outcome model for `rtdb.adapter.v1.Refusal` and pre-acceptance `tonic::Status`.
+//! The total typed outcome model for `rtdb.data.v1.Refusal` and pre-acceptance `tonic::Status`.
 //!
 //! Every `Refusal` constructed in `adapter-server` flows through the constructors here, which require a
 //! non-unspecified [`RefusalEffect`] so `EFFECT_UNSPECIFIED` is structurally impossible to emit.
@@ -127,6 +127,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_)
         | Reason::Undone(_)
+        | Reason::OutsideWindow(_)
         | Reason::ForkNeverAdmitted(_)
         | Reason::SplitChildRejected(_)
         | Reason::AppendEnvelopeExceeded(_)
@@ -195,7 +196,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::ForkAttachSelected(_)
         | Reason::ForkDiscardSelected(_)
         | Reason::PoolHeadReplayHistoryLoss(_)
-        | Reason::Undone(_) => Code::FailedPrecondition,
+        | Reason::Undone(_)
+        | Reason::OutsideWindow(_) => Code::FailedPrecondition,
     }
 }
 

@@ -1,0 +1,1531 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+// Flight DoExchange commands for the byte-table data seam are the UTF-8 bytes
+// "rtdb.data.v1." followed by submit, read, changes, sealed_changes,
+// pending_row_dues, hold, unhold, handoff, erase, retained_footprint,
+// logical_census or capabilities.
+// Cell lifecycle, head inspection, watch_session and pool-feed commands live
+// in rtdb.cell.v1.
+//
+// The first request FlightData is the IPC schema and carries the command
+// descriptor. The response starts with its own IPC schema. In each direction
+// the schema is:
+//   key: Binary (non-null), value: Binary (nullable), counter: Int64 (nullable)
+// Each subsequent FlightData is one uncompressed IPC record batch, including
+// for zero rows. Its app_metadata encodes the request or reply message for
+// the command. Row indices are zero-based in the accompanying batch. Null
+// values and null counters denote missing data; empty Binary is a value.
+//
+// A client process multiplexes its requests over one HTTP/2 connection per
+// pool. The first SNI label names the pool. The edge splices the TLS stream to
+// a pool node, which presents the pool certificate. Each request authenticates
+// separately using a capability chain rooted at a grant root registered via
+// rtdb.admin.v1 (x-rtdb-capability-chain, bound to the TLS leaf certificate).
+// Database exchanges carry the current name in x-xtdb-database and the 16-byte
+// database id in the body. Each reply to a database exchange echoes the
+// request's database id. A request reaching a rebound name is refused Gone,
+// with its rescope.
+//
+// Managed Read, Changes and Submit carry one decimal x-rtdb-writer-epoch
+// header. The named epoch must match the current writer epoch. A retired epoch
+// is refused Gone. Any other mismatch is refused WriterEpochStale. An
+// otherwise matching writer-scoped request while suspended is refused
+// Suspended. Handoff and seal orders are refused Suspended.
+//
+// RTDB assigns every Submit batch its history time from the keeper-witnessed
+// clock; no client time reaches the write seam. A batch may carry an optional
+// HistoryWindow judged against that assigned time. Every judged outcome
+// (Applied or Refused, including OutsideWindow) is receipted under
+// (principal, retry_key).
+//
+// A submit exchange is one session. It can pipeline batches without waiting
+// for replies. Replies follow request order. If a submission has an unknown
+// outcome, the stream ends after its available reply.
+// Other commands send one request and half-close.
+
+message Empty {}
+
+message Table {
+  string schema = 1;
+  string name = 2;
+}
+
+message KeyRange {
+  Table table = 1;
+  // Half-open, unsigned lexicographic byte order. No end means unbounded.
+  bytes start = 2;
+  optional bytes end = 3;
+}
+
+message ByteRange {
+  bytes start = 1;
+  optional bytes end = 2;
+}
+
+message Cut {
+  // The 16-byte database id. An in-place restore keeps it.
+  bytes database_id = 1;
+  uint64 position = 2;
+  // Absent if no Batch has assigned history time at or below position.
+  optional sint64 time_micros = 3;
+}
+
+message Unchanged {
+  KeyRange range = 1;
+  // Tests (since, decision position), including ERASE scopes.
+  uint64 since = 2;
+}
+
+message Key {
+  Table table = 1;
+  uint32 row = 2;
+}
+
+message Guard {
+  oneof predicate {
+    Unchanged unchanged = 1;
+    Key absent = 2;
+  }
+}
+
+message BoundedAdd {
+  Key key = 1;
+  // Applies to an RTDB-owned i64 counter, with an absent counter starting at
+  // zero. Overflow or a result outside the inclusive bounds refuses.
+  sint64 delta = 2;
+  sint64 min = 3;
+  sint64 max = 4;
+}
+
+message SaturatingBoundedAdd {
+  Key key = 1;
+  // An absent counter starts at zero. Apply up to the requested magnitude
+  // toward the relevant bound, using wide arithmetic to compute headroom.
+  sint64 requested_delta = 2;
+  sint64 min = 3;
+  sint64 max = 4;
+  // Compared with the counter before any mutation in this submit. Headroom
+  // and crossing use the counter after earlier mutations in the selected arm.
+  optional sint64 if_predecessor_at_least = 5;
+  CounterCrossing crossing = 6;
+}
+
+message CounterCrossing {
+  sint64 at = 1;
+  // Put this ordinary Arrow row when the counter goes from below at to at
+  // or above it. The row must have a different key from the counter.
+  Key put = 2;
+}
+
+message RowDeadlineAddress {
+  Table table = 1;
+  bytes row_key = 2;
+  string purpose = 3;
+}
+
+message RowDeadlineEdit {
+  reserved 2;
+  reserved "set_at_millis";
+  message Move {
+    reserved 2;
+    reserved "at_millis";
+    bytes event_id = 1;
+    sint64 at_micros = 3;
+  }
+  message Cancel { bytes event_id = 1; }
+
+  RowDeadlineAddress address = 1;
+  oneof edit {
+    Move move = 3;
+    Cancel cancel = 4;
+    sint64 set_at_micros = 5;
+  }
+}
+
+// A due event published for a row deadline slot.
+//
+// In-place restore semantics (rtdb-8c): row-deadline slots live in the folded
+// state and rewind with their rows. A deadline armed above the restore cap is
+// gone; one disarmed or moved above the cap returns as it was at the cap; one
+// that fired above the cap (whose RowDueEvent was already published) returns
+// armed and fires again with a NEW event_id derived from the restore marker,
+// because the earlier firing was undone with its history. Both pool_watch
+// (PoolWatchLifecycle RESTORED or PoolWatchPage.snapshot_reset) and
+// pending_row_dues (PendingRowDuesReply.restored / PendingRowDuesPage.last_restore)
+// report the discontinuity before that re-fired event so consumers can tell.
+
+message RowDueEvent {
+  reserved 3, 7;
+  reserved "at_millis", "fired_at_millis";
+  ServingScope scope = 1;
+  RowDeadlineAddress address = 2;
+  bytes event_id = 4;
+  bytes edit_generation = 5;
+  // COSE_Sign1 over the deterministic CBOR row-deadline attestation.
+  bytes ticket = 6;
+  optional uint64 sequence = 8;
+  optional string range_shard = 9;
+  sint64 at_micros = 10;
+  sint64 fired_at_micros = 11;
+}
+
+// rtdb.data.v1.pending_row_dues is a unary Exact read with no Arrow rows.
+
+message PendingRowDuesRequest {
+  bytes database_id = 1;
+  // An absent range selects every table and key. Omit the range table to select across tables.
+  KeyRange range = 2;
+  optional bytes continuation = 3;
+  // Zero selects the default page size of 64. Maximum 128.
+  uint32 limit = 4;
+}
+
+message PendingRowDuesReply {
+  bytes database_id = 1;
+  oneof outcome {
+    PendingRowDuesPage page = 2;
+    Refusal refusal = 3;
+    // Returned when a continuation cursor predates an in-place restore, before
+    // any re-fired dues past the restore marker.
+    ChangesRestored restored = 4;
+  }
+}
+
+message PendingRowDuesPage {
+  Cut through = 1;
+  SealEvidence sealed = 2;
+  bool terminal = 3;
+  repeated RowDueEvent dues = 4;
+  oneof remainder {
+    bytes continuation = 5;
+    Empty complete = 6;
+  }
+  // Newest in-place restore folded at or below through, when the database has
+  // ever been restored. Reported on every page so consumers can detect a
+  // restore discontinuity before processing re-fired dues.
+  ChangesRestored last_restore = 7;
+}
+
+message PendingRowDuesCursor {
+  reserved 6;
+  reserved "fired_at_millis";
+  bytes selection_digest = 1;
+  bytes fired_root = 2;
+  uint64 through = 3;
+  uint64 writer_epoch = 4;
+  bool terminal = 5;
+  bytes event_id = 7;
+  sint64 fired_at_micros = 8;
+}
+
+message ArmedRowDeadline {
+  reserved 1;
+  reserved "at_millis";
+  bytes event_id = 2;
+  bytes edit_generation = 3;
+  sint64 at_micros = 4;
+}
+
+message RowDeadlineEdited {
+  uint32 mutation_ordinal = 1;
+  RowDeadlineAddress address = 2;
+  oneof outcome {
+    ArmedRowDeadline armed = 3;
+    Empty cancelled = 4;
+  }
+}
+
+message EraseScope {
+  Table table = 1;
+  // The union of these half-open ranges in this table.
+  repeated ByteRange ranges = 2;
+}
+
+message Floor {
+  Table table = 1;
+  uint64 through = 2;
+  bytes permit_digest = 3;
+}
+
+message DropTable {
+  Table table = 1;
+  bytes permit_digest = 2;
+}
+
+message Mutation {
+  oneof op {
+    Key put = 1;
+    Key delete = 2;
+    BoundedAdd add = 3;
+    Floor floor = 5;
+    DropTable drop_table = 6;
+    SaturatingBoundedAdd saturating_add = 7;
+    RowDeadlineEdit row_deadline = 8;
+  }
+  // Erase is its own action, rtdb.data.v1.erase (EraseRequest).
+  reserved 4;
+  reserved "erase";
+}
+
+message BoundedAddGroup {
+  // Nonempty, with distinct logical cells. Check every add at one
+  // predecessor. A false bound discards all the group's deltas.
+  repeated BoundedAdd adds = 1;
+}
+
+message AssertionGroup {
+  // Nonempty. Check every guard at one predecessor, using its own basis.
+  // A false guard selects the common fallback.
+  repeated Guard guards = 1;
+}
+
+message Alternative {
+  // Common guards must pass. If this condition evaluates false, the
+  // alternative mutations run in place of the primary mutations, atomically.
+  // A true add condition also applies its delta. Unavailable or retired
+  // evidence is a refusal of the whole request.
+  oneof condition {
+    Guard assert = 1;
+    BoundedAdd add = 2;
+    BoundedAddGroup add_group = 4;
+    AssertionGroup assert_all = 5;
+  }
+  repeated Mutation on_false = 3;
+}
+
+message HistoryWindow {
+  // Inclusive lower bound in microseconds since Unix epoch.
+  optional sint64 not_before_micros = 1;
+  // Exclusive upper bound in microseconds since Unix epoch.
+  optional sint64 before_micros = 2;
+}
+
+message SubmitRequest {
+  bytes database_id = 1;
+  // Stable across sessions. The authenticated principal scopes this key.
+  bytes retry_key = 2;
+  repeated Guard guards = 4;
+  repeated Mutation mutations = 5;
+  Alternative alternative = 6;
+  // The kind of seal an Applied reply carries (SealKind).
+  SealKind seal_evidence = 7;
+  // Optional witnessed history-time window judged against the RTDB-assigned time.
+  HistoryWindow within = 9;
+}
+
+// rtdb.data.v1.capabilities takes Empty and returns Capabilities with no rows.
+
+message Capabilities {
+  AppendEnvelope append_envelope = 1;
+  // Maximum number of RowFeedSelection entries accepted on a PoolWatchRequest
+  // or FeedPositionRequest.
+  uint32 max_row_selections = 2;
+  uint32 max_row_deadlines = 3;
+}
+
+message AppendEnvelope {
+  // Counts include both mutation arms and every member of an alternative
+  // condition group. An asserting condition is a guard; an add is a mutation.
+  uint32 max_guards = 1;
+  uint32 max_mutations = 2;
+  // Caps both the encoded FlightData and the protobuf SubmitRequest plus the
+  // key and value bytes charged each time a guard or mutation references a row.
+  uint32 max_bytes = 3;
+  // One guard, mutation or condition member's encoded protobuf message
+  // plus the key and value bytes of every row it references.
+  uint32 max_bytes_per_operation = 4;
+}
+
+message Applied {
+  // The stored batch's witnessed history cut assigned by RTDB.
+  Cut cut = 1;
+  bool took_alternative = 2;
+  // SHA-256 of the committed frame bytes at cut.position.
+  bytes batch_digest = 3;
+  // The seal of the kind requested. An applied submit ends its own batch.
+  // RTDB keeps its original Exact seal before sending a reply, and an Exact
+  // retry under the same key returns that seal and the original frame digest
+  // while the receipt is retained, including after the segment is dropped.
+  // A read at cut.position returns the rows there with the same frame
+  // digest and Exact seal for as long as that cut is retained.
+  // A covering reply may omit its seal when the writer cannot seal its tip.
+  // An Exact seal always inlines the segment genesis.
+  SealEvidence sealed = 4;
+  // One result per saturating add in the selected mutation arm, in ordinal
+  // order, including zero deltas. A retained retry returns the original results.
+  repeated SaturatingAddResult saturating_adds = 5;
+  repeated RowDeadlineEdited row_deadlines = 6;
+}
+
+message SaturatingAddResult {
+  // Zero-based index into mutations, or into on_false if took_alternative.
+  uint32 mutation_ordinal = 1;
+  sint64 effective_delta = 2;
+  bool crossed = 3;
+}
+
+// Which seal a reply's SealEvidence carries.
+//
+// COVERING answers "is this cut committed?": the writer's seal of its
+// committed tip when it replied, whose last is at or above the cut. It is
+// cheap and always current, but an auditor reaches the cut from it only
+// through the seal path between them, which may not survive once the
+// segments holding it are dropped and their keys destroyed.
+//
+// EXACT anchors a consequence a third party may audit later: the seal of the
+// batch that holds the cut, seal.previous_last < cut.position <= seal.last,
+// which a client checks from the seal alone.
+//
+// Seal receipts, SEALREC-v1:
+//   - An applied submit keeps the original seal stored with its batch.
+//     A custody consequence keeps its seal before replying, so every retry
+//     can answer it for the receipt's retention.
+//   - An Exact seal inlines the segment genesis, which names the writer key
+//     and commits to the chain base. The seal verifies after the segment is
+//     dropped and its key destroyed.
+//   - The stored seal's commit watermark may be below its last position.
+//     The reply and the requested cut identify the committed position.
+//   - A read of a named, retained frame carries its digest and Exact seal
+//     even after its segment is dropped.
+//   - A read below the published history floor returns CutRetired.
+//   - A cut without a committed frame returns CutUnsealable when Exact
+//     evidence is requested.
+//   - SealUnavailable is retryable for a committed frame whose seal is pending.
+//   - No seal holds a segment: a segment is dropped on its own schedule,
+//     whatever a client still holds.
+//   - A keeper fence certificate proves its exact fenced end.
+//     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
+//     Exact writer-batch checks require the writer's batch signature.
+//
+// Requests choose with seal_evidence, COVERING by default. Erase replies
+// always carry EXACT.
+
+enum SealKind {
+  SEAL_KIND_COVERING = 0;
+  SEAL_KIND_EXACT = 1;
+}
+
+// The segment writer's own signed word on the history through one batch end,
+// with the segment genesis that names its key. Logkeeper's keepers do not
+// certify it and RTDB adds no signature: the writer signs it, and two seals
+// that cannot lie on one history are the writer's proof of equivocation.
+//
+// The bytes are Logkeeper's canonical encodings, decoded with
+// logkeeper_contract: genesis with SegmentGenesis::decode, seal with
+// BatchSeal::decode. A seal binds segment ‖ last ‖ previous_last ‖ previous ‖
+// chain ‖ commit: its batch is (previous_last, last], chain is the segment's
+// ciphertext chain digest at last, previous the chain digest at previous_last,
+// the end of the batch before it, which is genesis.base - 1 and
+// chain_base(segment) for the segment's first batch, and commit the writer's
+// commit index when it signed.
+//
+// To verify one seal:
+//   1. Hold the segment's genesis: the one this message carries, or one an
+//      earlier reply carried for the same segment_id. Check that genesis.id()
+//      is segment_id.
+//   2. Check seal.verifies_batch(&genesis.header()): an Ed25519 signature
+//      under genesis.segment_key with SignKind::Batch.
+//   3. Check seal.span_valid(genesis.base): genesis.base - 1 <=
+//      seal.previous_last < seal.last, or seal.previous_last = seal.last =
+//      genesis.base - 1 for the beacon of a segment with no batch yet. A
+//      seal the writer signed for the reply has seal.last <= seal.commit; a
+//      path's seals, and an exact seal the keepers stored with its batch, may
+//      carry a lower commit.
+//
+// Continuity within a segment: seal B extends seal A of the same segment when
+// verified seals A = S0, S1, ..., Sk = B link, S(i).links_onto(S(i-1)):
+// S(i).previous_last = S(i-1).last < S(i).last and S(i).previous =
+// S(i-1).chain. The writer signs a batch end again with a higher commit (a
+// beacon, or a seal taken later), keeping its previous_last, previous and
+// chain; such seals are the same batch, and each extends the other.
+//
+// Continuity across segments: a segment's genesis names what it continues in
+// genesis.predecessor, and its id digests that, so the successor's first
+// previous, chain_base(segment_id), binds it. For Predecessor::Segment{id,
+// base, end, chain, seal, fence}: the predecessor is the segment whose
+// genesis has that id; seal, when present, verifies under the predecessor's
+// genesis with last = end and chain = chain, and the history in the
+// predecessor extends to it; absent, the predecessor holds no batch, end is
+// base - 1 and chain is chain_base(id). fence is the keepers' quorum
+// certificate that the predecessor stopped at end, which a client that
+// relies on the writer's signatures alone need not check. For
+// Predecessor::Checkpoint or Root the history below base is a root, and its
+// through and chain are those of the parked head the segment woke from.
+//
+// Equivocation (BatchSeal::equivocates): two verified seals of one segment
+// cannot both lie on one history when they end at one position but differ in
+// previous_last, previous or chain; when one starts where the other ends but
+// its previous is not the other's chain; or when their batches overlap
+// without being equal. The pair is the writer's own proof that it
+// equivocated, with no records needed. A history rolled back and rewritten
+// shows as such a pair where the two seal paths from the segment's first
+// batch part. A seal of a predecessor segment whose last is above its
+// successor's predecessor end, and at or below its commit, contradicts the
+// roll.
+
+message SealEvidence {
+  // 16 bytes: the segment id, SegmentGenesis::id.
+  bytes segment_id = 1;
+  // SegmentGenesis::bytes, or empty when the exchange already carried the
+  // genesis of segment_id.
+  bytes genesis = 2;
+  // BatchSeal::put. Empty while the segment holds no batch: genesis.predecessor
+  // then carries the evidence of the history below genesis.base. Never empty
+  // for EXACT.
+  bytes seal = 3;
+  SealKind kind = 4;
+}
+
+message Validated {
+  // The cut at which the write-free outcome was validated.
+  // Its time is the last history time at that cut. A resend can revalidate.
+  Cut cut = 1;
+  bool took_alternative = 2;
+}
+
+message SubmitReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Applied applied = 1;
+    Validated validated = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message ReadProjection {
+  message Slice {
+    uint32 offset = 1;
+    uint32 len = 2;
+  }
+  oneof projection {
+    Empty whole = 1;
+    Empty nothing = 2;
+    Slice slice = 3;
+  }
+}
+
+message ReadRange {
+  KeyRange range = 1;
+  // Resumes strictly after this key in scan order.
+  optional bytes after = 2;
+  bool reverse = 3;
+  // Zero selects the server default, or reads the full range in stream_all.
+  uint32 limit = 4;
+  // Absent defaults to whole values (or nothing when ReadRequest.keys_only is set).
+  ReadProjection projection = 5;
+}
+
+message ReadRequest {
+  // Omit both fields to bootstrap at the current cut. Naming a position
+  // requires a database id and returns Exact frame evidence while the cut
+  // is within the published history window or retained by a pin.
+  // Position zero is the empty prefix and uses the genesis anchor.
+  optional bytes database_id = 1;
+  optional uint64 at = 2;
+  repeated ReadRange ranges = 3;
+  bool keys_only = 4;
+  // Continue all requested ranges in this exchange using one admitted cut.
+  bool stream_all = 5;
+  // For a head lookup, include the frame identity and requested seal kind.
+  // A named position always includes cut evidence.
+  bool require_cut_evidence = 6;
+  // Require an original write position for each returned row.
+  bool require_row_origins = 7;
+  // Require the physical work of the read, on its first chunk.
+  bool preparation_estimate = 8;
+  // The kind of seal a head lookup's cut evidence carries. EXACT requires
+  // require_cut_evidence. A read of a named position always uses EXACT.
+  SealKind seal_evidence = 9;
+}
+
+message RangePage {
+  uint32 rows = 1;
+  optional bytes resume = 2;
+}
+
+message ReadCutEvidence {
+  message Record {
+    // SHA-256 of the exact committed RTDB frame at the read position.
+    bytes frame_digest = 1;
+  }
+  oneof anchor {
+    Record record = 1;
+    Empty genesis = 2;
+  }
+  // The writer's seal, with its segment's genesis. A covering seal is
+  // present when the serving node has sealed its tip. A retained frame
+  // carries its Exact seal on a named-position read or an erase receipt.
+  // Position zero uses the genesis anchor without a batch seal.
+  SealEvidence sealed = 3;
+}
+
+message RowOrigin {
+  // Absent for the page's own database. A row a fork inherited carries the
+  // ancestor's database id from the fork edge of the admitted lineage, and
+  // its position in that ancestor's log.
+  optional bytes database_id = 1;
+  uint64 position = 2;
+}
+
+// One measure of physical work, with how far it is known.
+
+message WorkBound {
+  oneof bound {
+    uint64 exact = 1;
+    uint64 upper_bound = 2;
+    uint64 lower_bound = 3;
+    Empty unknown = 4;
+  }
+}
+
+// Every field counts work over the requested tables only: the lookups that
+// place an exact cut, the cut's evidence and row origins are not counted.
+
+message PhysicalWork {
+  // Stored data pages decoded.
+  WorkBound blocks = 1;
+  // Distinct stored versions decoded, obsolete and fork-capped ones included.
+  WorkBound versions = 2;
+  WorkBound object_requests = 3;
+  WorkBound object_bytes = 4;
+  WorkBound local_bytes = 5;
+  WorkBound peer_bytes = 6;
+  WorkBound decoded_bytes = 7;
+  // Bytes the read holds for its answer.
+  WorkBound retained_bytes = 8;
+}
+
+// Read off the view the read itself scanned, so it describes the layout of
+// that read. Every chunk of one read carries the same estimate; a new read at
+// the same cut, a continuation included, may differ once compaction changes
+// the layout. An estimate either compares or is unavailable; none is unranked.
+
+message PhysicalReadEstimate {
+  message Compared {
+    // A complete scan of the requested tables.
+    PhysicalWork scan = 1;
+    // The requested ranges in order, under their limits and continuations.
+    // RTDB seeks each range by key, so this counts exactly the data pages
+    // the read decoded and the versions those pages and the live segments
+    // hold: at most scan's versions, and fewer for a narrow or limited range.
+    PhysicalWork ordered = 2;
+    uint64 row_upper_bound = 3;
+    // The bytes the read may hold before it refuses Overloaded.
+    uint64 memory_bytes = 4;
+  }
+  oneof estimate {
+    // A requested table's catalog does not count its versions, or its ranges
+    // route through the store's key index.
+    Empty unavailable = 1;
+    Compared compared = 2;
+  }
+}
+
+message ReadPage {
+  Cut cut = 1;
+  // Pages correspond to the requested ranges, in order. Their row counts
+  // partition the accompanying batch into consecutive slices.
+  repeated RangePage pages = 2;
+  // True on the final successful chunk. A refusal or interruption before
+  // completion leaves the read incomplete.
+  bool complete = 3;
+  // Exact authenticated frame identity of cut, including non-Batch
+  // entries at the position. It stays the same on every chunk.
+  ReadCutEvidence evidence = 4;
+  // Origins follow the Arrow row order across all range slices.
+  repeated RowOrigin origins = 5;
+  // Present on the first chunk when the request asks for it; a later chunk
+  // either omits it or repeats it unchanged.
+  PhysicalReadEstimate preparation = 6;
+  // Census register identity in force at cut: version and canonical SHA-256
+  // digest of CensusRegister. Both stay the same on every chunk.
+  uint32 register_version = 7;
+  bytes register_digest = 8;
+}
+
+message ReadReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ReadPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
+enum ChangeProjection {
+  CHANGE_PROJECTION_UNSPECIFIED = 0;
+  CHANGE_PROJECTION_FULL = 1;
+  // Earliest batch that touches a selected range.
+  // Returns key-only point touches and selected ERASE scopes.
+  CHANGE_PROJECTION_FIRST_TOUCH = 2;
+}
+
+message ChangesRequest {
+  bytes database_id = 1;
+  // Exclusive starting cursor. Pages have inclusive through positions.
+  uint64 after = 2;
+  // Absent selects through the current head.
+  optional uint64 through = 3;
+  // Half-open ranges in this table. Empty selects the whole table.
+  repeated ByteRange ranges = 4;
+  ChangeProjection projection = 5;
+  // Bounded wait inside this exchange when no newer position is applied.
+  uint32 wait_millis = 6;
+  // Maximum selected batch groups. Zero selects the server default.
+  uint32 limit_groups = 7;
+  Table table = 8;
+  // Require the writer's seal with each page (ChangePage.sealed).
+  bool require_seal_evidence = 9;
+  // The kind of that seal (SealKind). EXACT requires require_seal_evidence,
+  // and seals the batch at the page's through.
+  SealKind seal_evidence = 10;
+}
+
+message Touch {
+  oneof target {
+    Key put = 1;
+    Key delete = 2;
+    Key counter = 3;
+    EraseScope erase = 4;
+    Key key = 5;
+  }
+}
+
+message ChangeGroup {
+  uint64 at = 1;
+  // Point references traverse the accompanying Arrow rows in row order.
+  repeated Touch touches = 2;
+  // Zero-based indices in ChangesRequest.ranges, in request order.
+  // Populated only by the first-touch projection.
+  repeated uint32 matched_ranges = 3;
+}
+
+message ChangePage {
+  uint64 after = 1;
+  // The page covers (after, through.position], even with no visible groups.
+  Cut through = 2;
+  uint64 seen = 3;
+  repeated ChangeGroup groups = 4;
+  // Admission basis used for projection and erasure checks.
+  // The inspected through position may stop earlier.
+  uint64 admitted_through = 5;
+  // With require_seal_evidence: the writer's seal of the kind asked for,
+  // covering or exact at through.position.
+  // A covering seal is absent when the serving node could not seal its tip.
+  // An Exact request may receive SealUnavailable or CutUnsealable.
+  SealEvidence sealed = 6;
+}
+
+message ChangesReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ChangePage page = 1;
+    Refusal refusal = 2;
+    ChangesRestored restored = 3;
+  }
+}
+
+// rtdb.data.v1.sealed_changes. Unary, served on a node of the database's pool
+// without a database route or writer epoch. Reads paged, Exact changes over
+// (after, terminal] on a terminally sealed database while its retention hold is
+// live, including after a drop during the hold. Custody and erase masking apply
+// before paging so nothing masked is revealed. Every positive-position page
+// carries its Exact writer seal with inline genesis. Refuses CursorExpired
+// below the pinned restorable floor, BasisRetired{HOLD_EXPIRED} outside the
+// hold, BasisRetired{DISPOSED} once disposed, and CutUnsealable above terminal.
+
+message SealedChangesRequest {
+  bytes database_id = 1;
+  // Exclusive starting cursor C (pinned floor <= after <= terminal).
+  uint64 after = 2;
+  // Optional inclusive upper cut (after <= through <= terminal).
+  // Absent selects through the terminal cut.
+  optional uint64 through = 3;
+  // Half-open ranges in this table. Empty selects the whole table.
+  repeated ByteRange ranges = 4;
+  ChangeProjection projection = 5;
+  // Maximum selected batch groups per page. Zero selects the server default.
+  uint32 limit_groups = 6;
+  Table table = 7;
+}
+
+message SealedChangesReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ChangePage page = 1;
+    Refusal refusal = 2;
+    ChangesRestored restored = 3;
+  }
+}
+
+// The database was restored in place: the batches in (cap, at) read as never
+// written, and the log goes on after at. Both are commit positions in the
+// requested database, which keeps its id.
+//
+// Every cursor that crosses at receives this marker before any page past at.
+// A request whose cursor is before cap receives pages through cap first, so a
+// cursor reaches the marker from cap or from inside (cap, at).
+// A cursor at or below cap has seen nothing the restore undid: it resumes after
+// at with no rebuild. A cursor in (cap, at) has seen undone batches: it
+// rebuilds from cap, then resumes after at. A request positioned in (cap, at)
+// always receives this marker, never a page.
+
+message ChangesRestored {
+  // The last commit position visible after the restore.
+  optional uint64 cap = 1;
+  // The commit position of the restore's own record.
+  optional uint64 at = 2;
+  // The system time of the batch at cap, for display. Absent for the empty prefix.
+  optional sint64 cap_time_micros = 3;
+}
+
+// A pin: a durable hold on the log suffix after a feed cursor.
+// The database holds at most 64; one more is refused Overloaded{pins}.
+
+message HoldRequest {
+  bytes database_id = 1;
+  // Identity of this durable hold, scoped to the authenticated principal.
+  // Repeating a live hold at the same cursor returns the original recorded cut.
+  // A later expiry within the maximum history window renews the hold.
+  // An earlier or equal expiry leaves the hold unchanged.
+  // The same identity with another cursor is refused HoldConflict.
+  uint64 hold_id = 2;
+  uint64 after = 3;
+  // Required. The hold expires once the folded keeper-witnessed lower bound on
+  // now reaches this instant, never by a node's clock. An absent until, or one
+  // beyond the database's history window, is refused OutOfWindow.
+  optional sint64 until_micros = 4;
+}
+
+message HoldReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Cut recorded = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.data.v1.unhold. Unary, with no rows.
+
+message UnholdRequest {
+  bytes database_id = 1;
+  // The hold id under this request's authenticated principal.
+  uint64 hold_id = 2;
+}
+
+message UnholdReply {
+  bytes database_id = 100;
+  oneof outcome {
+    // The hold is released, or was already absent under this principal.
+    Empty released = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message HandoffRequest {
+  bytes database_id = 1;
+  // When absent, the authorized handoff resolves the current epoch in order.
+  optional uint64 from_epoch = 2;
+}
+
+message Handoff {
+  Cut cut = 1;
+  // RTDB writer fence. Application coordinates are in cut.
+  uint64 epoch = 2;
+  optional bytes last_writer = 3;
+}
+
+message HandoffReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Handoff handed_off = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// Which databases an erase reaches.
+
+enum EraseReach {
+  // The default: the issuing database and every database forked from it.
+  ERASE_REACH_ISSUER_AND_DESCENDANTS = 0;
+  // The issuer's whole lineage family. Only the lineage root, or the
+  // declared successor of a lost root, may issue it; another database is
+  // refused Forbidden.
+  ERASE_REACH_FAMILY = 1;
+}
+
+// An entity's id as it was written, for an entity a byte key cannot name.
+
+message EraseId {
+  oneof id {
+    sint64 integer = 1;
+    string string = 2;
+    // 16 bytes.
+    bytes uuid = 3;
+    string keyword = 4;
+    bytes binary = 5;
+  }
+}
+
+message EraseKeys {
+  // Entity keys in the request's table. A key names the entity whose binary
+  // or string id it spells. RTDB derives each entity's keyed iid; no iid
+  // crosses the wire. A table holding an integer, uuid or keyword id is
+  // refused Unsupported{feature: "rtdb/unordered-id"} for a key, since no key
+  // names such an id: name those by `ids`.
+  repeated bytes keys = 1;
+  // Entity ids in the request's table, each naming the entity written under
+  // that exact id. `keys` and `ids` together are nonempty.
+  repeated EraseId ids = 2;
+}
+
+message ErasePredicate {
+  // Nonempty half-open ranges of key bytes in the request's table, naming the
+  // string and binary ids whose bytes they hold. They resolve to every such
+  // entity in any version at or below the latest cut when the erase is
+  // admitted, deleted entities and every valid time included, in the issuer
+  // and in every database forked from it. Empty or reversed ranges are refused
+  // InvalidPredicate. Ranges that name no entity of the issuer still record an
+  // erase where it has a fork child, which each descendant resolves.
+  repeated ByteRange ranges = 1;
+}
+
+// A key or id of an EraseKeys selector that named no entity.
+
+message UnmatchedKey {
+  oneof key {
+    bytes bytes = 1;
+    EraseId id = 2;
+  }
+}
+
+// rtdb.data.v1.erase. Unary; the request carries no rows.
+// The erase covers every version with system time at or below its admission
+// time, in this database and, by its reach, the databases forked from it.
+// Data written after the admission time is not covered.
+
+message EraseRequest {
+  Table table = 1;
+  // 16 to 64 bytes, scoped to the authenticated principal. An identical retry
+  // under the same key returns the original recorded cut, erase_by, resolved
+  // count, unmatched keys and evidence. A retry that finds no receipt erases
+  // only where RTDB can tell that no earlier attempt under the key committed;
+  // otherwise it is refused KeyExpired and erases nothing, and the caller
+  // issues the same erase again under a new retry key. Erasing rows an earlier
+  // attempt already erased adds a ledger entry and changes nothing a read sees.
+  bytes retry_key = 2;
+  // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
+  bytes permit_digest = 3;
+  oneof selector {
+    EraseKeys keys = 4;
+    ErasePredicate predicate = 5;
+  }
+  EraseReach scope = 6;
+  bytes database_id = 7;
+  // Optional when awake; mandatory while a suspension holds. Compared under
+  // the held suspension before any wake or mask; a mismatch is refused
+  // HeadMoved carrying the current cut, version and suspension identity.
+  // Settled requests are recalled under exact retry comparison before the
+  // head check.
+  Cut expected_head = 8;
+}
+
+message EraseRecorded {
+  // The erase's own commit position and its admission time. A predicate
+  // erase that resolved no entity commits nothing: its cut is the one it
+  // resolved at.
+  Cut cut = 1;
+  // The legal deadline by which every covered version is unreadable; for an
+  // erase that resolved no entity, its cut's time.
+  sint64 erase_by_micros = 2;
+  // How many entities of the request's table the issuing database holds
+  // under the selector, at any time. An identical retry reports the first
+  // attempt's count.
+  uint64 resolved = 3;
+  // The selector's keys and ids under which the issuing database holds no
+  // entity, in request order. A keys erase erases them all the same, since a
+  // descendant may hold them. An identical retry reports the first attempt's
+  // list.
+  repeated UnmatchedKey unmatched = 4;
+  // The frame identity of cut, as a read at cut with require_cut_evidence
+  // reports it: genesis only for a predicate erase that resolved no entity
+  // at position 0. RTDB records it with the first answer, so an identical
+  // retry reports it after the log no longer holds the frame. An erase that
+  // committed carries its exact seal, taken and kept before the first answer.
+  ReadCutEvidence evidence = 5;
+  // T_INFLIGHT the erase recorded when it was admitted: delivery of a SQL query
+  // result opened before the erase is refused rtdb/erased-since-basis, and
+  // re-bases, once keeper-witnessed time passes the erase's admission time plus
+  // this, whatever the cell's bound is later. A change feed reads a fresh head
+  // each page, so it masks the erase and never sees this refusal. Positive for
+  // a recorded erase.
+  uint64 inflight_micros = 6;
+}
+
+message EraseReply {
+  bytes database_id = 100;
+  oneof outcome {
+    EraseRecorded recorded = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message HeadQuery {
+  reserved 2;
+  reserved "since_last";
+
+  // 16 bytes.
+  bytes database_id = 1;
+}
+
+// rtdb.data.v1.retained_footprint. Unary, with no rows or database route.
+// A footprint capability or permission to read the database's head admits
+// the exchange. It never wakes, attaches, or resumes a database.
+
+message RetainedFootprintRequest {
+  // At most 1024 entries, with distinct database ids.
+  repeated HeadQuery databases = 1;
+}
+
+message RetainedFootprints {
+  // One entry per query, in request order.
+  repeated RetainedFootprintEntry databases = 1;
+}
+
+message RetainedFootprintEntry {
+  bytes database_id = 1;
+  oneof outcome {
+    RetainedFootprint footprint = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message RetainedFootprint {
+  enum BoundReason {
+    BOUND_REASON_UNSPECIFIED = 0;
+    BOUND_REASON_WRITER_QUARANTINED = 1;
+    BOUND_REASON_AWAKE = 2;
+    BOUND_REASON_INVENTORY_UNAVAILABLE = 3;
+    BOUND_REASON_HEAD_CHANGED = 4;
+    BOUND_REASON_INCOMPLETE_INVENTORY = 5;
+  }
+
+  uint64 head_version = 1;
+  // The head register's recorded cut. For an unknown footprint this only
+  // identifies the observation.
+  Cut cut = 2;
+  WorkBound retained_bytes = 3;
+  // The inclusive restore boundary in the same head observation.
+  Cut restorable_floor = 4;
+  // Set for every non-exact bound.
+  BoundReason bound_reason = 5;
+}
+
+message RetainedFootprintReply {
+  oneof outcome {
+    RetainedFootprints read = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.data.v1.logical_census. A batched footprint read with no rows or
+// database route. An expected version addresses that head's recorded cut.
+
+message LogicalCensusRequest {
+  reserved 1, 2;
+  reserved "database_id", "expected_head_version";
+  // At most 1024 entries, with distinct database ids.
+  repeated LogicalCensusQuery databases = 3;
+}
+
+message LogicalCensusQuery {
+  bytes database_id = 1;
+  uint64 expected_head_version = 2;
+}
+
+enum CensusUnknown {
+  reserved 2, 3;
+  reserved "CENSUS_UNKNOWN_INVENTORY_UNAVAILABLE", "CENSUS_UNKNOWN_INCOMPLETE_COVERAGE";
+  CENSUS_UNKNOWN_UNSPECIFIED = 0;
+  CENSUS_UNKNOWN_WRITER_QUARANTINED = 1;
+}
+
+message CensusTotals {
+  uint64 live_keys = 1;
+  uint64 logical_key_bytes = 2;
+  uint64 logical_value_bytes = 3;
+  uint64 index_bytes = 4;
+  // First moments (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian each.
+  bytes live_keys_moment = 5;
+  bytes logical_key_bytes_moment = 6;
+  bytes logical_value_bytes_moment = 7;
+  bytes index_bytes_moment = 8;
+}
+
+message LogicalCensus {
+  reserved 3;
+  reserved "tables";
+  message Group {
+    string name = 1;
+    CensusTotals totals = 2;
+  }
+  message Groups {
+    repeated Group groups = 1;
+    CensusTotals ungrouped = 2;
+    repeated Counter counters = 3;
+  }
+  message Counter {
+    string name = 1;
+    sint64 value = 2;
+    // First moment (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian.
+    bytes moment = 3;
+  }
+  uint64 head_version = 1;
+  Cut cut = 2;
+  uint32 register_version = 5;
+  bytes register_digest = 6;
+  // Keeper-witnessed time at the read; every later batch of this database is timed at or after this value.
+  sint64 as_of_micros = 8;
+  oneof contents {
+    CensusUnknown unknown = 4;
+    Groups groups = 7;
+  }
+}
+
+message SuspensionIdentity {
+  bytes retry_key = 1;
+  ServingScope scope = 2;
+}
+
+message LogicalCensusEntry {
+  message HeadChanged {
+    uint64 current_head_version = 1;
+    Cut current_cut = 2;
+    SuspensionIdentity held = 3;
+    uint32 register_version = 4;
+    bytes register_digest = 5;
+  }
+  oneof outcome {
+    LogicalCensus census = 1;
+    HeadChanged head_changed = 2;
+    Refusal refusal = 3;
+  }
+  bytes database_id = 4;
+}
+
+message LogicalCensuses {
+  // One entry per query, in request order.
+  repeated LogicalCensusEntry databases = 1;
+}
+
+message LogicalCensusReply {
+  reserved 1, 2, 3;
+  oneof outcome {
+    LogicalCensuses read = 4;
+    Refusal refusal = 5;
+  }
+}
+
+message PoolHeadReplayShardFloor {
+  string shard = 1;
+  uint64 sequence = 2;
+}
+
+message FeedKeyInterval {
+  bytes start = 1;
+  optional bytes end = 2;
+}
+
+message KeeperFeedCursor {
+  reserved 1 to 4;
+  reserved "keeper_id", "sequence";
+  // The issuing keeper and its durable stream generation.
+  bytes owner_id = 5;
+  bytes generation = 6;
+  uint64 seq = 7;
+  // The Logkeeper range identity and the covered part of the selection.
+  FeedKeyInterval shard = 8;
+  FeedKeyInterval interval = 9;
+  uint64 birth = 10;
+  repeated KeeperFeedStart successors = 11;
+  // Offsets at this exact cursor in the logical range identified by shard and birth.
+  KeeperSourceVector source_vector = 12;
+}
+
+message KeeperSourceVector {
+  repeated KeeperSourcePosition positions = 1;
+}
+
+message KeeperSourcePosition {
+  bytes keeper_id = 1;
+  bytes generation = 2;
+  uint64 sequence = 3;
+}
+
+message KeeperFeedStart {
+  bytes owner_id = 1;
+  bytes generation = 2;
+  FeedKeyInterval shard = 3;
+  uint64 birth = 4;
+}
+
+// The database and writer epoch named by a scoped request.
+
+message ScopeRef {
+  bytes database_id = 1;
+  uint64 writer_epoch = 2;
+}
+
+// The placement of one database as recorded in its directory head.
+// For an awake database the epoch identifies the current writer's installation and survives in-place segment rolls.
+// A parked database reports the epoch of its parked head.
+
+message ServingScope {
+  ScopeRef ref = 1;
+  string pool = 2;
+  string cell = 3;
+}
+
+message Refusal {
+  message PoolHeadReplayHistoryLoss {
+    FeedKeyInterval interval = 1;
+    repeated PoolHeadReplayShardFloor floor = 2;
+    KeeperFeedCursor keeper_floor = 3;
+  }
+  reserved 55;
+  reserved "pool_head_replay_history_lost";
+  message RetryUnverifiable { uint64 position = 1; }
+  // A changes cursor below the retained history, whose oldest position is
+  // floor. floor's time is absent once the batch at floor is no longer
+  // readable. restores names the newest in-place restore whose record lies at
+  // or below floor, kept past the history window, or confirms that the
+  // database never folded one. Absent, the refusal carries no evidence either
+  // way. last_restore's cap_time_micros is absent once the batch at cap is no
+  // longer readable.
+  message CursorExpired {
+    // `uint64 floor = 1` is retired in favour of the Cut floor.
+    reserved 1;
+    Cut floor = 4;
+    oneof restores {
+      Empty no_restore = 2;
+      ChangesRestored last_restore = 3;
+    }
+    // A keeper feed gap retires only this source and interval. Reconcile
+    // that interval's head evidence before resuming from the exclusive floor.
+    KeeperFeedCursor keeper_feed_floor = 5;
+  }
+  message LogRegressed { Cut head = 1; }
+  message BackupErased { uint64 erase_at = 1; }
+  message Fenced { optional uint64 epoch = 1; }
+  message NotAfterPredecessor { optional sint64 predecessor_micros = 1; }
+  message AssertFailed { uint32 guard_index = 1; }
+  message CounterBound { uint32 mutation_index = 1; }
+  message BasisAfterPredecessor { uint32 guard_index = 1; uint64 predecessor = 2; }
+  message CounterType {
+    // Diagnostic index within the ordered condition or the selected mutation arm.
+    uint32 mutation_index = 1;
+  }
+
+  enum RetiredCause {
+    RETIRED_CAUSE_UNSPECIFIED = 0;
+    RETIRED_CAUSE_FLOOR = 1;
+    RETIRED_CAUSE_HOLD_EXPIRED = 2;
+    RETIRED_CAUSE_RELEASED = 3;
+    RETIRED_CAUSE_DISPOSED = 4;
+    RETIRED_CAUSE_SESSION_EXPIRED = 5;
+    RETIRED_CAUSE_FORK_DROPPED = 6;
+  }
+  message BasisRetired {
+    RetiredCause cause = 1;
+    optional uint64 floor = 2;
+    optional uint32 guard_index = 3;
+  }
+
+  // The dimensions of the one overload class (Logkeeper endgame SPEC §11.1).
+  // The Flight status detail of each is `rtdb/overloaded-<dimension>`, with the
+  // dimension in kebab case: `rtdb/overloaded-awake-state` and so on.
+  enum OverloadDimension {
+    OVERLOAD_DIMENSION_UNSPECIFIED = 0;
+    OVERLOAD_DIMENSION_AWAKE_STATE = 1;
+    OVERLOAD_DIMENSION_WAKES_IN_FLIGHT = 2;
+    OVERLOAD_DIMENSION_FORKS = 3;
+    OVERLOAD_DIMENSION_CONNECTIONS = 4;
+    OVERLOAD_DIMENSION_SHARE_STREAMS = 5;
+    OVERLOAD_DIMENSION_SHARE_BYTES = 6;
+    OVERLOAD_DIMENSION_UNPUBLISHED_BYTES = 7;
+    OVERLOAD_DIMENSION_COMPACTION_BACKLOG = 8;
+    OVERLOAD_DIMENSION_IO_LANE = 9;
+    OVERLOAD_DIMENSION_ERASE = 10;
+    // The database's quota of 64 holds is full.
+    OVERLOAD_DIMENSION_PINS = 11;
+    // The watch session's memory envelope is full.
+    OVERLOAD_DIMENSION_WATCH_SESSION_BYTES = 12;
+  }
+  // Refused before any effect, with no charge: the caller may retry the same
+  // request. A Submit session continues after it.
+  message Overloaded { OverloadDimension dimension = 1; }
+
+  // Where the name or database is served now (Gone), when RTDB knows.
+  message Rescope {
+    // The pool the database moved to: re-resolve the name there.
+    optional string pool = 1;
+    // The database the name binds now: a declared loss's successor, or another
+    // database bound to the name. State kept for the requested database does
+    // not carry over to it.
+    optional bytes database_id = 2;
+    // For LOST alone: the highest position the requested database and its
+    // successor share, in the requested database, with the time of its last
+    // batch at or below it; position zero is the empty prefix. It is the
+    // loss's own decision, so it stays the same however the successor
+    // advances, moves or ends.
+    Cut surviving_prefix = 3;
+  }
+  enum GoneCause {
+    GONE_CAUSE_UNSPECIFIED = 0;
+    GONE_CAUSE_DROPPED = 1;
+    GONE_CAUSE_MOVED = 2;
+    GONE_CAUSE_LOST = 3;
+    // The name binds another database than the request's database_id.
+    GONE_CAUSE_REBOUND = 4;
+    GONE_CAUSE_ENDED = 5;
+  }
+  message Gone {
+    GoneCause cause = 1;
+    Rescope rescope = 2;
+    // The current serving scope when a resume retired the requested epoch.
+    ServingScope current_scope = 3;
+  }
+  // The request named a different writer epoch from the current scope.
+  // DEFINITE: nothing was applied or served under the mismatched epoch.
+  // Re-resolve the scope and retry under the current writer epoch.
+  message WriterEpochStale { ServingScope current_scope = 1; }
+  // Another node holds the writer epoch: send the request there. Without a
+  // node, resolve the writer again. Nothing was applied.
+  message Redirect {
+    optional string node = 1;
+    optional string addr = 2;
+  }
+  // A pin's until is absent or lies beyond the database's history window.
+  message OutOfWindow {
+    // The latest until the database admits now, when known.
+    optional sint64 latest_until_micros = 1;
+  }
+  // The request names a feature RTDB does not serve yet. Nothing was
+  // applied.
+  message Unsupported { string feature = 1; }
+  // A create, fork or kept restore names a database name another database
+  // holds or is moving. This is not an authorization refusal: the caller may
+  // choose another name. Nothing was applied.
+  message NameTaken { string name = 1; }
+  // seal_terminal, erase, resume: the database's head is not the expected cut.
+  // Nothing was applied.
+  message HeadMoved {
+    Cut head = 1;
+    uint64 head_version = 2;
+    SuspensionIdentity held = 3;
+  }
+  // seal_terminal: the successor is not a direct fork of the database at the
+  // expected cut. fork_cut is the successor's actual parent cut in this
+  // database, absent when it is not a fork of this database. Nothing was
+  // applied.
+  message NotForkedAt { Cut fork_cut = 1; }
+  // A split child failed admission. No end was ordered.
+  message SplitChildRejected {
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      CAUSE_NOT_RESERVED = 1;
+      CAUSE_WRONG_CUT = 2;
+      CAUSE_WRONG_FILTER = 3;
+    }
+    bytes child_database_id = 1;
+    Cause cause = 2;
+  }
+  // The database is terminally sealed: it accepts no append, erase, floor
+  // change, pin or restore, and a seal_terminal naming another successor or
+  // cut is refused with the decision that stands. Reads of its history are
+  // still served.
+  message Terminal {
+    bytes successor_database_id = 1;
+    Cut final = 2;
+  }
+  // RETRYABLE: the cut names a committed frame whose Exact batch seal is
+  // pending. A fresh write never answers it.
+  message SealUnavailable { Cut cut = 1; }
+  // DEFINITE: the named cut is below the published history floor, after both
+  // its history window and any protecting pin. No rows or evidence are
+  // returned. Resolve a newer cut before reading again.
+  message CutRetired { Cut cut = 1; }
+  // DEFINITE: this position was never written in the database's log and
+  // has no Exact batch seal. No rows or evidence are returned.
+  message CutUnsealable { Cut cut = 1; }
+  // DEFINITE (NOT_APPLIED): the requested position lies strictly inside
+  // (cap.position, restored_marker.position) of an in-place restore.
+  // No rows or evidence are returned. Positions at or below cap stay readable.
+  // DEFINITE (NOT_APPLIED): the witnessed history time assigned to the batch
+  // fell outside its declared HistoryWindow. Receipted under (principal, retry_key).
+  message OutsideWindow {
+    enum Side {
+      SIDE_UNSPECIFIED = 0;
+      SIDE_EARLY = 1;
+      SIDE_LATE = 2;
+    }
+    Side side = 1;
+  }
+  message Undone {
+    Cut restored_marker = 1;
+    Cut cap = 2;
+  }
+  // The database is suspended under scope.
+  // Only erasure and database obligations may commit, and writer-scoped
+  // operations are refused.
+  // fence_cut is absent while the suspension is still being decided.
+  message Suspended {
+    ServingScope scope = 1;
+    Cut fence_cut = 2;
+  }
+
+  // Whether the refused call may have mutated durable state.
+  // RTDB sets EFFECT_NOT_APPLIED or EFFECT_MAY_HAVE_APPLIED on every emitted
+  // Refusal; EFFECT_UNSPECIFIED is never emitted.
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    EFFECT_NOT_APPLIED = 1;
+    EFFECT_MAY_HAVE_APPLIED = 2;
+  }
+
+  // Closed set of protocol limits reported by LimitExceeded.
+  enum LimitKind {
+    LIMIT_KIND_UNSPECIFIED = 0;
+    // Maximum armed database-level deadlines per database.
+    LIMIT_KIND_DEADLINES = 1;
+    // Maximum armed row-level deadlines per row.
+    LIMIT_KIND_ROW_DEADLINES = 2;
+    // Maximum RowFeedSelection entries on a pool watch or feed position request.
+    LIMIT_KIND_ROW_SELECTIONS = 3;
+    // Maximum encoded byte budget of one watch or replay change page.
+    LIMIT_KIND_PAGE_BYTES = 4;
+    // Maximum byte length of a RowFeedSelection key prefix.
+    LIMIT_KIND_ROW_PREFIX_BYTES = 5;
+    // Maximum encoded byte size of a watch-session command frame.
+    LIMIT_KIND_WATCH_FRAME_BYTES = 6;
+    // Maximum byte length of the x-rtdb-capability-chain credential.
+    LIMIT_KIND_CAPABILITY_CHAIN_BYTES = 7;
+    // Maximum number of databases in a batched directory read.
+    LIMIT_KIND_BATCH_SIZE = 8;
+    // Maximum requested page size on a paged read.
+    LIMIT_KIND_PAGE_SIZE = 9;
+    // Maximum byte length of a feed key or feed interval bound.
+    LIMIT_KIND_FEED_KEY_BYTES = 10;
+    // Maximum byte length of a drop caller label.
+    LIMIT_KIND_CALLER_LABEL_BYTES = 11;
+    // Maximum number of feed key intervals in one pool feed request.
+    LIMIT_KIND_FEED_INTERVALS = 12;
+    // Maximum number of split children in one terminal split.
+    LIMIT_KIND_SPLIT_CHILDREN = 13;
+  }
+
+  // DEFINITE: the request exceeded a closed protocol limit. Nothing was applied.
+  message LimitExceeded {
+    LimitKind kind = 1;
+    optional uint64 limit = 2;
+  }
+
+  oneof reason {
+    RetryUnverifiable retry_unverifiable = 1;
+    BasisRetired basis_retired = 3;
+    CursorExpired cursor_expired = 4;
+    LogRegressed log_regressed = 5;
+    BackupErased backup_erased = 6;
+    Fenced fenced = 7;
+    NotAfterPredecessor not_after_predecessor = 8;
+    Empty leads_too_far = 9;
+    AssertFailed assert_failed = 10;
+    Empty key_conflict = 11;
+    // The retry key's original answer is no longer retained, or RTDB cannot
+    // tell whether an earlier attempt under it committed. Nothing was applied:
+    // the request is not run again under that key. An erase is idempotent in
+    // effect, so its caller issues the same erase again under a new retry key.
+    Empty key_expired = 12;
+    // For a write this leaves the outcome unknown.
+    Empty unavailable = 14;
+    Empty unauthorized = 15;
+    Cut history_truncated = 16;
+    Empty unindexed = 17;
+    CounterBound counter_bound = 18;
+    Empty withheld = 20;
+    Empty incomplete_history = 21;
+    Empty clock_exhausted = 22;
+    BasisAfterPredecessor basis_after_predecessor = 23;
+    CounterType counter_type = 24;
+    Empty epoch_exhausted = 26;
+    Overloaded overloaded = 27;
+    // The database is no longer served under the requested name and id: it was
+    // dropped, moved pools, declared lost, or the name binds another database
+    // (SPEC §9.2), or a resume retired the requested writer epoch. Flight status detail
+    // `rtdb/gone`. Ends a Submit session.
+    Gone gone = 28;
+    // This node holds no writer epoch for the database. Nothing was applied;
+    // the caller resolves the writer and retries. Ends a Submit session.
+    Empty not_writer = 29;
+    Redirect redirect = 30;
+    OutOfWindow out_of_window = 31;
+    // The table is not defined in the database.
+    Empty unknown_table = 32;
+    // The table is not declared erasable.
+    Empty not_erasable = 33;
+    Empty invalid_predicate = 34;
+    // The principal or database may not make this request, such as a family
+    // erase from a database other than the lineage root.
+    Empty forbidden = 35;
+    Unsupported unsupported = 36;
+    // The hold id names a hold from another cursor, or a pin of that name
+    // holds another time. Nothing was applied; the request is invalid as sent.
+    Empty hold_conflict = 37;
+    NameTaken name_taken = 38;
+    // A replay found no decision under the retry key: nothing was decided.
+    Empty no_decision = 39;
+    HeadMoved head_moved = 40;
+    NotForkedAt not_forked_at = 41;
+    Terminal terminal = 42;
+    SealUnavailable seal_unavailable = 43;
+    Suspended suspended = 44;
+    // This attempt applied nothing. The database is quarantined after a writer equivocation.
+    Empty writer_quarantined = 45;
+    WriterEpochStale writer_epoch_stale = 47;
+    CutRetired cut_retired = 48;
+    CutUnsealable cut_unsealable = 49;
+    Empty fork_never_admitted = 50;
+    SplitChildRejected split_child_rejected = 51;
+    // DEFINITE: no decision was recorded and no mutation applied. The
+    // submission exceeds the advertised capabilities; the stream can continue.
+    Empty append_envelope_exceeded = 52;
+    Empty fork_attach_selected = 53;
+    Empty fork_discard_selected = 54;
+    PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
+    LimitExceeded limit_exceeded = 58;
+    // DEFINITE: the request, header, framing, cursor or argument is malformed.
+    Empty invalid_request = 59;
+    // Internal server invariant failure.
+    Empty internal = 60;
+    // The call was cancelled before completing.
+    Empty cancelled = 61;
+    Undone undone = 62;
+    OutsideWindow outside_window = 63;
+  }
+  // A retained change feed masks a group an admitted erase covers; it never
+  // refuses it.
+  reserved 2;
+  reserved "erased_under_view";
+  // `Budget budget = 13` is retired in favour of `overloaded`.
+  reserved 13;
+  reserved "budget";
+  // A database id mismatch is Gone{REBOUND}.
+  reserved 19;
+  reserved 46;
+  reserved "terminal_unsealed_fence_only";
+  // Present for a refusal durably recorded in Submit history.
+  Cut recorded_cut = 25;
+  // Whether the refused call may have mutated durable state.
+  Effect effect = 57;
+}

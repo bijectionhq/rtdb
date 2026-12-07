@@ -48,9 +48,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
             .or(appointment.and_then(FundingInput::managed_appointment_namespace))
     );
-    if (!request.anchor.is_home() && (workload.is_some() || funding.is_some() || request.adapter_submit().is_some()))
-        || request.adapter_anchored()
-    {
+    if !request.anchor.is_home() && (workload.is_some() || funding.is_some() || request.adapter_submit().is_some()) {
         return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "Only an ordinary transaction may anchor its receipt at a place"));
     }
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
@@ -62,7 +60,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(adapter_resolve::adapter_shape());
         }
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, principal, submit, stored: stored.as_ref(), position, time, fallback, commit_ts, now,
+            request, principal, submit, stored: stored.as_ref(), position, time, commit_ts, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention,
         });
     }

@@ -128,13 +128,6 @@ impl Transact {
         }
     }
 
-    /// Whether an adapter operation, in either branch, names an anchor: refused `rtdb.place/anchor-unsupported`
-    /// until the adapter receipt path is placed, since its positional encoding cannot carry one.
-    pub fn adapter_anchored(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise)
-            .any(|op| matches!(op, Op::Adapter { submit, .. } if submit.anchor.is_some()))
-    }
-
     /// The transaction an adapter submission by `principal` resolves as: its one operation, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: crate::adapter_request::Submit) -> Self {
         Self {
@@ -198,9 +191,6 @@ impl Transact {
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
-        if self.adapter_anchored() {
-            return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "An adapter submission may not anchor its receipt at a place yet"));
-        }
         let payload = encoding::encode(self)
             .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?;
         let request = match self.store_close_batch() {
@@ -493,7 +483,7 @@ pub enum Op {
     /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseIids { table: TableRef, iids: Vec<rtdb_value::id::Iid> },
-    /// An `rtdb.adapter.v1` submission by the authenticated `principal`: the request's only operation, resolved by
+    /// An `rtdb.data.v1` submission by the authenticated `principal`: the request's only operation, resolved by
     /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
     Adapter { principal: [u8; 32], submit: crate::adapter_request::Submit },
     /// The writer's binding of the database's external source ([`Transact::bind_source`]).

@@ -227,19 +227,111 @@ pub struct Alternative {
     pub on_false: Vec<Op>,
 }
 
+/// The per-submit byte, mutation and guard limits owned by the write path.
+/// The history window is not counted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SubmitEnvelope {
+    pub max_guards: u32,
+    pub max_mutations: u32,
+    pub max_bytes: u32,
+    pub max_bytes_per_operation: u32,
+}
+
+const MAX_SUBMIT_RECORDS: u32 = logkeeper_contract::MAX_APPEND_RECORDS as u32;
+const MAX_SUBMIT_BYTES: u32 = 4 * 1024 * 1024;
+
+pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
+    max_guards: MAX_SUBMIT_RECORDS / 2,
+    max_mutations: MAX_SUBMIT_RECORDS - MAX_SUBMIT_RECORDS / 2,
+    max_bytes: MAX_SUBMIT_BYTES,
+    max_bytes_per_operation: MAX_SUBMIT_BYTES / 2,
+};
+
+/// Which side of a [`HistoryWindow`] an assigned history time fell outside.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum WindowSide {
+    Early,
+    Late,
+}
+
+/// One non-empty witnessed history-time window `[not_before, before)`.
+///
+/// `Between` is constructible only with `not_before < before`, so an empty,
+/// inverted or absent-bounds window cannot be built.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RawHistoryWindow")]
+pub enum HistoryWindow {
+    NotBefore(Timestamp),
+    Before(Timestamp),
+    Between { not_before: Timestamp, before: Timestamp },
+}
+
+#[derive(Deserialize)]
+enum RawHistoryWindow {
+    NotBefore(Timestamp),
+    Before(Timestamp),
+    Between { not_before: Timestamp, before: Timestamp },
+}
+
+impl TryFrom<RawHistoryWindow> for HistoryWindow {
+    type Error = &'static str;
+
+    fn try_from(raw: RawHistoryWindow) -> Result<Self, Self::Error> {
+        match raw {
+            RawHistoryWindow::NotBefore(t) => Ok(Self::NotBefore(t)),
+            RawHistoryWindow::Before(t) => Ok(Self::Before(t)),
+            RawHistoryWindow::Between { not_before, before } => {
+                Self::between(not_before, before).ok_or("HistoryWindow requires not_before < before")
+            }
+        }
+    }
+}
+
+impl HistoryWindow {
+    pub fn between(not_before: Timestamp, before: Timestamp) -> Option<Self> {
+        (not_before < before).then_some(Self::Between { not_before, before })
+    }
+
+    pub fn from_bounds(not_before: Option<Timestamp>, before: Option<Timestamp>) -> Result<Option<Self>, &'static str> {
+        match (not_before, before) {
+            (None, None) => Ok(None),
+            (Some(not_before), None) => Ok(Some(Self::NotBefore(not_before))),
+            (None, Some(before)) => Ok(Some(Self::Before(before))),
+            (Some(not_before), Some(before)) => Self::between(not_before, before)
+                .map(Some)
+                .ok_or("HistoryWindow requires not_before < before"),
+        }
+    }
+
+    pub fn judge(self, assigned: Timestamp) -> Result<(), WindowSide> {
+        match self {
+            Self::NotBefore(not_before) => {
+                if assigned < not_before { Err(WindowSide::Early) } else { Ok(()) }
+            }
+            Self::Before(before) => {
+                if assigned >= before { Err(WindowSide::Late) } else { Ok(()) }
+            }
+            Self::Between { not_before, before } => {
+                if assigned < not_before {
+                    Err(WindowSide::Early)
+                } else if assigned >= before {
+                    Err(WindowSide::Late)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Submit {
     pub database_id: [u8; 32],
     pub retry_key: Vec<u8>,
-    pub requested: Timestamp,
     pub guards: Vec<Guard>,
     pub ops: Vec<Op>,
     pub alternative: Option<Alternative>,
-    /// The locality value the submission names its receipt's anchor by (SHARD-v1 §11 F8), `None` at `Home`. The
-    /// positional encoding never carries it, so an unanchored submission keeps its bytes; [`crate::adapter`]'s
-    /// fingerprint covers it, and a canonical request refuses it until the adapter receipt path is placed.
-    #[serde(skip)]
-    pub anchor: Option<crate::transaction_api::request::Anchor>,
+    pub within: Option<HistoryWindow>,
 }
 
 impl Submit {
@@ -301,6 +393,7 @@ pub enum Branch {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
+    OutsideWindow(WindowSide),
     NotAfterPredecessor { predecessor: Timestamp },
     LeadsTooFar,
     ClockExhausted,
@@ -389,7 +482,7 @@ pub enum Evidence {
     Applied { branch: Branch, batch_digest: Digest, saturating_adds: Vec<SaturatingAddResult>, row_deadlines: Vec<RowDeadlineEdited> },
     Refused(Refusal),
     #[serde(skip)]
-    Validated { head: Head, branch: Branch, requested: Timestamp },
+    Validated { head: Head, branch: Branch },
     #[serde(skip)]
     Unrecorded(Refusal),
 }

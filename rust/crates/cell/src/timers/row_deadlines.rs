@@ -328,7 +328,7 @@ mod tests {
         let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
         writer.writes().adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
-            anchor: None, retry_key: vec![9; 16], requested: Timestamp(100), guards: vec![], alternative: None,
+            within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
         }).await.unwrap();
         let cold = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -529,7 +529,7 @@ mod tests {
         let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
         writer.writes().adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
-            anchor: None, retry_key: vec![9; 16], requested: Timestamp(100), guards: vec![], alternative: None,
+            within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
         }).await.unwrap();
         let cold = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -725,7 +725,7 @@ mod tests {
         tokio::time::advance(Duration::from_millis(10)).await;
         let r1 = writer.writes().adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
-            anchor: None, retry_key: vec![1; 16], requested: Timestamp(10_000), guards: vec![], alternative: None,
+            within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
             ops: vec![
                 Op::Put { key: key.clone(), value: Bytes::from_static(b"standing") },
                 edit_op("keep", Edit::Set { at_micros: 900_000 }),
@@ -741,7 +741,7 @@ mod tests {
         tokio::time::advance(Duration::from_millis(40)).await;
         let r2 = writer.writes().adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
-            anchor: None, retry_key: vec![2; 16], requested: Timestamp(50_000), guards: vec![], alternative: None,
+            within: None, retry_key: vec![2; 16], guards: vec![], alternative: None,
             ops: vec![
                 edit_op("keep", Edit::Cancel { event_id: keep_id }),
                 edit_op("armed_above", Edit::Set { at_micros: 30_000 }),

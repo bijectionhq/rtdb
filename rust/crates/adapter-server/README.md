@@ -4,7 +4,7 @@ Serves the Adapter v1 Flight protocol through attachment and lifecycle ports.
 Its band is `serve`.
 
 The adapter carries ordered byte-table operations in one Arrow Flight DoExchange.
-The versioned descriptor, frame layout, and payloads are defined in [rtdb.adapter.v1.proto](../../proto/rtdb.adapter.v1.proto).
+The versioned descriptors, frame layout, and payloads are defined in [rtdb.data.v1.proto](../../proto/rtdb.data.v1.proto) and [rtdb.cell.v1.proto](../../proto/rtdb.cell.v1.proto), published through `rtdb-adapter-api`.
 Stored keys and values are Arrow Binary columns.
 The IPC decoder borrows each byte span from the received Flight body.
 Counters occupy a separate signed i64 column.
@@ -38,16 +38,16 @@ The client sends the command schema and request batches without waiting for a re
 A submit exchange can pipeline independent batches.
 RTDB resolves a submission before dispatching its successor and returns replies in request order.
 An ambiguous write outcome ends the exchange.
-A retry carries the same body, explicit time, and principal-scoped retry key in a new exchange.
+A retry carries the same body, optional history window, and principal-scoped retry key in a new exchange.
 The ordered resolver owns durable receipt comparison.
-The server samples the clock observation used for lead checking at resolution.
-An applied receipt carries the exact requested time and the digest of the committed frame.
+The server assigns witnessed history time through `rtdb_tx::time::assign` and tests any requested `within` window before guards, bounds, and alternatives.
+An applied receipt carries the witnessed history time and the digest of the committed frame.
 A retained read at the same adapter cut reports that receipt's frame digest as its cut evidence.
-A write-free validation carries both the requested time and the confirmed cut's history time.
+A write-free validation carries the confirmed cut's history time.
 
 ### Submit envelope
 
-The authenticated `rtdb.adapter.v1.capabilities` exchange takes one empty request and returns `Capabilities.append_envelope` with no rows.
+The authenticated `rtdb.data.v1.capabilities` exchange takes one empty request and returns `Capabilities.append_envelope` with no rows.
 On the pool adapter it needs no database name or writer epoch and reads no database or directory state.
 The advertised limits are inclusive and come from the same `APPEND_ENVELOPE` constant as Submit admission.
 
@@ -217,7 +217,7 @@ Submit, Handoff, Erase, Hold and Unhold bind a catalog attachment at the node th
 The node's Erase, Hold and Unhold routes require that attachment's lifecycle port.
 The router can register Read separately with `read_exchange` and an authenticated reader from the same route.
 The router can register Submit separately with `submit_exchange` and a `SubmitBackend` scoped to the admitted route.
-Use `Verb::from_frame` to validate the command schema before acquiring the writer binding.
+Use `rtdb_adapter_api::codec::Verb::from_frame` (or `verb_from_frame`) to validate the command schema before acquiring the writer binding.
 Read returns an explicit log regression and its surviving cut in the existing exchange.
 A caller can request the frame digest for that read cut and the original write positions of the returned rows.
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.

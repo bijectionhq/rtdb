@@ -3,11 +3,11 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{BatchOutcome, PreparedBatch};
-use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineEdited, SaturatingAddResult, Write};
+use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineEdited, SaturatingAddResult, WindowSide, Write};
 use crate::system_time::{self, TimeReq};
 use crate::transact::encoding;
 
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 #[derive(Serialize, Deserialize)]
 struct FrameV3<K, W, R, D> {
@@ -31,8 +31,8 @@ enum OutcomeV3<W, R, D> {
 
 #[derive(Serialize, Deserialize)]
 enum TimeRefusalV1 {
-    NotAfterPredecessor,
-    LeadsTooFar,
+    OutsideEarly,
+    OutsideLate,
     ClockExhausted,
 }
 
@@ -46,11 +46,11 @@ impl PreparedBatch {
                 saturating_adds: saturating_adds.as_slice(),
                 row_deadlines: row_deadlines.as_slice(),
             },
-            BatchOutcome::Refused(Refusal::NotAfterPredecessor { .. }) => {
-                OutcomeV3::Refused(TimeRefusalV1::NotAfterPredecessor)
+            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => {
+                OutcomeV3::Refused(TimeRefusalV1::OutsideEarly)
             }
-            BatchOutcome::Refused(Refusal::LeadsTooFar) => {
-                OutcomeV3::Refused(TimeRefusalV1::LeadsTooFar)
+            BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => {
+                OutcomeV3::Refused(TimeRefusalV1::OutsideLate)
             }
             BatchOutcome::Refused(Refusal::ClockExhausted) => {
                 OutcomeV3::Refused(TimeRefusalV1::ClockExhausted)
@@ -119,10 +119,8 @@ impl SubmitFrame {
                     return Err(invalid_frame());
                 }
                 let refusal = match refusal {
-                    TimeRefusalV1::NotAfterPredecessor => Refusal::NotAfterPredecessor {
-                        predecessor: predecessor.time.ok_or_else(invalid_frame)?,
-                    },
-                    TimeRefusalV1::LeadsTooFar => Refusal::LeadsTooFar,
+                    TimeRefusalV1::OutsideEarly => Refusal::OutsideWindow(WindowSide::Early),
+                    TimeRefusalV1::OutsideLate => Refusal::OutsideWindow(WindowSide::Late),
                     TimeRefusalV1::ClockExhausted => Refusal::ClockExhausted,
                 };
                 BatchOutcome::Refused(refusal)

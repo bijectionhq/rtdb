@@ -828,7 +828,7 @@ impl Home {
         if let Some(last) = grants.last() {
             state.sequencer.took(last.last());
         }
-        if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok().or(grant.fallback.and_then(|time| time.ok()))).filter(|_| timed) {
+        if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok()).filter(|_| timed) {
             state.previous = Some(time);
         }
         let outstanding = state.outstanding.entry(seat.shard).or_default();
@@ -1315,7 +1315,7 @@ impl Home {
                     let commit_ts = witnessed.max(state.commit_ts);
                     state.commit_ts = commit_ts;
                     let grants = grants.into_iter().map(|grant| ShardGrant {
-                        version: grant.version, terminal: grant.terminal, time: grant.time, fallback: grant.fallback,
+                        version: grant.version, terminal: grant.terminal, time: grant.time,
                         commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
@@ -1423,7 +1423,7 @@ impl Home {
                     state.commit_ts = commit_ts;
                     let granted = Granted {
                         grants: vec![ShardGrant {
-                            version: grant.version, terminal: grant.terminal, time: grant.time, fallback: grant.fallback,
+                            version: grant.version, terminal: grant.terminal, time: grant.time,
                             commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,
                         }],
                         globals, stream,

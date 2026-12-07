@@ -217,14 +217,13 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let table = TableRef::new("public", "bytes");
     writer.apply_transaction(&single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
 
-    let submit = |retry: u8, micros: i64, ops| adapter::Submit {
+    let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id,
         retry_key: vec![retry; 16],
-        requested: Timestamp(micros),
         guards: vec![],
         ops,
         alternative: None,
-        anchor: None,
+        within: None,
     };
 
     clock.store(110, Ordering::SeqCst);
@@ -434,14 +433,13 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     let mut child = cell.writer(child_db.0, 2).await;
     let child_epoch = child.writes().adapter_writer().await.unwrap().epoch;
     let child_database_id = rtdb_budget::kernel::log_database_id(child.database_id()).0;
-    let submit = |retry: u8, micros: i64, ops| adapter::Submit {
+    let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id: child_database_id,
         retry_key: vec![retry; 16],
-        requested: Timestamp(micros),
         guards: vec![],
         ops,
         alternative: None,
-        anchor: None,
+        within: None,
     };
 
     clock.store(210, Ordering::SeqCst);
@@ -542,8 +540,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     clock.store(120, Ordering::SeqCst);
     writer.writes().adapter_submit(epoch, [4; 32], adapter::Submit {
         database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
-        anchor: None,
-        retry_key: vec![9; 16], requested: Timestamp(120), guards: vec![], alternative: None,
+        within: None,
+        retry_key: vec![9; 16], guards: vec![], alternative: None,
         ops: vec![adapter::Op::Put { key, value: Bytes::from_static(b"standing") }],
     }).await.unwrap();
     writer.flush_writer().park().await.unwrap();
@@ -652,17 +650,16 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
     let table = TableRef::new("public", "bytes");
-    let submit = |retry: u8, micros: i64, value: &'static [u8]| adapter::Submit {
+    let submit = |retry: u8, _micros: i64, value: &'static [u8]| adapter::Submit {
         database_id,
         retry_key: vec![retry; 16],
-        requested: Timestamp(micros),
         guards: vec![],
         ops: vec![adapter::Op::Put {
             key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(value),
         }],
         alternative: None,
-        anchor: None,
+        within: None,
     };
 
     clock.store(110, Ordering::SeqCst);

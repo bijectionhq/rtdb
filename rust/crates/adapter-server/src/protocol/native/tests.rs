@@ -61,7 +61,6 @@ fn submit() -> proto::SubmitRequest {
     proto::SubmitRequest {
         database_id: DATABASE.to_wire(),
         retry_key: Bytes::from_static(&[9; 16]),
-        requested_micros: Some(87),
         ..Default::default()
     }
 }
@@ -95,10 +94,8 @@ fn put() -> (tx::Submit, (*const u8, *const u8)) {
 }
 
 #[test]
-fn an_adapter_anchor_round_trips_into_the_lowered_submit_and_is_refused_while_an_absent_one_keeps_its_bytes() {
+fn history_window_lowers_and_rejects_inverted_bounds() {
     use prost::Message as _;
-    use rtdb_tx::transaction_api::request::Anchor;
-    use rtdb_value::id::EntityId;
 
     let rows = Rows::new(
         RecordBatch::try_new(
@@ -112,34 +109,30 @@ fn an_adapter_anchor_round_trips_into_the_lowered_submit_and_is_refused_while_an
         .unwrap(),
     )
     .unwrap();
-    let mut unanchored = submit();
-    unanchored.mutations = vec![proto::Mutation {
+    let mut request = submit();
+    request.mutations = vec![proto::Mutation {
         op: Some(proto::mutation::Op::Put(proto::Key {
             table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
             row: 0,
         })),
     }];
-    let bytes = unanchored.encode_to_vec();
-    let decoded = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
-    assert_eq!(decoded.anchor, None);
-    assert_eq!(proto::SubmitRequest { anchor: None, ..decoded.clone() }.encode_to_vec(), bytes, "an absent anchor adds no byte");
-    let lowered = lower_data_submit(&writer(), &decoded, &rows).unwrap();
-    assert_eq!(lowered.anchor, None);
-    assert_eq!(refuse_anchored(&lowered), Ok(()));
+    let lowered = lower_data_submit(&writer(), &request, &rows).unwrap();
+    assert_eq!(lowered.within, None);
 
-    let anchored = proto::SubmitRequest {
-        anchor: Some(proto::Anchor { group: "accounts".into(), locality: Bytes::from_static(b"\x00acme") }),
-        ..unanchored.clone()
+    let bounded = proto::SubmitRequest {
+        within: Some(proto::HistoryWindow { not_before_micros: Some(10), before_micros: Some(20) }),
+        ..request.clone()
     };
-    let decoded = proto::SubmitRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
-    assert_eq!(decoded, anchored);
+    let decoded = proto::SubmitRequest::decode(bounded.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(decoded, bounded);
     let lowered = lower_data_submit(&writer(), &decoded, &rows).unwrap();
-    assert_eq!(lowered.anchor, Some(Anchor { group: "accounts".into(), locality: EntityId::Binary(b"\x00acme".to_vec()) }));
-    assert_eq!(tx::Submit { anchor: None, ..lowered.clone() }, lower_data_submit(&writer(), &unanchored, &rows).unwrap(),
-        "the anchor is the only difference");
-    assert_eq!(refuse_anchored(&lowered), Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported {
-        feature: "rtdb.place/anchor-unsupported".into(),
-    })));
+    assert_eq!(lowered.within, tx::HistoryWindow::between(Timestamp(10), Timestamp(20)));
+
+    let inverted = proto::SubmitRequest {
+        within: Some(proto::HistoryWindow { not_before_micros: Some(20), before_micros: Some(20) }),
+        ..request
+    };
+    assert!(matches!(lower_data_submit(&writer(), &inverted, &rows), Err(DataSubmitError::Malformed(_))));
 }
 
 #[test]
@@ -207,7 +200,7 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
         values: BTreeMap::new(),
     };
     let SubmitDecision::Append(batch) =
-        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(87)).unwrap()
     else {
         panic!("expected a prepared append")
     };
@@ -227,7 +220,7 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
         },
     });
     let SubmitDecision::Reply(SubmitResult::Applied(applied)) =
-        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(1410), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(1410)).unwrap()
     else {
         panic!("expected replay of applied receipt")
     };
@@ -246,7 +239,7 @@ fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_log() {
     };
     view.head.cut.database_id = KernelDatabaseId([12; 32]);
     assert!(matches!(
-        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(90), 0),
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(90)),
         Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: None }))
     ));
 }
@@ -306,7 +299,6 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
     receipt.adapter = Some(tx::Evidence::Validated {
         head: confirmed,
         branch: tx::Branch::Primary,
-        requested: Timestamp(301),
     });
     assert!(matches!(
         receipt_submit(DATABASE, &receipt.clone().into()),
@@ -316,13 +308,11 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
     receipt.adapter = Some(tx::Evidence::Validated {
         head: confirmed,
         branch: tx::Branch::Primary,
-        requested: Timestamp(301),
     });
     let Ok(SubmitResult::Validated(validated)) = receipt_submit(DATABASE, &receipt.clone().into()) else {
         panic!("expected the validated receipt");
     };
     assert_eq!(validated.cut, applied.cut);
-    assert_eq!(validated.requested_micros, Some(301));
 }
 
 #[test]
@@ -400,7 +390,7 @@ fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() 
 
         let request = lower_data_submit(&writer(), &request, &rows).unwrap();
         let SubmitDecision::Append(batch) =
-            resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
+            resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(87)).unwrap()
         else {
             panic!("expected an ordered fallback");
         };
@@ -419,18 +409,19 @@ fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() 
 
 #[test]
 fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
-    let (request, _) = put();
+    let (mut request, _) = put();
+    request.within = tx::HistoryWindow::from_bounds(Some(Timestamp(90)), None);
     let mut view = View {
         head: head(3, 83),
         receipt: None,
         values: BTreeMap::new(),
     };
     let SubmitDecision::Append(batch) =
-        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(85), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(85)).unwrap()
     else {
         panic!("expected a prepared refusal");
     };
-    let cause = tx::Refusal::LeadsTooFar;
+    let cause = tx::Refusal::OutsideWindow(tx::WindowSide::Early);
     assert_eq!(batch.outcome(), &rtdb_tx::adapter::BatchOutcome::Refused(cause));
     let refused_at = head(batch.position().0, batch.time().0);
     view.head = head(8, 120);
@@ -445,14 +436,16 @@ fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
     let SubmitDecision::Reply(SubmitResult::RecordedRefusal {
         cut: replayed,
         reason,
-    }) = resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(122), 0).unwrap()
+    }) = resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(122)).unwrap()
     else {
         panic!("expected the original recorded refusal");
     };
     assert_eq!(replayed, cut(DATABASE, refused_at));
     assert_eq!(
         reason,
-        proto::refusal::Reason::LeadsTooFar(proto::Empty {})
+        proto::refusal::Reason::OutsideWindow(proto::refusal::OutsideWindow {
+            side: proto::refusal::outside_window::Side::Early.into(),
+        })
     );
 }
 

@@ -911,11 +911,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
-        fork_seal = ("SealEvidence sealed = 3;\n  ServingScope scope = 4;\n"
+        fork_seal = ("rtdb.data.v1.SealEvidence sealed = 3;\n  rtdb.data.v1.ServingScope scope = 4;\n"
                      "  // The signed birth header carries the salted filter digest for a filtered fork.\n"
                      "  ForkBirthEvidence birth = 7;")
         self.check_rejected_replacements(
-            "seal-evidence", "erase records and fork receipts carry the writer seal type",
+            "seal-evidence", "fork receipts carry the writer seal type",
             fork_seal, (fork_seal.replace("SealEvidence", "FenceBacked"),),
         )
 

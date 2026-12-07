@@ -4964,6 +4964,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-adapter-api"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-flight",
+ "arrow-ipc",
+ "arrow-schema",
+ "bytes",
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
+]
+
+[[package]]
 name = "rtdb-adapter-server"
 version = "0.1.0"
 dependencies = [
@@ -4974,19 +4989,16 @@ dependencies = [
  "arrow-schema",
  "async-stream",
  "async-trait",
- "bijection-store",
  "bytes",
  "futures",
  "hyper-util",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
- "logkeeper-proto",
  "logkeeper-testkit",
  "minicbor",
  "prost",
- "prost-build",
- "protoc-bin-vendored",
+ "rtdb-adapter-api",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",
@@ -5403,6 +5415,7 @@ dependencies = [
  "logkeeper-testkit",
  "prost",
  "rcgen",
+ "rtdb-adapter-api",
  "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-budget",

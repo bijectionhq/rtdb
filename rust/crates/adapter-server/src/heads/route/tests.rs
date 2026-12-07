@@ -329,13 +329,13 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let epoch = database.writes().adapter_writer().await.unwrap().epoch;
     let submitted = database.writes().adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(parent).0,
-        retry_key: vec![1; 16], requested: Timestamp(100), guards: Vec::new(),
+        retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![rtdb_tx::adapter_request::Op::Put {
             key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(b"value"),
         }],
         alternative: None,
-        anchor: None,
+        within: None,
     }).await.unwrap();
     let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
     let parked = database.seat_lifecycle().park_cold().await.unwrap();
@@ -560,10 +560,10 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         ..Default::default()
     };
     for (command, body, database) in [
-        ("rtdb.adapter.v1.heads", heads.encode_to_vec(), None),
-        ("rtdb.adapter.v1.pool_watch", watch.encode_to_vec(), None),
-        ("rtdb.adapter.v1.sealed_changes", changes.encode_to_vec(), None),
-        ("rtdb.adapter.v1.read", read.encode_to_vec(), Some("orders")),
+        ("rtdb.cell.v1.heads", heads.encode_to_vec(), None),
+        ("rtdb.cell.v1.pool_watch", watch.encode_to_vec(), None),
+        ("rtdb.data.v1.sealed_changes", changes.encode_to_vec(), None),
+        ("rtdb.data.v1.read", read.encode_to_vec(), Some("orders")),
     ] {
         let verb = if database.is_some() { rtdb_auth::Verb::Adapter } else { rtdb_auth::Verb::PoolAdapter };
         assert!(principal.permits(verb, database).is_ok(), "{command}");
@@ -575,7 +575,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         assert_eq!(error.code(), tonic::Code::PermissionDenied, "{command}");
     }
     let request = proto::RetainedFootprintRequest { databases: vec![query(allowed), query(denied)] };
-    let mut output = server.exchange(call(None), footprint_exchange_request("rtdb.adapter.v1.retained_footprint", request.encode_to_vec()))
+    let mut output = server.exchange(call(None), footprint_exchange_request("rtdb.data.v1.retained_footprint", request.encode_to_vec()))
         .await.unwrap().into_inner();
     output.next().await.unwrap().unwrap();
     let reply = proto::RetainedFootprintReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
@@ -590,7 +590,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| proto::LogicalCensusQuery { database_id: query(db).database_id, expected_head_version };
     let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current), lookup(denied, current)] };
-    let request = footprint_exchange_request("rtdb.adapter.v1.logical_census", census.encode_to_vec());
+    let request = footprint_exchange_request("rtdb.data.v1.logical_census", census.encode_to_vec());
     let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
     output.next().await.unwrap().unwrap();
     let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
@@ -618,7 +618,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(output.next().await.is_none());
 
     let census = proto::LogicalCensusRequest { databases: vec![lookup(allowed, current + 1)] };
-    let request = footprint_exchange_request("rtdb.adapter.v1.logical_census", census.encode_to_vec());
+    let request = footprint_exchange_request("rtdb.data.v1.logical_census", census.encode_to_vec());
     let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
     output.next().await.unwrap().unwrap();
     let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
@@ -696,13 +696,13 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let scope_epoch = database.writes().adapter_writer().await.unwrap().epoch;
     database.writes().adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(db).0,
-        retry_key: vec![1; 16], requested: rtdb_value::timestamp::Timestamp(100), guards: Vec::new(),
+        retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![rtdb_tx::adapter_request::Op::Put {
             key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(b"undone"),
         }],
         alternative: None,
-        anchor: None,
+        within: None,
     }).await.unwrap();
     let parked = database.seat_lifecycle().park_cold().await.unwrap();
     let predecessor = database.seat_lifecycle().seal_parked(parked).await.unwrap();

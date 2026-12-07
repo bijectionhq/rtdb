@@ -17,7 +17,7 @@
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_tx::{replay::StreamMap, system_time::{self, TimeRefusal, TimeReq}, transact::{Frame, GrantedTime}};
+use rtdb_tx::{replay::StreamMap, system_time::{self, TimeReq}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// How many versions one transaction takes: its own, and the adjacent one of a timed or funded terminal.
@@ -55,25 +55,14 @@ pub(super) struct GrantRequest {
 }
 
 impl GrantRequest {
-    /// The ask of a transaction that takes the observed time: every transaction but an adapter submission.
+    /// The ask of a transaction that takes the observed time.
     pub(super) fn observed(floor: Timestamp, terminal: bool) -> Self {
         Self { floor, time: TimeReq::Observed(floor.0), lead: None, slots: Slots::of(terminal) }
     }
 
-    /// The ask of an adapter submission (SHARD-v1 §5): the explicit time it `requested`, assigned only within `lead` of
-    /// its observation and after the predecessor. A grant refusing it beyond the lead, or out of times, carries the
-    /// observed time the submission falls back to ([`Grant::fallback`]).
-    pub(super) fn explicit(floor: Timestamp, requested: Timestamp, lead: u64) -> Self {
-        Self { floor, time: TimeReq::Explicit { requested: requested.0, observed: floor.0 }, lead: Some(lead), slots: Slots::One }
-    }
-
-    /// The ask of `request`, sampled at `floor`: an adapter submission asks its explicit time within the default
-    /// lead, as the adapter's own rule did; every other transaction asks the observed time.
-    pub(super) fn of(request: &rtdb_tx::transact::Transact, floor: Timestamp, terminal: bool) -> Self {
-        match request.adapter_submit() {
-            Some((_, submit)) => Self::explicit(floor, submit.requested, system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS),
-            None => Self::observed(floor, terminal),
-        }
+    /// The ask of `request`, sampled at `floor`: every transaction takes the observed time.
+    pub(super) fn of(_request: &rtdb_tx::transact::Transact, floor: Timestamp, terminal: bool) -> Self {
+        Self::observed(floor, terminal)
     }
 }
 
@@ -92,9 +81,6 @@ pub(super) struct Grant {
     /// `v + 1`, the version of the transaction's terminal record, when it takes one.
     pub(super) terminal: Option<Version>,
     pub(super) time: GrantedTime,
-    /// For an explicit time the grant refused beyond its lead or out of times: the observed time the transaction
-    /// falls back to, against the same predecessor. `None` for every other grant.
-    pub(super) fallback: Option<GrantedTime>,
     pub(super) shard: ShardId,
     pub(super) epoch: u64,
     pub(super) home_epoch: WriterEpoch,
@@ -103,7 +89,7 @@ pub(super) struct Grant {
 impl Grant {
     /// The frame the transaction is decided in: its versions and its time.
     pub(super) fn frame(self) -> Frame {
-        Frame { position: self.version, terminal: self.terminal, time: Some(self.time), fallback: self.fallback, commit_ts: None }
+        Frame { position: self.version, terminal: self.terminal, time: Some(self.time), commit_ts: None }
     }
 
     /// The highest version the grant takes.
@@ -214,20 +200,8 @@ impl Sequencer {
             if let Ok(time) = time {
                 previous = Some(time);
             }
-            // The adapter's rule: an explicit time refused beyond its lead, or out of times, falls back to the observed
-            // time and records the refusal; one not after the predecessor appends nothing. A refused time left
-            // `previous` where it was.
-            let fallback = match (request.time, time) {
-                (TimeReq::Explicit { .. }, Err(refusal)) if !matches!(refusal, TimeRefusal::NotAfterPredecessor { .. }) => {
-                    Some(system_time::assign(request.lead, previous.map(|time| time.0), TimeReq::Observed(floor.0)).map(Timestamp))
-                }
-                _ => None,
-            };
-            if let Some(Ok(time)) = fallback {
-                previous = Some(time);
-            }
             grants.push(Grant {
-                version, terminal, time, fallback, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch,
+                version, terminal, time, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch,
             });
             if index + 1 < batch.len() {
                 let taken = request.slots.count();
@@ -455,48 +429,7 @@ mod tests {
         let after = Predecessor { next_lsn: Lsn(2), time: Some(Timestamp(5)) };
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(2));
         assert_eq!(first[0].frame(), Frame {
-            position: Version(1), terminal: None, time: Some(Err(TimeRefusal::Exhausted)), fallback: None, commit_ts: None,
+            position: Version(1), terminal: None, time: Some(Err(TimeRefusal::Exhausted)), commit_ts: None,
         });
-    }
-
-    /// `adapter_grant_is_the_adapter_rule`: at N = 1 the grant of an adapter submission's explicit time, within the
-    /// default lead, assigns what the adapter's own rule assigned against the same predecessor and observation: the
-    /// requested time, the observed time it falls back to with the requested time's refusal, or the refusal of a time
-    /// not after the predecessor. Its version is the observed grant's, and the next grant follows the time it took.
-    #[test]
-    fn an_adapter_grant_at_n1_is_the_adapter_rule() {
-        let lead = system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS;
-        assert_eq!(GrantRequest::explicit(Timestamp(5), Timestamp(7), lead).lead, Some(lead));
-        let stream = StreamMap::aligned(1_000);
-        for seed in 1..=64u64 {
-            let mut draw = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-            let mut previous = (draw.below(2) == 0).then(|| draw.below(2_000) as i64);
-            let mut sequencer = Sequencer::home(WriterEpoch(1), stream.version(Lsn(9)).unwrap());
-            let mut next = Lsn(10);
-            for _ in 0..100 {
-                let now = draw.below(2_000) as i64;
-                let requested = match draw.below(4) {
-                    0 => now,
-                    1 => now + 1 + draw.below(50) as i64,
-                    2 => previous.unwrap_or(0) - draw.below(3) as i64,
-                    _ => draw.below(2_000) as i64,
-                };
-                let after = Predecessor { next_lsn: next, time: previous.map(Timestamp) };
-                let ask = GrantRequest::explicit(Timestamp(now), Timestamp(requested), lead);
-                let grants = sequencer.grant(stream, after, GlobalGate::Owner, &[ask]).unwrap();
-                let [grant] = grants.as_slice() else { panic!("one grant per request") };
-                let observed = sequencer.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(now), false)]).unwrap();
-                assert_eq!((grant.version, grant.terminal), (observed[0].version, None), "seed {seed}: the same versions");
-                let today = rtdb_tx::adapter::assign_time(lead, previous, Timestamp(requested), Timestamp(now));
-                let frame = grant.frame();
-                let granted = rtdb_tx::adapter::granted_time(frame.time.unwrap(), frame.fallback);
-                assert_eq!(granted, today, "seed {seed}: requested {requested} observed {now} after {previous:?}");
-                // A submission that appends takes its versions and its time; one refused unrecorded takes nothing.
-                let Ok(assigned) = today else { continue };
-                sequencer.took(grant.last());
-                next = Lsn(stream.own_lsn(grant.last()).unwrap().0 + 1);
-                previous = Some(assigned.time().0);
-            }
-        }
     }
 }

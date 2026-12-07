@@ -818,11 +818,10 @@ mod tests {
         let submit = |retry: u8, ops: Vec<Op>| Submit {
             database_id: writer.db_log.0,
             retry_key: vec![retry; 16],
-            requested: Timestamp(10 + i64::from(retry)),
             guards: Vec::new(),
             ops,
             alternative: None,
-            anchor: None,
+            within: None,
         };
         parent.adapter_submit(writer.epoch, [1; 32], submit(1, vec![
             Op::Put { key: Key { table: table.clone(), bytes: bytes::Bytes::from_static(b"m/a") }, value: bytes::Bytes::from_static(b"v1") },

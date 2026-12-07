@@ -271,10 +271,18 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.adapter.v1.proto"
+        "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "erase records and fork receipts carry the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*^\\}[\\s\\S]*?^message EraseRecorded \\{[^}]*?^  ReadCutEvidence evidence = 5;[\\s\\S]*?^message Forked \\{[^}]*?^  SealEvidence sealed = 3;"
+        "erase records carry the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*^\\}[\\s\\S]*?^message EraseRecorded \\{[^}]*?^  ReadCutEvidence evidence = 5;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.cell.v1.proto"
+      ],
+      "require": {
+        "fork receipts carry the writer seal type": "^message Forked \\{[^}]*?^  rtdb\\.data\\.v1\\.SealEvidence sealed = 3;"
       }
     },
     {

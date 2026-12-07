@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(writer): suspension and quarantine share an admission state` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib suspension` and `cargo test --locked -p rtdb-writer --lib equivocation`.
+- `refactor(adapter,tx,writer): split rtdb.data.v1/rtdb.cell.v1 via rtdb-adapter-api and add passive SubmitJudge` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-api`, `cargo test --locked -p rtdb-tx adapter`, `cargo test --locked -p rtdb-adapter-server`, `cargo test --locked -p rtdb-writer adapter`, `cargo test --locked -p rtdb-format format_228_predates_submit_frame_v5_and_split_adapter_protos`, and `cargo check --locked -p rtdb-session -p rtdb-cell -p rtdb-flight-sql -p rtdb-multi -p rtdb-testkit --all-targets`.
 
 - `refactor(writer): writer handle submits to the writer actor` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib read_commands_share_the_actor_without_appending_or_granting_write_authority` and `cargo test --locked -p rtdb-writer --lib a_retry_and_conflicting_body_wait_for_the_original_receipt`.
 - `refactor(cell): add DueRunner Active Object with X7 lease releases, X12 source wake, T34 escalation, and Amendment 7 row deadlines` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell due_runner`.

@@ -210,9 +210,10 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-store-api`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-store-api`.
 
 **Owns.** Flight SQL, pgwire and the adapter server translate wire requests and responses at session and cell ports.
+`rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages and the passive Flight framing codec.
 `rtdb-native-api` and `rtdb-store-api` own protocol messages and framing.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.

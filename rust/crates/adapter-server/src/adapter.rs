@@ -11,7 +11,7 @@ use prost::Message;
 use crate::protocol::{
     ChangePoll, ChangeResponse, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, RefusalEffect, Rows,
     SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit, refuse_anchored, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
+    lifecycle_exchange, lower_data_submit, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes,
     status::{
@@ -619,7 +619,6 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
-        refuse_anchored(&submit)?;
         let principal = rtdb_tx::adapter_request::principal_digest(&call.principal.user_id().unwrap_or_default());
         let kind = request.seal_evidence();
         let seal = match kind {
@@ -1166,7 +1165,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         }
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
         if let Some(ingress) = &self.ingress {
-            Verb::from_frame(&first).map_err(|error| call.error(error))?;
+            crate::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
             if !metadata.contains_key("x-xtdb-database") {
                 return Err(call.error(invalid_request_status("A pool adapter request requires x-xtdb-database")));
             }
@@ -1209,7 +1208,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 if matches!(route, WriteRoute::Erase(_)) && unbound.writer_epoch.is_none()
                     && let Some(ingress) = &self.ingress
                 {
-                    if Verb::from_frame(&first).map_err(|error| call.error(error))? != Verb::Erase {
+                    if crate::protocol::verb_from_frame(&first).map_err(|error| call.error(error))? != Verb::Erase {
                         return Err(call.error(unsupported_status("adapter.command", "expected adapter Erase command")));
                     }
                     let Some(frame) = requests.message().await.map_err(|error| call.error(pre(error)))? else {
@@ -1386,7 +1385,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        Verb::from_frame(&first).map_err(|error| call.error(error))?;
+        crate::protocol::verb_from_frame(&first).map_err(|error| call.error(error))?;
         let database = admitted.database.clone();
         let binding = call.cancellation()
             .run_until_cancelled(async {

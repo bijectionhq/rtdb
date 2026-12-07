@@ -36,7 +36,6 @@ fn resolve_submit(
     principal: Digest,
     request: &tx::Submit,
     observed: Timestamp,
-    lead_micros: u64,
 ) -> Outcome<SubmitDecision> {
     if predecessor.head().cut.database_id != writer.db_log
         || request.database_id != writer.db_log.0
@@ -46,23 +45,22 @@ fn resolve_submit(
         }));
     }
     let database = writer.database;
-    match rtdb_tx::adapter::resolve(predecessor, principal, request, observed, lead_micros)
-        .map_err(|refusal| submit_refusal(database, refusal))?
+    match rtdb_tx::adapter::SubmitJudge::judge_at(predecessor, principal, request, observed, |previous| {
+        rtdb_tx::system_time::assign(None, previous, rtdb_tx::system_time::TimeReq::Observed(observed.0))
+            .map(Timestamp)
+            .map_err(tx::Refusal::from)
+    })
+    .map_err(|refusal| submit_refusal(database, refusal))?
     {
         rtdb_tx::adapter::Resolution::Replay(recorded) => {
             Ok(SubmitDecision::Reply(complete_submit(database, recorded)))
         }
-        rtdb_tx::adapter::Resolution::Validated {
-            head,
-            branch,
-            requested,
-        } => Ok(SubmitDecision::Reply(SubmitResult::Validated(
-            proto::Validated {
+        rtdb_tx::adapter::Resolution::Validated { head, branch } => Ok(SubmitDecision::Reply(
+            SubmitResult::Validated(proto::Validated {
                 cut: Some(cut(database, head)),
                 took_alternative: branch == tx::Branch::Alternative,
-                requested_micros: Some(requested.0),
-            },
-        ))),
+            }),
+        )),
         rtdb_tx::adapter::Resolution::Append(batch) => Ok(SubmitDecision::Append(batch)),
     }
 }
@@ -131,15 +129,12 @@ pub fn receipt_submit(
         time: Some(receipt.system_time),
     };
     match &receipt.adapter {
-        Some(tx::Evidence::Validated {
-            head,
-            branch,
-            requested,
-        }) if head.cut.database_id == db_log => Ok(SubmitResult::Validated(proto::Validated {
-            cut: Some(cut(database, *head)),
-            took_alternative: *branch == tx::Branch::Alternative,
-            requested_micros: Some(requested.0),
-        })),
+        Some(tx::Evidence::Validated { head, branch }) if head.cut.database_id == db_log => {
+            Ok(SubmitResult::Validated(proto::Validated {
+                cut: Some(cut(database, *head)),
+                took_alternative: *branch == tx::Branch::Alternative,
+            }))
+        }
         Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, *refusal)),
         Some(evidence) => evidence
             .recorded(applied)
@@ -165,6 +160,12 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
 
     let index = |index: usize| u32::try_from(index).ok();
     match refusal {
+        tx::Refusal::OutsideWindow(side) => Reason::OutsideWindow(refusal::OutsideWindow {
+            side: match side {
+                tx::WindowSide::Early => refusal::outside_window::Side::Early.into(),
+                tx::WindowSide::Late => refusal::outside_window::Side::Late.into(),
+            },
+        }),
         tx::Refusal::NotAfterPredecessor { predecessor } => {
             Reason::NotAfterPredecessor(refusal::NotAfterPredecessor {
                 predecessor_micros: Some(predecessor.0),
@@ -264,10 +265,21 @@ pub fn lower_data_submit(
             })
         })
         .transpose()?;
+    let within = request
+        .within
+        .as_ref()
+        .map(|window| {
+            tx::HistoryWindow::from_bounds(
+                window.not_before_micros.map(Timestamp),
+                window.before_micros.map(Timestamp),
+            )
+            .map_err(|message| DataSubmitError::Malformed(invalid_request_status(message)))
+        })
+        .transpose()?
+        .flatten();
     Ok(tx::Submit {
         database_id: writer.db_log.0,
         retry_key: request.retry_key.to_vec(),
-        requested: Timestamp(request.requested_micros.ok_or_else(invalid)?),
         guards: request
             .guards
             .iter()
@@ -275,27 +287,8 @@ pub fn lower_data_submit(
             .collect::<Result<_, _>>()?,
         ops: lower_mutations(&request.mutations, rows)?,
         alternative,
-        anchor: request.anchor.as_ref().map(lower_anchor),
+        within,
     })
-}
-
-/// A submission's anchor as the native request names one: its locality value is the adapter's opaque bytes.
-fn lower_anchor(anchor: &proto::Anchor) -> rtdb_tx::transaction_api::request::Anchor {
-    rtdb_tx::transaction_api::request::Anchor {
-        group: anchor.group.clone(),
-        locality: rtdb_value::id::EntityId::Binary(anchor.locality.to_vec()),
-    }
-}
-
-/// An anchored submission is refused `Unsupported{rtdb.place/anchor-unsupported}` until the adapter receipt path is
-/// placed (SHARD-v1 §11 F8); its anchor is still lowered and fingerprinted. An unanchored one passes unchanged.
-pub fn refuse_anchored(submit: &tx::Submit) -> Result<(), proto::refusal::Reason> {
-    match submit.anchor {
-        None => Ok(()),
-        Some(_) => Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported {
-            feature: rtdb_tx::transact::ANCHOR_UNSUPPORTED.into(),
-        })),
-    }
 }
 
 fn lower_key(key: &proto::Key, rows: &Rows) -> Result<(tx::Key, Option<Bytes>), Status> {

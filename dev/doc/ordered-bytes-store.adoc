@@ -7,7 +7,7 @@ The `rtdb.owned.*` and Bijection-specific `rtdb.v1.*` actions are retired onto t
 
 == Kernel rollout
 
-RTDB owns `rtdb.adapter.v1`, defined in `rust/proto/rtdb.adapter.v1.proto` and served by the `rtdb-adapter` crate.
+RTDB owns `rtdb.data.v1` and `rtdb.cell.v1`, defined in `rust/proto/rtdb.data.v1.proto` and `rust/proto/rtdb.cell.v1.proto`, published through `rtdb-adapter-api` and served by `rtdb-adapter-server`.
 The new protocol carries opaque `BYTEA` values over Arrow Flight through `submit`, `read`, `changes`, `hold`, `handoff` and `erase`, with the control plane's `create`, `drop`, `fork` and `restore`.
 Every request names its database by its 16-byte database id.
 Bijection vendors the protocol and owns the meaning and lowering of those values.
