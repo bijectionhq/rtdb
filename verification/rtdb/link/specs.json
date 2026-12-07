@@ -202,5 +202,10 @@
       "admission_code": "RTDB.Cell.ReceiptRace.admitStep",
       "finish_code": "RTDB.Cell.ReceiptRace.finishStep"
     }
+  },
+  "membership_step": {
+    "verification/verus/membership_step/link_projection.rs": {
+      "renew_code": "RTDB.Cell.Membership.renew"
+    }
   }
 }

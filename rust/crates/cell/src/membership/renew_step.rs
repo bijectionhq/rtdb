@@ -1,6 +1,136 @@
 //! Pure Verus-verifiable membership renewal planning and transition step functions (Pass C4).
 //!
 //! Self-contained module with no async or store types.
+//!
+//! `verification/verus/membership_step` mounts this file; its contracts state `renew` of `RTDB.Cell.Membership`.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `Presence.observed`: the tag the next conditional write expects (`None` is an Absent-CAS).
+pub open spec fn observed<T>(state: RenewState<T>) -> Option<T> {
+    match state {
+        RenewState::Active { tag, expires_at_millis: _ } => Some(tag),
+        RenewState::Lapsed { since_millis: _, last_tag } => last_tag,
+        _ => None,
+    }
+}
+
+/// `b` is `a` or a clone of it, for an optional tag.
+pub open spec fn cloned_tag<T: Clone>(a: Option<T>, b: Option<T>) -> bool {
+    match a {
+        None => b is None,
+        Some(tag) => b is Some && cloned(tag, b->Some_0),
+    }
+}
+
+/// `plan_renew`'s prior expiry: an advertisement's expiry, or a lapse's `since`.
+pub open spec fn prior_of<T>(state: RenewState<T>) -> Option<i64> {
+    match state {
+        RenewState::Active { tag: _, expires_at_millis } => Some(expires_at_millis),
+        RenewState::Lapsed { since_millis, last_tag: _ } => Some(since_millis),
+        _ => None,
+    }
+}
+
+/// `plan_renew`: a displaced agent plans no write; any other expects its observed tag.
+pub open spec fn plans<T: Clone>(state: RenewState<T>, plan: Option<(Option<T>, Option<i64>)>) -> bool {
+    match plan {
+        None => state is Displaced,
+        Some((expected, prior)) => !(state is Displaced) && cloned_tag(observed(state), expected)
+            && prior == prior_of(state),
+    }
+}
+
+/// `ownSince`: the `since` of a lapse on an adopted own record that has already expired.
+pub open spec fn own_since<T>(current: RenewState<T>, expires_at: i64) -> i64 {
+    match current {
+        RenewState::Lapsed { since_millis, last_tag: _ } => since_millis,
+        _ => expires_at,
+    }
+}
+
+/// `rejoinSince`, with `plan_renew`'s prior expiry: the `since` of a lapse on an absent record.
+pub open spec fn rejoin_since<T>(current: RenewState<T>, now: i64, prior_expiry: Option<i64>) -> i64 {
+    match current {
+        RenewState::Lapsed { since_millis, last_tag: _ } => since_millis,
+        _ => match prior_expiry {
+            Some(expiry) => expiry,
+            None => now,
+        },
+    }
+}
+
+/// `afterFailure`, with `plan_renew`'s prior expiry: a lapsed agent keeps its lapse, an advertisement past its
+/// expiry lapses at that expiry with its observed tag, and anything else is kept.
+pub open spec fn after_failure<T: Clone>(
+    current: RenewState<T>,
+    now: i64,
+    prior_expiry: Option<i64>,
+    next: RenewState<T>,
+) -> bool {
+    match current {
+        RenewState::Lapsed { since_millis, last_tag } => match next {
+            RenewState::Lapsed { since_millis: kept_since, last_tag: kept_tag } =>
+                kept_since == since_millis && cloned_tag(last_tag, kept_tag),
+            _ => false,
+        },
+        _ => if prior_expiry is Some && now >= prior_expiry->Some_0 {
+            match next {
+                RenewState::Lapsed { since_millis, last_tag } =>
+                    since_millis == prior_expiry->Some_0 && cloned_tag(observed(current), last_tag),
+                _ => false,
+            }
+        } else {
+            match current {
+                RenewState::Active { tag, expires_at_millis } => match next {
+                    RenewState::Active { tag: kept_tag, expires_at_millis: kept_expiry } =>
+                        cloned(tag, kept_tag) && cloned(expires_at_millis, kept_expiry),
+                    _ => false,
+                },
+                RenewState::Starting => next is Starting,
+                _ => next is Displaced,
+            }
+        },
+    }
+}
+
+/// `renew`: a displaced agent stays displaced; otherwise `answered` on the classified write outcome.
+pub open spec fn renews<T: Clone>(
+    current: RenewState<T>,
+    now: i64,
+    prior_expiry: Option<i64>,
+    outcome: RenewWriteOutcome<T>,
+    next: RenewState<T>,
+) -> bool {
+    if current is Displaced {
+        next is Displaced
+    } else {
+        match outcome {
+            RenewWriteOutcome::Applied { tag, expires_at_millis } =>
+                next == (RenewState::Active { tag, expires_at_millis }),
+            RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis } =>
+                if now >= expires_at_millis {
+                    next == (RenewState::Lapsed {
+                        since_millis: own_since(current, expires_at_millis),
+                        last_tag: Some(tag),
+                    })
+                } else {
+                    next == (RenewState::Active { tag, expires_at_millis })
+                },
+            RenewWriteOutcome::ConflictForeignPresent => next is Displaced,
+            RenewWriteOutcome::ConflictAbsent =>
+                next == (RenewState::<T>::Lapsed { since_millis: rejoin_since(current, now, prior_expiry), last_tag: None }),
+            RenewWriteOutcome::TransportError => after_failure(current, now, prior_expiry, next),
+        }
+    }
+}
+
+}
 
 /// Store-free mirror of `PresenceState` for Verus-verifiable pure transition steps (Pass C4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +163,9 @@ pub enum RenewWriteOutcome<T> {
 ///
 /// Returns `None` when already terminally [`RenewState::Displaced`]; otherwise returns the
 /// expected conditional tag (`None` for Absent-CAS) and any prior advertisement expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures plans(*state, out),
+))]
 pub fn plan_renew<T: Clone>(state: &RenewState<T>) -> Option<(Option<T>, Option<i64>)> {
     match state {
         RenewState::Displaced => None,
@@ -45,6 +178,9 @@ pub fn plan_renew<T: Clone>(state: &RenewState<T>) -> Option<(Option<T>, Option<
 }
 
 /// Pure transition step for `MembershipAgent::renew_once` (no async, no store types; Pass C4).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures renews(*current, now_millis, prior_expiry, outcome, out),
+))]
 pub fn renew_step<T: Clone>(
     current: &RenewState<T>,
     now_millis: i64,

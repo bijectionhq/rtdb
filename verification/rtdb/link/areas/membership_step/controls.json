@@ -1,0 +1,29 @@
+[
+  {
+    "name": "displace_on_an_absent_record",
+    "theorem": "link_renew_code",
+    "file": "verification/verus/membership_step/link_projection.rs",
+    "find": "    else if outcome == 3 { (2, if kind == 1 || kind == 2 { time } else { now }, false, 0) }",
+    "replace": "    else if outcome == 3 { (3, 0, false, 0) }"
+  },
+  {
+    "name": "displace_on_the_own_record",
+    "theorem": "link_renew_code",
+    "file": "verification/verus/membership_step/link_projection.rs",
+    "find": "        else { (1, expiry, true, written) }",
+    "replace": "        else { (3, 0, false, 0) }"
+  },
+  {
+    "name": "keep_the_last_tag_on_an_absent_record",
+    "theorem": "link_renew_code",
+    "file": "verification/verus/membership_step/link_projection.rs",
+    "find": "{ time } else { now }, false, 0) }",
+    "replace": "{ time } else { now }, true, tag) }"
+  },
+  {
+    "name": "lean_displaces_on_a_failure",
+    "theorem": "link_renew_code",
+    "find": "  else if outcome = 3 then .conflictAbsent\n  else .failed",
+    "replace": "  else if outcome = 3 then .conflictAbsent\n  else .conflictForeign"
+  }
+]

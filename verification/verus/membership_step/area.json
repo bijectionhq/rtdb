@@ -1,0 +1,271 @@
+{
+  "summary": "Pass C4 membership steps: only a present foreign record displaces, an own record is adopted, an absent record lapses to an Absent-CAS rejoin; snapshots install monotonically and a missing or stale snapshot is Unknown, never Absent.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "renew",
+    "--verify-module",
+    "snapshot",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "link_projection"
+  ],
+  "required_functions": {
+    "proof::renew::plan_renew": "rust/crates/cell/src/membership/renew_step.rs",
+    "proof::renew::renew_step": "rust/crates/cell/src/membership/renew_step.rs",
+    "proof::snapshot::should_install_snapshot": "rust/crates/cell/src/membership/snapshot_step.rs",
+    "proof::snapshot::is_snapshot_fresh": "rust/crates/cell/src/membership/snapshot_step.rs",
+    "proof::snapshot::lookup_by_writer_key": "rust/crates/cell/src/membership/snapshot_step.rs",
+    "proof::snapshot::lookup_by_node": "rust/crates/cell/src/membership/snapshot_step.rs",
+    "proof::laws::a_displaced_agent_plans_no_write_and_stays_displaced": "verification/verus/membership_step/laws.rs",
+    "proof::laws::only_a_present_foreign_record_displaces": "verification/verus/membership_step/laws.rs",
+    "proof::laws::an_advertising_agent_expects_its_own_tag": "verification/verus/membership_step/laws.rs",
+    "proof::laws::an_unexpired_own_record_is_adopted_live": "verification/verus/membership_step/laws.rs",
+    "proof::laws::an_expired_own_record_lapses_with_its_tag": "verification/verus/membership_step/laws.rs",
+    "proof::laws::an_absent_record_lapses_to_an_absent_cas_rejoin": "verification/verus/membership_step/laws.rs",
+    "proof::laws::a_transport_error_keeps_an_unexpired_advertisement": "verification/verus/membership_step/laws.rs",
+    "proof::laws::a_transport_error_lapses_an_expired_advertisement_at_its_expiry": "verification/verus/membership_step/laws.rs",
+    "proof::laws::an_older_snapshot_never_replaces_a_newer_one": "verification/verus/membership_step/laws.rs",
+    "proof::laws::freshness_is_the_staleness_bound": "verification/verus/membership_step/laws.rs",
+    "proof::laws::a_missing_snapshot_is_unknown": "verification/verus/membership_step/laws.rs",
+    "proof::laws::a_stale_snapshot_is_unknown_never_absent": "verification/verus/membership_step/laws.rs",
+    "proof::laws::a_fresh_snapshot_without_a_live_match_is_absent": "verification/verus/membership_step/laws.rs",
+    "proof::laws::live_is_an_unexpired_match_in_a_fresh_snapshot": "verification/verus/membership_step/laws.rs",
+    "proof::laws::a_fresh_snapshot_is_never_unknown": "verification/verus/membership_step/laws.rs",
+    "proof::link_projection::renewal_projects_to_the_link": "verification/verus/membership_step/link_projection.rs"
+  },
+  "controls": {
+    "absent_record_displaces": {
+      "defect": "A conflict on an absent (expired, deleted) record displaces the agent instead of rejoining (the pre-bd77185162 rule).",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "            RenewState::Lapsed { since_millis, last_tag: None }\n",
+          "replace": "            RenewState::Displaced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "function": "renew_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_record_displaces_and_contract": {
+      "defect": "A conflict on an absent (expired, deleted) record displaces the agent instead of rejoining (the pre-bd77185162 rule).",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "            RenewState::Lapsed { since_millis, last_tag: None }\n",
+          "replace": "            RenewState::Displaced\n"
+        },
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "            RenewWriteOutcome::ConflictAbsent =>\n                next == (RenewState::<T>::Lapsed { since_millis: rejoin_since(current, now, prior_expiry), last_tag: None }),",
+          "replace": "            RenewWriteOutcome::ConflictAbsent => next is Displaced,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "an_absent_record_lapses_to_an_absent_cas_rejoin",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "only_a_present_foreign_record_displaces",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/membership_step/link_projection.rs",
+          "function": "renewal_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "own_record_displaces": {
+      "defect": "A readback of this process's own unexpired record (a lost CAS reply) displaces the agent (the pre-be1c9003b7 rule).",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "            } else {\n                RenewState::Active { tag, expires_at_millis }\n            }",
+          "replace": "            } else {\n                RenewState::Displaced\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "function": "renew_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "transport_error_displaces": {
+      "defect": "A transient transport or store failure displaces a starting or advertising agent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "            other => other.clone(),",
+          "replace": "            _ => RenewState::Displaced,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "function": "renew_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "failure_ignores_expiry": {
+      "defect": "A failed renewal past the advertisement's expiry keeps advertising instead of lapsing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "            _ if matches!(prior_expiry, Some(e) if now_millis >= e) => {",
+          "replace": "            _ if false => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "function": "renew_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_drops_the_lapsed_tag": {
+      "defect": "A lapsed agent with a last tag plans an Absent-CAS instead of a write over its own tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "find": "        RenewState::Lapsed { last_tag, since_millis } => Some((last_tag.clone(), Some(*since_millis))),",
+          "replace": "        RenewState::Lapsed { last_tag: _, since_millis } => Some((None, Some(*since_millis))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/renew_step.rs",
+          "function": "plan_renew",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "install_strictly_newer": {
+      "defect": "A snapshot at the held version is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "        Some(cur) => incoming_version >= cur,",
+          "replace": "        Some(cur) => incoming_version > cur,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "function": "should_install_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "saturation_inverted": {
+      "defect": "An overflowing snapshot age saturates to the wrong end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "            if now_millis >= 0 {\n                i64::MAX\n            } else {\n                i64::MIN\n            }",
+          "replace": "            if now_millis >= 0 {\n                i64::MIN\n            } else {\n                i64::MAX\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "function": "is_snapshot_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_collapsed_to_absent": {
+      "defect": "A stale snapshot answers Absent instead of Unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key(",
+          "replace": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Absent;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "function": "lookup_by_writer_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_collapsed_to_absent_and_contract": {
+      "defect": "A stale snapshot answers Absent instead of Unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key(",
+          "replace": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Absent;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key("
+        },
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "    if !fresh_view(snapshot, now, max_staleness) {\n        status is Unknown\n    } else {\n        let members = snapshot->Some_0.members@;\n        match status {\n            LookupStatus::Unknown => false,\n            LookupStatus::Absent =>\n                forall|i: int| 0 <= i < members.len() ==> !live_by_writer_key(",
+          "replace": "    if !fresh_view(snapshot, now, max_staleness) {\n        !(status is Live)\n    } else {\n        let members = snapshot->Some_0.members@;\n        match status {\n            LookupStatus::Unknown => false,\n            LookupStatus::Absent =>\n                forall|i: int| 0 <= i < members.len() ==> !live_by_writer_key("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_missing_snapshot_is_unknown",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/membership_step/laws.rs",
+          "function": "a_stale_snapshot_is_unknown_never_absent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "expired_writer_key_is_live": {
+      "defect": "A writer-key match whose record has expired answers Live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "            if key.as_slice() == writer_key.as_slice() && member.expires_at_millis > now_millis {",
+          "replace": "            if key.as_slice() == writer_key.as_slice() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "function": "lookup_by_writer_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "node_live_at_its_expiry": {
+      "defect": "A node record answers Live at its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "find": "        if member.node == *node && member.expires_at_millis > now_millis {",
+          "replace": "        if member.node == *node && member.expires_at_millis >= now_millis {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/membership/snapshot_step.rs",
+          "function": "lookup_by_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

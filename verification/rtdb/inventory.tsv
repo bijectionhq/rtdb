@@ -30,6 +30,8 @@ rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	ve
 rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase	inferred	retired
 rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	retired
 rust/crates/cell/src/lifecycle/receipt_step.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+rust/crates/cell/src/membership/renew_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+rust/crates/cell/src/membership/snapshot_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
@@ -1488,6 +1490,14 @@ verification/verus/member_probe/laws.rs	-	verus	retire	eg-multi-route	historical
 verification/verus/member_probe/laws.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 verification/verus/member_probe/proof.rs	-	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 verification/verus/member_probe/proof.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
+verification/verus/membership_step/area.json	-	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/area.json	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/laws.rs	-	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/laws.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/link_projection.rs	-	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/link_projection.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/proof.rs	-	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/verus/membership_step/proof.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
 verification/verus/native_acknowledgement/README.md	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/native_acknowledgement/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/native_acknowledgement/area.json	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
