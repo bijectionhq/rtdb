@@ -11,12 +11,6 @@ use crate::connection::SessionCapture;
 pub trait HeldQueryRead: Send + Sync + 'static {
     fn cut(&self) -> Cut;
     async fn resident(&self, tables: &[TableRef]) -> Result<DatabaseRead>;
-
-    /// Across shards (SHARD-v1 §4), the engine's partitions with `tables` resident at every shard's part, one per share
-    /// in the order the context's snapshot holds them; `None` at one shard, whose statement reads [`Self::resident`].
-    async fn shard_partitions(&self, _tables: &[TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
-        Ok(None)
-    }
 }
 
 pub struct LogQueryCapture<A, R> {
@@ -49,9 +43,6 @@ impl<A, R> CaptureResidency<A, R> {
 impl<A: Send + Sync + 'static, R: HeldQueryRead> rtdb_query::StatementResidency for CaptureResidency<A, R> {
     async fn resident(&self, database: &str, tables: &[rtdb_value::id::TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
         if database == self.database {
-            if let Some(parts) = self.capture.read.shard_partitions(tables).await? {
-                return Ok(Some(parts));
-            }
             return Ok(Some(rtdb_query::StatementPartitions::from_read(self.capture.read.resident(tables).await?.into_engine_read())));
         }
         if !self.others.contains(database) {

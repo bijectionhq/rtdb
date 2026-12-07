@@ -26,10 +26,10 @@ Production correspondence (`shells/aligned-switch.json`):
   `Committed::read_multiplexed_if_sharded` (a root of roots or an own stream opens multiplexed), `Committed::open`
   (a retained multiplexing frame switches at its position), and `Committed::apply`'s refusal of those records outside a
   multiplexed log and its witness fold under `FoldScope::Home`.
-- `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::fold_witnessed`) and
-  `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`fold_witnessed`, with `pending_witness`).
-- `rust/crates/writer/src/multi/shard/home.rs` (`ships_to_shards`, `TimedGlobals::step`),
-  `writer/src/multi/shard/topology.rs` (`global_records`) and `writer/src/multi/shard/writer.rs`
+- retired shard runtime (`ShardWriter::fold_witnessed`) and
+  retired shard runtime (`fold_witnessed`, with `pending_witness`).
+- retired shard runtime (`ships_to_shards`, `TimedGlobals::step`),
+  retired shard runtime (`global_records`) and retired shard runtime
   (`ShardWriter::apply_global`): every shard writer folds `Prepare`, `Stream` and `VersionLease` at their versions.
 
 The stream index is modelled as the list of `(lsn, stream, version)` entries a replay records; the retained window is

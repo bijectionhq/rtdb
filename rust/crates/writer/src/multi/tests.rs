@@ -4067,32 +4067,6 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
 }
 
-/// At N = 2 a scoped transaction is refused definitely before any shard decides it: its receipt is
-/// projected by counting the `rtdb$batches` rows that write a label the scope reads up to its cut, which at N > 1 are
-/// every shard's, so it is never inside one place, and §6, which reads rows rather than batches, does not count them
-/// across streams. Nothing reaches home's
-/// log, and the shards go on writing.
-#[tokio::test]
-async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_appends_nothing() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.apply_transaction(&put(1, 1, "row")).await.unwrap();
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    let log = writer.db_log.clone();
-    let before = log.head().await.unwrap();
-    let pipeline = crate::WriterHandle::new(writer);
-    let labels = || rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
-
-    let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();
-    assert_eq!(scoped.code, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");
-    assert_eq!(log.head().await.unwrap(), before, "it did not reach home's log");
-
-    let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
-    assert!(unscoped.basis.position() > 0, "the refusals left the shards writing");
-}
-
 #[tokio::test]
 async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
     use std::sync::atomic::{AtomicUsize, Ordering};

@@ -83,7 +83,7 @@ async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
     let cut = head.cut();
     let capture = Arc::new(LogQueryCapture {
         attachment: std::sync::Weak::<()>::new(),
-        read: QueryHead { head: head.into(), cut, key_generation: None, shards: None },
+        read: QueryHead { head: head.into(), cut, key_generation: None },
     });
     let residency = CaptureResidency::new(capture, "xtdb", std::iter::empty());
 
@@ -97,7 +97,7 @@ async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
 async fn an_exact_read_statement_makes_only_the_tables_it_scans_resident() {
     let head = installed_head().await;
     let cut = head.cut();
-    let read = QueryHead { head: head.into(), cut, key_generation: Some(1), shards: None };
+    let read = QueryHead { head: head.into(), cut, key_generation: Some(1) };
     let residency = HeadResidency::new(read, "xtdb");
 
     let partitions = residency.resident("xtdb", &[other()]).await.unwrap().unwrap().into_reads();

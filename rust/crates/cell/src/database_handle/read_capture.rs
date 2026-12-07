@@ -109,96 +109,19 @@ impl EraseBasis for CapturedHead {
     }
 }
 
-/// A database cut admitted by the cell's read law. A read across shards (SHARD-v1 §4) answers its erase basis and
-/// catalog from its first part, and holds every part beside it.
+/// A database cut admitted by the cell's read law.
 #[derive(Clone, Debug)]
-pub struct DatabaseRead(Read, Option<Arc<ShardParts>>);
-
-/// The parts of a read across shards at one version: each shard's read at its own last batch at or below it.
-#[derive(Clone, Debug)]
-pub struct ShardParts {
-    /// The read's version, with the latest system time any part reads at.
-    pub cut: Cut,
-    pub placement: ShardPlacement,
-    pub reads: Vec<(ShardId, Read)>,
-}
-
-/// What [`DatabaseRead::into_engine_parts`] hands an execution engine.
-pub enum EngineParts {
-    Whole(Read),
-    Shards { placement: ShardPlacement, reads: Vec<(ShardId, Read)> },
-}
+pub struct DatabaseRead(Read);
 
 impl From<Read> for DatabaseRead {
     fn from(read: Read) -> Self {
-        Self(read, None)
+        Self(read)
     }
 }
 
 impl DatabaseRead {
-    /// A read across shards at `cut` from each shard's admitted part, in shard order: it answers its erase basis and
-    /// catalog from its first part, home's where the read touches home.
-    pub(crate) fn sharded(cut: Cut, placement: ShardPlacement, parts: Vec<(ShardId, DatabaseRead)>) -> Result<Self> {
-        let reads: Vec<(ShardId, Read)> = parts.into_iter().map(|(shard, part)| (shard, part.0)).collect();
-        let first = reads.first().map(|(_, read)| read.clone())
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
-        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
-    }
-
     pub fn cut(&self) -> Cut {
-        self.1.as_ref().map_or_else(|| self.0.cut(), |parts| parts.cut)
-    }
-
-    /// The parts of a read across shards; `None` at one shard, whose read is today's single partition.
-    pub fn shard_parts(&self) -> Option<&ShardParts> {
-        self.1.as_deref()
-    }
-
-    /// `shard`'s part of a read across shards as a read of its own, which a write placed on `shard` resolves against
-    /// (SHARD-v1 §3, §4); `None` where the read holds no part of `shard`. A read of one shard is its own part.
-    pub fn shard_part(&self, shard: ShardId) -> Option<DatabaseRead> {
-        match &self.1 {
-            None => (shard == ShardId::HOME).then(|| Self(self.0.clone(), None)),
-            Some(parts) => parts.reads.iter().find(|(owner, _)| *owner == shard).map(|(_, read)| Self(read.clone(), None)),
-        }
-    }
-
-    /// This read with `shard`'s part replaced by `read`: a write's own writes over the one part it resolves on, beside
-    /// every other shard's part at the same version. A read of one shard becomes `read`.
-    pub fn with_shard_part(self, shard: ShardId, read: Read) -> Result<Self> {
-        let Some(parts) = self.1 else { return Ok(Self(read, None)) };
-        let ShardParts { cut, placement, mut reads } = Arc::unwrap_or_clone(parts);
-        let part = reads.iter_mut().find(|(owner, _)| *owner == shard)
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part of the write's shard"))?;
-        part.1 = read;
-        let first = reads.first().map(|(_, read)| read.clone())
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
-        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
-    }
-
-    /// The read a session write resolves against as one read across shards (SHARD-v1 §4, §6.2): every part at the
-    /// read's version; `None` at one shard, whose write resolves against [`Self::into_engine_read`].
-    pub fn shard_base(&self) -> Option<rtdb_tx::resolution::ShardBase> {
-        let parts = self.1.as_deref()?;
-        Some(rtdb_tx::resolution::ShardBase { cut: parts.cut, placement: parts.placement.clone(), parts: parts.reads.clone() })
-    }
-
-    /// The read across shards `base` holds: a session write's parts with its own writes over each, which a read inside
-    /// the write reads.
-    pub fn across(base: rtdb_tx::resolution::ShardBase) -> Result<Self> {
-        let rtdb_tx::resolution::ShardBase { cut, placement, parts } = base;
-        Self::sharded(cut, placement, parts.into_iter().map(|(shard, read)| (shard, Self::from(read))).collect())
-    }
-
-    /// The partitions an engine reads: today's one at one shard, and each shard's part beside its shard across shards.
-    pub fn into_engine_parts(self) -> EngineParts {
-        match self.1 {
-            None => EngineParts::Whole(self.0),
-            Some(parts) => {
-                let ShardParts { placement, reads, .. } = Arc::unwrap_or_clone(parts);
-                EngineParts::Shards { placement, reads }
-            }
-        }
+        self.0.cut()
     }
 
     pub fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
@@ -210,16 +133,7 @@ impl DatabaseRead {
     }
 
     pub fn with_system_time_cap(self, cap: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
-        let parts = match self.1 {
-            None => None,
-            Some(parts) => {
-                let ShardParts { cut, placement, reads } = Arc::unwrap_or_clone(parts);
-                let reads = reads.into_iter().map(|(shard, read)| Ok((shard, read.with_system_time_cap(cap)?)))
-                    .collect::<Result<Vec<_>>>()?;
-                Some(Arc::new(ShardParts { cut, placement, reads }))
-            }
-        };
-        Ok(Self(self.0.with_system_time_cap(cap)?, parts))
+        Ok(Self(self.0.with_system_time_cap(cap)?))
     }
 
     /// Retains the admitted read when passing it into an execution engine.

@@ -51,23 +51,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
-      ],
-      "require": {
-        "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound": "let\\s+window_now\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};[\\s\\S]*?let\\s+kernel\\s*=\\s*rtdb_tx::request::Request::Write\\(Box::new\\(request\\.clone\\(\\)\\)\\);\\s*let\\s+context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\),\\s*window_now,",
-        "a shard writer's window-pending answer releases its versions and writes no frame": "Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\)\\s*=>\\s*\\{\\s*released\\.push\\(grant\\.version\\);\\s*released\\.extend\\(grant\\.terminal\\);\\s*Planned::Reply\\(Err\\(rtdb_tx::decide::window_pending\\(retry_after\\)\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
-      ],
-      "require": {
-        "a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame": "let\\s+floor\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};\\s*let\\s+kernel\\s*=\\s*rtdb_tx::request::Request::Write\\(Box::new\\(request\\.clone\\(\\)\\)\\);\\s*let\\s+context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*frame,\\s*floor,[\\s\\S]*?Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\)\\s*=>\\s*\\{\\s*return\\s+Ok\\(Decided::Answered\\(Err\\(rtdb_tx::decide::window_pending\\(retry_after\\)\\)\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {

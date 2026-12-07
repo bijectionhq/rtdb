@@ -57,7 +57,6 @@ mod fresh;
 pub(crate) mod test_support;
 pub(crate) mod writer;
 mod sequencer;
-pub mod shard;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
 pub mod suspension;
 mod quarantine;
@@ -137,10 +136,6 @@ pub struct MultiOptions {
     pub domain_storage: crate::domain::DomainStorage,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
-    /// The number of shards the database runs, home included (SHARD-v1 §0). At 1, the default, its writer is today's and
-    /// no shard runtime is built; above 1, [`MultiDatabase::shard_runtime`] hands the seated log to home, which appends
-    /// every shard's frames (stage 1).
-    pub shards: std::num::NonZeroU32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -286,8 +281,6 @@ pub(crate) struct MultiDatabase {
     ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
-    /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
-    sharded: Option<Box<shard::Sharded>>,
 }
 
 impl MultiDatabase {
@@ -333,7 +326,6 @@ impl MultiDatabase {
             ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
-            sharded: None,
         })
     }
 
@@ -375,9 +367,6 @@ impl MultiDatabase {
 
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
-        if self.sharded.is_some() {
-            return self.edit_sharded_census(declaration).await;
-        }
         self.refresh().await?;
         let epoch = self.authority()?;
         let head = self.head();
@@ -512,8 +501,6 @@ impl MultiDatabase {
         }
         self.refresh().await?;
         self.seat.assigned_follower = Arc::downgrade(owner);
-        // A follower assigned afresh replays each shard afresh.
-        self.seat.follower_shards.clear();
         Ok(())
     }
 
@@ -521,56 +508,6 @@ impl MultiDatabase {
     pub fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
         let state = self.follower_state(owner)?;
         Ok(self.erasure().masked(state.transactions.head()))
-    }
-
-    /// Sets the shards this database runs (SHARD-v1 §0): read when its seat wakes, and by
-    /// [`start_shards`](Self::start_shards), which refuses one shard. A database a node places runs one today.
-    pub fn with_shards(mut self, shards: std::num::NonZeroU32) -> Self {
-        self.options.shards = shards;
-        self
-    }
-
-    /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone, as
-    /// [`Self::follower_head`]; across shards, beside home's, each shard home's placement gives places, folded from its
-    /// root and its own stream's frames in home's multiplexed log through the follower's prefix. Each shard's replay
-    /// is kept and advanced with home's; one a trim restarted as home's opens from its root again.
-    ///
-    /// Beside each head, the last version of that shard's own stream the follower read through its prefix, a marker
-    /// frame's included (`ShardWriter::mark_idle`), 0 for a stream it holds no frame of: by V5 the shard is complete
-    /// through it, which the follower proves from the log alone.
-    pub async fn follower_shard_heads(
-        &mut self, owner: &Arc<()>,
-    ) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>> {
-        use rtdb_format::log_record::shard::ShardId;
-        use rtdb_tx::replay::FoldScope;
-        let state = self.follower_state(owner)?;
-        let (end, home) = (state.head, state.transactions.head().clone());
-        // Home's replay reads every frame of the multiplexed log, so it knows each stream's last version; a stream's
-        // ordinal is its shard's number.
-        let streamed: std::collections::BTreeMap<u32, Version> = state.streams.heads().collect();
-        let streamed = |shard: ShardId| streamed.get(&shard.0).copied().unwrap_or(Version(0));
-        let placement = home.meta.shard_placement().clone();
-        let shards: Vec<ShardId> = placement.shards()
-            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
-        let mut kept = std::mem::take(&mut self.seat.follower_shards);
-        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home), streamed(ShardId::HOME))];
-        let retention = self.options.adapter_receipt_retention;
-        for shard in shards {
-            let replayed = match kept.remove(&shard).filter(|previous| previous.head <= end) {
-                Some(previous) => Committed::read_through(&self.db_log, &self.catalogs, retention, end, Some(previous)).await,
-                None => Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home, shard).await,
-            };
-            let replayed = match replayed {
-                Ok(replayed) if replayed.scope() == FoldScope::Shard(shard) => replayed,
-                // A trim past the kept replay reopened it as home's: the shard opens from its root again.
-                Ok(_) => Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home, shard).await
-                    .map_err(follower_replay_failure)?,
-                Err(error) => return Err(follower_replay_failure(error)),
-            };
-            heads.push((shard, self.erasure().masked(replayed.transactions.head()), streamed(shard)));
-            self.seat.follower_shards.insert(shard, replayed);
-        }
-        Ok(heads)
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {

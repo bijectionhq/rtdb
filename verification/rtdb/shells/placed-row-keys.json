@@ -97,16 +97,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
-      ],
-      "require": {
-        "a DeletePlaced is routed to the place of its row's iid at its locality value": "Op::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+places\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.of\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\.map\\(\\|iid\\|\\s+prefix_of\\(&iid\\)\\)\\);",
-        "a placed delete is row work, not home's alone": "pub\\(super\\)\\s+fn\\s+home_only\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+\\{\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|",
-        "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/resolve/src/resolver/mutation_encoding.rs"
       ],
       "require": {
