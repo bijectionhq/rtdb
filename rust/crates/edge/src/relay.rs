@@ -32,7 +32,6 @@ pub trait NodeActs: Send + Sync {
 pub struct NodeHandler {
     pub node: Arc<dyn NodeActs>,
     pub flight: Option<Arc<dyn FlightIngress>>,
-    pub feed_notices: Option<Arc<rtdb_cell::feed_notices::PeerNotices>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<rtdb_cell::membership::Membership>,
 }
@@ -87,17 +86,6 @@ impl Handler for NodeHandler {
                     AnomalyCategory::Unavailable, "rtdb.multi/adapter-relay", "This member cannot relay Flight",
                 ))
             }
-            Request::WatchFeedInterval { interval, parent } => {
-                if let Some(notices) = &self.feed_notices {
-                    notices.watch_interval(&peer, interval, parent, stream).await;
-                    return;
-                }
-                no_feed_notifier()
-            }
-            Request::WakeFeedInterval { interval, notice, confirmed } => self.feed_notices.as_ref()
-                .map_or_else(no_feed_notifier, |notices| notices.wake_interval(&peer, interval, notice, confirmed)),
-            Request::RenewFeedSplit { parent, split, hot } => self.feed_notices.as_ref()
-                .map_or_else(no_feed_notifier, |notices| notices.renew_split(&peer, parent, split, hot)),
             Request::TimerChanged { key, armed } => {
                 let cell = self.node.cell();
                 done(cell.registers().receive_timer_notice(cell.pool(), &key, armed))
@@ -115,10 +103,6 @@ impl Handler for NodeHandler {
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
-}
-
-fn no_feed_notifier() -> Answer {
-    Answer::refused(&Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/feed-notifier", "This member has no feed notifier"))
 }
 
 fn done(result: Result<()>) -> Answer {

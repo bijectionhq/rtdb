@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell,edge,multi): delete cell::feed_notices broker and peer feed notice RPCs` (cx-control-2). Built: no. From `rust/`, run `cargo check --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi -p rtdb-multi-cli --all-targets`.
+
 - `refactor(cell,store,log,adapter): delete database EditDeadline and Due while keeping row deadlines` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format format_231_predates_database_deadline_removal`, `cargo test --locked -p rtdb-log head_feed`, `cargo test --locked -p rtdb-cell registers::due`, `cargo test --locked -p rtdb-adapter-api`, and `cargo test --locked -p rtdb-adapter-server`.
 
 - `refactor(value): delete OverloadCause and move overload dimensions to admitting owners` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value error`, `cargo test --locked -p rtdb-fold-persisted pressure`, `cargo test --locked -p rtdb-cell agent::admission`, and `cargo test --locked -p rtdb-adapter-server protocol::anomaly`.

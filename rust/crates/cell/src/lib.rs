@@ -46,7 +46,6 @@ pub mod due_runner;
 pub mod edge;
 pub(crate) mod format_gate;
 pub(crate) mod fresh;
-pub mod feed_notices;
 pub mod head_access;
 pub mod head_evidence;
 pub mod handoff;

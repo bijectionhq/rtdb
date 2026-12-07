@@ -108,20 +108,6 @@ pub enum Request {
     Admin(crate::admin::Request),
     /// The control process wakes a node's pool feed consumer after publishing the version.
     RootsRotated { pool: rtdb_store::directory::Pool, version: u64 },
-    WatchFeedInterval {
-        interval: rtdb_log::feed_key::FeedInterval,
-        parent: Option<rtdb_log::feed_key::FeedInterval>,
-    },
-    WakeFeedInterval {
-        interval: rtdb_log::feed_key::FeedInterval,
-        notice: crate::feed_notices::FeedNotice,
-        confirmed: bool,
-    },
-    RenewFeedSplit {
-        parent: rtdb_log::feed_key::FeedInterval,
-        split: Vec<u8>,
-        hot: bool,
-    },
     TimerChanged { key: String, armed: bool },
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
@@ -153,8 +139,6 @@ pub enum Answer {
     Acted(crate::wire::Acted),
     Admin(crate::admin::Reply),
     AdapterReady,
-    FeedSplit { split: Vec<u8> },
-    FeedRouteReset,
     Refused { code: String, message: String },
     FootprintRoot(Option<rtdb_trust::capability::Root>),
 }
@@ -171,10 +155,7 @@ impl Answer {
 pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
-        Request::WatchFeedInterval { .. }
-        | Request::WakeFeedInterval { .. }
-        | Request::RenewFeedSplit { .. }
-        | Request::TimerChanged { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::TimerChanged { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { pool, version } =>
