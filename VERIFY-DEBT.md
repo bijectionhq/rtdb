@@ -2874,3 +2874,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `refactor(effects,keys): add Seed::component, typed CallSite/StreamSite FaultPlan, replay trace, and generic replay::reduce` (ox-assembly, Pass O §2, §3.2, N9, N10(a), X13-p''). Built: no. From repository root, run `cargo test --locked -p rtdb-effects` and `cargo test --locked -p rtdb-keys --lib database_keys::tests`.
 - Per commit: `refactor(pg-codec): cut source binary/text/vector column decoders and bind values onto FundedColumn and funded builders` (jx-read-3, gx-budget legacy columnar retention cleanup). Built: no. From repository root, run `cargo test --locked -p rtdb-pg-codec`.
+
+- Per commit: `docs(proof-tasks): add holistic-RTDB design paths, resolve Pass P target format, and queue Pass P1-P6 proof tasks` (px-specs, Pass P §1-§4, X2', X3, X4', X11). Built: no. From repository root, run `dev/lint-vocabulary.sh` (docs-only commit; Codex proof lanes execute `lake build` and `cargo verus` when implementing Pass P1-P6).

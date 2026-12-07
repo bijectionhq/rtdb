@@ -1,5 +1,7 @@
 # Proof tasks
 
+Design sources for holistic-RTDB proof tasks live outside this repository at `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/` (each pass's `RECONCILED.md` and cross-pass amendments) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md`.
+Target proof format (Pass P): Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium` by pinned `spec-lean`, hand-written `Laws` and guard-ablated negative-control theorems), Verus contracts inline on compiled product functions with ghost-only laws modules in the owning crate, and no TLA+/mCRL2/HyperLTL/Apalache/SMT (SHARD-v1's `verification/future/ShardedOrder*.tla` and all SHARD tasks stay per the 2026-12-07 21:12 owner ruling; `verification/rtdb/shell_gate.py` and every proof shell stay per DEVIATIONS item 12).
 Codex agents implement the proofs; Claude lanes write source, specs and tests only (owner, 2026-12-04, PROOFS-v1).
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
@@ -856,7 +858,7 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace `rust/crates/index-writer/src/writer_fence.rs` with `rust/crates/fold-core/src/writer_fence.rs`.
 - In `verification/verus/store_append_application/{proof.rs,laws.rs}`, replace `index-writer/src/writer_fence.rs` with `fold/src/writer_fence.rs`.
 - Make the same path update in `verification/rtdb/{OWNERS,inventory}.tsv`.
-- Remove `#[path = "../../index-writer/src/writer_fence.rs"]` from `rust/crates/fold-persisted/src/lib.rs` and `"crates/index-writer"` from the workspace exclusions in `rust/Cargo.toml`.
+- Remove `#[path = "../../index-writer/src/writer_fence.rs"]` from `rust/crates/fold-persisted/src/lib.rs` and `"crates/index-writer"` from the workspace exclusions in `Cargo.toml`.
 - Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
 
 ## Open product items
@@ -2025,7 +2027,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - status: todo
 - files: `rust/crates/tx/src/adapter/judge.rs`, `rust/crates/tx/src/adapter/mod.rs`, `rust/crates/tx/src/adapter/window.rs`, `verification/verus/adapter_submit_judge/` (new)
 - obligation: Replace the retired Store judge areas (`store_append_judge`, `store_append_application`, `retained_store_watch`, `replayed_store_row`, `hosted_store_read_clock`, `hosted_transaction_evidence`, deleted in `f8392ecb2a`, `cfe4648e61`, and `3006f24173`) with a Verus proof over the passive `SubmitJudge` covering: witnessed-clock time assignment via `rtdb_tx::time::assign`; `within: Option<HistoryWindow>` refusal (`Outside(Early | Late)`) before guard evaluation with no alternative selection; `Guard::{Unchanged, Absent}` evaluation against one predecessor and retired-evidence refusal when `Unchanged.since` is below the retention floor; and one receipt rule (`Applied | Refused(kind)`) under `(principal, retry_key)`.
-- maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/doc/ordered-bytes-store.adoc`.
+- maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/architecture/transaction.md`.
 - mutation-controls: let `Outside` fall through to an alternative arm; skip the `since < floor` retired-evidence check; allow an inverted `HistoryWindow::Between`; assign time from a caller field instead of `rtdb_tx::time::assign`.
 
 ## SHARD-v1 restore: update `RTDB/Writer/Sequencer.lean` header comment (`ec352c5cfc` restored)
@@ -2051,3 +2053,99 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
       of `begin_write_recovery`, and `install_writer`'s `Sequencer::home`.
     ```
 - maps-to: `verification/rtdb/shells/funded-clock-range.json`, `verification/rtdb/SHELL-LAWS.md`.
+
+## Pass P1 — `spec-lean` elaborator pin and single `proof/` Lake package
+
+- status: todo
+- design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 1–4, §2, §3.2, §4, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (SHARD-v1 stands; item 12).
+- format: Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium`, hand-written `Laws` and guard-ablated negative-control theorems), Verus on product functions, no TLA+.
+- files: `proof/lakefile.lean` (new), `proof/lake-manifest.json` (new), `proof/lean-toolchain` (new), `proof/RTDB/<Subsystem>/Laws.lean` (new, one per `spec/<subsystem>.allium`), `proof/RTDB/System.lean` (new); merges surviving Lean proofs from `verification/rtdb/RTDB/**`, `verification/lean/*.lean`, `verification/multi/lean/*.lean`, and `verification/ordered-index/*.lean`; migrates differential fixtures `verification/rtdb/RTDB/Repr/fixtures/{catalog,merge-key,merge-stream,temporal}.tsv`.
+- obligation:
+  - Pin the external `spec-lean` elaborator as a Lake dependency in `proof/lakefile.lean` and `proof/lake-manifest.json` (never vendored).
+  - Generate `RTDB.<Subsystem>.Spec` inside the `lake build` from each `spec/<subsystem>.allium` (17 files: `rtdb`, `history`, `writer`, `read`, `catalog`, `compaction`, `reclamation`, `control-plane`, `trust`, `log`, `storage`, `transaction`, `source`, `search`, `ordered-index`, `vector`, `spatial`): `use` -> `import`, entities -> `State`, every rule -> one `Step` constructor (guards as premises, `ensures:` as post-state), every `invariant` -> `Inv_<Name>`, every named guard -> a guard-ablated `Step`, uninterpreted functions -> shared `Model` fields; fail elaboration on any prose-only rule, invariant or guarantee body.
+  - Generate `RTDB.Env` and the twenty `RTDB.System.Guarantee_<Name>` statements from `spec/rtdb.allium`.
+  - Migrate and consolidate every surviving Lean theorem into `proof/RTDB/<Subsystem>/Laws.lean` and `proof/RTDB/System*.lean`:
+    - redistribute `RTDB.Recovery` to `RTDB.History` (`Image`, `Install`, `Cursor`, `Framing`, `Cover`, `CoverLedger`, `Select`, `Successor`; `Controls` as ablation theorems in `RTDB.History.Laws`; `Trace` as the `history` trace schema), `RTDB.Read` (`Readiness`), `RTDB.OrderedIndex` (`OrderedIndex`, `OrderedTemporal`), and `rtdb-model` (`Oracle`);
+    - merge `verification/ordered-index/*.lean` into `RTDB.OrderedIndex`;
+    - split `verification/multi/lean/*.lean`: bitemporal laws into `RTDB.Read`, recovery/activation into `RTDB.History` and `RTDB.ControlPlane`, drop keeper-internal laws (Logkeeper's) and rewrite `funded` as generic capacity under `BoundedResources`;
+    - merge surviving `verification/lean/*.lean` into their owning `RTDB.<Subsystem>` namespaces (query material into `RTDB.Query`, deleting twins and stubs);
+    - restate surviving safety/liveness properties from deleted `verification/tla/`, `dev/tla/` (recovery, deletion, cell-transfer into `RTDB.History`/`RTDB.ControlPlane`), `verification/mcrl2/` (`CheckpointDiscovery`), and `verification/hyperltl/` (`CheckpointRecovery`) as inductive invariants / relational theorems in their owning `RTDB.<Subsystem>.Laws`; once Pass C6 lands and kernel TLA models are restated, delete the remaining `verification/tla/RTDB*.tla` files (leaving `verification/future/ShardedOrder*.tla` intact per the SHARD-v1 owner ruling).
+  - Add reachable-witness theorems and guard-ablated violation theorems in each `RTDB.<Subsystem>.Laws`.
+- maps-to: `spec/*.allium`, Pass P §1–§4.
+- mutation-controls: for every named guard in `spec/<subsystem>.allium`, a hand-written ablation theorem in `RTDB.<Subsystem>.Laws` reaches a violation of a named `Inv_*` under the generated guard-ablated `Step`; reachable-witness theorems rule out vacuous invariants.
+
+## Pass P2 — `RTDB.Read` snapshot model and Pass I `RTDB.Query` reference semantics (X2 / X2' / X2'(b') / X2'(d'))
+
+- status: todo
+- design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§2, §3.1, §8 I & J, X2', X2'(b'), X2'(d')) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/I-query-language-definition/RECONCILED.md`.
+- format: Lean models under `RTDB.Read` and `RTDB.Query` (hand-written `RTDB.Query` with no Allium source; `RTDB.Read.Laws` instantiates generated `RTDB.Read.Spec.Model`), Verus contracts on `rtdb-lang`/`rtdb-eval`/`rtdb-plan` kernels, no TLA+.
+- files: `proof/RTDB/Read/Snapshot.lean` (new), `proof/RTDB/Read/Laws.lean` (new), `proof/RTDB/Query/Eval.lean` (new), `proof/RTDB/Query/Laws.lean` (new), `proof/RTDB/System/ReferenceAnswer.lean` (new).
+- obligation:
+  - Define hand-written `RTDB.Read.Snapshot`, `RTDB.Read.visible` (at a statement instant), and `RTDB.Read.names` (catalog name answers from the snapshot's catalog facts), mirroring `rtdb-fold-core`'s resolver, per-partition scan resolver, and name port. `RTDB.Read` MUST NOT import `RTDB.Query` (X2'(d')). Instantiate `RTDB.Read.Spec`'s `Model` fields in `RTDB.Read.Laws`.
+  - Implement Pass I's `RTDB.Query.eval (ext) : Plan -> Snapshot -> BoundParameters -> StatementInputs -> Answer` (total, deterministic at fixed snapshot and inputs, `Answer = rows Rows | refused Refusal | unmodelled Construct`):
+    - import `Snapshot`, `visible`, and `names` from `RTDB.Read` and read a snapshot through nothing else (`Scan` denotes `RTDB.Read.visible`, `regclass`/`regproc` cast denotes `RTDB.Read.names`, `StatementInputs` carries statement instant and zone and no name answers);
+    - generate `Plan` and `Expr` in full from `rtdb-plan` over Pass I's catalog ids via the Verus-to-Lean bridge;
+    - match every plan-node and structural `Expr` constructor exhaustively with NO wildcard arm so any new plan node fails `lake build` until handled (possibly returning `unmodelled`, X2'(b'));
+    - obtain built-in scalar meanings strictly from bridge translations of functional Verus contracts on `rtdb-lang` kernels (looked up per overload, never hand-matched); return `unmodelled` for uncontracted built-ins, `Volatile` calls, and `Effect` nodes; denote `Extension(id)` of volatility at most `Stable` via `ext`;
+    - cover materialised CTEs, aggregates over CTEs before `LIMIT`/`OFFSET`, `ORDER BY` via bridged `OrderKey`, `LEFT JOIN`, `RANK_ADMITTED_COUNT` (including `rtdb/rank-bound` refusal), and `ENTITY_SORT_KEY`.
+  - Prove `RTDB.System.Guarantee_ReferenceAnswer` and page stability (identical rank totals across pages of a `QueryContinuation`) in `RTDB.System` by composing `RTDB.Read`'s `QueryContinuation` and `visible` laws with `RTDB.Query.eval` determinism.
+- maps-to: `spec/read.allium`, `spec/rtdb.allium` (`ReferenceAnswer`, `ExactCut`), Pass P X2'/X2'(b')/X2'(d').
+- mutation-controls: ablation of `QueryContinuation` same-basis/same-interpretation guards breaks page stability; removing a `Plan` or `Expr` arm fails `lake build` (exhaustive match).
+
+## Pass P3 — `RTDB.Env` premises and `proof/providers/` Logkeeper package (X11)
+
+- status: todo
+- design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 7, §2, §3.4, §4, X11).
+- format: `RTDB.Env` generated from `spec/rtdb.allium` inside `proof/`; separate `proof/providers/` Lake package discharging provider contracts; no axioms, no TLA+.
+- files: `proof/RTDB/Env.lean` (generated from `spec/rtdb.allium`), `proof/providers/lakefile.lean` (new), `proof/providers/lake-manifest.json` (new), `proof/providers/RTDB/Providers/Logkeeper.lean` (new); retires `verification/rtdb/RTDB/Log/Logkeeper*.lean`, `verification/rtdb/RTDB/System/Multi/Logkeeper.lean`, `verification/rtdb/RTDB/System/Scope.lean`, and `require logkeeper` from the core package.
+- obligation:
+  - Generate `RTDB.Env` from `spec/rtdb.allium` holding `LogContract`, `ObjectStore`, `KeyService`, `Clock`, and `Capacity` premise structures; `RTDB.Env` imports NO other RTDB module.
+  - Quantify every `RTDB.System.Guarantee_*` theorem over the exact `RTDB.Env` premises it needs as parameters (never `axiom`s); pass `Clock` only into deadline and liveness guarantees (`ServiceProgress`, row-deadline/retention-expiry liveness), never into safety guarantees.
+  - Delete `Scope.lean`'s `Mode`, `inScope`, G1–G22 numbering, `bijectionPrincipal`, and `funded` hypotheses; deployment scope follows from which `RTDB.Env` premises a provider discharges.
+  - Create `proof/providers/` requiring `proof/` and Logkeeper's published contract package at the same pinned revision as `Cargo.lock`, proving `Logkeeper.Contract -> RTDB.Env.LogContract` and Logkeeper-profile guarantee instantiations. Do NOT add `KafkaSatisfiesLogContract` (Kafka log left with Classic mode per X11).
+- maps-to: `spec/rtdb.allium`, `spec/log.allium`, `spec/storage.allium`, `spec/trust.allium`, Pass P §3.4 & X11.
+- mutation-controls: verify core `proof/` builds with zero `require logkeeper` edge and zero axioms (`#print axioms` on every `RTDB.System.Guarantee_*`); verify no safety guarantee accepts a `Clock` premise.
+
+## Pass P4 — In-place Verus contracts on product functions and external Verus-to-Lean bridge
+
+- status: todo
+- design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 5, §2, §3.3, §4, X3, X4').
+- format: Verus contracts inline (`#[cfg_attr(verus_keep_ghost, verus_spec(...))]`) on compiled product functions with ghost-only laws modules inside the owning product crates, translated by the external pinned Verus-to-Lean bridge keyed by Rust path; no `#[path]` mounts, no `area.json`, no TLA+/SMT.
+- files: product crates owning each pure decision kernel (specifically `rust/crates/format`, `rust/crates/fold-core`, `rust/crates/reclaim`, `rust/crates/tx`, `rust/crates/writer`, `rust/crates/query-operators`, `rust/crates/value`, `rust/crates/search`, `rust/crates/ordered-index`, `rust/crates/vector`, `rust/crates/spatial`, `rust/crates/cell`, `rust/crates/lang`), `proof/lakefile.lean` (bridge output import); retires `verification/verus/*/proof.rs`, `verification/verus/*/area.json`, `rust/crates/resolve/src/resolver/resolution_candidate.rs`, `rust/crates/fold-core/src/{ack,cover,kafka,ready,select}.rs` test-only models, and remaining `verification/rtdb/link/areas/erase_kernel/fixtures.tsv`.
+- obligation:
+  - Move every surviving Verus contract from `verification/verus/<area>/` inline onto its compiled product function in the owning crate with a ghost-only laws module compiled under `cargo verus`, eliminating every `#[path]` mount and `area.json`.
+  - Add in-place Verus contracts and ghost laws for:
+    - Rust in-memory IID hash trie types and steps in `rtdb-format` (replacing deleted `allium/memory-hash-trie.allium`);
+    - rank-cutoff stopping rule in `rtdb-query-operators::sort` over `OrderBound` and the `(order key, iid)` total order in `rtdb-value::order` (X4', replacing deleted `verification/smt/rank-cutoff-order.smt2` and `rank-witness.smt2`);
+    - `term_bound` in `rtdb-search` / `rtdb-text` over `Statistics::{Unit, Supplied}` (X3, replacing deleted `verification/smt/rank-bound.smt2`);
+    - side-index plug-in trait obligations (Pass K);
+    - `rtdb-tx::adapter::bounded_add::checked` (migrated out of `verification/verus/sql_resolution_candidate`), after which `rust/crates/resolve/src/resolver/resolution_candidate.rs` and `verification/verus/sql_resolution_candidate/` are deleted (pass E's `Resolution = Accepted { writes } | Refused(Refusal)` makes refused-resolution write-freedom structural);
+    - resolve `rtdb-fold-core`'s `#[cfg(test)]` proof-model modules: promote `select.rs`/`ready.rs` to compiled product functions with Verus contracts refining `RTDB.History`/`RTDB.Read` or delete them, and delete `ack.rs`, `cover.rs`, and `kafka.rs` (and `verification/verus/replica_admission`) once their surviving laws live on compiled product functions.
+  - Pin the external, shared (with Logkeeper) Verus-to-Lean bridge (never vendored) translating Verus's resolved representation into Lean definitions keyed by Rust path, and bind `RTDB.<Subsystem>.Refines` theorems directly to those generated names so any Rust rename breaks `lake build`.
+- maps-to: Pass P §3.3, X3, X4'; `spec/writer.allium`, `spec/read.allium`, `spec/search.allium`, `spec/reclamation.allium`.
+- mutation-controls: exact Verus postconditions on each compiled function; renaming a bound Rust item fails `lake build` through the bridge.
+
+## Pass P5 — `rtdb-model` executable, `abs` trace refinement, and `proof-status` query
+
+- status: todo
+- design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 3 & 6, §2, §3.2, §3.3, §4, X2', X11).
+- format: Lean `lean_exe` targets in `proof/` (`rtdb-model` and `proof-status`) and hand-written `abs` in `RTDB.<Subsystem>.Refines` (or `.Trace`); no `SpecEvent` generated into Rust, no TLA+.
+- files: `proof/RTDB/Model/Main.lean` (new `rtdb-model` `lean_exe`), `proof/RTDB/Status/Main.lean` (new `proof-status` `lean_exe`), `proof/RTDB/<Subsystem>/Refines.lean` (hand-written `abs` over bridge-translated port observation types); retires `rtdb-tracecheck`, `rtdb-oracle`, `verification/rtdb/oracle/`, `verification/rtdb/RTDB/Recovery/TraceLegacy.lean`, and `verification/rtdb/recovery_fixtures/`.
+- obligation:
+  - Merge `rtdb-tracecheck` and `rtdb-oracle` into one `rtdb-model` Lean executable in `proof/`:
+    - replay deterministic-simulation port observations (from the owning crates' existing observation/effect value types translated by the bridge) through hand-written `abs : Observation -> Option Step` (or `List Step`) against generated `RTDB.<Subsystem>.Spec.Step`;
+    - compute reference answers for history and temporal reads and bound queries via `RTDB.Query.eval` (run with no extension meanings; report any unmodelled construct as `Unmodelled`, never as agreement);
+    - replace `oracle/selftest.jsonl` and `RTDB/Repr/fixtures/*.tsv` with in-package fixtures generated from `rtdb-model`, and update the differential `include_str!` paths in `rtdb-tx`, `rtdb-fold-core`, `rtdb-fold-persisted`, and `rtdb-maintenance`.
+  - Implement on-demand `lake exe proof-status` Lean metaprogram listing every generated `Inv_<Name>` and `Guarantee_<Name>` with no proved theorem of that type (possibly instantiated at the subsystem's `Model`), joining strictly by type; never store its output and never add it as a CI gate.
+- maps-to: Pass P §3.2, §3.3, §4, X2', X11.
+- mutation-controls: mutating an observation in a recorded simulation trace is rejected by `rtdb-model` against `abs`/`Step`; an unmodelled query plan arm produces `Unmodelled`, never `Agree`.
+
+## Pass P6 — Post-migration proof tree and ledger retirement
+
+- status: todo (blocked on Pass P1–P5 and Pass O CI proof jobs)
+- design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 8, §3.2, §4, §6, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (item 12; SHARD-v1 stands).
+- format: plain `lake build` (in `proof/` and `proof/providers/`) and `cargo verus` wired in Pass O's CI workflow; no legacy proof trees or trackers.
+- files: retires `verification/rtdb/{RTDB/,RTDB.lean,lakefile.lean,lake-manifest.json,lean-toolchain,oracle/,recovery_fixtures/,system/,link/,check_verus_bindings.py}`, `verification/verus/`, `verification/lean/`, `verification/multi/`, `verification/ordered-index/`, `PROOF-TASKS.md`, `VERIFY-DEBT.md`; keeps `verification/rtdb/shell_gate.py`, `verification/rtdb/shells/`, `verification/rtdb/SHELL-LAWS.md` (DEVIATIONS item 12 until owner names a replacement) and `verification/future/ShardedOrder*.tla` (SHARD-v1 stands).
+- obligation: once P1–P5 have landed and verified green in CI (`lake build` in `proof/` and `proof/providers/`, `cargo verus`), delete the superseded verification trees and move any remaining open proof work to tracker issues, updating `dev/lint-vocabulary.sh` to drop `check_verus_bindings.py` only when `verification/verus/` is removed.
+- maps-to: Pass P §4, §6, DEVIATIONS item 12.
+- mutation-controls: CI proof jobs (`lake build` in `proof/` and `proof/providers/`, `cargo verus`) and `dev/lint-vocabulary.sh` (`shell_gate.py` + `--selftest`, schema and proto lints, crate-graph checks) stay green.
