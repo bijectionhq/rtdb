@@ -4,7 +4,7 @@
 //! unrooted declared-loss successor; this module maps it once into [`LossReleaseRefusal`].
 
 use rtdb_reclaim::{
-    AwaitReason, CheckedEnding, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
+    AwaitReason, CheckedEnding, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, disposal_verdict,
 };
 use rtdb_unit_store::{ObjectStore, collection::CollectionRecords};
@@ -74,18 +74,20 @@ impl SuccessorRooted {
     /// while the successor remains unrooted.
     pub(crate) async fn read(
         store: &dyn ObjectStore,
+        domain: &str,
         lost: rtdb_log::lost_end::LostEnd,
     ) -> std::result::Result<Self, LossReleaseRefusal> {
         let successor_rooted_or_ended = CollectionRecords::new(store).has_registered_root(lost.successor()).await?;
         let ending = CheckedEnding::lost(lost.db(), lost.end(), Some(lost.successor()))
             .ok_or_else(|| Anomaly::fault("rtdb.reclaim/lost-ending", "LostEnd must name a successor"))?;
+        let coverage = super::coverage::StoredGenerations::read(store, domain, lost.db()).await?.through_end(lost.end());
         let evidence = DisposalEvidence {
             ending,
             witness: None,
             lineage_destroyed: false,
             successor_rooted_or_ended,
             predicates_resolved: true,
-            coverage: Coverage::Known,
+            coverage,
             has_root_objects: true,
             has_root_register: true,
             has_final_retirement: false,
@@ -117,10 +119,10 @@ mod tests {
 
     use super::*;
 
-    fn lost_witness(db: Uuid, successor: Uuid) -> LostEnd {
+    fn lost_witness(db: Uuid, successor: Uuid, end: Lsn) -> LostEnd {
         let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
         let head = Head::End {
-            end: Lsn(5),
+            end,
             root: Some(Bytes::new()),
             chain: [0; 32],
             basis: RootBasis::Empty,
@@ -135,9 +137,9 @@ mod tests {
         let store = MemoryStore::default();
         let lost_db = Uuid::from_u128(10);
         let successor = Uuid::from_u128(20);
-        let witness = lost_witness(lost_db, successor);
+        let witness = lost_witness(lost_db, successor, Lsn(0));
 
-        let refused = SuccessorRooted::read(&store, witness).await.unwrap_err();
+        let refused = SuccessorRooted::read(&store, "test", witness).await.unwrap_err();
         assert_eq!(refused, LossReleaseRefusal::Await(AwaitReason::SuccessorUnrooted { successor }));
 
         CollectionRecords::new(&store)
@@ -145,7 +147,23 @@ mod tests {
             .await
             .unwrap();
 
-        let rooted = SuccessorRooted::read(&store, witness).await.unwrap();
+        let rooted = SuccessorRooted::read(&store, "test", witness).await.unwrap();
         assert_eq!(rooted.lost(), lost_db);
+    }
+
+    #[tokio::test]
+    async fn uncertified_loss_range_refuses_with_uncertified_coverage() {
+        let store = MemoryStore::default();
+        let lost_db = Uuid::from_u128(11);
+        let successor = Uuid::from_u128(21);
+        let witness = lost_witness(lost_db, successor, Lsn(5));
+
+        CollectionRecords::new(&store)
+            .write_root_register(successor, 1, [(1, [9; 32])], None)
+            .await
+            .unwrap();
+
+        let refused = SuccessorRooted::read(&store, "test", witness).await.unwrap_err();
+        assert_eq!(refused, LossReleaseRefusal::Await(AwaitReason::UncertifiedCoverage));
     }
 }

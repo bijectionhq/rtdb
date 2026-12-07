@@ -1,4 +1,4 @@
-use super::super::{collection::Disposal, reach::{BirthPages, BranchWalk}};
+use super::super::{collection::Disposal, reach::BranchWalk};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
@@ -256,7 +256,7 @@ impl<'a> ErasePlan<'a> {
                 candidates.retain(|key| !reached.contains(key));
                 if candidates.is_empty() { break; }
             }
-            walk.follow(&mut probes, database, &candidates, BirthPages::FollowReferences).await?;
+            walk.follow(&mut probes, database, &candidates).await?;
         }
         Ok(reached)
     }

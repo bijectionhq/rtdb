@@ -4,7 +4,7 @@
 //!   Pins and scoped holds are judged against a keeper witness the collector fetched itself ([`rtdb_fold_persisted::meta::FoldMeta::live_pins`],
 //!   `live_scoped_hold_floor`), so nothing need be written to let an idle or parked database's expired
 //!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
-//! - A root object is retired by [`placed_roots::retired`]: never the newest published root's nor the one before it, never
+//! - A root object is ranked by [`rtdb_reclaim::rank_root_objects`]: never the newest published root's nor the one before it, never
 //!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
@@ -17,6 +17,7 @@
 
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
+use rtdb_reclaim::{RootObjectInfo, RootRankingInput, rank_root_objects};
 
 use super::*;
 use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
@@ -24,8 +25,8 @@ use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
 pub(super) async fn retire_root_objects(
-    store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid, witnessed: Option<Timestamp>,
-    head: &Versioned<Head>,
+    store: &Arc<dyn ObjectStore>, domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
+    witnessed: Option<Timestamp>, head: &Versioned<Head>,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
@@ -39,19 +40,69 @@ pub(super) async fn retire_root_objects(
     if records.is_disposed(db).await? {
         return Ok(0);
     }
+    // Root objects are kept while any generation the database still stores is uncertified (Pass D law 5).
+    if super::coverage::StoredGenerations::read(store.as_ref(), domain, db).await?.stored() != Coverage::Known {
+        return Ok(0);
+    }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
     let meta = catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?;
-    let floor = [
-        Some(restorable.time_micros.map_or(Timestamp::MIN, Timestamp)),
-        Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
-        meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed)),
-        Some(newest.root_publish.reader_lease_floor),
-        meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
-    ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
+    let restorable_time = [
+        restorable.time_micros.map_or(Timestamp::MIN, Timestamp),
+        unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref()),
+        newest.root_publish.reader_lease_floor,
+    ].into_iter().min();
+    let scoped_hold_floor = meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed));
+    let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
-    let retired = placed_roots::retired(
-        &objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor, restorable.position,
-    );
+    let (fork_edge_roots, birth_roots) = lineage_protected_roots(store.as_ref(), db).await?;
+    let listed: Vec<RootObjectInfo> = objects
+        .iter()
+        .map(|(key, root)| match root {
+            ColdRoot::Root(root) => RootObjectInfo {
+                key: key.clone(),
+                through: root.through.0,
+                published_through: Some(root.root_publish.through.0),
+                epoch: 0,
+                digest: Some(root.root_publish.root),
+                system_time_through: Some(root.root_publish.t_through),
+                is_birth_or_empty: false,
+            },
+            ColdRoot::Empty { .. } | ColdRoot::Fork(_) => RootObjectInfo {
+                key: key.clone(),
+                through: 0,
+                published_through: None,
+                epoch: 0,
+                digest: None,
+                system_time_through: None,
+                is_birth_or_empty: true,
+            },
+        })
+        .collect();
+    let ranking = RootRankingInput {
+        database: db,
+        listed,
+        roots: RootSet {
+            registered_epoch: registry.epoch,
+            has_live_roots: !registry.live.is_empty(),
+            published: root_published,
+            live: registry.walked().map(|&(through, digest)| (db, through, digest)).collect(),
+            checked_head_root: None,
+        },
+        claimed_keys: tagged,
+        pinned_roots: BTreeSet::new(),
+        scoped_hold_floor,
+        pin_floor,
+        restorable_position: restorable.position,
+        restorable_time,
+        fork_edge_roots,
+        birth_roots,
+        has_final_retirement: records.has_final_retirement(db).await?,
+        checked_ending: None,
+    };
+    let retired: BTreeSet<ObjectKey> = rank_root_objects(&ranking)
+        .into_iter()
+        .filter_map(|(key, decision)| decision.may_delete().then_some(key))
+        .collect();
     if retired.is_empty() {
         return Ok(0);
     }
@@ -76,24 +127,35 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
     read_floor.max(Timestamp(t_through.0.saturating_sub(window)))
 }
 
-/// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
-/// roots its open edges and reverse birth-root references pin.
-async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
-    let mut protected = BTreeSet::new();
+async fn lineage_protected_roots(
+    store: &dyn ObjectStore, db: Uuid,
+) -> Result<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)> {
     let records = CollectionRecords::new(store);
     let lineage = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
-    if let Some(registry) = records.read_root_register(db).await? {
-        protected.extend(registry.walked().copied());
-    }
-    protected.extend(lineage.edges.values().flat_map(|edge| edge.pinned().copied()));
+    let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
+    let mut birth_roots = BTreeSet::new();
     for (child, reference) in lineage::birth_root_references(store, db).await? {
         let replaced = records.read_root_register(child).await?
             .is_some_and(|registry| registry.root_published().next().is_some());
         if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
             lineage::release_birth_root(store, db, child).await?;
         } else if !replaced {
-            protected.insert(reference);
+            birth_roots.insert(reference);
         }
     }
+    Ok((fork_edge_roots, birth_roots))
+}
+
+/// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
+/// roots its open edges and reverse birth-root references pin.
+async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
+    let mut protected = BTreeSet::new();
+    let records = CollectionRecords::new(store);
+    if let Some(registry) = records.read_root_register(db).await? {
+        protected.extend(registry.walked().copied());
+    }
+    let (fork_edge_roots, birth_roots) = lineage_protected_roots(store, db).await?;
+    protected.extend(fork_edge_roots);
+    protected.extend(birth_roots);
     Ok(protected)
 }

@@ -83,6 +83,11 @@ pub fn reach(
         if !seen.insert(member) {
             continue;
         }
+        // A member's birth edges are projected together with its roots, so a member with no projected roots is
+        // missing evidence even when the readers exclude its own roots.
+        if !evidence.member_roots.contains_key(&member) {
+            return Err(MissingEvidence::MemberRoots(member));
+        }
         let included = match readers {
             ReachReaders::Any => true,
             ReachReaders::OtherThan(excluded) => member != excluded,
@@ -197,6 +202,12 @@ mod tests {
         assert_eq!(
             reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
             Err(MissingEvidence::BirthIndexPages(BIRTH)),
+        );
+
+        // An excluded member's own roots do not count, but its unprojected birth edges are still missing evidence.
+        assert_eq!(
+            reach(&ReachEvidence::default(), CHILD, &key("x"), ReachReaders::OtherThan(CHILD)),
+            Err(MissingEvidence::MemberRoots(CHILD)),
         );
 
         missing_birth_pages.birth_index_pages.insert(BIRTH, BTreeSet::new());

@@ -1,0 +1,71 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erasure/src/lib.rs",
+        "rust/crates/erasure/src/storage.rs",
+        "rust/crates/erasure/src/progress.rs",
+        "rust/crates/erasure/src/footprint.rs",
+        "rust/crates/erasure/src/passes/*.rs",
+        "rust/crates/erasure/src/passes/collection/coverage.rs",
+        "rust/crates/erasure/src/passes/collection/loss.rs",
+        "rust/crates/erasure/src/passes/collection/retirement_seals.rs",
+        "rust/crates/erasure/src/passes/collection/root_objects.rs",
+        "rust/crates/erasure/src/passes/erasure/*.rs"
+      ],
+      "forbid": {
+        "no production erasure code constructs Known coverage from a literal": "(?<![=!]= )\\b(?:rtdb_reclaim::)?Coverage::Known\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "every production removal decides through decide_object_removal over the projected coverage": "async\\s+fn\\s+decide\\([\\s\\S]*?match\\s+rtdb_reclaim::decide_object_removal\\(\\s+db,\\s+key,\\s+self\\.coverage,\\s+retirement_at,\\s+\\&self\\.root_set,\\s+\\&self\\.evidence,\\s+claims,\\s+ended,\\s+readers,\\s+\\)\\s+\\{\\s+Ok\\(decision\\)\\s+=>\\s+return\\s+Ok\\(decision\\),\\s+Err\\(missing\\)\\s+=>\\s+self\\.supply\\(missing\\)\\.await\\?,\\s+\\}",
+        "missing evidence is read from storage and never decides a reach": "match\\s+rtdb_reclaim::reach\\(\\&self\\.evidence,\\s+db,\\s+key,\\s+readers\\)\\s+\\{\\s+Ok\\(reader\\)\\s+=>\\s+return\\s+Ok\\(reader\\),\\s+Err\\(missing\\)\\s+=>\\s+self\\.supply\\(missing\\)\\.await\\?,\\s+\\}[\\s\\S]*?match\\s+rtdb_reclaim::kept_covered_by_birth\\(\\&self\\.evidence,\\s+birth,\\s+kept\\)\\s+\\{\\s+Ok\\(covered\\)\\s+=>\\s+return\\s+Ok\\(covered\\),\\s+Err\\(missing\\)\\s+=>\\s+self\\.supply\\(missing\\)\\.await\\?,\\s+\\}",
+        "retirement settlement deletes only on the kernel Delete": "for\\s+key\\s+in\\s+retired\\s+\\{\\s+family\\.refresh\\(db\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db,\\s+\\&key,\\s+at,\\s+\\&no_claims,\\s+false,\\s+ReachReaders::OtherThan\\(db\\)\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::UnsettledRetirement\\s+\\|\\s+KeepReason::UnknownCoverage\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+break;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+delete_missing_ok\\(store,\\s+\\&key\\)\\.await\\?;",
+        "orphan collection deletes only on the kernel Delete": "for\\s+\\(key,\\s+claims_of_key\\)\\s+in\\s+candidates\\s+\\{\\s+family\\.refresh\\(db\\)\\.await\\?;\\s+let\\s+evidence\\s+=\\s+if\\s+expired\\.contains\\(key\\)\\s+\\{\\s+\\&expired_claims\\s+\\}\\s+else\\s+\\{\\s+\\&claims\\s+\\};\\s+match\\s+family\\.decide\\(db,\\s+key,\\s+None,\\s+evidence,\\s+ended,\\s+ReachReaders::Any\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Keep\\(KeepReason::ReachableBy\\(_\\)\\)\\s+=>\\s+\\{\\s+collection\\.release_claims\\(claims_of_key\\)\\.await\\?;\\s+continue;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+continue,\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+self\\.is_current_root_object\\(family,\\s+db,\\s+key\\)\\.await\\?\\s+\\{\\s+collection\\.release_claims\\(claims_of_key\\)\\.await\\?;\\s+continue;\\s+\\}\\s+let\\s+punctured\\s+=\\s+self\\.puncture_then_delete\\(family,\\s+db,\\s+key,\\s+seals\\.get\\(key\\)\\.copied\\(\\)\\)\\.await\\?;",
+        "the disposal sweep deletes only on the kernel Delete": "for\\s+key\\s+in\\s+listed\\s+\\{\\s+family\\.refresh\\(db_id\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db_id,\\s+\\&key,\\s+None,\\s+\\&no_claims,\\s+true,\\s+ReachReaders::Any\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::ReachableBy\\(_\\)\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+reached\\.push\\(key\\);\\s+continue;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+if\\s+!collection\\.is_disposed\\(db_id\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/not\\-disposed\",\\s+\"A\\s+disposed\\s+database\\s+id\\s+is\\s+no\\s+longer\\s+marked\\s+disposed\"\\)\\);\\s+\\}\\s+let\\s+punctured\\s+=\\s+self\\.puncture_then_delete\\(family,\\s+db_id,\\s+\\&key,\\s+seals\\.get\\(\\&key\\)\\.copied\\(\\)\\)\\.await\\?;",
+        "each decision reads the database protections and coverage again": "self\\.disposed\\s+=\\s+CollectionRecords::new\\(store\\)\\.is_disposed\\(db\\)\\.await\\?;\\s+self\\.roots\\s+=\\s+current_roots\\(store,\\s+db,\\s+self\\.disposed\\)\\.await\\?;\\s+self\\.coverage\\s+=\\s+coverage::StoredGenerations::read\\(store,\\s+storage\\.domain_name\\(\\),\\s+db\\)\\.await\\?\\.stored\\(\\);\\s+self\\.root_set\\.live\\s+=\\s+self\\.roots\\.clone\\(\\);\\s+self\\.evidence\\.disposed\\.clear\\(\\);\\s+self\\.evidence\\.member_roots\\.clear\\(\\);\\s+self\\.evidence\\.incoming_birth\\.clear\\(\\);\\s+self\\.evidence\\.outgoing_births\\.clear\\(\\);\\s+let\\s+roots\\s+=\\s+self\\.roots\\.clone\\(\\);\\s+self\\.project_member\\(db,\\s+self\\.disposed,\\s+roots\\)\\.await",
+        "a member is projected with its birth references both ways before its roots": "if\\s+let\\s+Some\\(\\(owner,\\s+\\(at,\\s+digest\\)\\)\\)\\s+=\\s+lineage::incoming_birth_catalog\\(store,\\s+member\\)\\.await\\?\\s+\\{\\s+self\\.evidence\\.incoming_birth\\.insert\\(member,\\s+BirthReference\\s+\\{\\s+database:\\s+owner,\\s+root:\\s+\\(owner,\\s+at,\\s+digest\\)\\s+\\}\\);\\s+\\}\\s+let\\s+outgoing\\s+=\\s+lineage::live_birth_catalogs\\(store,\\s+member\\)\\.await\\?\\.into_iter\\(\\)\\s+\\.map\\(\\|\\(child,\\s+\\(at,\\s+digest\\)\\)\\|\\s+BirthReference\\s+\\{\\s+database:\\s+child,\\s+root:\\s+\\(member,\\s+at,\\s+digest\\)\\s+\\}\\)\\.collect\\(\\);\\s+self\\.evidence\\.outgoing_births\\.insert\\(member,\\s+outgoing\\);\\s+if\\s+disposed\\s+\\{\\s+self\\.evidence\\.disposed\\.insert\\(member\\);\\s+\\}\\s+self\\.evidence\\.member_roots\\.insert\\(member,\\s+roots\\);",
+        "birth sharing evidence reads the birth catalog with historical erasure successors": "MissingEvidence::BirthHistoricalObjects\\(root\\s+@\\s+\\(owner,\\s+through,\\s+digest\\)\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+historical\\s+=\\s+BTreeSet::new\\(\\);\\s+reach_catalogs_in\\(storage,\\s+\\&\\[db_root\\(owner,\\s+through,\\s+digest\\)\\],\\s+\\&mut\\s+historical,\\s+true\\)\\.await\\?;\\s+self\\.evidence\\.birth_historical_objects\\.insert\\(root,\\s+historical\\);",
+        "a swept database forgets its lineage and key series only over certified stored generations": "let\\s+coverage\\s+=\\s+coverage::StoredGenerations::read\\(store,\\s+self\\.storage\\.domain_name\\(\\),\\s+db_id\\)\\.await\\?\\.stored\\(\\);\\s+if\\s+coverage\\s+!=\\s+Coverage::Known\\s+\\{[\\s\\S]*?let\\s+gone_evidence\\s+=\\s+rtdb_reclaim::DisposalEvidence\\s+\\{[\\s\\S]*?coverage,\\s+has_root_objects:\\s+false,",
+        "an ended head never raises its archive floor, so cert-compact stays pinned through any retention hold": "if\\s+rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head\\(\\&observed\\.head\\.value\\)\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(witnessed\\)\\s+=\\s+self\\.witnessed_lower\\(db\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "disposal projects coverage through the checked end before its tombstone and over what is stored after": "let\\s+generations\\s+=\\s+super::collection::coverage::StoredGenerations::read\\(\\s+self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+self\\.storage\\.domain_name\\(\\),\\s+database,\\s+\\)\\.await\\?;\\s+let\\s+coverage\\s+=\\s+match\\s+stored\\s+\\{\\s+Disposal::Undisposed\\s+=>\\s+generations\\.through_end\\(ending\\.end_position\\),\\s+Disposal::Disposing\\s+\\|\\s+Disposal::Absent\\s+=>\\s+generations\\.stored\\(\\),\\s+\\};\\s+let\\s+evidence\\s+=\\s+DisposalEvidence\\s+\\{\\s+ending,\\s+witness,\\s+lineage_destroyed,\\s+successor_rooted_or_ended:\\s+true,\\s+predicates_resolved:\\s+true,\\s+coverage,",
+        "the disposal verdict judges the drop retention hold from the checked ending": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/loss.rs"
+      ],
+      "require": {
+        "loss release projects coverage through the lost end": "let\\s+coverage\\s+=\\s+super::coverage::StoredGenerations::read\\(store,\\s+domain,\\s+lost\\.db\\(\\)\\)\\.await\\?\\.through_end\\(lost\\.end\\(\\)\\);[\\s\\S]*?predicates_resolved:\\s+true,\\s+coverage,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/root_objects.rs"
+      ],
+      "require": {
+        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "if\\s+super::coverage::StoredGenerations::read\\(store\\.as_ref\\(\\),\\s+domain,\\s+db\\)\\.await\\?\\.stored\\(\\)\\s+!=\\s+Coverage::Known\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}[\\s\\S]*?let\\s+retired:\\s+BTreeSet<ObjectKey>\\s+=\\s+rank_root_objects\\(\\&ranking\\)\\s+\\.into_iter\\(\\)\\s+\\.filter_map\\(\\|\\(key,\\s+decision\\)\\|\\s+decision\\.may_delete\\(\\)\\.then_some\\(key\\)\\)\\s+\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/coverage.rs"
+      ],
+      "require": {
+        "coverage is CertifiedGenerations::project over the stored roots and sealed packs": "Some\\(ColdRoot::Root\\(root\\)\\)\\s+=>\\s+Some\\(root\\.through\\.0\\),\\s+Some\\(ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+Some\\(fork\\.at\\),\\s+Some\\(ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(0\\),\\s+None\\s+=>\\s+None,\\s+\\};\\s+let\\s+\\(retired_through,\\s+packs\\)\\s+=\\s+Archive::new\\(store,\\s+domain,\\s+database\\)\\.certified_ranges\\(\\)\\.await\\?;[\\s\\S]*?for\\s+\\&\\(first,\\s+last\\)\\s+in\\s+packs\\s+\\{\\s+if\\s+gapped\\s+\\{\\s+certified_frames\\.extend\\(first\\.max\\(certified_prefix\\.saturating_add\\(1\\)\\)\\.\\.=last\\);\\s+\\}\\s+else\\s+if\\s+last\\s+<=\\s+certified_prefix\\s+\\{\\s+continue;\\s+\\}\\s+else\\s+if\\s+first\\s+<=\\s+certified_prefix\\.saturating_add\\(1\\)\\s+\\{\\s+certified_prefix\\s+=\\s+last;\\s+\\}\\s+else\\s+\\{\\s+gapped\\s+=\\s+true;\\s+certified_frames\\.extend\\(first\\.\\.=last\\);\\s+\\}\\s+\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+stored\\(\\&self\\)\\s+\\->\\s+Coverage\\s+\\{\\s+let\\s+after\\s+=\\s+self\\.certified\\.certified_prefix;\\s+self\\.certified\\.project\\(after,\\s+after\\.max\\(self\\.sealed_through\\)\\)\\s+\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+through_end\\(\\&self,\\s+end:\\s+u64\\)\\s+\\->\\s+Coverage\\s+\\{\\s+self\\.certified\\.project\\(self\\.certified\\.certified_prefix,\\s+end\\.max\\(self\\.sealed_through\\)\\)\\s+\\}"
+      }
+    }
+  ]
+}

@@ -35,7 +35,7 @@
         "parked collection waits for the raise and passes its returned head": "let\\s+raised\\s+=\\s+log\\.raise_restorable_floor\\(observed,\\s+candidate\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+return\\s+self\\.collect_confirmed\\(log,\\s+\\&raised\\)\\.await;\\s+\\}\\s+\\}\\s+self\\.collect_confirmed\\(log,\\s+\\&observed\\.head\\)\\.await",
         "collection gets its database from the log whose head it used": "log\\.check_head\\(&head\\.value\\)\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+let lost = rtdb_log::lost_end::LostEnd::is_lost\\(&head\\.value\\);\\s+self\\.collect_after_head\\(log\\.database\\(\\), lost, Some\\(head\\)\\)\\.await",
         "archive retirement uses only the confirmed annex": "let\\s+archive\\s+=\\s+rtdb_unit_store::seal_archive::Archive::new\\(store,\\s+self\\.storage\\.domain_name\\(\\),\\s+db\\);\\s+let\\s+floor\\s+=\\s+head\\.map\\(RestorableFloor::from_head\\)\\.transpose\\(\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\s*\\.map_or\\(0, \\|floor\\| floor\\.position\\);\\s+let mut expired: BTreeSet<_> = archive\\.retired\\(floor\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s+expired\\.extend\\(tags\\.keys\\(\\)\\.filter\\(\\|key\\| archive\\.expired_upload\\(key, floor\\)\\)\\.cloned\\(\\)\\);",
-        "root retirement receives the confirmed head": "if\\s+!keep_upload_tags\\s+\\{\\s+collected\\.deleted\\s+\\+=\\s+self\\.collect_orphans\\(\\&mut\\s+family,\\s+db,\\s+head\\)\\.await\\?;\\s+\\}\\s+if\\s+let\\s+Some\\(head\\)\\s+=\\s+head\\s+\\{[\\s\\S]*?collected\\.deleted\\s+\\+=\\s+root_objects::retire_root_objects\\(\\s+self\\.storage\\.store\\(\\),\\s+self\\.storage\\.object_names\\(db\\)\\.await\\?,\\s+cache,\\s+db,\\s+self\\.witnessed_lower\\(db\\)\\.await,\\s+head,\\s+\\)\\.await\\?;",
+        "root retirement receives the confirmed head": "if\\s+!keep_upload_tags\\s+\\{\\s+collected\\.deleted\\s+\\+=\\s+self\\.collect_orphans\\(\\&mut\\s+family,\\s+db,\\s+head\\)\\.await\\?;\\s+\\}\\s+if\\s+let\\s+Some\\(head\\)\\s+=\\s+head\\s+\\{[\\s\\S]*?collected\\.deleted\\s+\\+=\\s+root_objects::retire_root_objects\\(\\s+self\\.storage\\.store\\(\\),\\s+self\\.storage\\.domain_name\\(\\),\\s+self\\.storage\\.object_names\\(db\\)\\.await\\?,\\s+cache,\\s+db,\\s+self\\.witnessed_lower\\(db\\)\\.await,\\s+head,\\s+\\)\\.await\\?;",
         "the collection seam forwards the same log and head": "pub\\s+async\\s+fn\\s+collect\\(\\s+\\&self,\\s+storage:\\s+\\&ErasureStorage,\\s+log:\\s+\\&DatabaseLog,\\s+head:\\s+\\&Versioned<Head>,\\s+\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(storage,\\s+KeeperTime::new\\(log\\)\\)\\.with_retirement_opt\\(self\\.retirement\\.as_ref\\(\\)\\)\\.collect_confirmed\\(log,\\s+head\\)\\.await\\.map\\(drop\\)\\s+\\}"
       }
     },
@@ -52,15 +52,7 @@
         "rust/crates/erasure/src/passes/collection/root_objects.rs"
       ],
       "require": {
-        "root retirement is bounded by the annex position and time": "let\\s+restorable\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?Some\\(restorable\\.time_micros\\.map_or\\(Timestamp::MIN,\\s+Timestamp\\)\\),[\\s\\S]*?let\\s+retired\\s+=\\s+placed_roots::retired\\(\\s+\\&objects,\\s+\\&root_published,\\s+\\&protected_roots\\(store\\.as_ref\\(\\),\\s+db\\)\\.await\\?,\\s+\\&tagged,\\s+floor,\\s+restorable\\.position,\\s+\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/placed_roots.rs"
-      ],
-      "require": {
-        "root retirement excludes the restore basis at the floor": "let\\s+below_floor\\s+=\\s+\\|root:\\s+\\&ColdRoot\\|\\s+match\\s+root\\s+\\{\\s+ColdRoot::Root\\(root\\)\\s+=>\\s+root\\.through\\.0\\s+<=\\s+position\\s+\\&\\&\\s+root\\.root_publish\\.t_through\\s+<=\\s+floor,\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+true,\\s+\\};\\s+let\\s+floor_root\\s+=\\s+objects\\[\\.\\.=newest\\]\\.iter\\(\\)\\.enumerate\\(\\)\\.rev\\(\\)\\s+\\.find\\(\\|\\(index,\\s+\\(key,\\s+root\\)\\)\\|\\s+below_floor\\(root\\)\\s+\\&\\&\\s+match\\s+root\\s+\\{\\s+ColdRoot::Root\\(_\\)\\s+=>\\s+registered\\(root\\)\\s+\\|\\|\\s+\\(\\*index\\s+<\\s+oldest\\s+\\&\\&\\s+!tagged\\.contains\\(key\\)\\),\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+true,\\s+\\}\\)\\s+\\.map\\(\\|\\(index,\\s+_\\)\\|\\s+index\\);\\s+objects\\[\\.\\.kept\\]\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\.filter\\(\\|\\(index,\\s+\\(key,\\s+root\\)\\)\\|\\s+Some\\(\\*index\\)\\s+!=\\s+floor_root\\s+\\&\\&\\s+below_floor\\(root\\)\\s+\\&\\&\\s+!tagged\\.contains\\(key\\)\\s+\\&\\&\\s+match\\s+root\\s+\\{"
+        "root retirement is bounded by the annex position and time": "let\\s+restorable\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?let\\s+restorable_time\\s+=\\s+\\[\\s+restorable\\.time_micros\\.map_or\\(Timestamp::MIN,\\s+Timestamp\\),\\s+unpinned_floor\\(catalog\\.fold\\(\\)\\.read_floor\\(\\),\\s+newest\\.root_publish\\.t_through,\\s+meta\\.as_ref\\(\\)\\),\\s+newest\\.root_publish\\.reader_lease_floor,\\s+\\]\\.into_iter\\(\\)\\.min\\(\\);\\s+let\\s+scoped_hold_floor\\s+=\\s+meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\|\\s+meta\\.live_scoped_hold_floor\\(witnessed\\)\\);\\s+let\\s+pin_floor\\s+=\\s+meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\|\\s+meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_,\\s+pin\\)\\|\\s+pin\\.time\\)\\.min\\(\\)\\);[\\s\\S]*?scoped_hold_floor,\\s+pin_floor,\\s+restorable_position:\\s+restorable\\.position,\\s+restorable_time,"
       }
     },
     {
@@ -118,6 +110,14 @@
       ],
       "require": {
         "the readback takes the head and annex from the requested database key": "pub\\s+async\\s+fn\\s+read\\(\\&self,\\s+db:\\s+\\&DbRef,\\s+restore:\\s+Option<\\&RestoreTurn>\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+key\\s+=\\s+head_key\\(db\\);\\s+let\\s+\\(bytes,\\s+tag\\)\\s+=\\s+self\\.store\\.get\\(\\&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Refusal::NotFound\\)\\?;[\\s\\S]*?if\\s+record\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let\\s+visible\\s+=\\s+PendingRestore::decode\\(\\&bytes\\)\\.map_or\\(bytes\\.as_ref\\(\\),\\s+\\|pending\\|\\s+pending\\.working\\);\\s+let\\s+\\(birth,\\s+_\\)\\s+=\\s+split_birth\\(visible\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+key,\\s+raw:\\s+bytes\\.slice_ref\\(raw\\),\\s+birth:\\s+bytes\\.slice_ref\\(birth\\.birth\\),\\s+restores:\\s+bytes\\.slice_ref\\(birth\\.restores\\),\\s+tag,\\s+\\}\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+head:\\s+record\\.into\\(\\),\\s+writer_epoch,\\s+cut,\\s+last_seal,\\s+register\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/removal.rs"
+      ],
+      "require": {
+        "root retirement excludes the restore basis at the floor": "let\\s+below_restorable\\s+=\\s+\\|info:\\s+\\&RootObjectInfo\\|\\s+\\->\\s+bool\\s+\\{\\s+if\\s+info\\.is_birth_or_empty\\s+\\{\\s+return\\s+true;\\s+\\}\\s+info\\.through\\s+<=\\s+input\\.restorable_position\\s+\\&\\&\\s+effective_time_floor\\.is_none_or\\(\\|floor\\|\\s+info\\.system_time_through\\.is_some_and\\(\\|t\\|\\s+t\\s+<=\\s+floor\\)\\)\\s+\\};\\s+let\\s+restorable_anchor_index\\s+=\\s+newest_index\\.and_then\\(\\|newest\\|\\s+\\{\\s+ordered\\[\\.\\.=newest\\]\\.iter\\(\\)\\.enumerate\\(\\)\\.rev\\(\\)\\.find_map\\(\\|\\(idx,\\s+info\\)\\|\\s+\\{\\s+let\\s+valid_root\\s+=\\s+info\\.is_birth_or_empty\\s+\\|\\|\\s+is_published\\(info\\)\\s+\\|\\|\\s+\\(idx\\s+<\\s+oldest_published_index\\s+\\&\\&\\s+!input\\.claimed_keys\\.contains\\(\\&info\\.key\\)\\);\\s+\\(valid_root\\s+\\&\\&\\s+below_restorable\\(info\\)\\)\\.then_some\\(idx\\)\\s+\\}\\)\\s+\\}\\);[\\s\\S]*?\\}\\s+else\\s+if\\s+!own_roots_withheld\\s+\\&\\&\\s+restorable_anchor_index\\s+==\\s+Some\\(idx\\)\\s+\\{\\s+RemovalDecision::Keep\\(KeepReason::RestorableFloor\\)\\s+\\}\\s+else\\s+if\\s+!own_roots_withheld\\s+\\&\\&\\s+!below_restorable\\(info\\)\\s+\\{"
       }
     }
   ]

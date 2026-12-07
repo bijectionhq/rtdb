@@ -1,14 +1,17 @@
 use rtdb_keys::KeyRetirement;
 use rtdb_log::KeeperTime;
 use rtdb_reclaim::{
-    CheckedEnding, CondemnedSeries, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
-    TombstoneEvidence, disposal_verdict,
+    AwaitReason, CheckedEnding, CondemnedSeries, DisposalEvidence, DisposalVerdict, LineageEvidence,
+    TombstoneEvidence, Witness, disposal_verdict, retention_hold_active,
 };
 use rtdb_store::directory::log_ended::{EndKind, LogEnded};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{collection::{Disposal, Reclamation}, erasure::plan::ErasePlan};
+
+/// The code of a disposal the kernel awaits because a generation of the ended database's range is uncertified.
+pub(crate) const UNCERTIFIED_COVERAGE: &str = "rtdb.reclaim/uncertified-coverage";
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
 /// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
@@ -24,20 +27,39 @@ impl Collector {
         Self { storage: storage.clone(), time }
     }
 
+    fn checked_ending(ended: LogEnded) -> Result<CheckedEnding> {
+        let database = ended.db();
+        match ended.kind() {
+            EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, ended.retain_until())),
+            EndKind::Unborn => Ok(CheckedEnding::unborn(database)),
+            EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0, ended.end().0)
+                .ok_or_else(|| Anomaly::incorrect(rtdb_store::directory::log_ended::NOT_ENDED, "UnsealedFork end must match inherited cut")),
+        }
+    }
+
+    /// The terminal retention hold still in force on the database whose log `ended`, as the kernel judges it
+    /// ([`retention_hold_active`]); `None` once released or for an ending that carries none.
     pub(super) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
-        if ended.retain_until().is_some()
-            && (matches!(self.storage.disposed(ended.db()).await, Ok(true))
-                || matches!(self.storage.families().database_destroyed(ended.db()).await, Ok(true)))
-        {
-            return None;
+        let ending = Self::checked_ending(ended).ok()?;
+        let tombstone_present = matches!(self.storage.disposed(ended.db()).await, Ok(true));
+        let (lineage_destroyed, witness) = self.hold_evidence(ended, tombstone_present).await;
+        retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)
+    }
+
+    /// What a drop's retention hold is judged on besides its tombstone: whether the whole database's keys are destroyed
+    /// and, while neither released it, a keeper-witnessed bound on now (never a local clock). Read only for an ending
+    /// that carries a hold.
+    async fn hold_evidence(&self, ended: LogEnded, tombstone_present: bool) -> (bool, Option<Witness>) {
+        if ended.retain_until().is_none() {
+            return (false, None);
         }
-        let until = ended.retain_until()?;
-        if let Ok(now) = self.time.bounded().await
-            && now.lower() >= until
-        {
-            return None;
-        }
-        Some(until)
+        let lineage_destroyed = matches!(self.storage.families().database_destroyed(ended.db()).await, Ok(true));
+        let witness = if tombstone_present || lineage_destroyed {
+            None
+        } else {
+            self.time.bounded().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
+        };
+        (lineage_destroyed, witness)
     }
 
     /// Records everything the roots of the database whose log `ended` reached as retired, marks it disposed, and runs its
@@ -66,24 +88,30 @@ impl Collector {
         retirement: Option<&KeyRetirement<CondemnedSeries>>,
     ) -> Result<()> {
         let database = ended.db();
-        let ending = match ended.kind() {
-            EndKind::Dropped => CheckedEnding::dropped(database, ended.end().0, None),
-            EndKind::Unborn => CheckedEnding::unborn(database),
-            EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0, ended.end().0)
-                .ok_or_else(|| Anomaly::incorrect(rtdb_store::directory::log_ended::NOT_ENDED, "UnsealedFork end must match inherited cut"))?,
+        let ending = Self::checked_ending(ended)?;
+        let tombstone_present = matches!(stored, Disposal::Disposing);
+        let (lineage_destroyed, witness) = self.hold_evidence(ended, tombstone_present).await;
+        // Before its tombstone, the ending's whole range through its checked end must be certified; once the sweep has
+        // begun, what is still stored must be.
+        let generations = super::collection::coverage::StoredGenerations::read(
+            self.storage.store().as_ref(), self.storage.domain_name(), database,
+        ).await?;
+        let coverage = match stored {
+            Disposal::Undisposed => generations.through_end(ending.end_position),
+            Disposal::Disposing | Disposal::Absent => generations.stored(),
         };
         let evidence = DisposalEvidence {
             ending,
-            witness: None,
-            lineage_destroyed: false,
+            witness,
+            lineage_destroyed,
             successor_rooted_or_ended: true,
             predicates_resolved: true,
-            coverage: Coverage::Known,
+            coverage,
             has_root_objects: matches!(stored, Disposal::Undisposed),
             has_root_register: matches!(stored, Disposal::Undisposed),
             has_final_retirement: false,
             tombstone: TombstoneEvidence {
-                present: matches!(stored, Disposal::Disposing),
+                present: tombstone_present,
                 parent: None,
             },
             has_fork_staging_writers: false,
@@ -103,6 +131,18 @@ impl Collector {
                     );
                     db_keys.destroy_series(retirement, &condemned).await?;
                 }
+            }
+            DisposalVerdict::Await(AwaitReason::RetentionHeld { .. }) => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Busy,
+                    "rtdb.multi/disposal-retained",
+                    "The database's terminal retention hold has not expired",
+                ));
+            }
+            DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) => {
+                tracing::warn!(%database, "A dropped database's generations are not all certified; it is kept");
+                return Err(Anomaly::new(AnomalyCategory::Busy, UNCERTIFIED_COVERAGE,
+                    "The database's generation range is not certified for disposal"));
             }
             DisposalVerdict::Await(_) => {}
             DisposalVerdict::Retire(plan) => {

@@ -128,18 +128,18 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
         && input.checked_ending.is_some_and(|ending| ending.database == input.database);
 
     let is_published = |info: &RootObjectInfo| -> bool {
-        info.digest.is_some_and(|digest| {
-            input.roots.published.contains(&(info.through, digest))
-                || input.roots.checked_head_root == Some((input.database, info.through, digest))
+        info.coord().is_some_and(|(at, digest)| {
+            input.roots.published.contains(&(at, digest))
+                || input.roots.checked_head_root == Some((input.database, at, digest))
         })
     };
 
     let newest_index = ordered.iter().rposition(is_published);
     let oldest_published_index = ordered.iter().position(is_published).unwrap_or(ordered.len());
+    // The root before the newest, which a failover and an epoch trim open from: the previous published root when
+    // there is one, else the object just before the newest. Everything from it up to the newest is kept.
     let previous_index = newest_index.and_then(|newest| {
-        ordered[..newest].iter().rposition(|info| {
-            is_published(info) || info.is_birth_or_empty || !input.claimed_keys.contains(&info.key)
-        })
+        ordered[..newest].iter().rposition(is_published).or_else(|| newest.checked_sub(1))
     });
 
     let effective_time_floor = [
@@ -170,10 +170,12 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
 
     let mut decisions = Vec::with_capacity(ordered.len());
     for (idx, info) in ordered.iter().enumerate() {
-        let coord = info.digest.map(|digest| (info.through, digest));
+        let coord = info.coord();
         let decision = if !own_roots_withheld && newest_index == Some(idx) {
             RemovalDecision::Keep(KeepReason::NewestRoot)
-        } else if !own_roots_withheld && previous_index == Some(idx) {
+        } else if !own_roots_withheld && previous_index.is_some_and(|previous| previous <= idx)
+            && newest_index.is_some_and(|newest| idx < newest)
+        {
             RemovalDecision::Keep(KeepReason::PreviousRoot)
         } else if !own_roots_withheld && newest_index.is_some_and(|newest| idx > newest) {
             RemovalDecision::Keep(KeepReason::AboveNewestRoot)
@@ -217,11 +219,31 @@ mod tests {
         RootObjectInfo {
             key: ObjectKey::new(format!("db/{DB}/roots/{through:016x}.{epoch}")).unwrap(),
             through,
+            published_through: None,
             epoch,
             digest: Some([digest_byte; 32]),
             system_time_through: Some(Timestamp(time)),
             is_birth_or_empty: false,
         }
+    }
+
+    fn birth_root() -> RootObjectInfo {
+        RootObjectInfo {
+            key: ObjectKey::new(format!("db/{DB}/roots/{:020}", 0)).unwrap(),
+            through: 0,
+            published_through: None,
+            epoch: 0,
+            digest: None,
+            system_time_through: None,
+            is_birth_or_empty: true,
+        }
+    }
+
+    fn retired_keys(input: &RootRankingInput) -> Vec<ObjectKey> {
+        rank_root_objects(input)
+            .into_iter()
+            .filter_map(|(key, decision)| decision.may_delete().then_some(key))
+            .collect()
     }
 
     #[test]
@@ -396,5 +418,144 @@ mod tests {
             decide_object_removal(DB, &unreached_key, Coverage::Known, None, &roots, &reach_evidence, &claims, false, ReachReaders::OtherThan(DB)),
             Ok(RemovalDecision::Delete),
         );
+    }
+
+    #[test]
+    fn superseded_roots_are_retired_while_protected_floor_and_newest_roots_survive() {
+        let objects: Vec<_> = (1..=8)
+            .map(|n| RootObjectInfo {
+                published_through: Some(n * 10 - 1),
+                ..root(n * 10, 0, n as u8, n as i64 * 100)
+            })
+            .collect();
+        let published: BTreeSet<_> = objects.iter().filter_map(RootObjectInfo::coord).collect();
+        let pinned = objects[1].coord().unwrap();
+        let input = RootRankingInput {
+            database: DB,
+            listed: objects.clone(),
+            roots: RootSet { published, ..RootSet::default() },
+            pinned_roots: BTreeSet::from([pinned]),
+            restorable_position: u64::MAX,
+            restorable_time: Some(Timestamp(450)),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(retired_keys(&input), vec![objects[0].key.clone(), objects[2].key.clone()]);
+    }
+
+    #[test]
+    fn every_root_object_from_the_previous_published_root_up_to_the_newest_is_kept() {
+        let previous = root(10, 0, 1, 100);
+        let tagged = root(20, 0, 2, 200);
+        let untagged = root(30, 0, 3, 300);
+        let newest = root(40, 0, 4, 400);
+        let input = RootRankingInput {
+            database: DB,
+            listed: vec![previous.clone(), tagged.clone(), untagged.clone(), newest.clone()],
+            roots: RootSet {
+                published: BTreeSet::from([previous.coord().unwrap(), newest.coord().unwrap()]),
+                ..RootSet::default()
+            },
+            claimed_keys: BTreeSet::from([tagged.key.clone()]),
+            restorable_position: u64::MAX,
+            restorable_time: Some(Timestamp(1_000)),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(
+            rank_root_objects(&input),
+            vec![
+                (previous.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+                (tagged.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+                (untagged.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+                (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_restore_to_the_floor_still_finds_its_root() {
+        let objects: Vec<_> = (1..=6)
+            .map(|n| root(n * 10, 0, n as u8, if n == 4 { 300 } else { n as i64 * 100 }))
+            .collect();
+        let published: BTreeSet<_> = objects.iter().filter_map(RootObjectInfo::coord).collect();
+        let input = RootRankingInput {
+            database: DB,
+            listed: objects.clone(),
+            roots: RootSet { published, ..RootSet::default() },
+            restorable_position: 30,
+            restorable_time: Some(Timestamp(300)),
+            ..RootRankingInput::default()
+        };
+        let retired = retired_keys(&input);
+        assert!(!retired.contains(&objects[2].key));
+        assert_eq!(retired, vec![objects[0].key.clone(), objects[1].key.clone()]);
+    }
+
+    #[test]
+    fn a_birth_root_stays_until_a_root_of_the_childs_own_is_at_or_below_its_floor() {
+        let mut objects = vec![birth_root()];
+        objects.extend((1..=3).map(|n| root(n * 10, 0, n as u8, n as i64 * 100)));
+        let published: BTreeSet<_> = objects.iter().filter_map(RootObjectInfo::coord).collect();
+        let base = RootRankingInput {
+            database: DB,
+            listed: objects.clone(),
+            roots: RootSet { published, ..RootSet::default() },
+            restorable_position: u64::MAX,
+            ..RootRankingInput::default()
+        };
+        assert!(retired_keys(&RootRankingInput { restorable_time: Some(Timestamp(50)), ..base.clone() }).is_empty());
+        assert_eq!(
+            retired_keys(&RootRankingInput { restorable_time: Some(Timestamp(100)), ..base }),
+            vec![objects[0].key.clone()],
+        );
+    }
+
+    #[test]
+    fn two_unpublished_root_objects_above_the_newest_published_root_do_not_retire_it() {
+        let objects: Vec<_> = (1..=6).map(|n| root(n * 10, 0, n as u8, n as i64 * 100)).collect();
+        let published: BTreeSet<_> = objects[..4].iter().filter_map(RootObjectInfo::coord).collect();
+        let input = RootRankingInput {
+            database: DB,
+            listed: objects.clone(),
+            roots: RootSet { published, ..RootSet::default() },
+            restorable_position: u64::MAX,
+            restorable_time: Some(Timestamp(1_000)),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(retired_keys(&input), vec![objects[0].key.clone(), objects[1].key.clone()]);
+    }
+
+    #[test]
+    fn no_root_object_is_retired_while_the_registry_records_none_as_published() {
+        let objects: Vec<_> = (1..=4).map(|n| root(n * 10, 0, n as u8, n as i64 * 100)).collect();
+        let input = RootRankingInput {
+            database: DB,
+            listed: objects,
+            restorable_position: u64::MAX,
+            restorable_time: Some(Timestamp(1_000)),
+            ..RootRankingInput::default()
+        };
+        assert!(retired_keys(&input).is_empty());
+    }
+
+    #[test]
+    fn a_tagged_root_object_below_the_registrys_oldest_root_is_never_the_floor_root() {
+        let objects: Vec<_> = (1..=6).map(|n| root(n * 10, 0, n as u8, n as i64 * 100)).collect();
+        let published: BTreeSet<_> = objects[3..].iter().filter_map(RootObjectInfo::coord).collect();
+        let base = RootRankingInput {
+            database: DB,
+            listed: objects.clone(),
+            roots: RootSet { published, ..RootSet::default() },
+            restorable_position: u64::MAX,
+            restorable_time: Some(Timestamp(250)),
+            ..RootRankingInput::default()
+        };
+        assert!(
+            retired_keys(&RootRankingInput {
+                claimed_keys: BTreeSet::from([objects[1].key.clone()]),
+                ..base.clone()
+            })
+            .is_empty()
+        );
+        assert_eq!(retired_keys(&base), vec![objects[0].key.clone()]);
     }
 }

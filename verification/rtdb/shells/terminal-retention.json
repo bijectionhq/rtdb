@@ -13,7 +13,6 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+until\\s+=\\s+ended\\.retain_until\\(\\)\\?;\\s+if\\s+let\\s+Ok\\(now\\)\\s+=\\s+self\\.time\\.bounded\\(\\)\\.await\\s+\\&\\&\\s+now\\.lower\\(\\)\\s+>=\\s+until\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(until\\)",
         "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+\"rtdb\\.multi/disposal\\-retained\",\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
       }
     },
@@ -56,6 +55,14 @@
       ],
       "require": {
         "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.history_policy\\(\\)\\.max_window\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/disposal.rs"
+      ],
+      "require": {
+        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+released\\s+=\\s+tombstone_present\\s+\\|\\|\\s+lineage_destroyed\\s+\\|\\|\\s+witness\\.is_some_and\\(\\|w\\|\\s+w\\.lower\\s+>=\\s+until\\);\\s+if\\s+released\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+Some\\(until\\)\\s+\\}"
       }
     }
   ]

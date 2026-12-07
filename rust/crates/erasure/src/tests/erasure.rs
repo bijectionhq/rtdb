@@ -3009,3 +3009,71 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
             "the re-insert is no version the erase covers");
     }
 }
+
+/// Pass D law 5, end to end: a dropped database whose range through its checked end has a generation that is neither
+/// folded into a stored root nor sealed in its archive is kept whole, with no final retirement, tombstone or deletion,
+/// until that generation is certified.
+#[tokio::test]
+async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_certified() {
+    use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
+    use rtdb_unit_store::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, "kept")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    writer.transact(put(2, 2, "kept too")).await.unwrap();
+    drop(writer);
+    let ended = cell.end(DATABASE).await;
+    let end = ended.end().0;
+    let storage = erasure_storage(&cell.storage);
+    let store = cell.store.as_ref();
+
+    // The root object folding the generations through the end is gone, and the archive seals nothing past the newest
+    // root left, so the dropped range has an uncertified gap.
+    for (key, root) in placed_roots::root_objects(store, DATABASE).await.unwrap() {
+        if matches!(root, ColdRoot::Root(root) if root.through.0 == end) {
+            store.delete(&key).await.unwrap();
+        }
+    }
+    let rooted = match placed_roots::newest_cold(store, DATABASE).await.unwrap() {
+        Some(ColdRoot::Root(root)) => root.through.0,
+        Some(ColdRoot::Fork(fork)) => fork.at,
+        Some(ColdRoot::Empty { .. }) | None => 0,
+    };
+    assert!(rooted < end, "the newest root left folds generations only through {rooted}, short of the end {end}");
+    let manifest = rtdb_blob::key::ObjectKey::new(format!(
+        "{}/manifest", rtdb_unit_store::receipt_seals::prefix(storage.domain_name(), DATABASE),
+    )).unwrap();
+    let sealing = |packs: &[(u64, u64)]| {
+        let mut bytes = b"RTDB-SEAL-INDEX\x01".to_vec();
+        bytes.extend_from_slice(&0_u64.to_be_bytes());
+        for (segment, &(first, last)) in packs.iter().enumerate() {
+            bytes.extend_from_slice(&first.to_be_bytes());
+            bytes.extend_from_slice(&last.to_be_bytes());
+            bytes.extend_from_slice(&(segment as u128 + 1).to_be_bytes());
+            bytes.push(0);
+        }
+        bytes::Bytes::from(bytes)
+    };
+    store.put(&manifest, sealing(&[])).await.unwrap();
+    async fn stored(store: &MemoryStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+        store.list(None).await.unwrap().into_iter().map(|object| object.key).collect()
+    }
+    let before = stored(store).await;
+
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.reclaim/uncertified-coverage");
+    assert!(!cell.storage.disposed(DATABASE).await.unwrap(), "no tombstone is written over an uncertified gap");
+    assert!(!CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
+    assert_eq!(stored(store).await, before, "nothing of the dropped database is deleted");
+
+    // Once the archive seals every generation past the newest root through the end, the disposal goes ahead.
+    store.put(&manifest, sealing(&[(rooted + 1, end)])).await.unwrap();
+    collector.dispose(ended).await.unwrap();
+    assert!(
+        cell.storage.disposed(DATABASE).await.unwrap() || placed_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
+        "the certified drop is tombstoned, or already swept whole",
+    );
+}

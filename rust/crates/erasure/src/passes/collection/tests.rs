@@ -229,13 +229,13 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
 
     let erasure = crate::tests::erasure_storage(cell.storage());
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
-    assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, false, None).await.unwrap(), Collected::default());
     assert!(store.head_fresh(&object).await.is_ok());
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     collection.write_root_register(CHILD, 1, [], None).await.unwrap();
     assert!(!collection.has_registered_root(CHILD).await.unwrap());
-    assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, false, None).await.unwrap(), Collected::default());
     assert!(store.head_fresh(&object).await.is_ok());
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
@@ -257,25 +257,52 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     let erasure = crate::tests::erasure_storage(cell.storage());
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
-    let mut evidence = super::CollectionEvidence {
-        store: store_ref,
-        decision: super::RemovalDecision::Disposed,
-        held: BTreeMap::new(),
-    };
     let claims = BTreeMap::new();
 
     let foreign_record = FinalRetirement::from_keys(DATABASE, [foreign_root.clone()]).unwrap();
     let err = reclamation
-        .settle_final_retirement(&mut family, &mut evidence, CHILD, &foreign_record, false)
+        .settle_final_retirement(&mut family, CHILD, &foreign_record, false)
         .await
         .unwrap_err();
     assert_eq!(err.code, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign record must not delete any object");
 
     let err = reclamation
-        .settle_retired_objects(&mut family, &mut evidence, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims)
+        .settle_retired_objects(&mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims)
         .await
         .unwrap_err();
     assert_eq!(err.code, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
+}
+
+// Generation-range coverage over the stored roots and sealed packs (Pass D law 5).
+#[test]
+fn a_root_at_the_end_covers_the_whole_range() {
+    let generations = super::coverage::StoredGenerations::from_evidence(Some(12), 0, &[(1, 8), (9, 12)]);
+    assert_eq!(generations.stored(), rtdb_reclaim::Coverage::Known);
+    assert_eq!(generations.through_end(12), rtdb_reclaim::Coverage::Known);
+    assert_eq!(generations.through_end(13), rtdb_reclaim::Coverage::Unknown, "an unsealed generation past the newest root");
+}
+
+#[test]
+fn contiguous_packs_past_the_root_extend_coverage_and_a_gap_is_unknown() {
+    let contiguous = super::coverage::StoredGenerations::from_evidence(Some(10), 0, &[(5, 12), (13, 20)]);
+    assert_eq!(contiguous.stored(), rtdb_reclaim::Coverage::Known);
+    assert_eq!(contiguous.through_end(20), rtdb_reclaim::Coverage::Known);
+
+    let gapped = super::coverage::StoredGenerations::from_evidence(Some(10), 0, &[(5, 12), (15, 20)]);
+    assert_eq!(gapped.stored(), rtdb_reclaim::Coverage::Unknown, "generations 13 and 14 are neither rooted nor sealed");
+    assert_eq!(gapped.through_end(20), rtdb_reclaim::Coverage::Unknown);
+}
+
+#[test]
+fn without_roots_the_stored_generations_start_at_the_first_pack() {
+    assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (61, 90)]).stored(), rtdb_reclaim::Coverage::Known);
+    assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (70, 90)]).stored(), rtdb_reclaim::Coverage::Unknown);
+    assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[]).stored(), rtdb_reclaim::Coverage::Known, "nothing is stored");
+}
+
+#[test]
+fn a_root_past_the_checked_end_is_unknown() {
+    assert_eq!(super::coverage::StoredGenerations::from_evidence(Some(9), 0, &[]).through_end(5), rtdb_reclaim::Coverage::Unknown);
 }

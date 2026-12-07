@@ -17,10 +17,20 @@ pub type CatalogRoot = (Uuid, u64, [u8; 32]);
 pub struct RootObjectInfo {
     pub key: ObjectKey,
     pub through: u64,
+    /// Published `root_publish.through` coordinate when it differs from `through` (e.g., parked beacon root).
+    pub published_through: Option<u64>,
     pub epoch: u64,
     pub digest: Option<[u8; 32]>,
     pub system_time_through: Option<Timestamp>,
     pub is_birth_or_empty: bool,
+}
+
+impl RootObjectInfo {
+    /// Published `(through, digest)` coordinate matched against `RootSet`, fork edges, birth refs, and pins.
+    pub fn coord(&self) -> Option<(u64, [u8; 32])> {
+        let through = self.published_through.unwrap_or(self.through);
+        self.digest.map(|digest| (through, digest))
+    }
 }
 
 /// All current roots known for one database, projected from its root register, lineage edges, and newest cold root.

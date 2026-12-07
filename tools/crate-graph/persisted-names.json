@@ -827,6 +827,7 @@
    "rtdb.reclaim/disposal-await",
    "rtdb.reclaim/lost-ending",
    "rtdb.reclaim/successor-unrooted",
+   "rtdb.reclaim/uncertified-coverage",
    "rtdb.regex/invalid-flag",
    "rtdb.regex/invalid-pattern",
    "rtdb.regex/invalid-replacement",

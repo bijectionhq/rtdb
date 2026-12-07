@@ -127,6 +127,13 @@ impl<'a> Archive<'a> {
         Ok(ObjectKey::new(format!("{}/manifest", receipt_seals::prefix(self.domain, self.database)))?)
     }
 
+    /// The certified generations the manifest records: its retired prefix, and each published pack's inclusive
+    /// generation range above it, in order. An absent manifest records none.
+    pub async fn certified_ranges(&self) -> Result<(u64, Vec<(u64, u64)>)> {
+        let (manifest, _) = self.manifest().await?;
+        Ok((manifest.retired_through, manifest.packs.iter().map(|pack| (pack.range.first, pack.range.last)).collect()))
+    }
+
     async fn manifest(&self) -> Result<(Manifest, Option<Tag>)> {
         match self.store.get_tagged(&self.manifest_key()?).await? {
             Some((bytes, tag)) => Ok((Manifest::decode(&bytes)?, Some(tag))),
