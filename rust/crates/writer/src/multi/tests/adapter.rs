@@ -28,6 +28,20 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
     }).collect()
 }
 
+fn recount_fork_byte_rows<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, Vec<u8>)>) -> rtdb_fold_persisted::census::Totals {
+    use rtdb_fold_persisted::census::Totals;
+    use rtdb_format::transit::encode_msgpack;
+    use rtdb_value::transit_value::TransitValue;
+    rows.fold(Totals::default(), |mut total, (key, value)| {
+        total.live_keys += 1;
+        total.logical_key_bytes += key.len() as u64 + 1;
+        total.logical_value_bytes += encode_msgpack(&TransitValue::Map(vec![
+            (TransitValue::String("v".into()), TransitValue::Bytes(value.clone())),
+        ])).unwrap().len() as u64;
+        total
+    })
+}
+
 #[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
     use rtdb_log::applied_cut::Cut;
@@ -40,14 +54,16 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 
     let cell = Cell::new();
     let register = CensusRegister::new(1, vec![
-        CensusGroup { name: "left".into(), prefix: b"left/".to_vec() },
+        CensusGroup { name: "left".into(), prefix: b"left/a".to_vec() },
         CensusGroup { name: "right".into(), prefix: b"right/".to_vec() },
     ]).unwrap();
     let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
     cell.logs.bear(DATABASE, &parent_birth).await.unwrap();
     let (mut parent, epoch) = writer_with_history(&cell).await;
     assert_eq!(parent.head().meta.census_register(), &register);
-    let initial = submission(&cell, &parent, 1, vec![], vec![put_value(b"left/a", b"at cut"), put_value(b"right/a", b"sibling")]);
+    let initial = submission(&cell, &parent, 1, vec![], vec![
+        put_value(b"left/a", b"at cut"), put_value(b"left/free", b"ungrouped"), put_value(b"right/a", b"sibling"),
+    ]);
     let receipt = submit(&mut parent, epoch, initial).await;
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let later = submission(&cell, &parent, 2, vec![], vec![put_value(b"left/a", b"later"), put_value(b"left/b", b"after cut")]);
@@ -67,7 +83,10 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
     Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
-    let expected = vec![(b"left/a".to_vec(), b"at cut".to_vec())];
+    let expected = vec![
+        (b"left/a".to_vec(), b"at cut".to_vec()),
+        (b"left/free".to_vec(), b"ungrouped".to_vec()),
+    ];
     let cold_child = cell.reader(CHILD).await;
     let rows = fork_byte_rows(&cold_child).await;
     assert_eq!(rows, expected);
@@ -77,23 +96,11 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(cold_head.meta.fork_edge(), None);
     let census = cold_head.meta.filtered_birth_census().unwrap();
     assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
-    let recount = |prefix: &[u8]| {
-        use rtdb_fold_persisted::census::Totals;
-        use rtdb_format::transit::encode_msgpack;
-        use rtdb_value::transit_value::TransitValue;
-        rows.iter().filter(|(key, _)| key.starts_with(prefix)).fold(Totals::default(), |mut total, (key, value)| {
-            total.live_keys += 1;
-            total.logical_key_bytes += key.len() as u64 + 1;
-            total.logical_value_bytes += encode_msgpack(&TransitValue::Map(vec![
-                (TransitValue::String("v".into()), TransitValue::Bytes(value.clone())),
-            ])).unwrap().len() as u64;
-            total
-        })
-    };
+    let recount = |prefix: &[u8]| recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(prefix)));
     assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![
-        ("left", recount(b"left/")), ("right", recount(b"right/")),
+        ("left", recount(b"left/a")), ("right", recount(b"right/")),
     ]);
-    assert_eq!(census.aggregate.ungrouped(), Default::default());
+    assert_eq!(census.aggregate.ungrouped(), recount(b"left/free"));
     let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
     assert!(!child_files.is_empty());
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
@@ -181,7 +188,13 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
         (b"z/0".to_vec(), b"in-tail-start".to_vec()),
         (b"z/9".to_vec(), b"in-tail".to_vec()),
     ];
-    assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
+    let child = cell.reader(CHILD).await;
+    let rows = fork_byte_rows(&child).await;
+    assert_eq!(rows, expected);
+    let child_head = child.head();
+    let aggregate = &child_head.meta.filtered_birth_census().unwrap().aggregate;
+    assert_eq!(aggregate.groups().len(), 0);
+    assert_eq!(aggregate.ungrouped(), recount_fork_byte_rows(rows.iter()));
 
     Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;

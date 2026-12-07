@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(writer): recount the ungrouped rows of filtered births` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots_and_keeps_its_cut_rows` and `cargo test --locked -p rtdb-writer a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges`.
+
 - `refactor(fold,writer): record census totals during filtered fork materialization` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots_and_keeps_its_cut_rows`, `cargo test --locked -p rtdb-fold-persisted catalog_root_refuses_the_page_format_before_filtered_birth_census`, and `cargo test --locked -p rtdb-format format_201_predates_filtered_birth_census_totals`.
 - `fix(cell,adapter): allow pool moves while suspended and preserve census identity` (suspend-moves). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census`, `cargo test --locked -p rtdb-testkit suspension::`, and `cargo test --locked -p rtdb-adapter-server adapter_refusals_name_the_overload_dimension_gone_and_not_writer`.
 
