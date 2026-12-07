@@ -153,7 +153,7 @@ impl Service {
                             ("_id", &id),
                             ("_valid_from", &time_value(valid.lower())),
                             ("_valid_to", &time_value(valid.upper())),
-                            (rtdb_format::protected_row::WRITTEN_BASIS_COLUMN, &Value::Binary(basis.to_bytes().to_vec())),
+                            (rtdb_format::SystemColumn::WrittenBasis.name(), &Value::Binary(basis.to_bytes().to_vec())),
                         ], &memory)?),
                         _ => Some(write_values([("_id", &id)], &memory)?),
                     };

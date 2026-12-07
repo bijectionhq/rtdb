@@ -410,7 +410,7 @@ mod tests {
     use crate::meta::fold_meta::FoldMetaEffect;
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_format::{protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}, CUSTODY_GROUP_COLUMN};
-    use rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
+    use rtdb_format::SystemColumn;
     use crate::table_catalog::TableCatalog;
 
     #[test]
@@ -466,7 +466,7 @@ mod tests {
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(id)),
-                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(written.to_bytes().to_vec())),
+                (SystemColumn::WrittenBasis.name().into(), Value::Binary(written.to_bytes().to_vec())),
                 (CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec())),
                 (CUSTODY_BINDING_COLUMN.into(), Value::Binary(vec![3; 32])),
                 (CUSTODY_PAYLOAD_COLUMN.into(), Value::Binary(envelope.clone())),

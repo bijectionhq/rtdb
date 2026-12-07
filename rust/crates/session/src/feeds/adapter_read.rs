@@ -168,7 +168,7 @@ fn page(mut rows: Vec<AdapterRow>, limit: Option<NonZeroUsize>) -> AdapterPage {
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
 pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<Basis> {
-    match cells.get(rtdb_format::protected_row::WRITTEN_BASIS_COLUMN)? {
+    match cells.get(rtdb_format::SystemColumn::WrittenBasis.name())? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }

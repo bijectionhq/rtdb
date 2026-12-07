@@ -526,9 +526,10 @@ pub(super) fn parse_statement_syntax<'input>(
     let period_columns = prefix.iter().filter_map(|token| match &token.token {
         Token::Word(word) => {
             let name = if word.quote_style.is_some() { word.value.clone() } else { word.value.to_lowercase() };
-            matches!(name.as_str(),
-                "_valid_time" | "_system_time" | rtdb_value::time::ARCHIVE_TX_FROM | rtdb_value::time::ARCHIVE_TX_TO
-            ).then_some(name)
+            (rtdb_format::Period::from_name(name.as_str()).is_some()
+                || rtdb_format::SystemColumn::from_name(name.as_str())
+                    .is_some_and(|col| col.addressability() == rtdb_format::Addressability::ArchiveScope))
+                .then_some(name)
         }
         _ => None,
     }).collect();

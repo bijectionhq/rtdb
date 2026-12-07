@@ -7,8 +7,8 @@ pub use timeline::RowTimeline;
 use timeline::Contribution;
 
 use rtdb_format::{
-    CUSTODY_GROUP_COLUMN, census::CensusRegister,
-    protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN},
+    CUSTODY_GROUP_COLUMN, SystemColumn, census::CensusRegister,
+    protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN},
     transit::encode_msgpack, transit_cell::{document_to_transit, value_to_transit},
 };
 use rtdb_keys::lineage::LineageKeys;
@@ -358,7 +358,7 @@ pub fn measure(
             None | Some(Value::Undefined) => 0,
             _ => return Err(invalid()),
         };
-        for column in [WRITTEN_BASIS_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN] {
+        for column in [SystemColumn::WrittenBasis.name(), CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN] {
             cells.remove(column);
         }
         cells.retain(|_, value| !matches!(value, Value::Undefined));

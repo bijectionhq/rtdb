@@ -11,7 +11,7 @@ fn owned_row_event_position(batch: &arrow_array::RecordBatch, row: usize) -> Res
 
     let invalid = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/event-position",
         "The owned point has no original assertion position");
-    let column = batch.column_by_name(rtdb_value::time::RANGE_EVENT_POSITION_COLUMN)
+    let column = batch.column_by_name(rtdb_format::SystemColumn::RangeEventPosition.name())
         .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
         .filter(|column| row < column.len() && column.is_valid(row)).ok_or_else(invalid)?;
     let position = rtdb_value::time::EventPosition::from_bytes(column.value(row).try_into().map_err(|_| invalid())?);
@@ -211,7 +211,7 @@ async fn read_owned_log_cell(
     let id = EntityId::Integer(revision);
     let memory = Arc::clone(&context.memory);
     let db_log = relation.change_log(owner);
-    let Some(mut cursor) = open_evidence_point(context, db_log, &id, None, &[cell, "through_events", rtdb_value::time::RANGE_EVENT_POSITION_COLUMN]).await? else {
+    let Some(mut cursor) = open_evidence_point(context, db_log, &id, None, &[cell, "through_events", rtdb_format::SystemColumn::RangeEventPosition.name()]).await? else {
         return Ok(None);
     };
     let mut entry = None;

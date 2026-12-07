@@ -736,12 +736,23 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 let qualifier = alias.as_ref().map(|alias| identifier(&alias.name).normalized()).unwrap_or_else(|| binding.name.table.table.clone());
                 let mut visible = alias.as_ref().filter(|alias| !alias.columns.is_empty()).map(|alias| alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>())
                     .unwrap_or_else(|| binding.columns.keys().cloned().collect());
-                let archive_column = |name: &str| matches!(name, rtdb_value::time::ARCHIVE_TX_FROM | rtdb_value::time::ARCHIVE_TX_TO);
-                let written_basis = rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
+                let archive_column = |name: &str| {
+                    rtdb_format::SystemColumn::from_name(name)
+                        .is_some_and(|col| col.addressability() == rtdb_format::Addressability::ArchiveScope)
+                };
+                let written_basis = rtdb_format::SystemColumn::WrittenBasis.name();
                 let mut seen = BTreeSet::new();
-                visible.retain(|name| !archive_column(name) && name.as_str() != written_basis && seen.insert(name.clone()));
+                visible.retain(|name| {
+                    !rtdb_format::SystemColumn::from_name(name).is_some_and(|col| {
+                        matches!(
+                            col.addressability(),
+                            rtdb_format::Addressability::ArchiveScope | rtdb_format::Addressability::Internal
+                        )
+                    }) && seen.insert(name.clone())
+                });
                 let mut requested = visible.clone();
-                for name in ["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"] {
+                for col in rtdb_format::SystemColumn::NAMED {
+                    let name = col.name();
                     if !requested.iter().any(|column| column == name) { requested.push(name.into()); }
                 }
                 if purpose == TablePurpose::Query && binding.columns.contains_key(written_basis) {
@@ -760,9 +771,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 let mut periods = Vec::new();
                 let mut output = Vec::new();
                 for name in requested {
-                    let period = matches!(name.as_str(), "_valid_time" | "_system_time");
+                    let period = rtdb_format::Period::from_name(name.as_str()).is_some();
                     let ty = match name.as_str() {
-                        "_valid_time" | "_system_time" if purpose == TablePurpose::Query => rtdb_plan::BuiltinFunction::Period.signature(&[crate::mutation::instant_type(), crate::mutation::instant_type().maybe()])?,
+                        name if rtdb_format::Period::from_name(name).is_some() && purpose == TablePurpose::Query => rtdb_plan::BuiltinFunction::Period.signature(&[crate::mutation::instant_type(), crate::mutation::instant_type().maybe()])?,
                         _ => binding.scan_column_type(&name),
                     };
                     let mut field = self.expressions.ids.field(name.clone(), Some(qualifier.clone()), ty)?;

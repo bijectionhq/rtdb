@@ -29,7 +29,7 @@ fn binary<'a>(cells: &'a StructFields<Value>, column: &str) -> Option<&'a [u8]> 
 }
 
 pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
-    Basis::from_bytes(binary(cells(event)?, WRITTEN_BASIS_COLUMN)?).ok()
+    Basis::from_bytes(binary(cells(event)?, crate::SystemColumn::WrittenBasis.name())?).ok()
 }
 
 pub fn custody_payload(event: &StoredEvent) -> Option<CustodyPayload> {
@@ -40,4 +40,3 @@ pub fn custody_payload(event: &StoredEvent) -> Option<CustodyPayload> {
     })
 }
 
-pub const WRITTEN_BASIS_COLUMN: &str = "_rtdb_written_basis";

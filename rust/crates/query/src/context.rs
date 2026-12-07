@@ -513,9 +513,9 @@ impl CatalogSnapshot {
         }
         let mut columns = columns.unwrap_or_default();
         if self.admits_archive_history(&binding.name) {
-            use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO}, logical::ScalarType};
-            columns.insert(ARCHIVE_TX_FROM.into(), LogicalType::Scalar(ScalarType::I64));
-            columns.insert(ARCHIVE_TX_TO.into(), LogicalType::Scalar(ScalarType::I64).maybe());
+            for col in [rtdb_format::SystemColumn::ArchiveTxFrom, rtdb_format::SystemColumn::ArchiveTxTo] {
+                columns.insert(col.name().into(), col.logical_type().expect("archive columns have fixed types"));
+            }
         }
         binding.oid = oid;
         binding.columns = columns;

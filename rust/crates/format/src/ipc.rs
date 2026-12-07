@@ -2926,12 +2926,13 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
     use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
     use {
         rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-        crate::protected_row::WRITTEN_BASIS_COLUMN,
+        crate::SystemColumn,
     };
 
+    let written_basis = SystemColumn::WrittenBasis.name();
     let fields = StructFields::from([
-        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
-        (WRITTEN_BASIS_COLUMN.into(), LogicalType::Scalar(ScalarType::Binary)),
+        (SystemColumn::Id.name().into(), LogicalType::Scalar(ScalarType::I64)),
+        (written_basis.into(), LogicalType::Scalar(ScalarType::Binary)),
         ("n".into(), LogicalType::Scalar(ScalarType::I64)),
         ("payload".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
@@ -2940,8 +2941,8 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
             position: None, origin: None, entity_key: None, iid: Iid([id as u8; 16]),
             system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
-                ("_id".into(), Value::I64(id)),
-                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(Basis::new([7; 16], id as u64).to_bytes().to_vec())),
+                (SystemColumn::Id.name().into(), Value::I64(id)),
+                (written_basis.into(), Value::Binary(Basis::new([7; 16], id as u64).to_bytes().to_vec())),
                 ("n".into(), Value::I64(id + 10)),
                 ("payload".into(), Value::Utf8("payload".repeat(20_000).into())),
             ])),
@@ -2952,8 +2953,8 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
     let bytes = write_file_pages(&pages[0].schema(), &pages).unwrap();
     let memory = MemoryBudget::new(1 << 26);
     let bytes = Bytes::from(bytes);
-    let split = split_event_file(bytes.clone(), &["_id", WRITTEN_BASIS_COLUMN], &memory).unwrap().unwrap();
-    assert_eq!(split.columns, ["_id", WRITTEN_BASIS_COLUMN, "n"]);
+    let split = split_event_file(bytes.clone(), &[SystemColumn::Id.name(), written_basis], &memory).unwrap().unwrap();
+    assert_eq!(split.columns, [SystemColumn::Id.name(), written_basis, "n"]);
     let (mut original_offset, mut remainder_offset) = (0, 0);
     for buffer in &split.buffers {
         let (source, scan, length) = (buffer.source_offset as usize, buffer.scan_offset as usize, buffer.length as usize);
@@ -2973,7 +2974,7 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
         for row in 0..narrow.len() { assert_eq!(narrow.header(row).unwrap(), original.header(row).unwrap()); }
         let put = narrow.read_put_document(1).unwrap();
         assert_eq!(put.get("n"), Some(&Value::I64(index as i64 + 10)));
-        assert_eq!(put.get(WRITTEN_BASIS_COLUMN), original.read_put_document(1).unwrap().get(WRITTEN_BASIS_COLUMN));
+        assert_eq!(put.get(written_basis), original.read_put_document(1).unwrap().get(written_basis));
         assert_eq!(put.get("payload"), None);
     }
 }

@@ -471,7 +471,7 @@ impl<'a> Candidate<'a> {
         let mut writes = Vec::new();
         match put {
             Some((mut cells, expires_at)) => {
-                cells.insert(WRITTEN_BASIS_COLUMN.into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
+                cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
                 let until = expires_at.map_or(valid.upper(), |at| at.clamp(valid.lower(), valid.upper()));
                 if until > valid.lower() {
                     writes.push((Interval::new(valid.lower(), until)?, Some(cells)));
@@ -861,8 +861,9 @@ fn validate_table(table: &TableRef) -> Result<()> {
 }
 
 fn validate_column(name: &str) -> Result<()> {
-    if name.is_empty() || matches!(name, "_id" | "_iid" | "_valid_from" | "_valid_to" | "_system_from" | "_system_to"
-        | WRITTEN_BASIS_COLUMN | CUSTODY_GROUP_COLUMN | CUSTODY_BINDING_COLUMN | CUSTODY_PAYLOAD_COLUMN)
+    if name.is_empty()
+        || SystemColumn::is_reserved_name(name)
+        || matches!(name, CUSTODY_GROUP_COLUMN | CUSTODY_BINDING_COLUMN | CUSTODY_PAYLOAD_COLUMN)
     {
         return Err(Anomaly::incorrect("rtdb/reserved-field", format!("Invalid document column {name}")));
     }

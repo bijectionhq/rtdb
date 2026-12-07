@@ -120,13 +120,6 @@ impl EventPosition {
     }
 }
 
-/// The published position of a change used to validate durable range evidence.
-pub const RANGE_EVENT_POSITION_COLUMN: &str = "_rtdb_range_event_position";
-
-/// System-order endpoints of a private, frozen archive history scan.
-pub const ARCHIVE_TX_FROM: &str = "_rtdb_archive_tx_from";
-pub const ARCHIVE_TX_TO: &str = "_rtdb_archive_tx_to";
-
 
 
 

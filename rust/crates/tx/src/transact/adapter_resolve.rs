@@ -231,7 +231,7 @@ fn event_change(key: &[u8], event: &StoredEvent, latest: Version) -> Change {
 }
 
 fn written_position(cells: &StructFields<Value>) -> Option<Version> {
-    match cells.get(WRITTEN_BASIS_COLUMN)? {
+    match cells.get(SystemColumn::WrittenBasis.name())? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| Version(basis.position())),
         _ => None,
     }

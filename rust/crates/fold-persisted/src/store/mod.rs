@@ -26,7 +26,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_store::append::{StoreBound, StoreWrite};
 use rtdb_store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StoreEntry, StorePage, StoreRead};
 use crate::meta::{FoldMeta, visible_version, store_rows::{StoreReads, store_table}};
-use rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
+use rtdb_format::SystemColumn;
 use rtdb_format::protected_row::{cells, written_basis};
 
 pub mod closure_fence;
@@ -832,7 +832,7 @@ mod tests {
         let operation = match value {
             Some(value) => StoredOperation::Put(StructFields::from([
                 (VALUE_COLUMN.into(), Value::Binary(value.to_vec())),
-                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(at.basis.to_bytes().to_vec())),
+                (SystemColumn::WrittenBasis.name().into(), Value::Binary(at.basis.to_bytes().to_vec())),
             ])),
             None => StoredOperation::Delete,
         };

@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
     use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
+    use rtdb_format::SystemColumn;
     use crate::table_catalog::TableCatalog;
 
     #[test]
@@ -174,7 +174,7 @@ mod tests {
         let row = |id: i64| StoredEvent {
             position: None, origin: None, entity_key: None, iid: key.table(&docs).of(&EntityId::Integer(id)), system_from: Timestamp(1),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([(WRITTEN_BASIS_COLUMN.into(), Value::Binary(written.to_bytes().to_vec()))])),
+            operation: StoredOperation::Put(StructFields::from([(SystemColumn::WrittenBasis.name().into(), Value::Binary(written.to_bytes().to_vec()))])),
         };
         assert_eq!(meta.retention().live_scoped_hold_floor(Some(Timestamp(999))), Some(Timestamp::MIN));
         assert_eq!(meta.retention().live_scoped_hold_floor(Some(Timestamp(1_000))), None, "an expired hold the fold still holds keeps nothing");

@@ -56,7 +56,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
 #[cfg(test)]
 use rtdb_query_scan::gather;
 use rtdb_format::trie::{PageSummary};
-use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventHeader, EventOp, Interval, TemporalBounds}, error::{AnomalyKind, Result}, id::{EntityId, Iid}, logical::TimeUnit, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{AnomalyKind, Result}, id::{EntityId, Iid}, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
@@ -3726,10 +3726,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let name = QualifiedTable { database: "xtdb".into(), table };
-        assert!(!catalog.table(&name).unwrap().unwrap().columns.contains_key(ARCHIVE_TX_FROM));
+        let archive_from = rtdb_format::SystemColumn::ArchiveTxFrom.name();
+        let archive_to = rtdb_format::SystemColumn::ArchiveTxTo.name();
+        assert!(!catalog.table(&name).unwrap().unwrap().columns.contains_key(archive_from));
         let catalog = catalog.with_archive_history();
         let binding = catalog.table(&name).unwrap().unwrap();
-        let columns = ["v", ARCHIVE_TX_FROM, ARCHIVE_TX_TO, "_system_from", "_system_to"].into_iter().enumerate()
+        let columns = ["v", archive_from, archive_to, rtdb_format::SystemColumn::SystemFrom.name(), rtdb_format::SystemColumn::SystemTo.name()].into_iter().enumerate()
             .map(|(index, name)| Field {
                 id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false,
                 unnamed: false, data_type: binding.scan_column_type(name),

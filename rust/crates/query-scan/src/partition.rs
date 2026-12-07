@@ -15,7 +15,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventHeader, EventOp, Interval, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, CandidateScores, Head, LiveSearchTerms, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
@@ -438,7 +438,10 @@ impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
 }
 
 pub fn projects_archive_history(scan: &Scan) -> bool {
-    scan.columns.iter().any(|field| matches!(field.name.as_str(), ARCHIVE_TX_FROM | ARCHIVE_TX_TO))
+    scan.columns.iter().any(|field| {
+        rtdb_format::SystemColumn::from_name(&field.name)
+            .is_some_and(|col| col.addressability() == rtdb_format::Addressability::ArchiveScope)
+    })
 }
 
 fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String> {

@@ -265,7 +265,7 @@ fn row_op_of_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<R
 }
 
 fn written_position(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
-    match cells.get(rtdb_format::protected_row::WRITTEN_BASIS_COLUMN)? {
+    match cells.get(rtdb_format::SystemColumn::WrittenBasis.name())? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok().map(Basis::position),
         _ => None,
     }

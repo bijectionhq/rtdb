@@ -30,7 +30,7 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::{TransactionKey, TxId}, value::Value},
     rtdb_keys::lineage::LineageKeys,
     rtdb_budget::memory::MemoryBudget,
-    rtdb_format::protected_row::WRITTEN_BASIS_COLUMN,
+    rtdb_format::SystemColumn,
 };
 
 use rtdb_format::{protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}, CUSTODY_GROUP_COLUMN};
@@ -94,7 +94,7 @@ impl Version {
     }
 
     pub(crate) fn written(&self) -> Option<Basis> {
-        match self.cells.as_ref()?.get(WRITTEN_BASIS_COLUMN)? {
+        match self.cells.as_ref()?.get(SystemColumn::WrittenBasis.name())? {
             Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
             _ => None,
         }
@@ -103,7 +103,7 @@ impl Version {
     /// The application cells, without the columns the resolver writes for itself.
     pub(crate) fn clear_cells(&self) -> Option<StructFields<Value>> {
         let mut cells = self.cells.clone()?;
-        for column in [WRITTEN_BASIS_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
+        for column in [SystemColumn::WrittenBasis.name(), CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
             cells.remove(column);
         }
         Some(cells)

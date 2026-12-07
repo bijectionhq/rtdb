@@ -1,6 +1,7 @@
+use rtdb_format::SystemColumn;
 use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType, id::TableRef};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -122,6 +123,51 @@ system_tables! {
     MetricsCounters => ("xt", "metrics_counters"),
 }
 
+/// A validated user column name that cannot shadow any RTDB [`SystemColumn`] or [`rtdb_format::Period`].
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct UserColumnName(String);
+
+impl UserColumnName {
+    pub fn try_new(name: impl Into<String>) -> Result<Self> {
+        let name = name.into();
+        if name.is_empty() || SystemColumn::is_reserved_name(&name) {
+            return Err(Anomaly::incorrect(
+                "rtdb.plan/reserved-column",
+                format!("User column name cannot be empty or shadow a system column: {name}"),
+            ));
+        }
+        Ok(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl TryFrom<String> for UserColumnName {
+    type Error = Anomaly;
+    fn try_from(value: String) -> Result<Self> {
+        Self::try_new(value)
+    }
+}
+
+impl From<UserColumnName> for String {
+    fn from(name: UserColumnName) -> Self {
+        name.0
+    }
+}
+
+impl AsRef<str> for UserColumnName {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "TableBindingData")]
 pub struct TableBinding {
@@ -160,16 +206,12 @@ impl TableBinding {
         Some(Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source })
     }
 
-    /// Resolves a scan column, including virtual bitemporal columns that are absent from document schemas.
+    /// Resolves a scan column, including system columns absent from document schemas.
     pub fn scan_column_type(&self, name: &str) -> LogicalType {
-        let timestamp = || LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-        match name {
-            "_iid" => LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
-            rtdb_value::time::RANGE_EVENT_POSITION_COLUMN => LogicalType::Scalar(ScalarType::Binary).maybe(),
-            "_valid_from" | "_system_from" => timestamp(),
-            "_valid_to" | "_system_to" => timestamp().maybe(),
-            _ => self.columns.get(name).cloned().unwrap_or(LogicalType::Null),
+        if let Some(ty) = SystemColumn::from_name(name).and_then(SystemColumn::logical_type) {
+            return ty;
         }
+        self.columns.get(name).cloned().unwrap_or(LogicalType::Null)
     }
 }
 
@@ -446,5 +488,23 @@ impl Catalog for RecordingCatalog<'_> {
         let scoped = self.catalog.transaction_scoped();
         self.record(Lookup::TransactionScoped(scoped));
         scoped
+    }
+}
+
+#[cfg(test)]
+mod user_column_name_tests {
+    use super::*;
+    use rtdb_format::Period;
+
+    #[test]
+    fn user_column_name_refuses_system_and_period_spellings() {
+        for &col in SystemColumn::ALL {
+            assert!(UserColumnName::try_new(col.name()).is_err(), "{}", col.name());
+        }
+        for &period in Period::ALL {
+            assert!(UserColumnName::try_new(period.name()).is_err(), "{}", period.name());
+        }
+        assert!(UserColumnName::try_new("").is_err());
+        assert_eq!(UserColumnName::try_new("amount").unwrap().as_str(), "amount");
     }
 }

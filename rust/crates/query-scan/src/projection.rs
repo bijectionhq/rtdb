@@ -9,7 +9,8 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
 use rtdb_query_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventPosition, RANGE_EVENT_POSITION_COLUMN}, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
+use rtdb_format::SystemColumn;
+use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
@@ -120,22 +121,22 @@ pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[A
     let headers = || rows.iter().map(move |row| batches[row.source.0 as usize].header(row.source.1 as usize));
     let len = rows.len();
     let temporal_bytes = size_of::<i64>() + 1;
-    let column = match name {
-        ARCHIVE_TX_FROM if archive => history_integers(name, len, false, memory,
+    let column = match SystemColumn::from_name(name) {
+        Some(SystemColumn::ArchiveTxFrom) if archive => history_integers(name, len, false, memory,
             rows.iter().map(|row| Ok(Some(row.system_time.lower().0))))?,
-        ARCHIVE_TX_TO if archive => history_integers(name, len, true, memory, rows.iter().map(|row| {
+        Some(SystemColumn::ArchiveTxTo) if archive => history_integers(name, len, true, memory, rows.iter().map(|row| {
             let end = row.system_time.upper();
             Ok((end != Timestamp::MAX).then_some(end.0))
         }))?,
-        "_system_from" if archive => history_vector(name, len, temporal_bytes, false, memory, || {
+        Some(SystemColumn::SystemFrom) if archive => history_vector(name, len, temporal_bytes, false, memory, || {
             let mut times = TimestampMicrosecondBuilder::with_capacity(len);
             for header in headers() { times.append_value(header?.system_from.0); }
             Ok(times.finish().with_timezone("UTC"))
         })?,
-        "_system_to" if archive => history_vector(name, len, temporal_bytes, true, memory, || {
+        Some(SystemColumn::SystemTo) if archive => history_vector(name, len, temporal_bytes, true, memory, || {
             Ok(TimestampMicrosecondArray::from_iter((0..len).map(|_| None::<i64>)).with_timezone("UTC"))
         })?,
-        RANGE_EVENT_POSITION_COLUMN if !archive && evidence => {
+        Some(SystemColumn::RangeEventPosition) if !archive && evidence => {
             let width = EventPosition::WIDTH as usize;
             let max_positions = i32::MAX as usize / width;
             history_vector(name, len, width + size_of::<i32>() + 1, true, memory, || {

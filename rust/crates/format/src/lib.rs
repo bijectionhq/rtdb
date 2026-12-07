@@ -114,3 +114,5 @@ pub mod source;
 pub mod transaction_metadata;
 
 pub mod schema;
+pub mod system_column;
+pub use system_column::{Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass};
