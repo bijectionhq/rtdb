@@ -115,7 +115,7 @@ macro_rules! writer_case_helpers {
 
         pub(super) fn request(key: u8, op: Op) -> Transact {
             Transact {
-                custody_request_digest: None,
+                request_digest: None,
                 request_memory: None, anchor: Default::default(),
                 key: vec![key; 16],
                 require: vec![],
@@ -135,9 +135,6 @@ macro_rules! writer_case_helpers {
                     rows: vec![Row {
                         id: EntityId::Integer(id),
                         valid: None,
-                        custody_group: None,
-                        protected_columns: Vec::new(),
-                        custody_payload: None,
                         cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8(text.into())))]),
                     }],
                     if_absent: false,
@@ -160,9 +157,6 @@ macro_rules! writer_case_helpers {
             rows.push(Row {
                 id: EntityId::String(SUBJECT.into()),
                 valid: None,
-                custody_group: None,
-                protected_columns: Vec::new(),
-                custody_payload: None,
                 cells: StructFields::from([("text".into(), rtdb_tx::transact::Cell::Value(Value::Utf8(format!("{SUBJECT_VALUE}-{flush}"))))]),
             });
             transact

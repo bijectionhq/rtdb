@@ -46,7 +46,6 @@ pub fn due(owing: &Owing, now_millis: Millis) -> Vec<Due> {
         match obligation.reason {
             ObligationReason::Erase => Due { kind: DueKind::Erasure, at },
             ObligationReason::Collect => Due { kind: DueKind::Collect, at },
-            ObligationReason::Revoke | ObligationReason::Closure => Due { kind: DueKind::Sweep, at },
         }
     }).collect();
     if !due.is_empty() {

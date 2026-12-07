@@ -54,10 +54,6 @@ impl Collection for FixtureCollection {
         self.0.run_erasures(issuer).await
     }
 
-    async fn discharge_custody_destroys(&self, _: &DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>> {
-        self.0.discharge_custody_destroys(db).await
-    }
-
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.0.followed_successors(store, units, db)
     }

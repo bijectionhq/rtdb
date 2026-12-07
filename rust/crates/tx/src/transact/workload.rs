@@ -312,7 +312,7 @@ impl Assignment<'_> {
                     || !guarded.guards.is_empty()
                     || !guarded.ops.is_empty()
                     || !guarded.otherwise.is_empty()
-                    || guarded.custody_request_digest.is_some()
+                    || guarded.request_digest.is_some()
                     || guarded.requires.iter().any(|guard| {
                         guard.after()
                             || match guard {
@@ -440,9 +440,6 @@ impl Assignment<'_> {
             id: self.0.id.clone(),
             valid: Some(valid),
             cells,
-            custody_group: None,
-            protected_columns: Vec::new(),
-            custody_payload: None,
         };
         control.ops.push(Op::Put {
             table: self.0.table.clone(),
@@ -452,64 +449,19 @@ impl Assignment<'_> {
         Ok(())
     }
 
-    fn check_write(&self, index: &FoldMeta, addresses: &Addresses<'_>, request: &Transact, custody: bool) -> Result<()> {
-        if request.ops.is_empty() && request.otherwise.is_empty()
-            || request.uses_custody() != custody
-            || request.custody_request_digest.is_some()
+    fn check_write(&self, index: &FoldMeta, _addresses: &Addresses<'_>, request: &Transact, custody: bool) -> Result<()> {
+        if custody
+            || (request.ops.is_empty() && request.otherwise.is_empty())
+            || request.request_digest.is_some()
             || index.has_visibility_history()
         {
             return Err(denied());
         }
-        if request
-            .guards
-            .iter()
-            .chain(&request.requires)
-            .any(|guard| match guard {
-                Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id, addresses),
-                Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table, addresses),
-                Guard::Unchanged(_) => false,
-            })
-        {
-            return Err(denied());
-        }
-        let mut placements = BTreeMap::<&TableRef, BTreeSet<&EntityId>>::new();
-        for op in request.ops.iter().chain(&request.otherwise) {
-            if let Op::PlaceCustodyRow { table, row, .. } = op {
-                placements.entry(table).or_default().insert(&row.id);
-            }
-        }
-        let protected = |table: &TableRef, id: &EntityId| {
-            index.has_custody_address(table, id, addresses)
-                || placements.get(table).is_some_and(|ids| ids.contains(id))
-        };
         for op in request.ops.iter().chain(&request.otherwise) {
             match op {
-                Op::Put { table, rows, .. }
-                    if *table != self.0.table
-                    && rows.iter().all(|row| {
-                        row.custody_group.is_none()
-                            && row.custody_payload.is_none()
-                            && row.protected_columns.is_empty()
-                            && !protected(table, &row.id)
-                    }) => {}
-                Op::Delete { table, ids, .. }
-                    if *table != self.0.table
-                    && ids.iter().all(|id| !protected(table, id)) => {}
-                Op::DeletePlaced { table, rows, .. }
-                    if *table != self.0.table
-                    && rows.iter().all(|row| !protected(table, &row.id)) => {}
-                Op::CreateCustodyGroup { group } if custody && *group != [0; 16] => {}
-                Op::ReserveCustodyPlacement { group, reservation }
-                    if custody
-                        && *group != [0; 16]
-                        && reservation.target.table != self.0.table => {}
-                Op::PlaceCustodyRow { table, row, placement }
-                    if custody
-                    && *table != self.0.table
-                    && row.custody_group.is_some_and(|group| group != [0; 16])
-                    && !row.protected_columns.is_empty()
-                    && row.custody_payload.is_none()
-                    && placement.commitments.is_none() => {}
+                Op::Put { table, .. } if *table != self.0.table => {}
+                Op::Delete { table, .. } if *table != self.0.table => {}
+                Op::DeletePlaced { table, .. } if *table != self.0.table => {}
                 Op::Declare { table, change }
                     if *table != self.0.table
                         && !matches!(
@@ -517,9 +469,7 @@ impl Assignment<'_> {
                             Declaration::Drop
                                 | Declaration::Visibility(_)
                                 | Declaration::SingleLabelPerTx
-                        )
-                        && (!matches!(change, Declaration::Ttl(_))
-                            || !index.has_custody_relation(table, addresses)) => {}
+                        ) => {}
                 _ => return Err(denied()),
             }
         }
@@ -570,17 +520,14 @@ impl Assignment<'_> {
             }
             _ => return Err(denied()),
         };
-        let fence = CustodyWriterFence {
-            table: self.0.table.clone(),
-            id: self.0.id.clone(),
-            valid_at: self.0.valid_at,
-            written: Basis::from_bytes(&expected.basis)?,
-        };
-        if super::custody_release::check_writer_fence(&fence, state, now)? {
-            Ok(())
-        } else {
-            Err(stale())
+        let written = Basis::from_bytes(&expected.basis)?;
+        let current = now.max(state.head().system_time);
+        for valid_at in [self.0.valid_at, current] {
+            if state.row(&self.0.table, &self.0.id, valid_at)?.and_then(|row| row.written()) != Some(written) {
+                return Err(stale());
+            }
         }
+        Ok(())
     }
 
     fn fence(&self, state: &View<'_>, fence: &Fence, now: Timestamp) -> Result<Evidence> {
@@ -790,7 +737,7 @@ fn empty_transaction(key: Vec<u8>) -> Transact {
         ops: Vec::new(),
         otherwise: Vec::new(),
         requires: Vec::new(),
-        custody_request_digest: None,
+        request_digest: None,
         request_memory: None, anchor: Default::default(),
     }
 }

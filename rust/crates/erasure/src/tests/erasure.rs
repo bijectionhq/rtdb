@@ -854,9 +854,6 @@ fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> Transact {
     let rows = ids.map(|id| Row {
         id: EntityId::Integer(id),
         valid: None,
-        custody_group: None,
-        protected_columns: Vec::new(),
-        custody_payload: None,
         cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8(format!("row {id}"))))]),
     }).collect();
     request(key, Op::Put { table: table(), rows, if_absent: false })
@@ -1310,9 +1307,6 @@ fn put_ids(key: u8, ids: &[EntityId]) -> Transact {
     let rows = ids.iter().map(|id| Row {
         id: id.clone(),
         valid: None,
-        custody_group: None,
-        protected_columns: Vec::new(),
-        custody_payload: None,
         cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("kept".into())))]),
     }).collect();
     request(key, Op::Put { table: table(), rows, if_absent: false })
@@ -1634,9 +1628,6 @@ async fn a_predicate_erase_erases_a_row_valid_only_in_the_past() {
     let rows = vec![Row {
         id: EntityId::String("spast".into()),
         valid: Some(rtdb_fold_persisted::valid_time::ValidTime::Literal(past)),
-        custody_group: None,
-        protected_columns: Vec::new(),
-        custody_payload: None,
         cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("past".into())))]),
     }];
     writer.apply_transaction(&request(2, Op::Put { table: table(), rows, if_absent: false })).await.unwrap();

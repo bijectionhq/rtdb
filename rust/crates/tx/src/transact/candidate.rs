@@ -1,7 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use crate::transaction_api::branches_retired;
-use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
@@ -243,9 +242,6 @@ impl<'a> Candidate<'a> {
                         self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
                     }
                 }
-                Op::PlaceCustodyRow { table, row, placement } => {
-                    self.place_custody_row(table, row, placement, request_key)?;
-                }
                 Op::Delete { table, ids, valid } => {
                     let definition = self.write_definition(table)?;
                     if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
@@ -310,51 +306,7 @@ impl<'a> Candidate<'a> {
                     self.fold_tallies()?;
                     self.declare(table, change)?;
                 }
-                Op::Fork { .. } | Op::Renew { .. } | Op::Merge { .. } | Op::DropBranch { .. }
-                | Op::ReserveReviewedCustodyPlacement { .. } | Op::LandCustodyBranch { .. } => return Err(branches_retired()),
-                Op::CreateCustodyGroup { group } => {
-                    self.require_unrestricted()?;
-                    if *group == [0; 16] {
-                        return Err(Anomaly::incorrect("rtdb/invalid-custody-group", "A custody group needs a nonzero identity"));
-                    }
-                    match self.meta.custody_group_live(*group) {
-                        Ok(true) => (),
-                        Ok(false) => return Err(erased_custody_group()),
-                        Err(error) if error.category == AnomalyCategory::NotFound => {
-                            self.push_meta(FoldMetaEffect::CreateCustodyGroup { group: *group })?;
-                        }
-                        Err(error) => return Err(error),
-                    }
-                }
-                Op::RevokeCustodyGroup { group, inventory_sha256 } => {
-                    self.require_unrestricted()?;
-                    let live = self.meta.custody_group_live(*group)?;
-                    let inventory = self.meta.custody_inventory(*group).expect("known group has an inventory");
-                    if inventory.sha256 != *inventory_sha256 {
-                        return Err(conflict("rtdb/custody-inventory-changed", "The custody inventory changed after erasure was planned"));
-                    }
-                    if live { self.push_meta(FoldMetaEffect::RevokeCustodyGroup { group: *group })?; }
-                }
-                Op::ReserveCustodyPlacement { group, reservation } => {
-                    self.require_unrestricted()?;
-                    self.provision(&reservation.target.table)?;
-                    let addressed = reservation.clone().address(&self.addresses())?;
-                    if self.meta.check_custody_reservation(*group, &addressed)? {
-                        self.write_definition(&reservation.target.table)?;
-                        self.push_meta(FoldMetaEffect::ReserveCustodyPlacement { group: *group, reservation: reservation.clone() })?;
-                    }
-                }
-                Op::CustodyRelease(release) => {
-                    self.require_unrestricted()?;
-                    if self.meta.check_custody_release(*release, cut.system_time)? {
-                        self.push_meta(FoldMetaEffect::CustodyRelease(*release))?;
-                    }
-                }
-                Op::AdmitCustodyResponse(admission) => {
-                    self.require_unrestricted()?;
-                    // The part receipt records admission while the existing promoted holds keep the drain charged.
-                    self.meta.check_custody_response_admission(admission)?;
-                }
+                Op::Fork { .. } | Op::Renew { .. } | Op::Merge { .. } | Op::DropBranch { .. } => return Err(branches_retired()),
                 Op::ScopedHold(_) => return Err(invalid_scoped_hold()),
                 Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
             }
@@ -362,56 +314,11 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
-    fn place_custody_row(&mut self, table: &TableRef, row: &Row, placement: &CustodyPlacement, request_key: &[u8]) -> Result<()> {
-        self.require_unrestricted()?;
-        let definition = self.write_definition(table)?;
-        let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
-        self.key_placed(table, &row.id, Some(&cells))?;
-        let (Some(group), Some(payload), Some(commitments)) = (row.custody_group, &row.custody_payload, placement.commitments) else {
-            return Err(Anomaly::incorrect("rtdb/custody-placement", "Custody placement requires a sealed carrier and its commitments"));
-        };
-        let occurrence = PlacedOccurrence {
-            placement_id: placement.placement_id,
-            target: CustodyTarget { table: table.clone(), id: row.id.clone(), valid },
-            written: self.cut.basis,
-            written_at: self.cut.system_time,
-            receipt_key: request_key.to_vec(),
-            // FoldMeta keeps no ordinal counter; the position orders occurrences across transactions.
-            ordinal: self.cut.basis.position(),
-            carrier_sha256: commitments.carrier_sha256,
-            envelope_sha256: Sha256::digest(&payload.envelope).into(),
-            reservation: placement.reservation,
-            link_sha256: commitments.link_sha256,
-        };
-        self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
-        self.push_meta(match &placement.derived {
-            Some(reservation) => FoldMetaEffect::ActivateDerivedCustodyOccurrence { group, occurrence, reservation: reservation.clone() },
-            None => FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence },
-        })
-    }
-
-    /// A put's valid interval, its stored cells (with `_id`, the written basis and any sealed
-    /// custody payload), and when the table's TTL expires it.
+    /// A put's valid interval, its stored cells (with `_id` and the written basis), and when the table's TTL expires it.
     fn put_cells(&mut self, table: &TableRef, definition: &BranchTable, row: &Row)
         -> Result<(Interval, StructFields<Value>, Option<Timestamp>)>
     {
         let cut = self.terms();
-        if let Some(group) = row.custody_group {
-            self.require_unrestricted()?;
-            if !self.meta.custody_group_live(group)? {
-                return Err(erased_custody_group());
-            }
-        }
-        if row.protected_columns.is_empty() != row.custody_payload.is_none()
-            || row.custody_payload.is_some() && row.custody_group.is_none()
-            || row.protected_columns.iter().any(|column| {
-                row.cells.contains_key(column)
-                    || definition.visibility.as_ref().is_some_and(|visibility| &visibility.column == column)
-            })
-        {
-            return Err(Anomaly::incorrect("rtdb/custody-payload", "Protected columns must be sealed and distinct from clear columns and the visibility label"));
-        }
-        for column in &row.protected_columns { validate_column(column)?; }
         if let Some(visibility) = &definition.visibility
             && !matches!(row.cells.get(&visibility.column), Some(Cell::Value(_)))
         {
@@ -437,11 +344,6 @@ impl<'a> Candidate<'a> {
         cells.insert("_id".into(), row.id.as_value());
         let expires_at = definition.ttl_micros.map(|ttl| expiry(cut.system_time, ttl)).transpose()?;
         self.authorize_write(table, &row.id, valid, definition, Some(&cells))?;
-        if let (Some(group), Some(payload)) = (row.custody_group, &row.custody_payload) {
-            cells.insert(CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()));
-            cells.insert(CUSTODY_BINDING_COLUMN.into(), Value::Binary(payload.binding.to_vec()));
-            cells.insert(CUSTODY_PAYLOAD_COLUMN.into(), Value::Binary(payload.envelope.clone()));
-        }
         Ok((valid, cells, expires_at))
     }
 
@@ -799,10 +701,6 @@ impl<'a> Candidate<'a> {
     }
 }
 
-pub(super) fn erased_custody_group() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/erased-under-view", "The custody group was revoked")
-}
-
 /// In-database branches are retired (OD-ST2): a fork is a sharing fork of the whole database.
 fn endpoints(history: &[Version], within: Interval) -> Vec<Timestamp> {
     let mut boundaries = BTreeSet::from([within.lower(), within.upper()]);
@@ -833,10 +731,7 @@ fn validate_table(table: &TableRef) -> Result<()> {
 }
 
 fn validate_column(name: &str) -> Result<()> {
-    if name.is_empty()
-        || SystemColumn::is_reserved_name(name)
-        || matches!(name, CUSTODY_GROUP_COLUMN | CUSTODY_BINDING_COLUMN | CUSTODY_PAYLOAD_COLUMN)
-    {
+    if name.is_empty() || SystemColumn::is_reserved_name(name) {
         return Err(Anomaly::incorrect("rtdb/reserved-field", format!("Invalid document column {name}")));
     }
     Ok(())

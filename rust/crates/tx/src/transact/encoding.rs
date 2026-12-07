@@ -81,7 +81,7 @@ mod tests {
 
         let op = Op::DeletePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
         let encoded = encode(&op).unwrap();
-        assert_eq!(encoded[0], 21, "the operation's tag follows ErasePlaced's");
+        assert_eq!(encoded[0], 13, "the operation's tag follows ErasePlaced's");
         assert_eq!(format!("{:?}", decode::<Op>(&encoded).unwrap()), format!("{op:?}"));
 
         let reindex = Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(Interval::ALL, 24)])] };

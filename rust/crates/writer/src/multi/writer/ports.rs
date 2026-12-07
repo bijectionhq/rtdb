@@ -13,7 +13,7 @@ use {
 }};
 
 use super::*;
-use crate::{ColdParked, ReadTo, ReclaimedKeys, Restored, Roll, SegmentReading};
+use crate::{ColdParked, ReadTo, Restored, Roll, SegmentReading};
 
 impl WriterHandle {
     pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
@@ -32,11 +32,6 @@ impl WriterHandle {
         self.ordered(move |db| Box::pin(async move {
             db.writes().tx_status_scoped(&key, ScopedTransact { labels: &labels, receipt_namespace }).await
         })).await
-    }
-
-    pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        let key = key.to_vec();
-        self.ordered(move |db| Box::pin(async move { db.writes().original_custody_receipt(&key, basis).await })).await
     }
 
     pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<Receipt> {
@@ -256,7 +251,7 @@ impl WriterHandle {
         self.ordered(|db| Box::pin(async move { db.erasure().obligations().await })).await
     }
 
-    pub async fn reclaim_keys(&self) -> Result<ReclaimedKeys> {
+    pub async fn reclaim_keys(&self) -> Result<()> {
         self.ordered(|db| Box::pin(async move { db.erasure_work().reclaim_keys().await })).await
     }
 

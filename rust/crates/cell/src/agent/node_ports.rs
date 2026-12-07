@@ -499,11 +499,7 @@ impl RestoreWriter for NodeWriter {
 
 impl DisposalWriter for NodeWriter {
     fn reclaim(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.writer().reclaim_keys().await.map(drop) })
-    }
-
-    fn reclaim_due(&self) -> bool {
-        self.serving.writer().status().revocation_owed
+        Box::pin(self.serving.writer().reclaim_keys())
     }
 }
 

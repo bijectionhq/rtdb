@@ -105,10 +105,6 @@ pub enum DuePurpose {
     Erase { due_at_micros: Option<i64> },
     /// Pool-level file collection pass.
     Collect { due_at_micros: Option<i64> },
-    /// Destroy revoked custody group keys (wakes writer).
-    Revoke,
-    /// Store closure scan progress (wakes writer).
-    Closure,
     /// Folded history pin expiry (wakes writer).
     PinExpiry { at_micros: i64 },
     /// Parked runnable source wake demand (projected into `source-watch/`).
@@ -164,8 +160,6 @@ impl DuePurpose {
         match self {
             Self::Erase { .. } => DueKey::Erase,
             Self::Collect { .. } => DueKey::Collect,
-            Self::Revoke => DueKey::Revoke,
-            Self::Closure => DueKey::Closure,
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::Source(demand) => DueKey::Source { upstream_id: demand.upstream_id.clone() },
             Self::LeaseRelease(release) => DueKey::LeaseRelease { generation: release.generation() },
@@ -249,8 +243,6 @@ fn min_opt(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 pub enum DueKey {
     Erase,
     Collect,
-    Revoke,
-    Closure,
     PinExpiry,
     Source { upstream_id: String },
     LeaseRelease { generation: u64 },
@@ -431,8 +423,6 @@ pub struct DeriveInput {
     pub has_open_erase: bool,
     pub collect_due_micros: Option<i64>,
     pub needs_collect: bool,
-    pub needs_revoke: bool,
-    pub needs_closure: bool,
     pub earliest_pin_expiry_micros: Option<i64>,
     /// Runnable source binding demand (only present when pass F's pure `SourceBinding` runnable
     /// predicate returns true; never set for `Halted`, `Rewound`, `Inherited` or absent bindings).
@@ -475,12 +465,6 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     }
     if input.needs_collect {
         items.push(DuePurpose::Collect { due_at_micros: input.collect_due_micros });
-    }
-    if input.needs_revoke {
-        items.push(DuePurpose::Revoke);
-    }
-    if input.needs_closure {
-        items.push(DuePurpose::Closure);
     }
     if let Some(at_micros) = input.earliest_pin_expiry_micros {
         items.push(DuePurpose::PinExpiry { at_micros });

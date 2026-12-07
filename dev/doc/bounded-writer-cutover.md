@@ -722,6 +722,7 @@ The register of formats:
 | 250 | Beacons encode an empty history entry and advance the version and witnessed lower bound. Readers refuse format 249 and the retired beacon body tag 36. |
 | 251 | Removes `ScalarType::Transit` (`Type::Simple(12)`) and `Value::Transit` from persisted column metadata and encodes `RetainedAnomaly` as JSON instead of Transit MessagePack. Readers refuse format 250 stores and `Type::Simple(12)`. |
 | 252 | Pool name registers (`name/<pool>/v2/*`) and cell census read fences (`census-fence/<cell>/*`) cut over to `ControlFamily::Name` and `ControlFamily::CensusFence` under `rtdb/<scope-kind>/<scope>/<class>/rtdb-cell/<family>/...`; legacy `cell::registers::{log,name}` and `store::directory::registers::census_fence` are deleted. Readers refuse format 251 stores. |
+| 253 | Custody write operations (`Op::{CreateCustodyGroup,RevokeCustodyGroup,PlaceCustodyRow,ReserveCustodyPlacement,ReserveReviewedCustodyPlacement,CustodyRelease,AdmitCustodyResponse,LandCustodyBranch}`), `Row.{custody_group,protected_columns,custody_payload}`, `DuePurpose::{Revoke,Closure}`, `DueKey::{Revoke,Closure}`, and `ObligationReason::{Revoke,Closure}` are removed (X13 custody exit); `Op::DeletePlaced` moves to tag 13 and `Transact.custody_request_digest` renames to `request_digest`. Readers refuse format 252 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

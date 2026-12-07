@@ -485,13 +485,8 @@ fn taints(
         Effect::EraseScope { table } => Some(table.clone()),
         _ => None,
     }).collect();
-    let (mut taints, owed) = Taint::erased(at, after.head().system_time, erased);
+    let (taints, owed) = Taint::erased(at, after.head().system_time, erased);
     let owed = OwedNotice::with_scoped(owed, at, after.head().system_time, scoped);
-    for effect in effects {
-        if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect {
-            taints.extend(Revocation::of(after, *group, at)?);
-        }
-    }
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
@@ -536,14 +531,6 @@ fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect
             FoldMetaEffect::AdvanceSource { bound_at, end, .. } => {
                 if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
                     || workload.is_some() || receipt.key != crate::request::ingest_key(*bound_at, end)
-                {
-                    return Err(invalid_record());
-                }
-            }
-            FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
-            | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
-                if namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))
-                    || !occurrence.receipt_key.is_empty() && occurrence.receipt_key != receipt.key
                 {
                     return Err(invalid_record());
                 }
@@ -660,10 +647,6 @@ pub(super) fn read_keys(
                     keys.extend(iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }));
                 }
                 constrained(meta, table, &mut keys);
-            }
-            Op::PlaceCustodyRow { table, row, .. } => { keys.insert(point(table, &row.id)); }
-            Op::LandCustodyBranch { placements, .. } => {
-                keys.extend(placements.iter().map(|placement| point(&placement.table, &placement.row.id)));
             }
             Op::Declare {
                 table,

@@ -27,7 +27,6 @@ use rtdb_unit_store::crypt::lineage::{self, LossLinks};
 use rtdb_unit_store::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
 use rtdb_fold_persisted::pages::Successors;
 
-use rtdb_unit_store::custody_due;
 mod dispatch;
 use rtdb_fold_persisted::ledger::erase_ledger;
 mod jobs;
@@ -190,9 +189,6 @@ pub trait Collection: Send + Sync {
 
     /// Runs the erase jobs `issuer`'s erase ledger owes.
     async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()>;
-
-    /// Executes every custody key destroy `db`'s fork family owes, and returns the groups of those whose key `db` created.
-    async fn discharge_custody_destroys(&self, storage: &DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>>;
 
     /// The successors the erase jobs recorded that `database`'s heads read its files through, whichever fold metadata
     /// they are at.
@@ -407,18 +403,6 @@ impl DomainStorage {
 
     pub fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
 
-    /// Destroys the key `owed` names, for every member of its family, once `masked` shows its origin's masking mark
-    /// names the revocation that owes it; refuses before that, since a reader meeting the missing key would find nothing
-    /// explaining it. Repeatable.
-    pub async fn destroy_custody(&self, owed: &custody_due::Owed, masked: &erase_ledger::MaskedThrough) -> Result<()> {
-        let destroy = owed.destroy;
-        if !masked.covers(destroy.origin, owed.revocation) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/custody-destroy-unmasked", format!(
-                "The revocation at {} by {} is not yet named by its masking mark; its key's destroy waits", owed.revocation, destroy.origin)));
-        }
-        self.families.revoke_custody(destroy.lineage, destroy.origin, destroy.group).await
-    }
-
     async fn open(&self, db_id: Uuid) -> Result<MultiDatabase> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
@@ -542,16 +526,6 @@ impl DomainStorage {
         Ok(database)
     }
 
-    /// Records the destroy of the key of `group`, which `origin` created and revoked at position `revocation`, as owed by
-    /// `db_id`'s fork family by `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
-    pub(crate) async fn owe_custody_destroy(
-        &self, db_id: Uuid, origin: Uuid, group: [u8; 16], revocation: u64, deadline: Timestamp,
-    ) -> Result<()> {
-        let lineage = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
-        let destroy = custody_due::OwedDestroy { lineage, origin, group };
-        custody_due::owe(self.store.as_ref(), custody_due::Owed { destroy, revocation, deadline }).await
-    }
-
     /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.
     pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
         rtdb_unit_store::disposal::disposed(self.store.as_ref(), db_id).await
@@ -645,12 +619,6 @@ impl DomainStorage {
     /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
         self.collection.run_erasures(self, issuer).await
-    }
-
-    /// Asks the domain's [`Collection`] to execute the custody key destroys `db`'s fork family owes; returns the groups of
-    /// those whose key `db` created.
-    pub(crate) async fn discharge_custody_destroys(&self, db: Uuid) -> Result<Vec<[u8; 16]>> {
-        self.collection.discharge_custody_destroys(self, db).await
     }
 
     /// Asks the domain's [`Collection`] for the successors `database`'s heads read its files through.

@@ -71,8 +71,7 @@ fn put(key: &[u8], anchor: Place, ids: &[i64]) -> Transact {
         ops: vec![Op::Put {
             table: orders(), if_absent: false,
             rows: ids.iter().map(|id| Row {
-                id: EntityId::Integer(*id), valid: None, cells: Default::default(), custody_group: None, protected_columns: Vec::new(),
-                custody_payload: None,
+                id: EntityId::Integer(*id), valid: None, cells: Default::default(),
             }).collect(),
         }],
         ..delete(key, anchor)
@@ -503,8 +502,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
             Op::Put {
                 table: orders(), if_absent: false,
                 rows: vec![Row {
-                    id: EntityId::Integer(id_on_s2), valid: None, cells: Default::default(), custody_group: None,
-                    protected_columns: Vec::new(), custody_payload: None,
+                    id: EntityId::Integer(id_on_s2), valid: None, cells: Default::default(),
                 }],
             },
         ],

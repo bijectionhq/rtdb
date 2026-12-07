@@ -265,7 +265,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention } = input;
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
         || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
-        || !request.requires.is_empty() || request.custody_request_digest.is_some()
+        || !request.requires.is_empty() || request.request_digest.is_some()
     {
         return Err(adapter_shape());
     }
@@ -343,7 +343,6 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Vec<Op> {
         let row = Row {
             id, valid: None,
             cells: StructFields::from_iter([(cell.0.to_owned(), Cell::Value(cell.1))]),
-            custody_group: None, protected_columns: Vec::new(), custody_payload: None,
         };
         Op::Put { table, rows: vec![row], if_absent: false }
     }).collect()

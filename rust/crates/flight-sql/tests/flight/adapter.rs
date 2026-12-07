@@ -1085,7 +1085,7 @@ mod erase {
 
     fn request(key: u8, ops: Vec<Op>) -> Transact {
         Transact {
-            custody_request_digest: None,
+            request_digest: None,
             request_memory: None, anchor: Default::default(),
             key: vec![key; 16],
             require: vec![],
@@ -1101,9 +1101,6 @@ mod erase {
         let rows = ids.iter().map(|id| Row {
             id: id.clone(),
             valid: None,
-            custody_group: None,
-            protected_columns: Vec::new(),
-            custody_payload: None,
             cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("held".into())))]),
         }).collect();
         Op::Put { table: table(name), rows, if_absent: false }

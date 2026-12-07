@@ -26,7 +26,6 @@ pub enum ErasureIncidentKind {
     Unsealed,
     IssuerUnresolved,
     DisposalUnresolved,
-    DisposalAwaitsDestroy,
     PassContended,
     PassFailedNearDeadline,
     PredicateSpent,
@@ -111,8 +110,6 @@ pub mod erasure_incidents {
     /// Disposals still deferred, within the margin of a predicate erase's deadline, for want of the disposed database's
     /// resolution of the predicate.
     pub const DISPOSAL_UNRESOLVED_TOTAL: &str = "rtdb_erasure_disposal_unresolved_total";
-    /// Disposals still deferred within the margin of an owed destroy deadline.
-    pub const DISPOSAL_AWAITS_DESTROY_TOTAL: &str = "rtdb_erasure_disposal_awaits_destroy_total";
     /// Erase passes that, within the margin of the erase's deadline, lost every swap to another pass's successor.
     pub const PASS_CONTENDED_TOTAL: &str = "rtdb_erasure_pass_contended_total";
     /// Erase passes that failed, for any reason but a lost swap or another incident, within the margin of the deadline
@@ -132,7 +129,6 @@ pub mod erasure_incidents {
     static UNSEALED: AtomicU64 = AtomicU64::new(0);
     static ISSUER_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
     static DISPOSAL_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
-    static DISPOSAL_AWAITS_DESTROY: AtomicU64 = AtomicU64::new(0);
     static PASS_CONTENDED: AtomicU64 = AtomicU64::new(0);
     static PASS_FAILED_NEAR_DEADLINE: AtomicU64 = AtomicU64::new(0);
     static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
@@ -140,7 +136,7 @@ pub mod erasure_incidents {
     static SUSPENDED_SEGMENT_UNREAD: AtomicU64 = AtomicU64::new(0);
 
     /// Every incident counter and its metric name.
-    pub const COUNTERS: [(&str, fn() -> u64); 13] = [
+    pub const COUNTERS: [(&str, fn() -> u64); 12] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
         (REACHED_PAST_DEADLINE_TOTAL, reached_past_deadline),
@@ -148,7 +144,6 @@ pub mod erasure_incidents {
         (UNSEALED_TOTAL, unsealed),
         (ISSUER_UNRESOLVED_TOTAL, issuer_unresolved),
         (DISPOSAL_UNRESOLVED_TOTAL, disposal_unresolved),
-        (DISPOSAL_AWAITS_DESTROY_TOTAL, disposal_awaits_destroy),
         (PASS_CONTENDED_TOTAL, pass_contended),
         (PASS_FAILED_NEAR_DEADLINE_TOTAL, pass_failed_near_deadline),
         (PREDICATE_SPENT_TOTAL, predicate_spent),
@@ -177,8 +172,6 @@ pub mod erasure_incidents {
     pub fn record_issuer_unresolved() { bump(&ISSUER_UNRESOLVED, ErasureIncidentKind::IssuerUnresolved); }
     pub fn disposal_unresolved() -> u64 { DISPOSAL_UNRESOLVED.load(Ordering::Relaxed) }
     pub fn record_disposal_unresolved() { bump(&DISPOSAL_UNRESOLVED, ErasureIncidentKind::DisposalUnresolved); }
-    pub fn disposal_awaits_destroy() -> u64 { DISPOSAL_AWAITS_DESTROY.load(Ordering::Relaxed) }
-    pub fn record_disposal_awaits_destroy() { bump(&DISPOSAL_AWAITS_DESTROY, ErasureIncidentKind::DisposalAwaitsDestroy); }
     pub fn pass_contended() -> u64 { PASS_CONTENDED.load(Ordering::Relaxed) }
     pub fn record_pass_contended() { bump(&PASS_CONTENDED, ErasureIncidentKind::PassContended); }
     pub fn pass_failed_near_deadline() -> u64 { PASS_FAILED_NEAR_DEADLINE.load(Ordering::Relaxed) }

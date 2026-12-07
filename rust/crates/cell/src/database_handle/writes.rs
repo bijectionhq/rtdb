@@ -1,6 +1,3 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_tx::transact::prepare_custody;
-use rtdb_tx::transaction_api::ROW_CUSTODY;
 use rtdb_value::{labels::LabelScope, error::Result, timestamp::Timestamp, coord::Cut as Basis};
 
 use super::DatabaseHandle;
@@ -16,12 +13,7 @@ impl DatabaseHandle {
     }
 
     pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
-        let mut request = self.kernel_request(request).await?;
-        if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
-            let head = self.current_head().await?;
-            let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody_origins());
-            prepare_custody(&mut request, &vault).await?;
-        }
+        let request = self.kernel_request(request).await?;
         self.writes.transact(request).await.map(Into::into)
     }
 
@@ -78,7 +70,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
         guards: vec![],
         ops: vec![],
         otherwise: vec![],
-        custody_request_digest: None,
+        request_digest: None,
         request_memory: None, anchor: Default::default(),
     }.into()).await.unwrap();
     let stored = handle.tx_status(&key).await.unwrap();

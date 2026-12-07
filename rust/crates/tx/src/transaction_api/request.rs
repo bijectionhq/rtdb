@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use {
     rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_fold_persisted::{custody_release::CustodyGroupId, valid_time::ValidTime},
+    rtdb_fold_persisted::valid_time::ValidTime,
     rtdb_keys::claims::Claim,
 };
 
@@ -65,11 +65,6 @@ pub enum Op {
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
     Erase { table: TableRef, ids: Vec<EntityId> },
     Declare { table: TableRef, change: Declaration },
-    CreateCustodyGroup { group: CustodyGroupId },
-    RevokeCustodyGroup { group: CustodyGroupId, inventory_sha256: [u8; 32] },
-    ReserveCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
-    PlaceCustodyRow { table: TableRef, row: Row, placement: CustodyPlacement },
-    ReserveReviewedCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
 }
 
 #[derive(Debug)]
@@ -77,45 +72,10 @@ pub struct Row {
     pub id: EntityId,
     pub valid: Option<ValidTime>,
     pub cells: StructFields<Cell>,
-    pub custody_group: Option<CustodyGroupId>,
-    pub protected_columns: Vec<String>,
 }
 
 #[derive(Debug)]
 pub enum Cell { Value(Value), TxTime, TxBasis }
-
-pub struct CustodyTarget {
-    pub table: TableRef,
-    pub id: EntityId,
-    pub valid: ValidTime,
-}
-
-pub struct ReservationRequest {
-    pub original: [u8; 32],
-    pub source: [u8; 32],
-    pub destination: [u8; 16],
-    pub link: [u8; 16],
-    pub target: CustodyTarget,
-    pub review_sha256: [u8; 32],
-    pub carrier_sha256: [u8; 32],
-    pub link_sha256: [u8; 32],
-}
-
-pub struct CustodyPlacement {
-    pub placement_id: [u8; 16],
-    pub reservation: Option<[u8; 32]>,
-    pub derived: Option<DerivedCustodyReservation>,
-    pub carrier_column: String,
-    pub link_column: Option<String>,
-}
-
-pub struct DerivedCustodyReservation {
-    pub original_placement_id: [u8; 16],
-    pub link: [u8; 16],
-    pub review_sha256: [u8; 32],
-    pub carrier_sha256: [u8; 32],
-    pub link_sha256: [u8; 32],
-}
 
 pub enum Declaration {
     Schema(StructFields<LogicalType>),

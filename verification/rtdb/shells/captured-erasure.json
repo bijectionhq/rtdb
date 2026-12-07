@@ -44,7 +44,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the owed entry names the staged erase events with their ordinals": "let\\s+erased\\s+=\\s+write\\.erases\\(\\)\\?;[\\s\\S]*?let\\s+\\(mut\\s+taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+after\\.head\\(\\)\\.system_time,\\s+erased\\);"
+        "the owed entry names the staged erase events with their ordinals": "let\\s+erased\\s+=\\s+write\\.erases\\(\\)\\?;[\\s\\S]*?let\\s+\\(taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+after\\.head\\(\\)\\.system_time,\\s+erased\\);"
       }
     },
     {

@@ -1070,10 +1070,9 @@ class ShellTests(unittest.TestCase):
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         scoped = "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n            self.certify_loss_disposal(lost).await?;\n            self.release(rooted).await?;"
         rooted = "let rooted = SuccessorRooted::read(store, lost).await?;"
-        destroy = f"{rooted}\n            self.discharge_before_disposal(db_id).await?;"
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
-            destroy, (destroy.replace(rooted, "let rooted = SuccessorRooted { lost: db_id };"), rooted),
+            rooted, ("let rooted = SuccessorRooted { lost: db_id };",),
         )
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
@@ -1113,15 +1112,6 @@ class ShellTests(unittest.TestCase):
              "lost.successor() != dropped.db() || ", ""),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
-
-    def test_disposal_with_children_or_edges_cannot_check_the_entire_family(self):
-        edges = "&& manifest.edges.is_empty()"
-        children = "&& !manifest.has_live_children()"
-        guard = f"{children} {edges}"
-        self.check_rejected_replacements(
-            "custody-destroy", "the disposal gate checks its origin and a childless founder checks the family",
-            guard, (edges, children),
-        )
 
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
         manifest = RULES / "lost-roots.json"
@@ -1989,10 +1979,8 @@ class ShellTests(unittest.TestCase):
 
     def test_terminal_retention_does_not_allow_disposal_or_folding_or_skip_an_erase(self):
         for law, original, changes in (
-            ("held disposal may destroy owed custody keys but defers before releasing or retiring roots",
-             "return Ok(DisposalStep::Remaining { until });", ("let _ = until;",)),
-            ("held disposal may destroy owed custody keys but defers before releasing or retiring roots",
-             "reclamation.discharge_custody_destroys(ended.db()).await?;", ("",)),
+            ("held disposal defers before releasing or retiring roots",
+             "return Ok(DisposalStep::Remaining { until });", ("let _ = until;", "")),
             ("only a witnessed lower bound reaching the deadline releases disposal",
              "&& now.lower >= until", ("&& now.upper >= until",)),
             ("each floor CAS attempt refuses a raise against an ended head",
@@ -2033,11 +2021,6 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
-        )
-        due = "self.refuse_while_owed(db_id, lineage, Some(db_id)).await"
-        self.check_rejected_replacements(
-            "terminal-disposal", "custody destroys during a hold still check their own deadlines",
-            due, ("self.refuse_after_hold(db_id, lineage, Some(db_id)).await",),
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
@@ -2262,81 +2245,25 @@ class ShellTests(unittest.TestCase):
             bind, (bind.replace("self.retire_cursor()?;", "if cursor.is_none() { self.retire_cursor()?; }"),),
         )
 
-    def test_disposal_cannot_delete_before_its_due_check(self):
-        store = "let store = self.storage.store().as_ref();"
-        due = "self.discharge_before_disposal(db_id).await?;"
+    def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
         finish = "self.finish_disposal(db_id).await?;"
-        law = "the due check precedes any disposal pass deletion"
-        self.check_rejected_replacements(
-            "custody-destroy", law, f"{store}\n        {due}",
-            (f"{store}\n        {finish}\n        {due}",),
-        )
+        law = "fork staging writers precede any disposal pass deletion"
         remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));"
         self.check_rejected_replacements(
             "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
 
-    def test_disposal_waits_for_the_right_origins(self):
-        family = "self.discharge_family_destroys(lineage).await?;\n                    None"
-        origin = "Some(db_id)\n                };\n                self.refuse_while_owed(db_id, lineage, origin).await"
-        law = "the disposal gate checks its origin and a childless founder checks the family"
-        self.check_rejected_replacements(
-            "custody-destroy", law, family, (family.replace("None", "Some(db_id)"),),
-        )
-        self.check_rejected_replacements(
-            "custody-destroy", law, origin, (origin.replace("Some(db_id)", "None"),),
-        )
-
-    def test_family_birth_cannot_be_forgotten_before_owed_destroys(self):
-        guard = "self.refuse_while_owed(db_id, db_id, None).await?;"
-        self.check_rejected_replacements(
-            "custody-destroy", "the founder and each forgotten origin are checked before manifest and birth deletion",
-            guard, (f"crate::erasure_writer::domain::lineage_secrets::forget_birth(store, db_id).await?;\n            {guard}",),
-        )
-
-    def test_uncovered_custody_key_cannot_be_destroyed(self):
-        guard = "if !through.covers(origin, owed.revocation) { continue; }"
-        self.check_rejected_replacements(
-            "custody-destroy", "uncovered destroys stay owed and successful destroys discharge their records",
-            guard, ("",),
-        )
-
-    def test_deferred_disposal_incident_obeys_witness_margin(self):
-        near = "if super::erasure::within_margin(self.storage, due.deadline).await {"
-        self.check_rejected_replacements(
-            "custody-destroy", "a remaining relevant due record defers disposal and pages at the earliest deadline",
-            near, ("if true {", "if false {"),
-        )
-
-    def test_serial_custody_receipt_cannot_ignore_an_owed_record_failure(self):
-        before_receipt = "owed?;\n        }\n        self.write_view().project_receipt(receipt, order.scope()).await"
-        self.check_rejected_replacements(
-            "custody-destroy", "the serial receipt waits on durable revocation debt",
-            before_receipt, (before_receipt.replace("owed?;", "let _ = owed;"),),
-        )
-
-    def test_revocation_owes_every_group_it_names_not_the_latest(self):
-        keyed = "own_revocations(&meta).filter(|(group, _)| revoked.contains(group)).collect();"
-        self.check_rejected_replacements(
-            "custody-destroy", "the owed destroys are those of the request's own revoked groups", keyed,
-            ("own_revocations(&meta).filter(|(_, basis)| Some(*basis) == meta.custody().latest_revocation()).collect();",),
-        )
-
-    def test_custody_revocation_cannot_enter_a_burst(self):
+    def test_erasure_cannot_enter_a_burst(self):
         shell = "custody-destroy"
-        gate = "!self.request.uses_erasure() && obligation_sink::revoked_groups(&self.request).is_empty() && !self.request.validates_only()"
+        gate = "!self.request.uses_erasure() && !self.request.validates_only()"
         self.check_rejected_replacements(
-            shell, "the batch predicate rejects every custody revocation", gate,
-            (gate.replace(" && obligation_sink::revoked_groups(&self.request).is_empty()", ""),),
+            shell, "the batch predicate rejects erasures and validation-only transactions", gate,
+            ("!self.request.validates_only()", "!self.request.uses_erasure()"),
         )
         queued = "Ok(Command::Transact(work)) if work.batchable() => queued.push(work),"
         self.check_rejected_replacements(
             shell, "filling a burst stops at a nonbatchable command", queued,
             (queued.replace(" if work.batchable()", ""),),
-        )
-        self.check_rejected_replacements(
-            shell, "custody revocation detection covers the ordinary and alternate branches",
-            "request.ops.iter().chain(&request.otherwise)", ("request.ops.iter()",),
         )
 
     def test_predicate_resolution_and_disposal_controls(self):
@@ -2630,14 +2557,11 @@ class ShellTests(unittest.TestCase):
              "self.call.bound_scope().await?;\n        self.route.erase(&self.call, request).await",
              "self.route.erase(&self.call, request).await"),
             ("a suspended transaction checks both operation branches",
-             "Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))",
-             "Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))"),
-            ("a suspended transaction checks both operation branches",
-             "| Op::RevokeCustodyGroup { .. }))", "))"),
+             "Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))",
+             "Op::EraseIids { .. } | Op::EraseScope { .. }))"),
             ("erase tallies may pass but puts are commits",
-             "| Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
-             "| Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
-             "            Effect::CountGroup { .. } => true,"),
+             "| Effect::CountGroup { .. } => false,",
+             "=> false,\n            Effect::CountGroup { .. } => true,"),
             ("erase tallies may pass but puts are commits",
              "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,",
              "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) => true,"),

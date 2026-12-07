@@ -43,7 +43,7 @@ impl Write {
             Write::Put(id, text) => Op::Put {
                 table: docs(),
                 rows: vec![Row {
-                    id: EntityId::Integer(*id), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+                    id: EntityId::Integer(*id), valid: None,
                     cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8((*text).into())))]),
                 }],
                 if_absent: false,
@@ -51,7 +51,7 @@ impl Write {
             Write::Delete(id) => Op::Delete { table: docs(), ids: vec![EntityId::Integer(*id)], valid: None },
         };
         Transact {
-            custody_request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
+            request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
             guards: vec![], ops: vec![op], otherwise: vec![], requires: vec![],
         }
     }

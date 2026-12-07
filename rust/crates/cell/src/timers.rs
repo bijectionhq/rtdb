@@ -141,10 +141,6 @@ impl TimerSink {
             };
             match obligation.reason {
                 rtdb_store::directory::obligations::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
-                // A sweep runs a reclaim pass on the writer, which destroys every revoked key still readable.
-                rtdb_store::directory::obligations::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
-                // A sweep wakes the database, whose writer tick advances the scan.
-                rtdb_store::directory::obligations::ObligationReason::Closure => Owed { kind: DueKind::Sweep, at },
                 rtdb_store::directory::obligations::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
         }).collect();
@@ -632,22 +628,5 @@ mod tests {
         sink.arm(db.0, &set).await.expect("arm");
         assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
         assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_reaches_the_writer() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
-        let p = Pool::new("p");
-        let db = Db(uuid::Uuid::new_v4());
-        let sink = TimerSink::new(registers.clone(), p.clone(), "x");
-        let set = rtdb_store::directory::obligations::ObligationSet {
-            through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation {
-                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(7_000_000)),
-                reason: rtdb_store::directory::obligations::ObligationReason::Revoke,
-            }],
-        };
-        sink.arm(db.0, &set).await.expect("arm");
-        assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);
     }
 }

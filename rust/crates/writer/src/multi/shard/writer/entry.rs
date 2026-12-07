@@ -9,7 +9,7 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{meta::FoldMetaView, persisted::{ReadKey, prefetch}, table_catalog::Admission};
+use rtdb_fold_persisted::{persisted::{ReadKey, prefetch}, table_catalog::Admission};
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::DecisionClock;
 use rtdb_tx::transact::{FundingCommand, FundingInput, Receipt, Transact, TransactState, TransactionRecord, read_until, workload};
@@ -81,9 +81,6 @@ pub struct WorkloadEntry {
     /// The keepers' time the router read: a floor of the time its expiry is checked at.
     pub keeper_upper: Timestamp,
     pub memory: Arc<MemoryBudget>,
-    /// The database's custody vault, which seals a timed custody or original-family write's custody, as today's writer
-    /// does, under the origins of the custody groups home's head holds.
-    pub vault: rtdb_unit_store::crypt::CustodyVault,
 }
 
 /// A request ready to decide.
@@ -96,9 +93,7 @@ pub(super) enum Kind<'a> {
     Plain,
     Granted { expiry: Timestamp },
     Funded(&'a FundedEntry),
-    /// `custody`: a timed custody or original-family write, whose custody is prepared and which decides under
-    /// [`ROW_CUSTODY`](rtdb_tx::transaction_api::ROW_CUSTODY), as today's writer does.
-    Workload { entry: &'a WorkloadEntry, admission: Box<workload::Admission>, custody: bool },
+    Workload { entry: &'a WorkloadEntry, admission: Box<workload::Admission> },
 }
 
 impl Kind<'_> {
@@ -219,26 +214,19 @@ impl ShardWriter {
             |set| entry.request.prepare(&durable, set, decision_time)).await?;
         match prepared {
             workload::Prepared::Answer(reply) => Ok(Err(reply)),
-            workload::Prepared::Append { mut transaction, admission } => {
-                let custody = matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite);
-                let custody = match admission.cutoff().filter(|_| custody) {
-                    Some(cutoff) => {
-                        self.prepare_custody(entry, &durable, &mut transaction, decision_time, cutoff).await?;
-                        true
-                    }
-                    None => false,
-                };
-                Ok(Ok(Ready { transact: Cow::Owned(transaction), kind: Kind::Workload { entry, admission: Box::new(admission), custody } }))
+            workload::Prepared::Append { transaction, admission } => {
+                if matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
+                    && let Some(cutoff) = admission.cutoff()
+                {
+                    self.check_workload_cutoff(entry, &durable, &transaction, decision_time, cutoff).await?;
+                }
+                Ok(Ok(Ready { transact: Cow::Owned(transaction), kind: Kind::Workload { entry, admission: Box::new(admission) } }))
             }
         }
     }
 
-    /// A timed custody or original-family write's custody, prepared as today's writer prepares it: refused once its
-    /// decision time or the witnessed lower bound home's append checks reaches its cutoff, its claims held to what its
-    /// route verified, its custody sealed under the origins home's head holds, the bound read again, and its effect
-    /// checked by that bound at the head.
-    async fn prepare_custody(
-        &self, entry: &WorkloadEntry, durable: &TransactState, transaction: &mut Transact, decision_time: Timestamp, cutoff: Timestamp,
+    async fn check_workload_cutoff(
+        &self, entry: &WorkloadEntry, durable: &TransactState, transaction: &Transact, decision_time: Timestamp, cutoff: Timestamp,
     ) -> Result<()> {
         if decision_time >= cutoff || self.port.witnessed_lower() >= cutoff {
             return Err(workload_denied());
@@ -246,8 +234,6 @@ impl ShardWriter {
         for claim in transaction.claims() {
             entry.claims.verify(claim)?;
         }
-        let vault = entry.vault.clone().with_origins(durable.head().meta.custody_origins());
-        rtdb_tx::transact::prepare_custody(transaction, &vault).await?;
         let clock = self.port.witnessed_lower();
         if clock >= cutoff {
             return Err(workload_denied());

@@ -35,7 +35,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         let [Op::ScopedHold(command)] = request.ops.as_slice() else { return Err(invalid_scoped_hold()); };
         if authority.is_none_or(|authority| authority.receipt_namespace != command.owner())
             || workload.is_some() || request.canonical_request()? != Transact::scoped_hold(command.clone()).canonical_request()?
-            || request.custody_request_digest.is_some()
+            || request.request_digest.is_some()
         {
             return Err(invalid_scoped_hold());
         }
@@ -89,17 +89,6 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     } else { None };
     if workload.is_some() {
         for claim in request.claims() { claims.verify(claim)?; }
-    }
-    if request.has_unsealed_custody() {
-        return Err(if !features.contains(&ROW_CUSTODY) {
-            feature_required(ROW_CUSTODY)
-        } else if request.ops.iter().chain(&request.otherwise).flat_map(Op::put_rows)
-            .any(|row| row.custody_group.is_some_and(|group| view.meta().custody_revocation(group).is_some()))
-        {
-            candidate::erased_custody_group()
-        } else {
-            Anomaly::incorrect("rtdb/custody-payload", "Protected columns must be sealed before admission")
-        });
     }
 
     view.settlement.require_ready()?;
@@ -254,7 +243,6 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     let OpsDecisionInput { request, cut, sample, time, features, scope, terms_time } = input;
     if let Some(feature) = request.require.iter().filter(|feature| {
         !features.contains(&feature.as_str())
-            && !(feature.as_str() == REVIEWED_CUSTODY_PLACEMENT && features.contains(&ROW_CUSTODY))
             && !(matches!(feature.as_str(), DECISION_CLOCK_OFFER | FUNDED_APPOINTMENT) && terms_time.is_some())
     }).min() {
         return Err(feature_required(feature));
@@ -267,28 +255,6 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         .any(|op| matches!(op, Op::Declare { change: Declaration::RankedIndex { .. }, .. }))
     {
         return Err(feature_required(ranked_index));
-    }
-    let response_release = request.is_response_release();
-    let reviewed_custody = request.uses_reviewed_custody();
-    if reviewed_custody && (
-        scope.is_some() || request.otherwise.iter().any(Op::is_reviewed_custody)
-            || !matches!(request.requires.first(), Some(Guard::Version { valid_at: Some(_), expect: Version::Written(_), .. }))
-            || !request.require.iter().any(|feature| feature == REVIEWED_CUSTODY_PLACEMENT)
-    ) {
-        return Err(Anomaly::incorrect("rtdb/custody-review", "A reviewed placement requires original writer authority and the accepting arm"));
-    }
-    if request.uses_custody() {
-        if request.contains_response_release() && (!response_release || scope.is_some()) {
-            return Err(Anomaly::incorrect("rtdb/custody-release", "Response release requires its original writer and private receipt namespace"));
-        }
-        if !response_release && !features.contains(&ROW_CUSTODY) {
-            return Err(feature_required(ROW_CUSTODY));
-        }
-    }
-    if let [Op::AdmitCustodyResponse(admission)] = request.ops.as_slice()
-        && request.key.as_slice() != admission.part_key()?.as_slice()
-    {
-        return Err(Anomaly::incorrect("rtdb/custody-release", "Response admission requires the original part key"));
     }
     let Window { not_before, before } = request.window;
     if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
@@ -313,12 +279,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         if requirement.after() {
             return Err(Anomaly::incorrect("rtdb/invalid-requirement", "A count requirement must use the Before phase"));
         }
-        let valid = if response_release || (reviewed_custody && i == 0) {
-            super::custody_release::check_writer_requirement(requirement, view, time)?
-        } else {
-            evaluate(requirement, view)?
-        };
-        if !valid {
+        if !evaluate(requirement, view)? {
             return Err(Anomaly::new(AnomalyCategory::Conflict, REQUIREMENT_FAILED, format!("Requirement {i} failed")));
         }
     }
@@ -363,10 +324,6 @@ pub(super) fn exact_original_receipt(
     Ok(replay(&stored.receipt))
 }
 
-pub(super) fn original_custody_family(family: WorkloadFamily) -> bool {
-    matches!(family, WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
-}
-
 impl Guard {
     pub(super) fn after(&self) -> bool {
         matches!(self, Self::CountAtMost { when: When::After, .. })
@@ -402,9 +359,6 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
     let basis = claim.scope.basis;
     let cut = state::exact(rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
-    if meta.custody_revocations().any(|(_, at)| at > basis) {
-        return Ok(false);
-    }
     let crossed = |at: Timestamp| cut.system_time < at && at <= now;
     let changed = |history: &[db_writer::Version]| history.iter().any(|version| {
         version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())

@@ -419,8 +419,6 @@ impl RestoreWriter for FakeWriter {
 
 impl DisposalWriter for FakeWriter {
     fn reclaim(&self) -> Fut<'_, ()> { ok(()) }
-
-    fn reclaim_due(&self) -> bool { false }
 }
 
 impl SourceWriter for FakeWriter {

@@ -14,7 +14,7 @@ pub fn encode(request: &Transact) -> Result<Vec<u8>> {
     let canonical = request.canonical_request()?;
     let mut bytes = Vec::with_capacity(DOMAIN.len() + 33 + canonical.as_bytes().len());
     bytes.extend_from_slice(DOMAIN);
-    match request.custody_request_digest {
+    match request.request_digest {
         Some(digest) => { bytes.push(1); bytes.extend_from_slice(&digest); }
         None => bytes.push(0),
     }
@@ -34,7 +34,7 @@ pub fn decode(bytes: &[u8]) -> Result<Transact> {
         _ => return Err(invalid()),
     };
     let mut request = Transact::decode_canonical_request(canonical)?;
-    request.custody_request_digest = digest;
+    request.request_digest = digest;
     Ok(request)
 }
 
@@ -50,7 +50,7 @@ mod tests {
     fn request(digest: Option<[u8; 32]>) -> Transact {
         Transact {
             key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(),
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: digest, request_memory: None, anchor: Default::default(),
+            otherwise: Vec::new(), requires: Vec::new(), request_digest: digest, request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -59,7 +59,7 @@ mod tests {
         for digest in [Some([3; 32]), None] {
             let sent = request(digest);
             let received = decode(&encode(&sent).unwrap()).unwrap();
-            assert_eq!(received.custody_request_digest, digest);
+            assert_eq!(received.request_digest, digest);
             assert_eq!(received.canonical_request().unwrap(), sent.canonical_request().unwrap());
         }
     }

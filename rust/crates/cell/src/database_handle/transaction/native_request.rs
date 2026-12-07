@@ -14,7 +14,7 @@ pub fn native_transaction(request: wire::Transact, memory: Arc<MemoryReservation
         guards: request.guards.into_iter().map(guard).collect(),
         ops: request.ops.into_iter().map(operation).collect(),
         otherwise: request.otherwise.into_iter().map(operation).collect(),
-        custody_request_digest: None,
+        request_digest: None,
         request_memory: Some(memory), anchor: Default::default(),
     }
 }
@@ -53,17 +53,6 @@ fn operation(op: wire::Op) -> tx::Op {
         wire::Op::Delete { table, ids, valid } => tx::Op::Delete { table, ids, valid },
         wire::Op::Erase { table, ids } => tx::Op::Erase { table, ids, permit_digest: None },
         wire::Op::Declare { table, change } => tx::Op::Declare { table, change: declaration(change) },
-        wire::Op::CreateCustodyGroup { group } => tx::Op::CreateCustodyGroup { group },
-        wire::Op::RevokeCustodyGroup { group, inventory_sha256 } => tx::Op::RevokeCustodyGroup { group, inventory_sha256 },
-        wire::Op::ReserveCustodyPlacement { group, reservation: request } => {
-            tx::Op::ReserveCustodyPlacement { group, reservation: reservation(request) }
-        }
-        wire::Op::ReserveReviewedCustodyPlacement { group, reservation: request } => {
-            tx::Op::ReserveReviewedCustodyPlacement { group, reservation: reservation(request) }
-        }
-        wire::Op::PlaceCustodyRow { table, row: data, placement } => {
-            tx::Op::PlaceCustodyRow { table, row: row(data), placement: custody_placement(placement) }
-        }
     }
 }
 
@@ -79,37 +68,6 @@ fn row(row: wire::Row) -> tx::Row {
             };
             (name, value)
         }).collect(),
-        custody_group: row.custody_group,
-        protected_columns: row.protected_columns,
-        custody_payload: None,
-    }
-}
-
-fn reservation(request: wire::ReservationRequest) -> meta::ReservationRequest {
-    let wire::ReservationRequest {
-        original, source, destination, link, target, review_sha256, carrier_sha256, link_sha256,
-    } = request;
-    let wire::CustodyTarget { table, id, valid } = target;
-    meta::CustodyReservation {
-        original, source, destination, link,
-        target: meta::CustodyTarget { table, id, valid },
-        review_sha256, carrier_sha256, link_sha256,
-    }
-}
-
-fn custody_placement(placement: wire::CustodyPlacement) -> tx::CustodyPlacement {
-    let wire::CustodyPlacement { placement_id, reservation, derived, carrier_column, link_column } = placement;
-    tx::CustodyPlacement {
-        placement_id, reservation, carrier_column, link_column,
-        derived: derived.map(|derived| {
-            let wire::DerivedCustodyReservation {
-                original_placement_id, link, review_sha256, carrier_sha256, link_sha256,
-            } = derived;
-            meta::DerivedCustodyReservation {
-                original_placement_id, link, review_sha256, carrier_sha256, link_sha256,
-            }
-        }),
-        commitments: None,
     }
 }
 

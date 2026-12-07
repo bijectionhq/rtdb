@@ -95,7 +95,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     use rtdb_value::id::Place;
     let home = Transact {
         key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(),
-        requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Place::Home,
+        requires: Vec::new(), request_digest: None, request_memory: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
     assert_eq!(bytes.as_bytes(), encoding::encode(&home).unwrap().as_slice(), "a home request's canonical bytes are its payload");
@@ -140,7 +140,7 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     let table = || TableRef::new("public", "notes");
     let request = |ops: Vec<Op>, otherwise: Vec<Op>| Transact {
         key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise, requires: Vec::new(),
-        custody_request_digest: None, request_memory: None, anchor: Default::default(),
+        request_digest: None, request_memory: None, anchor: Default::default(),
     };
     let erase = || Op::Erase { table: table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
     let scope = || Op::EraseScope { table: table(), permit_digest: None };
@@ -150,9 +150,6 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     assert!(!request(vec![erase(), delete()], Vec::new()).erasure_only(), "an erase beside a delete commits the delete");
     assert!(!request(vec![erase()], vec![delete()]).erasure_only(), "the other branch may commit");
     assert!(!request(Vec::new(), Vec::new()).erasure_only());
-    let revoke = || Op::RevokeCustodyGroup { group: [1; 16], inventory_sha256: [2; 32] };
-    assert!(request(vec![revoke()], Vec::new()).erasure_only(), "a revocation owes its key's destroy");
-    assert!(!request(vec![revoke(), Op::CreateCustodyGroup { group: [3; 16] }], Vec::new()).erasure_only());
 
     let canonical = request(vec![erase()], Vec::new()).canonical_request().unwrap();
     let mut tx = ResolvedTransact {
@@ -163,11 +160,6 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");
     tx.effects = vec![Effect::Erase { table: table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: table() }];
     assert!(!tx.writes_beyond_erasure());
-    tx.effects.push(Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { group: [1; 16] }));
-    assert!(!tx.writes_beyond_erasure(), "a revocation is erasure");
-    let mut created = tx.clone();
-    created.effects.push(Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }));
-    assert!(created.writes_beyond_erasure(), "a custody group's creation is an ordinary write");
     tx.effects.push(Effect::Delete { table: table(), id: EntityId::Binary(vec![1]), valid: Interval::ALL });
     assert!(tx.writes_beyond_erasure());
 }

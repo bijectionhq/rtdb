@@ -97,7 +97,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
 
 fn single_op(key: u8, op: Op) -> Transact {
     Transact {
-        custody_request_digest: None,
+        request_digest: None,
         request_memory: None,
         anchor: Default::default(),
         key: vec![key; 16],

@@ -960,7 +960,7 @@ mod tests {
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
-            custody_request_digest: None,
+            request_digest: None,
             request_memory: None, anchor: Default::default(),
             key: vec![key; 16],
             require: vec![],
@@ -975,9 +975,6 @@ mod tests {
                 rows: vec![Row {
                     id: EntityId::Integer(1),
                     valid: None,
-                    custody_group: None,
-                    protected_columns: Vec::new(),
-                    custody_payload: None,
                     cells: StructFields::from([(
                         "title".into(),
                         Cell::Value(Value::Utf8(title.into())),
@@ -2129,7 +2126,7 @@ mod tests {
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
-        let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { custody_request_digest: Some(fingerprint), ..note(3, 1, title) };
+        let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { request_digest: Some(fingerprint), ..note(3, 1, title) };
         let decided = writer.write().transact(fingerprinted("first", [5; 32]).into(), &cancellation).await.unwrap();
         assert_eq!(decided.outcome, Outcome::Then);
         let answered = writer.write().transact(fingerprinted("resolved again", [5; 32]).into(), &cancellation).await.unwrap();

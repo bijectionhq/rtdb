@@ -3,7 +3,7 @@ mod row_deadlines;
 
 use super::shard::{ShardReply, ShardRequest};
 
-use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_tx::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
 use rtdb_log::no_writer;
 use std::{
@@ -21,7 +21,7 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, read_until, workload};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
@@ -59,17 +59,12 @@ use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
     sequencer::{GrantRequest, Sequencer},
-    envelope, erasure_pending, obligation_sink, terminal_outcome,
+    envelope, erasure_pending, terminal_outcome,
 };
 
 const CAPACITY: usize = 64;
 pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
-pub(super) const CUSTODY_FEATURES: &[&str] = &[
-    LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE,
-    COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
-    rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
-];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub(super) const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
 type Reply<T> = oneshot::Sender<Result<T>>;
@@ -174,16 +169,6 @@ impl MultiDatabase {
             return Ok(receipt);
         }
 
-        let revoked = obligation_sink::revoked_groups(request);
-        if !revoked.is_empty() {
-            // A retry also owes the durable record of the key destroy.
-            let owed = self.erasure().owe_committed_revocations(&revoked).await;
-            if let Err(error) = self.erasure_work().revoke_custody_keys().await {
-                tracing::warn!(db_id = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
-            }
-            self.erasure().arm_obligations().await;
-            owed?;
-        }
         self.write_view().project_receipt(receipt, order.scope()).await
     }
 
@@ -274,7 +259,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && obligation_sink::revoked_groups(&self.request).is_empty() && !self.request.validates_only()
+        !self.request.uses_erasure() && !self.request.validates_only()
     }
 
     fn timed(&self) -> bool {
@@ -308,7 +293,6 @@ pub struct WriterStatus {
     pub needs_reseal: bool,
     pub roll_due: Option<tokio::time::Instant>,
     pub handed_off: bool,
-    pub revocation_owed: bool,
 }
 
 impl WriterStatus {
@@ -322,7 +306,6 @@ impl WriterStatus {
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
             handed_off: seat.handed_off(),
-            revocation_owed: database.erasure().revocation_owed(),
         }
     }
 }
@@ -1708,7 +1691,7 @@ impl WriteView<'_> {
     }
 
     async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
-        let physical_erase = request.erasure_only() && !request.uses_custody();
+        let physical_erase = request.erasure_only();
         if !(request.is_row_or_catalog_write() || physical_erase) || request.window.before.is_some() {
             return Ok(None);
         }
@@ -1744,7 +1727,6 @@ impl MultiDatabase {
         let read_keys = request.read_keys(&self.options.lineage_keys);
         Ok(super::shard::ShardRequest::Workload(Box::new(super::shard::WorkloadEntry {
             request, read_keys, claims, keeper_upper, memory: Arc::clone(&self.options.memory),
-            vault: self.custody.tokens().custody_vault(),
         })))
     }
 }
@@ -2045,14 +2027,13 @@ impl Writes<'_> {
         let decision_time = now.max(self.database.durable_transactions().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
         let (prepared, _) = self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.prepare(state, set, decision_time)).await?;
-        let (mut transaction, admission) = match prepared {
+        let (transaction, admission) = match prepared {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
         };
         self.database.erasure().require_armed_erasure()?;
         let mut held = self.database.write_view().admit(&transaction)?;
         let buffers = Arc::clone(&self.database.buffers);
-        let mut features = FEATURES.to_vec();
         let now = if matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
             && admission.cutoff().is_some()
         {
@@ -2062,12 +2043,9 @@ impl Writes<'_> {
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
-            let vault = self.database.custody.tokens().custody_vault().with_origins(self.database.durable_transactions().head().meta.custody_origins());
-            prepare_custody(&mut transaction, &vault).await?;
             let clock = self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload_denied()); }
             self.database.write_view().durable_lookup(request.read_keys(&self.database.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
-            features.push(ROW_CUSTODY);
             (self.database.clock)()
         } else {
             now
@@ -2076,7 +2054,7 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
-            pipeline.decide_workload(frame.with_commit_ts(commit_ts), &transaction, reads, now, &features, &claims, &admission);
+            pipeline.decide_workload(frame.with_commit_ts(commit_ts), &transaction, reads, now, FEATURES, &claims, &admission);
         let grant = writer.grant(stream, GrantRequest::observed(now, transaction.takes_terminal(Some(&admission))))?;
         let decision = resolve_at_next(writer, stream, grant, &buffers, &transaction, None, &mut held, decide).await?;
         let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
@@ -2482,7 +2460,7 @@ impl WriteView<'_> {
     }
 
     pub fn write_features(&self) -> &'static [&'static str] {
-        if self.database.supports_row_custody() { CUSTODY_FEATURES } else { FEATURES }
+        FEATURES
     }
 
     pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
@@ -2491,29 +2469,6 @@ impl WriteView<'_> {
         let mut pipeline = TransactPipeline::new(durable, CAPACITY)?;
         pipeline.set_lineage_erasures(self.database.ledger_reads.current());
         Ok(pipeline)
-    }
-
-    /// Whether the fold owes a Store closure scan step that can progress without another write: a scan route whose
-    /// next page is ready under the current Store writer.
-    pub(super) async fn store_closure_owed(&self) -> Result<bool> {
-        let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(false); };
-        let head = writer.pipeline.durable().head().clone();
-        if head.meta.writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
-        let pipeline = &writer.pipeline;
-        let (mut after, mut first) = (None, None);
-        loop {
-            let mut admission = Admission::read(&self.database.options.memory)?;
-            let (route, _) = read_until(&head, &self.database.buffers, &mut admission, BTreeSet::new(),
-                |set| pipeline.next_closure_scan_route(set, after)).await?;
-            let Some(route) = route else { return Ok(false); };
-            if first == Some(route) { return Ok(false); }
-            first.get_or_insert(route);
-            let mut admission = Admission::read(&self.database.options.memory)?;
-            let (ready, _) = read_until(&head, &self.database.buffers, &mut admission, BTreeSet::new(),
-                |set| pipeline.closure_scan_ready(set, route)).await?;
-            if ready { return Ok(true); }
-            after = Some(route);
-        }
     }
 
     /// Reserves unpublished room after receipt lookup and before assigning time.
@@ -2607,11 +2562,6 @@ impl Writes<'_> {
             self.append_under(writer_epoch, envelope(terminal)?).await?;
         }
         Ok(())
-    }
-
-    pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.database.refresh().await?;
-        Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.original_custody_receipt(set, key, None, basis)).await?.0)
     }
 
     pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {

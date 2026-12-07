@@ -83,7 +83,7 @@ impl Fixture {
                 }
             }
             let valid = from.map(|from| ValidTime::new(ValidTimeBound::Instant(Timestamp(from)), ValidTimeBound::Instant(to.map_or(Timestamp::MAX, Timestamp))).unwrap());
-            Row { id: id.expect("a row names its _id"), valid, cells, custody_group: None, protected_columns: Vec::new(), custody_payload: None }
+            Row { id: id.expect("a row names its _id"), valid, cells }
         }).collect();
         self.transact(vec![Op::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await;
     }

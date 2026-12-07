@@ -268,18 +268,11 @@ impl TransactState {
         })
     }
 
-    /// The original applied receipt of a custody command, at exactly `basis`.
-    pub fn original_custody_receipt(
-        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
-    ) -> Result<Lookup<Receipt>> {
-        self.original_receipt(set, key, namespace, basis, decide::original_custody_family)
-    }
-
     pub fn original_writer_receipt(
         &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
     ) -> Result<Lookup<Receipt>> {
         self.original_receipt(set, key, namespace, basis, |family| matches!(family,
-            WorkloadFamily::CustodyWrite | WorkloadFamily::ClaimWriter))
+            WorkloadFamily::ClaimWriter))
     }
 
     fn original_receipt(

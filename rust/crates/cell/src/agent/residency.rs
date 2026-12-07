@@ -807,12 +807,6 @@ impl Residency {
             tracing::warn!(%db, code = %error.code, "A witness beacon failed; the next visit looks again");
             again = true;
         }
-        if writer.disposal.reclaim_due()
-            && let Err(error) = writer.disposal.reclaim().await
-        {
-            tracing::warn!(%db, code = %error.code, "A revoked custody group's key is still not destroyed; the next visit retries");
-            again = true;
-        }
         again
     }
 

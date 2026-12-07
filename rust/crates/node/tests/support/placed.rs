@@ -231,7 +231,7 @@ impl Placed {
         let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
         let request = Transact {
             key, require: Vec::new(), window: Window { not_before: None, before: None }, guards: Vec::new(), ops,
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
+            otherwise: Vec::new(), requires: Vec::new(), request_digest: None, request_memory: None, anchor: Default::default(),
         };
         self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
     }
@@ -323,5 +323,5 @@ pub fn row(mut document: StructFields<Value>, valid: Option<ValidTime>) -> Row {
         other => panic!("unsupported _id {other:?}"),
     };
     let cells = document.into_iter().map(|(column, value)| (column, Cell::Value(value))).collect();
-    Row { id, valid, cells, custody_group: None, protected_columns: Vec::new(), custody_payload: None }
+    Row { id, valid, cells }
 }

@@ -111,7 +111,7 @@ fn delete(key: &[u8], anchor: Place) -> Transact {
         ops: vec![Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }],
         otherwise: Vec::new(),
         requires: Vec::new(),
-        custody_request_digest: None,
+        request_digest: None,
         request_memory: None,
         anchor,
     }
@@ -357,8 +357,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
         ops: vec![Op::Put {
             table: orders.clone(), if_absent: false,
             rows: ids.iter().map(|id| Row {
-                id: EntityId::Integer(*id), valid: None, cells: Default::default(), custody_group: None, protected_columns: Vec::new(),
-                custody_payload: None,
+                id: EntityId::Integer(*id), valid: None, cells: Default::default(),
             }).collect(),
         }],
         ..delete(key, Place::Home)
@@ -1018,7 +1017,7 @@ fn timed_declaration(before: i64) -> Transact {
         }],
         otherwise: Vec::new(),
         requires: Vec::new(),
-        custody_request_digest: None,
+        request_digest: None,
         request_memory: None,
         anchor: Place::Home,
     }

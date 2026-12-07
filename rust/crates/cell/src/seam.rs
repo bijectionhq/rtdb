@@ -244,13 +244,9 @@ pub trait RestoreWriter: Send + Sync {
 }
 
 pub trait DisposalWriter: Send + Sync {
-    /// One reclaim pass (storage's `ErasureWork::reclaim_keys`): destroys the key of each custody group the fold has
-    /// revoked and this database created. Repeatable; fails while a key it owes is still not destroyed.
+    /// One reclaim pass (storage's `ErasureWork::reclaim_keys`): settles fork caps, releases forks that no longer need
+    /// a pin, publishes the catalog, and applies pending lineage masks. Repeatable.
     fn reclaim(&self) -> Fut<'_, ()>;
-
-    /// Whether a revoked custody group's key this writer failed to destroy is still owed (storage's
-    /// `MultiDatabase::revocation_owed`). A writer busy under its lock reads as not owing.
-    fn reclaim_due(&self) -> bool;
 }
 
 pub trait SourceWriter: Send + Sync {
@@ -275,7 +271,7 @@ pub trait SuspensionWriter: Send + Sync {
     /// `SeatLifecycle::release_segments`).
     fn release_segments(&self, through: u64) -> Fut<'_, ()>;
 
-    /// Applies any pending inherited erasure or custody revocation masks on this writer as an ordered erase effect,
+    /// Applies any pending inherited erasure masks on this writer as an ordered erase effect,
     /// advancing the head when any mask takes effect.
     fn apply_lineage_masks(&self) -> Fut<'_, bool> {
         Box::pin(async { Ok(false) })
@@ -344,7 +340,7 @@ pub trait ParkedStorage: Send + Sync {
         &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
     ) -> Fut<'a, ()>;
 
-    /// Whether a parked database has unapplied ancestor erasure or custody revocation masks that must advance its
+    /// Whether a parked database has unapplied ancestor erasure masks that must advance its
     /// head register, checked without waking it.
     fn needs_lineage_mask_advance<'a>(
         &'a self, _db: Db, _head: &'a Versioned<Head>,

@@ -8,7 +8,7 @@ use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, ROW_VISIBILITY};
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, GrantKind, Verb};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
-use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use {rtdb_value::timestamp::Timestamp, rtdb_native_api::capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
 
@@ -44,23 +44,17 @@ impl Service {
             CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
                 decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 self.require_workload_root_read(&call).await?;
-                let custody_reader = call.session.caller.principal.workload_grant()
-                    .is_some_and(|grant| matches!(grant.kind(), GrantKind::CustodyReader));
-                let mut features = if custody_reader {
-                    vec!["managed-workload.read-custody", "query", ROW_CUSTODY]
-                } else {
-                    vec!["managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY]
-                };
-                if !custody_reader {
-                    features.extend(["query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS,
-                        rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS]);
-                }
+                let features = vec![
+                    "managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY,
+                    "query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS,
+                    rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS,
+                ];
                 Ok(proto::CapabilitiesResponse {
                     api: API.into(),
                     features: features.into_iter().map(str::to_owned).collect(),
                     limits: Some(proto::Limits {
                         max_page_rows: MAX_PAGE_ROWS,
-                        max_change_groups: if custody_reader { 0 } else { MAX_CHANGE_GROUPS },
+                        max_change_groups: MAX_CHANGE_GROUPS,
                         max_wait_millis: MAX_WAIT.as_millis() as u64,
                         min_key_bytes: 16,
                         max_key_bytes: 64,
@@ -91,7 +85,7 @@ impl Service {
                     if let Ok(database) = self.0.node.catalog().database(&call.database) {
                         let attachment = database.serving();
                         features.splice(0..0, attachment.write().features().iter()
-                            .filter(|&&feature| feature != ROW_CUSTODY).map(|feature| (*feature).to_owned()));
+                            .map(|feature| (*feature).to_owned()));
                         features.extend([
                             "query.track", "query.page", rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS,
                             "query.linearizable", "transact", "tx-status", CLEAR_RANK_INPUT,

@@ -742,7 +742,7 @@ mod reclaim_tests {
             ops: vec![Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(b"a".to_vec())], valid: None }],
             otherwise: Vec::new(),
             requires: Vec::new(),
-            custody_request_digest: None,
+            request_digest: None,
             request_memory: None, anchor: Default::default(),
         }
     }
@@ -895,7 +895,7 @@ mod reclaim_tests {
     fn transact(key: &[u8], ops: Vec<Op>) -> Transact {
         Transact {
             key: key.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), ops,
-            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
+            otherwise: Vec::new(), requires: Vec::new(), request_digest: None, request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -903,7 +903,7 @@ mod reclaim_tests {
 
     fn seat(id: u32, room: u32) -> Row {
         Row {
-            id: EntityId::Integer(id.into()), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+            id: EntityId::Integer(id.into()), valid: None,
             cells: StructFields::from([("room".into(), Cell::Value(Value::Binary(room.to_be_bytes().to_vec())))]),
         }
     }
@@ -968,7 +968,7 @@ mod reclaim_tests {
 
     fn order(id: u32, customer: Option<&str>) -> Row {
         Row {
-            id: EntityId::Integer(id.into()), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+            id: EntityId::Integer(id.into()), valid: None,
             cells: customer.map(|customer| StructFields::from([("customer".into(), Cell::Value(Value::Utf8(customer.into())))])).unwrap_or_default(),
         }
     }

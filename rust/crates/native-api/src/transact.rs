@@ -270,8 +270,6 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
         id,
         valid,
         cells,
-        custody_group: None,
-        protected_columns: Vec::new(),
     })
 }
 

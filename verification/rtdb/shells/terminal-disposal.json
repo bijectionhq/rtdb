@@ -48,7 +48,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "held disposal may destroy owed custody keys but defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+reclamation\\.discharge_custody_destroys\\(ended\\.db\\(\\)\\)\\.await\\?;\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
+        "held disposal defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
       }
     },
     {
@@ -181,7 +181,6 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "custody destroys during a hold still check their own deadlines": "(?s)fn discharge_custody_destroys\\(&self, db_id: Uuid\\)(?:(?!\\n    \\}).)*?let owed = rtdb_unit_store::custody_due::owed_by\\(store, lineage, db_id\\)\\.await\\?;\\s*let count = owed\\.len\\(\\);\\s*let discharged = self\\.discharge_destroys\\(owed\\)\\.await;\\s*if discharged\\.as_ref\\(\\)\\.map_or\\(true, \\|settled\\| settled\\.len\\(\\) < count\\)\\s*&& let Err\\(error\\) = self\\.refuse_while_owed\\(db_id, lineage, Some\\(db_id\\)\\)\\.await",
         "collection keeps every retired page still reached by another root": "if family\\.reader\\(db, &key, Readers::OtherThan\\(db\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{\\s*left = true;\\s*continue;\\s*\\}\\s*delete_missing_ok\\(store, &key\\)\\.await\\?;",
         "collection keeps every swept page still reached by a current root": "(?s)for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;\\s*if family\\.reader\\(db_id, &key, Readers::Any\\)\\.await\\?\\.is_some\\(\\) \\{\\s*kept = true;\\s*reached\\.push\\(key\\);\\s*continue;\\s*\\}\\s*if !rtdb_unit_store::disposal::disposed\\(store, db_id\\)\\.await\\? \\{[^}]*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;"
       }

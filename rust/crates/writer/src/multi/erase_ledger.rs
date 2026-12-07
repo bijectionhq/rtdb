@@ -88,7 +88,7 @@ impl MultiDatabase {
             return Ok(false);
         }
         let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
-        if !erases.is_empty() || !pending_revocations.is_empty() || !self.erasure().inherited_revocations_owed().is_empty() {
+        if !erases.is_empty() || !pending_revocations.is_empty() {
             return Ok(false);
         }
         self.erasure_work().refresh_ledgers_now().await?;
@@ -103,24 +103,18 @@ impl MultiDatabase {
         let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
         let Some(revocations) = self.ledger_reads.revocation_mark() else { return Ok(false); };
         let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
-        Ok(!erases.is_empty() || !pending_revocations.is_empty() || !self.erasure().inherited_revocations_owed().is_empty())
+        Ok(!erases.is_empty() || !pending_revocations.is_empty())
     }
 
-    /// The single mask-advance path: applies any owed inherited custody revocations and records new ancestor erase and
-    /// revocation masks as an ordered erase effect (`Record::LineageMask`), advancing the head so every change to this
-    /// database's logical census advances its head version.
+    /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
+    /// (`Record::LineageMask`), advancing the head so every change to this database's logical census advances its head
+    /// version.
     pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
         if !self.pending_lineage_masks().await? {
             return Ok(false);
         }
-        let mut advanced = false;
-        if !self.erasure().inherited_revocations_owed().is_empty() {
-            self.erasure_work().revoke_inherited().await?;
-            advanced = true;
-        }
-        self.erasure_work().refresh_ledgers_now().await?;
         let (Some(ledgers), Some(revocations)) = (self.ledger_reads.read_mark(), self.ledger_reads.revocation_mark()) else {
-            return Ok(advanced);
+            return Ok(false);
         };
         let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
         if !erases.is_empty() || !pending_revocations.is_empty() {
@@ -140,9 +134,9 @@ impl MultiDatabase {
                     erases, revocations: pending_revocations, census,
                 }).await?;
             }
-            advanced = true;
+            return Ok(true);
         }
-        Ok(advanced)
+        Ok(false)
     }
 
     pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {

@@ -91,7 +91,7 @@ pub(super) fn session_ops(
                     let valid = valid_time(event.valid_time, resolved_at)?;
                     let cells = document.into_iter().filter(|(name, value)| name != "_id" && !matches!(value, Value::Undefined))
                         .map(|(name, value)| (name, Cell::Value(value))).collect();
-                    let row = Row { id, valid: Some(valid), cells, custody_group: None, protected_columns: Vec::new(), custody_payload: None };
+                    let row = Row { id, valid: Some(valid), cells };
                     match ops.last_mut() {
                         Some(Op::Put { table: last, rows, if_absent: false }) if last == table => rows.push(row),
                         _ => ops.push(Op::Put { table: table.clone(), rows: vec![row], if_absent: false }),

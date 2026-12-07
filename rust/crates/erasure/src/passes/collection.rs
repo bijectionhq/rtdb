@@ -145,12 +145,11 @@ pub struct ByReachability;
 #[async_trait::async_trait]
 impl crate::erasure_writer::domain::Collection for ByReachability {
     async fn dispose(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
-        use super::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
+        use super::erasure::DISPOSAL_AWAITS_RESOLUTION;
 
         let reclamation = Reclamation::over(storage);
         let collector = Collector::over(storage);
         if let Some(until) = collector.retained_disposal_until(ended).await {
-            reclamation.discharge_custody_destroys(ended.db()).await?;
             return Ok(DisposalStep::Remaining { until });
         }
         let disposed = async {
@@ -163,13 +162,13 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         }.await;
         match disposed {
             Ok(()) => {},
-            Err(error) if matches!(error.code.as_str(), DISPOSAL_AWAITS_DESTROY | DISPOSAL_AWAITS_RESOLUTION) => return Ok(DisposalStep::Deferred),
+            Err(error) if error.code == DISPOSAL_AWAITS_RESOLUTION => return Ok(DisposalStep::Deferred),
             Err(error) => return Err(error),
         }
         match reclamation.collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(DisposalStep::Gone),
             Ok(DisposalProgress::Remaining { until }) => Ok(DisposalStep::Remaining { until }),
-            Err(error) if matches!(error.code.as_str(), "rtdb/not-disposed" | DISPOSAL_AWAITS_DESTROY) => Ok(DisposalStep::Deferred),
+            Err(error) if error.code == "rtdb/not-disposed" => Ok(DisposalStep::Deferred),
             Err(error) => Err(error),
         }
     }
@@ -214,11 +213,6 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         Collector::over(storage).run_erasures(issuer).await.map(drop)
     }
 
-    async fn discharge_custody_destroys(&self, storage: &crate::erasure_writer::domain::DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>> {
-        let discharged = Reclamation::over(storage).discharge_custody_destroys(db).await?;
-        Ok(discharged.into_iter().filter(|owed| owed.origin == db).map(|owed| owed.group).collect())
-    }
-
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         Arc::new(LineageScope::new(store, units, database))
     }
@@ -246,95 +240,6 @@ fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
 impl<'a> Reclamation<'a> {
     pub fn over(storage: &'a crate::erasure_writer::domain::DomainStorage) -> Self {
         Self { storage }
-    }
-
-    /// Executes each custody key destroy owed by `db_id` whose revocation its masking mark names:
-    /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
-    /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
-    /// A database with no birth record left, or never one, belongs to no family that could owe one.
-    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<rtdb_unit_store::custody_due::OwedDestroy>> {
-        let store = self.storage.store().as_ref();
-        match lineage_secrets::lineage_of(store, db_id).await {
-            Ok(lineage) => {
-                let owed = rtdb_unit_store::custody_due::owed_by(store, lineage, db_id).await?;
-                let count = owed.len();
-                let discharged = self.discharge_destroys(owed).await;
-                if discharged.as_ref().map_or(true, |settled| settled.len() < count)
-                    && let Err(error) = self.refuse_while_owed(db_id, lineage, Some(db_id)).await
-                    && error.code != super::erasure::DISPOSAL_AWAITS_DESTROY
-                {
-                    return Err(error);
-                }
-                discharged
-            }
-            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// The origin's revocation evidence stays until its destroys have completed.
-    /// A founder with no remaining edges checks the family before its final sweep.
-    async fn discharge_before_disposal(&self, db_id: Uuid) -> Result<()> {
-        let store = self.storage.store().as_ref();
-        match lineage_secrets::lineage_of(store, db_id).await {
-            Ok(lineage) => {
-                let manifest = lineage::lineage(store, db_id).await?;
-                let origin = if lineage == db_id && !manifest.has_live_children() && manifest.edges.is_empty() {
-                    self.discharge_family_destroys(lineage).await?;
-                    None
-                } else {
-                    self.discharge_destroys(rtdb_unit_store::custody_due::owed_by(store, lineage, db_id).await?).await?;
-                    Some(db_id)
-                };
-                self.refuse_while_owed(db_id, lineage, origin).await
-            }
-            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(()),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Refuses [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while the fork family `lineage`
-    /// owes a destroy `origin` originated, or any destroy where `origin` is `None`, raising
-    /// [`super::erasure::ErasureIncident::DisposalAwaitsDestroy`] once the earliest such deadline is within
-    /// [`DEADLINE_MARGIN`](super::erasure::DEADLINE_MARGIN).
-    async fn refuse_while_owed(&self, database: Uuid, lineage: Uuid, origin: Option<Uuid>) -> Result<()> {
-        let store = self.storage.store().as_ref();
-        let owed = match origin {
-            Some(origin) => rtdb_unit_store::custody_due::owed_by(store, lineage, origin).await?,
-            None => rtdb_unit_store::custody_due::owed(store, lineage).await?,
-        };
-        let Some(due) = owed.iter().min_by_key(|owed| owed.deadline) else { return Ok(()) };
-        if super::erasure::within_margin(self.storage, due.deadline).await {
-            super::erasure::ErasureIncident::DisposalAwaitsDestroy {
-                database, origin: due.destroy.origin, group: due.destroy.group, deadline: due.deadline,
-            }.raise();
-        }
-        Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, super::erasure::DISPOSAL_AWAITS_DESTROY, format!(
-            "{database} is not disposed while its fork family owes {} custody key destroys, the first due by {}", owed.len(), due.deadline.0)))
-    }
-
-    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<rtdb_unit_store::custody_due::OwedDestroy>> {
-        self.discharge_destroys(rtdb_unit_store::custody_due::owed(self.storage.store().as_ref(), lineage).await?).await
-    }
-
-    async fn discharge_destroys(&self, owed: Vec<rtdb_unit_store::custody_due::Owed>) -> Result<Vec<rtdb_unit_store::custody_due::OwedDestroy>> {
-        let store = self.storage.store().as_ref();
-        let mut masked = std::collections::BTreeMap::<Uuid, rtdb_fold_persisted::ledger::erase_ledger::MaskedThrough>::new();
-        let mut discharged = Vec::new();
-        for owed in owed {
-            let origin = owed.destroy.origin;
-            let through = match masked.get(&origin) {
-                Some(through) => *through,
-                None => *masked.entry(origin).or_insert(
-                    rtdb_fold_persisted::ledger::erase_ledger::MaskedThrough::of(self.storage.collection_masking_marks(), store, self.storage.domain_name(), origin).await?),
-            };
-            if !through.covers(origin, owed.revocation) { continue; }
-            self.storage.destroy_custody(&owed, &through).await?;
-            self.storage.units().forget_custody(origin.into_bytes(), owed.destroy.group);
-            rtdb_unit_store::custody_due::discharged(store, owed.destroy).await?;
-            discharged.push(owed.destroy);
-        }
-        Ok(discharged)
     }
 }
 
@@ -660,7 +565,6 @@ impl Reclamation<'_> {
         {
             return Ok(Collected { pending: records.len(), ..Collected::default() });
         }
-        self.discharge_custody_destroys(db).await?;
         let mut family = Reachability::of(self, db).await?;
         let mut evidence = self.collection_evidence(db, through).await?;
         let mut collected = self.settle_records(&mut family, &mut evidence, db, records, keep_upload_tags).await?;
@@ -1027,7 +931,6 @@ impl Reclamation<'_> {
 
     async fn collect_disposal(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
         let store = self.storage.store().as_ref();
-        self.discharge_before_disposal(db_id).await?;
         // The deadline worker must observe or fence every admitted upload before we delete objects or their tags.
         if self.storage.fork_staging(rtdb_store::directory::Db(db_id))?.has_writers().await? {
             return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));
@@ -1160,9 +1063,8 @@ impl Reclamation<'_> {
     ///
     /// - Refuses [`LOSS_SUCCESSOR_UNROOTED`] until the successor its `End` names has a registered root of its own.
     /// - Settles what it owes exactly as a disposal does first: refuses
-    ///   [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while it owes a custody key destroy
-    ///   and [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION) while a predicate erase
-    ///   scoped to it is unresolved, each raising its incident within the deadline margin.
+    ///   [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION) while a predicate erase
+    ///   scoped to it is unresolved, raising its incident within the deadline margin.
     /// - The release writes one retirement record at [`retirements::DISPOSED_AT`] (everything its roots reach, what its
     ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
     ///   the pins a fork child still needs; a retry after the marker deregisters them again before it collects.
@@ -1177,7 +1079,6 @@ impl Reclamation<'_> {
         }
         if !released(store, db_id).await? {
             let rooted = SuccessorRooted::read(store, lost).await?;
-            self.discharge_before_disposal(db_id).await?;
             super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
             self.certify_loss_disposal(lost).await?;
             self.release(rooted).await?;
@@ -1197,7 +1098,6 @@ impl Reclamation<'_> {
         if lost.successor() != dropped.db() || released(store, db_id).await? || disposal(store, db_id).await? != Disposal::Undisposed {
             return Ok(());
         }
-        self.discharge_before_disposal(db_id).await?;
         super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
         self.certify_loss_disposal(lost).await?;
         self.record_loss_release(db_id).await
@@ -1355,14 +1255,8 @@ impl Reclamation<'_> {
         }
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
-        if parent.is_none() {
-            self.discharge_family_destroys(db_id).await?;
-            self.refuse_while_owed(db_id, db_id, None).await?;
-            if lineage_secrets::is_founder(store, db_id).await? {
-                self.storage.families().destroy(db_id).await?;
-            }
-        } else {
-            self.discharge_before_disposal(db_id).await?;
+        if parent.is_none() && lineage_secrets::is_founder(store, db_id).await? {
+            self.storage.families().destroy(db_id).await?;
         }
         if let Some(parent) = parent {
             lineage::forget_child(store, parent, db_id).await?;

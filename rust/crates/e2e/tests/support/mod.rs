@@ -837,7 +837,7 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
         let writer = database.serving().write();
         let request = Transact {
-            custody_request_digest: None,
+            request_digest: None,
             request_memory: None, anchor: Default::default(),
             key: key.to_vec(),
             require,
@@ -1013,9 +1013,6 @@ fn put_op(rows: &[(i64, &str)]) -> Op {
     let rows = rows.iter().map(|(id, v)| Row {
         id: EntityId::Integer(*id),
         valid: None,
-        custody_group: None,
-        protected_columns: Vec::new(),
-        custody_payload: None,
         cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8((*v).into())))]),
     }).collect();
     Op::Put { table: docs(), rows, if_absent: false }

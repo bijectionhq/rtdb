@@ -61,10 +61,6 @@ impl WriterCollectionStorage {
         ByReachability.run_erasures(&self.0, issuer).await
     }
 
-    pub async fn discharge_custody_destroys(&self, db: Uuid) -> Result<Vec<[u8; 16]>> {
-        ByReachability.discharge_custody_destroys(&self.0, db).await
-    }
-
     pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         ByReachability.followed_successors(store, units, db)
     }

@@ -107,8 +107,7 @@ fn ingest_op(write: &SourceWrite) -> Result<Op> {
         SourceWrite::Put { table, id, doc, valid_from, valid_to } => Op::Put {
             table: table.clone(),
             rows: vec![Row {
-                id: id.clone(), valid: valid(*valid_from, *valid_to)?, custody_group: None,
-                protected_columns: Vec::new(), custody_payload: None,
+                id: id.clone(), valid: valid(*valid_from, *valid_to)?,
                 cells: doc.iter().map(|(name, value)| (name.to_owned(), Cell::Value(value.clone()))).collect(),
             }],
             if_absent: false,

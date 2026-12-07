@@ -233,16 +233,13 @@ mod tests {
                 rows: vec![Row {
                     id: EntityId::Integer(id),
                     valid: None,
-                    custody_group: None,
-                    protected_columns: Vec::new(),
-                    custody_payload: None,
                     cells: StructFields::from([("v".into(), Cell::Value(Value::Integer(id)))]),
                 }],
                 if_absent: false,
             }],
             otherwise: Vec::new(),
             requires: Vec::new(),
-            custody_request_digest: None,
+            request_digest: None,
             request_memory: None,
             anchor: Default::default(),
         }

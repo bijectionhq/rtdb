@@ -306,7 +306,7 @@ mod tests {
             let request = request.into_kernel_request();
             let mut writer = self.0.lock().unwrap();
             if writer.down { return Err(unknown_outcome()); }
-            let fingerprint = request.custody_request_digest.unwrap();
+            let fingerprint = request.request_digest.unwrap();
             if let Some((decided, receipt)) = writer.decided.get(&request.key) {
                 if *decided != fingerprint { return Err(Anomaly::new(AnomalyCategory::Conflict, DECIDED_KEY, "taken")); }
                 let mut replay = receipt.clone();

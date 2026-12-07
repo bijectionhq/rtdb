@@ -30,7 +30,7 @@ use {
     rtdb_format::SystemColumn,
 };
 
-use rtdb_format::{protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}, CUSTODY_GROUP_COLUMN};
+use rtdb_format::SystemColumn;
 
 pub(crate) const NEED_READS: &str = "rtdb.tx/need-reads";
 
@@ -96,9 +96,7 @@ impl Version {
     /// The application cells, without the columns the resolver writes for itself.
     pub(crate) fn clear_cells(&self) -> Option<StructFields<Value>> {
         let mut cells = self.cells.clone()?;
-        for column in [SystemColumn::WrittenBasis.name(), CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
-            cells.remove(column);
-        }
+        cells.remove(SystemColumn::WrittenBasis.name());
         Some(cells)
     }
 }

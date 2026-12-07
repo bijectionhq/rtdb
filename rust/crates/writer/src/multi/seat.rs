@@ -293,8 +293,6 @@ impl SeatLifecycle<'_> {
             let meta = &self.database.state().transactions.head().meta;
             let input = crate::due::DeriveInput {
                 has_open_erase: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Erase),
-                needs_revoke: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Revoke),
-                needs_closure: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Closure),
                 earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
                 ..crate::due::DeriveInput::default()
             };

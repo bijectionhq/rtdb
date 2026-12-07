@@ -50,7 +50,6 @@ pub struct DatabaseHandle {
     clock: &'static dyn HostClock,
     tokens: TokenAuthority,
     features: &'static [&'static str],
-    row_custody: bool,
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
     heads: FreshViewCoalescer<Arc<CapturedHead>>,
@@ -82,12 +81,11 @@ impl DatabaseHandle {
         let clock = database.runtime_clock();
         let tokens = database.token_authority();
         let features = database.write_view().write_features();
-        let row_custody = database.supports_row_custody();
         let buffers = database.buffers();
         let exact_mirror = database.exact_mirror();
         let writes = Arc::new(WriterHandle::new(database));
         Self {
-            writes, database_id, clock, tokens, features, row_custody, buffers, exact_mirror, reader,
+            writes, database_id, clock, tokens, features, buffers, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
@@ -100,7 +98,6 @@ impl DatabaseHandle {
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
     pub fn read_tokens(&self) -> self::read_tokens::ReadTokens { self.tokens.clone().into() }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
-    pub fn supports_row_custody(&self) -> bool { self.row_custody }
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
 
     pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }

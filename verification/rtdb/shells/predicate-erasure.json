@@ -90,7 +90,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "even an empty selection can owe a scoped notice": "Effect::EraseScope\\s+\\{\\s+table\\s+\\}\\s+=>\\s+Some\\(table\\.clone\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\.collect\\(\\);\\s+let\\s+\\(mut\\s+taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+after\\.head\\(\\)\\.system_time,\\s+erased\\);\\s+let\\s+owed\\s+=\\s+OwedNotice::with_scoped\\(owed,\\s+at,\\s+after\\.head\\(\\)\\.system_time,\\s+scoped\\);"
+        "even an empty selection can owe a scoped notice": "Effect::EraseScope\\s+\\{\\s+table\\s+\\}\\s+=>\\s+Some\\(table\\.clone\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\.collect\\(\\);\\s+let\\s+\\(taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+after\\.head\\(\\)\\.system_time,\\s+erased\\);\\s+let\\s+owed\\s+=\\s+OwedNotice::with_scoped\\(owed,\\s+at,\\s+after\\.head\\(\\)\\.system_time,\\s+scoped\\);"
       }
     },
     {

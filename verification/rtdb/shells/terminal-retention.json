@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "held disposal may destroy owed custody keys but defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+reclamation\\.discharge_custody_destroys\\(ended\\.db\\(\\)\\)\\.await\\?;\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
+        "held disposal defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
       }
     },
     {

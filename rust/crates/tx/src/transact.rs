@@ -2,9 +2,7 @@ use rtdb_fold_persisted::scoped_hold::ScopedHoldCommand;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_fold_persisted::custody_release::{CustodyGroupId, CustodyWriterFence, CustodyRelease, CustodyResponseAdmission};
-pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, CustodyOccurrence, CustodyReservation, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, IndexDefinition, PlacedOccurrence, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
-use rtdb_format::protected_row::CustodyPayload;
+pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
 use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -24,8 +22,6 @@ mod codec;
 use codec::record_receipt;
 #[cfg(test)]
 use codec::{APPOINTMENT_RECORD_VERSION, MANAGED_APPOINTMENT_RECORD_VERSION, RECORD_VERSION};
-mod custody_prepare;
-mod custody_release;
 pub(crate) mod decide;
 pub mod encoding;
 mod erase_apply;
@@ -48,8 +44,6 @@ pub mod system_tables;
 pub mod workload;
 use crate::transaction_api::workload::Family as WorkloadFamily;
 
-pub use custody_prepare::prepare_custody;
-pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, custody_writer_matches, custody_writer_read_key};
 pub use pipeline::{Decision, Frame, GrantedTime, PipelineDecision, Terminal, TransactPipeline, TxKey};
 pub use funding::{FundedReceipt, FundingCommand, FundingInput, funding_invalid};
 pub use funding::appointment::{AppointmentCommand, appointment_invalid, appointment_unavailable};
@@ -74,7 +68,7 @@ pub struct Transact {
     #[serde(default)]
     pub requires: Vec<Guard>,
     #[serde(skip)]
-    pub custody_request_digest: Option<[u8; 32]>,
+    pub request_digest: Option<[u8; 32]>,
     #[serde(skip)]
     pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
@@ -108,7 +102,7 @@ impl Transact {
             ops: vec![Op::Adapter { principal, submit }],
             otherwise: Vec::new(),
             requires: Vec::new(),
-            custody_request_digest: None,
+            request_digest: None,
             request_memory: None, anchor: Default::default(),
         }
     }
@@ -122,13 +116,7 @@ impl Transact {
     /// An ordinary write, including a session write carrying its pre-resolution intent fingerprint.
     pub fn is_row_or_catalog_write(&self) -> bool {
         !self.validates_only()
-            && self.ops.iter().chain(&self.otherwise).all(|op| match op {
-                Op::Put { rows, .. } => rows.iter().all(|row| {
-                    row.custody_group.is_none() && row.protected_columns.is_empty() && row.custody_payload.is_none()
-                }),
-                Op::Delete { .. } | Op::Declare { .. } => true,
-                _ => false,
-            })
+            && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Declare { .. }))
     }
 
     /// Whether this request, unfunded and under `workload` if any, decides a timed write: one
@@ -152,7 +140,7 @@ impl Transact {
     }
 
     fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
-        self.custody_request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
+        self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
@@ -179,12 +167,6 @@ impl Transact {
         Ok(request)
     }
 
-    pub fn uses_custody(&self) -> bool { self.ops.iter().chain(&self.otherwise).any(Op::uses_custody) }
-
-    pub fn uses_reviewed_custody(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(Op::is_reviewed_custody)
-    }
-
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
     pub fn admission_bytes(&self) -> Result<u64> {
         Ok(u64::try_from(self.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX))
@@ -194,7 +176,7 @@ impl Transact {
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.ops.iter().filter_map(|op| match op {
             Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
-            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
+            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. } => Some(table.clone()),
             _ => None,
         }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.keys().map(|key| key.table.clone())))
             .collect()
@@ -204,27 +186,15 @@ impl Transact {
         self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::ErasePlaced { .. }))
     }
 
-    /// Whether every operation, either branch, is erasure: an erase, or a custody group's revocation, which owes the
-    /// destroy of its key. What a suspended database still admits.
+    /// Whether every operation, either branch, is erasure: what a suspended database still admits.
     pub fn erasure_only(&self) -> bool {
         !self.ops.is_empty()
             && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op,
-                Op::ErasePlaced { .. } | Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))
-    }
-
-    pub fn is_response_release(&self) -> bool {
-        matches!(self.ops.as_slice(), [Op::CustodyRelease(_) | Op::AdmitCustodyResponse(_)])
-            && self.otherwise.is_empty() && self.guards.is_empty()
-            && matches!(self.requires.as_slice(), [Guard::Version { valid_at: Some(_), expect: Version::Written(_), .. }])
-            && self.window == Window::default()
-    }
-
-    pub fn contains_response_release(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::CustodyRelease(_) | Op::AdmitCustodyResponse(_)))
+                Op::ErasePlaced { .. } | Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))
     }
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
-        scope.or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
+        scope
     }
 
     pub fn scoped_hold(command: ScopedHoldCommand) -> Self {
@@ -235,26 +205,8 @@ impl Transact {
         Self {
             key: hash.finalize().to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
             ops: vec![Op::ScopedHold(command)], otherwise: Vec::new(), requires: Vec::new(),
-            custody_request_digest: None, request_memory: None, anchor: Default::default(),
+            request_digest: None, request_memory: None, anchor: Default::default(),
         }
-    }
-
-    pub fn require_sealed_custody(&self, features: &[&str]) -> Result<()> {
-        if !self.has_unsealed_custody() { return Ok(()); }
-        Err(if features.contains(&ROW_CUSTODY) {
-            Anomaly::incorrect("rtdb/custody-payload", "Protected columns must be sealed before admission")
-        } else {
-            feature_required(ROW_CUSTODY)
-        })
-    }
-
-    fn has_unsealed_custody(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| {
-            op.put_rows().any(|row| {
-                !row.protected_columns.is_empty() && (row.custody_payload.is_none()
-                    || row.protected_columns.iter().any(|column| row.cells.get(column).is_some()))
-            })
-        })
     }
 }
 
@@ -369,10 +321,6 @@ pub struct Row {
     pub valid: Option<ValidTime>,
     #[serde(serialize_with = "serialize_cells")]
     pub cells: StructFields<Cell>,
-    pub custody_group: Option<CustodyGroupId>,
-    #[serde(default, serialize_with = "serialize_features")]
-    pub protected_columns: Vec<String>,
-    pub custody_payload: Option<CustodyPayload>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -391,18 +339,7 @@ pub enum Op {
     Renew { branch: String, expires_at: Timestamp },
     Merge { from: String, into: String },
     DropBranch { branch: String },
-    CreateCustodyGroup { group: CustodyGroupId },
-    RevokeCustodyGroup { group: CustodyGroupId, inventory_sha256: [u8; 32] },
-    ReserveCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
-    PlaceCustodyRow { table: TableRef, row: Row, placement: CustodyPlacement },
-    /// A reviewed placement reads its source on a review branch: retired with branches.
-    ReserveReviewedCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
-    LandCustodyBranch { branch: String, placements: Vec<ReviewedCustodyPlacement> },
     ScopedHold(ScopedHoldCommand),
-    #[serde(deserialize_with = "reject_native_operation")]
-    CustodyRelease(CustodyRelease),
-    #[serde(deserialize_with = "reject_native_operation")]
-    AdmitCustodyResponse(CustodyResponseAdmission),
     /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseIids { table: TableRef, iids: Vec<rtdb_value::id::Iid> },
@@ -446,62 +383,6 @@ fn invalid_scoped_hold() -> Anomaly {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CustodyPlacement {
-    pub placement_id: CustodyPlacementId,
-    pub reservation: Option<[u8; 32]>,
-    #[serde(default)]
-    pub derived: Option<DerivedCustodyReservation>,
-    pub carrier_column: String,
-    pub link_column: Option<String>,
-    pub commitments: Option<CustodyPlacementCommitments>,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct CustodyPlacementCommitments {
-    pub carrier_sha256: [u8; 32],
-    pub link_sha256: Option<[u8; 32]>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ReviewedCustodyPlacement {
-    pub table: TableRef,
-    pub row: Row,
-    pub placement: CustodyPlacement,
-    pub reserved_at: Basis,
-    pub reserve_key: Vec<u8>,
-}
-
-impl Op {
-    fn put_rows(&self) -> impl Iterator<Item = &Row> {
-        let ordinary = match self {
-            Self::Put { rows, .. } => rows.as_slice(),
-            Self::PlaceCustodyRow { row, .. } => std::slice::from_ref(row),
-            _ => &[],
-        };
-        let landing = match self {
-            Self::LandCustodyBranch { placements, .. } => placements.as_slice(),
-            _ => &[],
-        };
-        ordinary.iter().chain(landing.iter().map(|placement| &placement.row))
-    }
-
-    fn is_reviewed_custody(&self) -> bool {
-        matches!(self, Self::ReserveReviewedCustodyPlacement { .. } | Self::LandCustodyBranch { .. })
-    }
-
-    fn uses_custody(&self) -> bool {
-        match self {
-            Self::CreateCustodyGroup { .. } | Self::RevokeCustodyGroup { .. }
-            | Self::ReserveCustodyPlacement { .. } | Self::PlaceCustodyRow { .. }
-            | Self::ReserveReviewedCustodyPlacement { .. } | Self::LandCustodyBranch { .. }
-            | Self::CustodyRelease(_) | Self::AdmitCustodyResponse(_) => true,
-            Self::Put { rows, .. } => rows.iter().any(|row| row.custody_group.is_some() || !row.protected_columns.is_empty()),
-            _ => false,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Declaration {
     Schema(StructFields<LogicalType>),
     Index(IndexDefinition),
@@ -539,10 +420,9 @@ pub struct Receipt {
 
 pub const LINEARIZABLE: &str = "linearizable";
 pub const RELATIVE_VALID_TIME: &str = "transact.relative-valid-time";
-pub const REVIEWED_CUSTODY_PLACEMENT: &str = "transact.custody-reviewed-placement";
 pub const COUNT_RANGE_CONSTRAINT: &str = "declare.constraint.count-range";
 pub const GROUPED_COUNT_CONSTRAINT: &str = "declare.constraint.grouped-count";
-use crate::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, REQUIREMENT_FAILED, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use crate::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, REQUIREMENT_FAILED, TIMED_TRANSACT, TRANSACT_REQUIRES};
 
 #[derive(Clone, Copy)]
 pub struct ScopedTransact<'a> {
@@ -737,8 +617,7 @@ impl ResolvedTransact {
     /// tally follows the row effects of its record, an erase's included, and commits nothing of its own.
     pub fn writes_beyond_erasure(&self) -> bool {
         self.effects.iter().any(|effect| match effect {
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::CountGroup { .. }
-            | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::CountGroup { .. } => false,
             Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,
             Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
         })

@@ -5,7 +5,6 @@ pub mod submission;
 use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp, coord::Cut as Basis};
 
 pub const PHYSICAL_ERASURE: &str = "erasure";
-pub const ROW_CUSTODY: &str = "row-custody";
 pub const TIMED_TRANSACT: &str = "timed-transact";
 pub const TRANSACT_REQUIRES: &str = "transact.requires";
 pub const DECISION_CLOCK_OFFER: &str = "transact.decision-clock-offer";

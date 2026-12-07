@@ -3,57 +3,42 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis};
 
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{FoldMeta, FoldMetaEffect};
-use super::{BranchTable, CountRange, CustodyGroupId, GroupedCount, RankedIndexKind};
+use super::{BranchTable, CountRange, GroupedCount, RankedIndexKind};
 
 pub fn ordered_indexes() -> TableRef { TableRef::new("xt", "ordered_indexes") }
 pub fn ranked_indexes() -> TableRef { TableRef::new("xt", "ranked_indexes") }
 pub fn search_indexes() -> TableRef { TableRef::new("xt", "search_indexes") }
 pub fn vector_indexes() -> TableRef { TableRef::new("xt", "vector_indexes") }
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
-pub fn custody_groups() -> TableRef { TableRef::new("xt", "custody_groups") }
-pub fn custody_placements() -> TableRef { TableRef::new("xt", "custody_placements") }
 
 /// What one record changed in the catalog tables, collected while its metadata effects apply.
 #[derive(Default)]
 pub(super) struct Changes {
     declared: Vec<(TableRef, BranchTable)>,
-    groups: BTreeSet<CustodyGroupId>,
 }
 
 impl Changes {
     pub(super) fn observe(&mut self, effect: &FoldMetaEffect) {
-        match effect {
-            FoldMetaEffect::Define { table, definition } => self.declared.push((table.clone(), definition.clone())),
-            FoldMetaEffect::CreateCustodyGroup { group } | FoldMetaEffect::RevokeCustodyGroup { group }
-            | FoldMetaEffect::ReserveCustodyPlacement { group, .. }
-            | FoldMetaEffect::ActivateCustodyOccurrence { group, .. }
-            | FoldMetaEffect::ActivateDerivedCustodyOccurrence { group, .. } => { self.groups.insert(*group); }
-            _ => {}
+        if let FoldMetaEffect::Define { table, definition } = effect {
+            self.declared.push((table.clone(), definition.clone()));
         }
     }
 
     /// `before` is the metadata the record started from: a declaration rewrites only the rows of
     /// the names it added, changed or removed.
-    pub(super) fn write(self, before: &FoldMeta, after: &FoldMeta, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
+    pub(super) fn write(self, before: &FoldMeta, _after: &FoldMeta, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         if !self.declared.is_empty() {
             declare_catalogs(buffer)?;
         }
         for (table, definition) in &self.declared {
             let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
             write_definition(buffer, cut, table, &previous, definition)?;
-        }
-        if !self.groups.is_empty() {
-            declare_custody_catalogs(buffer)?;
-            for group in &self.groups {
-                write_custody(buffer, after, *group)?;
-            }
         }
         Ok(())
     }
@@ -246,49 +231,4 @@ fn grouped_row(table: &TableRef, name: &str, rule: &GroupedCount) -> StructField
     cells.insert("predicate_columns".into(), Value::list(rule.equals.keys().cloned().map(Value::Utf8).collect()));
     cells.insert("predicate_values".into(), Value::list(rule.equals.values().cloned().map(Value::Binary).collect()));
     cells
-}
-
-fn declare_custody_catalogs(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
-    declare(buffer, custody_groups(), StructFields::from([
-        ("_id".into(), text()),
-        ("inventory_sha256".into(), binary()),
-        ("placements".into(), LogicalType::Scalar(ScalarType::U64)),
-        ("revoked_at".into(), binary()),
-    ]))?;
-    let mut placements = StructFields::from([
-        ("_id".into(), text()),
-        ("ordinal".into(), LogicalType::Scalar(ScalarType::U64)),
-    ]);
-    for column in ["group_id", "enrolled_basis", "reservation_sha256", "occurrence_sha256", "carrier_sha256", "written_basis"] {
-        placements.insert(column.into(), binary());
-    }
-    declare(buffer, custody_placements(), placements)
-}
-
-fn basis_value(basis: Basis) -> Value { Value::Binary(basis.to_bytes().to_vec()) }
-
-fn write_custody(buffer: &mut TransactionBuffer<Snapshot>, meta: &FoldMeta, group: CustodyGroupId) -> Result<()> {
-    if let Some(entry) = meta.custody_inventory(group) {
-        buffer.put(custody_groups(), StructFields::from([
-            ("_id".into(), Value::Utf8(format!("{:032x}", u128::from_be_bytes(entry.group)))),
-            ("inventory_sha256".into(), Value::Binary(entry.sha256.to_vec())),
-            ("placements".into(), Value::U64(entry.placements)),
-            ("revoked_at".into(), entry.revoked_at.map_or(Value::Null, basis_value)),
-        ]), Interval::ALL)?;
-    }
-    let digest = |bytes: [u8; 32]| Value::Binary(bytes.to_vec());
-    for entry in meta.custody_placements(meta.head().basis).filter(|entry| entry.group == group) {
-        let cells = StructFields::from([
-            ("_id".into(), Value::Utf8(format!("{:032x}", u128::from_be_bytes(entry.placement_id)))),
-            ("group_id".into(), Value::Binary(entry.group.to_vec())),
-            ("enrolled_basis".into(), basis_value(entry.enrolled)),
-            ("reservation_sha256".into(), entry.reservation.map_or(Value::Null, digest)),
-            ("occurrence_sha256".into(), entry.occurrence.map_or(Value::Null, |occurrence| digest(occurrence.commitment(entry.group)))),
-            ("carrier_sha256".into(), entry.occurrence.map_or(Value::Null, |occurrence| digest(occurrence.carrier_sha256))),
-            ("written_basis".into(), entry.occurrence.map_or(Value::Null, |occurrence| basis_value(occurrence.written))),
-            ("ordinal".into(), entry.occurrence.map_or(Value::Null, |occurrence| Value::U64(occurrence.ordinal))),
-        ]);
-        buffer.put(custody_placements(), cells, Interval::ALL)?;
-    }
-    Ok(())
 }

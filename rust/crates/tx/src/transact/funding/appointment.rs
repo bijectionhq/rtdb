@@ -147,7 +147,7 @@ impl Transact {
         Ok(Self {
             key, require: vec![FUNDED_APPOINTMENT.into()], window: Window { not_before: None, before: Some(before) },
             guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(), requires: vec![absent],
-            custody_request_digest: None, request_memory: None, anchor: Default::default(),
+            request_digest: None, request_memory: None, anchor: Default::default(),
         })
     }
 
@@ -189,10 +189,10 @@ impl Transact {
     pub fn check_appointment_shape(&self, command: AppointmentCommand) -> Result<()> {
         if !self.require.iter().any(|feature| feature == FUNDED_APPOINTMENT)
             || self.require.iter().any(|feature| feature == DECISION_CLOCK_OFFER)
-            || self.custody_request_digest.is_some()
+            || self.request_digest.is_some()
             || self.window.not_before.zip(self.window.before).is_some_and(|(start, end)| start >= end)
             || self.ops.iter().chain(&self.otherwise).any(|op| {
-                !matches!(op, Op::Put { .. } | Op::Delete { .. }) || op.uses_custody()
+                !matches!(op, Op::Put { .. } | Op::Delete { .. })
             })
         {
             return Err(appointment_invalid());

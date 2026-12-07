@@ -115,7 +115,7 @@ fn put(table: &str, documents: Vec<StructFields<Value>>, valid: Option<ValidTime
 /// The row of the UUID `id` with `fields`, valid from the transaction on.
 fn uuid_row(id: u128, fields: impl IntoIterator<Item = (&'static str, Value)>) -> Row {
     let cells = fields.into_iter().map(|(column, value)| (column.to_string(), Cell::Value(value))).collect();
-    Row { id: EntityId::Uuid(id.to_be_bytes()), valid: None, cells, custody_group: None, protected_columns: Vec::new(), custody_payload: None }
+    Row { id: EntityId::Uuid(id.to_be_bytes()), valid: None, cells }
 }
 /// Declares the search index `name` over `columns` of `public.<table>`, analysed `simple`.
 fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Op {

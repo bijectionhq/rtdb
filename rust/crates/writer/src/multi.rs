@@ -67,7 +67,6 @@ use flush::FlushCut;
 pub use flush::page_cache;
 pub use erase_predicate::PREDICATE_READ_BYTES;
 pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
-pub use reclaim::ReclaimedKeys;
 
 /// How long an adapter receipt answers a retry in a deployment that names none
 /// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
@@ -409,14 +408,6 @@ impl MultiDatabase {
     /// zero keeps only what is current.
     pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
-    /// Custody groups are keyed in the key home, by their fork family's lineage.
-    pub fn with_row_custody(mut self) -> Result<Self> {
-        self.custody.hold_rows();
-        Ok(self)
-    }
-
-    pub fn supports_row_custody(&self) -> bool { self.custody.holds_rows() }
-
     pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.options.runtime_clock }
 
     pub fn database_id(&self) -> [u8; 16] {
@@ -464,7 +455,7 @@ impl MultiDatabase {
     }
 
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first`
-    /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
+    /// as its first record, then raises the format floor and finishes a pending erasure.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<FirstFrame>, birth_at: Option<Lsn>) -> Result<()> {
@@ -494,8 +485,7 @@ impl MultiDatabase {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().raise_format_floor(writer_epoch).await?;
-            self.erasure_work().finish_pending_erasure().await?;
-            self.erasure_work().revoke_custody_keys().await.map(drop)
+            self.erasure_work().finish_pending_erasure().await
         }.await;
         if started.is_err() {
             self.writes().withdraw_writer();

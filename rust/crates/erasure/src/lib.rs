@@ -7,7 +7,7 @@ pub mod progress;
 pub use passes::adapter_erase::{EraseRecall, erase_rows, recall_settled};
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 pub use passes::collector::Collector;
-pub use passes::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
+pub use passes::erasure::DISPOSAL_AWAITS_RESOLUTION;
 
 #[cfg(test)]
 mod tests;

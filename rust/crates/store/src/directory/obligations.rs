@@ -43,12 +43,6 @@ pub enum ObligationReason {
     /// A root the database cut retired files, which a collection pass of the database deletes (IDEAL §5). Armed on its
     /// own by the writer that cut the root, never folded: the pending retirement records are what the pass reads.
     Collect,
-    /// The fold has revoked a custody group this database created whose key is not yet destroyed. The due item reaches
-    /// the database's writer, whose start destroys it.
-    Revoke,
-    /// The fold owes a Store closure scan step that can progress without another write. The due item wakes the
-    /// database, whose writer tick scans it.
-    Closure,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

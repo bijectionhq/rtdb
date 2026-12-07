@@ -5,12 +5,8 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "the due check precedes any disposal pass deletion": "async fn collect_disposal\\(&self, db_id: Uuid\\) -> Result<\\(Collected, DisposalProgress\\)> \\{\\s*let store = self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*self\\.discharge_before_disposal\\(db_id\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*if\\s+self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?\\s*\\{\\s*return Ok\\(\\(Collected::default\\(\\), DisposalProgress::Remaining \\{ until: self\\.next_disposal_pass\\(\\) \\}\\)\\);\\s*\\}\\s*self\\.finish_disposal\\(db_id\\)\\.await\\?;\\s*let mut family = Reachability::of\\(self, db_id\\)\\.await\\?;\\s*let mut evidence = self\\.collection_evidence\\(db_id, None\\)\\.await\\?;\\s*let mut collected = self\\.settle_records\\(&mut family, &mut evidence, db_id, retirements::pending\\(store, db_id\\)\\.await\\?, false\\)\\.await\\?;",
-        "the disposal gate checks its origin and a childless founder checks the family": "async fn discharge_before_disposal\\(&self, db_id: Uuid\\) -> Result<\\(\\)> \\{\\s*let store = self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*match lineage_secrets::lineage_of\\(store, db_id\\)\\.await \\{\\s*Ok\\(lineage\\) => \\{\\s*let manifest = lineage::lineage\\(store, db_id\\)\\.await\\?;\\s*let origin = if lineage == db_id\\s*&& !manifest\\.has_live_children\\(\\)\\s*&& manifest\\.edges\\.is_empty\\(\\)\\s*\\{\\s*self\\.discharge_family_destroys\\(lineage\\)\\.await\\?;\\s*None\\s*\\} else \\{\\s*self\\.discharge_destroys\\(rtdb_unit_store::custody_due::owed_by\\(store, lineage, db_id\\)\\.await\\?\\)\\.await\\?;\\s*Some\\(db_id\\)\\s*\\};\\s*self\\.refuse_while_owed\\(db_id, lineage, origin\\)\\.await",
-        "the founder can destroy the lineage key only after its last child and edge are gone and its debts are clear": "if lineage\\.has_live_children\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{\\s*return Ok\\(\\(0, DisposalProgress::Remaining \\{ until: self\\.next_disposal_pass\\(\\) \\}\\)\\);\\s*\\}\\s*let reference = lineage::incoming_birth_catalog\\(store, db_id\\)\\.await\\?;\\s*let parent = tombstone\\.parent\\(\\);\\s*if parent\\.is_none\\(\\) \\{\\s*self\\.discharge_family_destroys\\(db_id\\)\\.await\\?;\\s*self\\.refuse_while_owed\\(db_id, db_id, None\\)\\.await\\?;\\s*if lineage_secrets::is_founder\\(store, db_id\\)\\.await\\? \\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(db_id\\)\\.await\\?;",
-        "a remaining relevant due record defers disposal and pages at the earliest deadline": "let owed = match origin\\s*\\{\\s*Some\\(origin\\) => rtdb_unit_store::custody_due::owed_by\\(store, lineage, origin\\)\\.await\\?,\\s*None => rtdb_unit_store::custody_due::owed\\(store, lineage\\)\\.await\\?,\\s*\\};\\s*let Some\\(due\\) = owed\\.iter\\(\\)\\.min_by_key\\(\\|owed\\| owed\\.deadline\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*if super::erasure::within_margin\\(self\\.storage, due\\.deadline\\)\\.await \\{\\s*super::erasure::ErasureIncident::DisposalAwaitsDestroy \\{[^}]*\\}\\.raise\\(\\);\\s*\\}\\s*Err\\(Anomaly::new\\(rtdb_value::error::AnomalyCategory::Busy, super::erasure::DISPOSAL_AWAITS_DESTROY",
-        "the founder and each forgotten origin are checked before manifest and birth deletion": "let\\s*parent\\s*=\\s*tombstone\\.parent\\(\\);\\s*if\\s*parent\\.is_none\\(\\)\\s*\\{\\s*self\\.discharge_family_destroys\\(db_id\\)\\.await\\?;\\s*self\\.refuse_while_owed\\(db_id,\\s*db_id,\\s*None\\)\\.await\\?;\\s*if\\s*lineage_secrets::is_founder\\(store,\\s*db_id\\)\\.await\\?\\s*\\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(db_id\\)\\.await\\?;\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*self\\.discharge_before_disposal\\(db_id\\)\\.await\\?;\\s*\\}\\s*if\\s*let\\s*Some\\(parent\\)\\s*=\\s*parent\\s*\\{\\s*lineage::forget_child\\(store,\\s*parent,\\s*db_id\\)\\.await\\?;\\s*\\}\\s*lineage_secrets::forget_birth\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?lineage::remove\\(store,\\s*db_id\\)\\.await\\?;",
-        "uncovered destroys stay owed and successful destroys discharge their records": "if !through\\.covers\\(origin, owed\\.revocation\\) \\{ continue; \\}\\s*self\\.storage\\.destroy_custody\\(&owed, &through\\)\\.await\\?;\\s*self\\.storage\\.units\\(\\)\\.forget_custody\\(origin\\.into_bytes\\(\\), owed\\.destroy\\.group\\);\\s*rtdb_unit_store::custody_due::discharged\\(store, owed\\.destroy\\)\\.await\\?;"
+        "fork staging writers precede any disposal pass deletion": "async fn collect_disposal\\(&self, db_id: Uuid\\) -> Result<\\(Collected, DisposalProgress\\)> \\{\\s*let store = self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*(?://[^\\n]*\\n\\s*)*if\\s+self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?\\s*\\{\\s*return Ok\\(\\(Collected::default\\(\\), DisposalProgress::Remaining \\{ until: self\\.next_disposal_pass\\(\\) \\}\\)\\);\\s*\\}\\s*self\\.finish_disposal\\(db_id\\)\\.await\\?;\\s*let mut family = Reachability::of\\(self, db_id\\)\\.await\\?;\\s*let mut evidence = self\\.collection_evidence\\(db_id, None\\)\\.await\\?;\\s*let mut collected = self\\.settle_records\\(&mut family, &mut evidence, db_id, retirements::pending\\(store, db_id\\)\\.await\\?, false\\)\\.await\\?;",
+        "the founder can destroy the lineage key only after its last child and edge are gone": "if lineage\\.has_live_children\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{\\s*return Ok\\(\\(0, DisposalProgress::Remaining \\{ until: self\\.next_disposal_pass\\(\\) \\}\\)\\);\\s*\\}\\s*let reference = lineage::incoming_birth_catalog\\(store, db_id\\)\\.await\\?;\\s*let parent = tombstone\\.parent\\(\\);\\s*if parent\\.is_none\\(\\) && lineage_secrets::is_founder\\(store, db_id\\)\\.await\\? \\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(db_id\\)\\.await\\?;"
       }
     },
     {
@@ -32,28 +28,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain.rs"
-      ],
-      "require": {
-        "the key home is called only if the masking mark covers the owed revocation": "(?s)let destroy = owed\\.destroy;\\s*if !masked\\.covers\\(destroy\\.origin, owed\\.revocation\\) \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::Unavailable, \"rtdb/custody-destroy-unmasked\",.*?\\}\\s*self\\.families\\.revoke_custody\\(destroy\\.lineage, destroy\\.origin, destroy\\.group\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/reclaim.rs"
-      ],
-      "require": {
-        "the owed destroys are those of the request's own revoked groups": "let groups: Vec<_> = own_revocations\\(&meta\\)\\.filter\\(\\|\\(group, _\\)\\| revoked\\.contains\\(group\\)\\)\\.collect\\(\\);",
-        "the serial writer records due destroys before publishing the revocations": "self\\.owe_custody_destroys\\(&meta, &groups\\)\\.await\\?;\\s*self\\.record_revocations\\(&meta\\)\\.await\\?;",
-        "the masking mark advances after the revocation objects and keys are published": "(?s)for \\(position, groups\\) in by_position \\{\\s*rtdb_fold_persisted::ledger::erase_ledger::write_revocation\\(publication\\.store\\.as_ref\\(\\), domain, self\\.database\\.options\\.database, position, groups\\)\\.await\\?;\\s*\\}\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(self\\.database\\.options\\.database, MaskingMark \\{ erase: None, revocation: newest \\}\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the batch predicate rejects every custody revocation": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+obligation_sink::revoked_groups\\(\\&self\\.request\\)\\.is_empty\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
+        "the batch predicate rejects erasures and validation-only transactions": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
         "the writer routes only batchable commands to a burst": "Command::Transact\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s*Box::pin\\(burst\\(&mut database,\\s+&status,",
         "a nonbatchable command waits for the serial method before it replies": "Command::Transact\\(work\\)\\s+=>\\s+\\{\\s+let order = work\\.scope\\.as_ref\\(\\)\\.map_or\\(TransactionOrder::Local, \\|scope\\| TransactionOrder::Scoped\\(scope\\.authority\\(\\)\\)\\);\\s+let result = Box::pin\\(database\\.apply_serial_transaction\\(&work\\.request, order\\)\\)\\.await;\\s+status\\.publish\\(&database\\);\\s+let _ = work\\.reply\\.send\\(result\\);",
         "a command arriving during an append joins only if it is batchable": "Some\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+group\\s+=\\s+vec!\\[work\\];\\s+fill\\(input,\\s+barrier,\\s+\\&mut\\s+group,\\s+CAPACITY\\s+\\-\\s+occupied\\);\\s+stage_batch\\(database,\\s+\\&mut\\s+staged,\\s+\\&mut\\s+joined,\\s+group\\)\\.await;\\s+\\}\\s+Some\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),",
@@ -66,22 +44,6 @@
       ],
       "require": {
         "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*if group\\.is_some_and\\(\\|group\\| self\\.revocation\\(group\\)\\.is_some\\(\\)\\) \\{ return Ok\\(Absence::Revoked\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/obligation_sink.rs"
-      ],
-      "require": {
-        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_fold_persisted::custody_release::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
-      ],
-      "require": {
-        "the serial receipt waits on durable revocation debt": "(?s)let revoked = obligation_sink::revoked_groups\\(request\\);\\s+if !revoked\\.is_empty\\(\\) \\{.*?let owed = self\\.erasure\\(\\)\\.owe_committed_revocations\\(&revoked\\)\\.await;.*?self\\.erasure\\(\\)\\.arm_obligations\\(\\)\\.await;\\s+owed\\?;\\s+\\}\\s+self\\.write_view\\(\\)\\.project_receipt\\(receipt, order\\.scope\\(\\)\\)\\.await"
       }
     }
   ]
