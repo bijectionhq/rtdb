@@ -1111,7 +1111,7 @@ No prover runs until the final pass: a written task names its checker command in
   Bind page rewrites to `authorizes_ledger_entry` over an authenticated ledger entry and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
-- status (proof rebindings and mutation runs): todo
+- status (proof rebindings and mutation runs): claimed RT-A 2026-12-07T17:11:45+0100
 
 ## Fork discard retirement fence
 
