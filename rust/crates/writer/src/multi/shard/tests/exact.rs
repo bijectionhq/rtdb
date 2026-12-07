@@ -65,7 +65,7 @@ async fn an_exact_read_across_shards_starts_each_shard_at_a_root_below_the_versi
     assert_eq!(frames.iter().map(|frame| frame.version.0).collect::<Vec<_>>(), vec![b1]);
     assert_eq!(globals.iter().map(|global| global.version.0).collect::<Vec<_>>(), vec![1, 2], "the two Place records");
     let mut state = empty_state(&database);
-    fold_exact(&mut state, &frames, &globals, v).unwrap();
+    fold_exact(&mut state, &frames, &globals, v, ShardId(2)).unwrap();
     assert_eq!(state.cut().basis.position(), b1);
     assert_eq!(state.head().meta.shard_placement().owner(TWO).shard, ShardId(2));
 
@@ -78,7 +78,7 @@ async fn shard_one_at(database: &Database, indexes: &StreamIndexes, v: Version) 
     let plan = plan_exact(Version(0), &[root(ShardId(1), Version(0))], &BTreeSet::from([ShardId(1)]), indexes, v).unwrap();
     let (frames, globals) = exact_suffix(&*database.log, &plan[0], v).await.unwrap();
     let mut state = empty_state(database);
-    fold_exact(&mut state, &frames, &globals, v).unwrap();
+    fold_exact(&mut state, &frames, &globals, v, ShardId(1)).unwrap();
     state
 }
 

@@ -24,7 +24,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use super::writer::{BATCH, ShardRequest, home_only};
-use super::{Home, SHARD_MOVED, ShardReader, ShardWriter, TrimGate};
+use super::{Home, PeerReads, SHARD_MOVED, ShardReader, ShardWriter, TrimGate};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.
@@ -64,14 +64,29 @@ impl Reply {
 /// The requests routed to one shard and not yet taken by its writer.
 pub(crate) type Queue = mpsc::UnboundedReceiver<Job>;
 
-/// Each shard's queue, and home, whose placement map routes into them.
+/// Each shard's queue, and home, whose placement map routes into them, and each running writer's read side, which the
+/// others read it through in a cross-shard transaction (SHARD-v1 §6.3 step 3).
 pub(crate) struct Routes {
     home: Arc<Home>,
     queues: Mutex<BTreeMap<ShardId, mpsc::UnboundedSender<Job>>>,
+    readers: Mutex<BTreeMap<ShardId, ShardReader>>,
+}
+
+impl PeerReads for Routes {
+    fn peer(&self, shard: ShardId) -> Option<ShardReader> {
+        self.readers.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).cloned()
+    }
 }
 
 impl Routes {
-    pub(crate) fn new(home: Arc<Home>) -> Self { Self { home, queues: Mutex::new(BTreeMap::new()) } }
+    pub(crate) fn new(home: Arc<Home>) -> Self {
+        Self { home, queues: Mutex::new(BTreeMap::new()), readers: Mutex::new(BTreeMap::new()) }
+    }
+
+    /// Records `reader` as its shard's running writer's read side, which replaces any earlier writer's.
+    pub(crate) fn register(&self, reader: ShardReader) {
+        self.readers.lock().unwrap_or_else(|error| error.into_inner()).insert(reader.shard(), reader);
+    }
 
     /// Home, whose placement map routes into the queues.
     pub(crate) fn home(&self) -> &Arc<Home> { &self.home }
@@ -125,8 +140,11 @@ pub(crate) struct Lane {
 impl Lane {
     /// Runs `writer` as its own task, answering the requests of `queue`. After each batch it signals `due` when the
     /// trim gate asks a flush, which only writers at rest can run.
-    pub(crate) fn spawn(writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>) -> Self {
+    pub(crate) fn spawn(mut writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>) -> Self {
         let reader = writer.reader();
+        // Every running writer reads the others at the version below a decision's, and is read by them (SHARD-v1 §6).
+        routes.register(reader.clone());
+        writer.read_peers(Arc::clone(&routes) as Arc<dyn PeerReads>);
         let stop = CancellationToken::new();
         let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, queue, routes, trim, due, stop.clone())));
         Self { reader, stop, task }

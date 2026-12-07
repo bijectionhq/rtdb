@@ -206,6 +206,24 @@ pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
     }
 }
 
+/// The transaction shard `own` folds from a cross-shard share (SHARD-v1 §6.3 step 6), its placement read from `head`:
+/// the rows its coordinator split for it, and the transaction's receipt row only where `own` owns the transaction's
+/// anchor. Whether a receipt row lies elsewhere is never encoded, so each participant decides it from its own placement
+/// map at the fold, as a shard adopting another's tail does ([`ResolvedTransact::retaining_places`]).
+///
+/// [`ResolvedTransact::retaining_places`]: crate::transact::ResolvedTransact::retaining_places
+pub fn share_for(
+    share: &[u8], head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
+) -> Result<TransactionRecord> {
+    match share_transaction(share)? {
+        TransactionRecord::Tx(tx) => {
+            let placement = head.meta.shard_placement();
+            Ok(TransactionRecord::Tx(tx.retaining_places(head, |place| placement.owner(place).shard == own)?))
+        }
+        record => Ok(record),
+    }
+}
+
 fn unclassified_settle() -> Anomaly {
     Anomaly::fault("rtdb/log-settle-unclassified", "A Settle is appended without the effects it settles")
 }

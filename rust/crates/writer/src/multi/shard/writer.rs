@@ -48,12 +48,14 @@ use rtdb_tx::transact::{
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, position::Version, timestamp::Timestamp};
 
-use super::super::pipeline::{CUSTODY_FEATURES, FEATURES, log_record, resolve_rounds};
+use super::super::pipeline::{CUSTODY_FEATURES, FEATURES, log_record};
 use super::claims::{ClaimOpener, placed};
 mod adoption;
+mod cross;
 mod entry;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
+pub use cross::PeerReads;
 pub use entry::{FundedEntry, ShardRequest, WorkloadEntry};
 use entry::{Kind, Ready, TerminalClock, receipt_of};
 
@@ -115,6 +117,9 @@ pub struct ShardWriter {
     /// The terminal a failed submission left owed: its timed write's original is committed and pending, and the writer
     /// settles it before its next batch ([`ShardWriter::settle_owed`]).
     owed: Option<OwedTerminal>,
+    /// The other shards' read sides, which a decision reads at the version below its own (SHARD-v1 §6.3 step 3); `None`
+    /// reads this shard's own places only, as at N = 1.
+    peers: Option<Arc<dyn PeerReads>>,
 }
 
 /// A committed timed write's terminal that did not land, or may not have: its original's version, the witness its
@@ -153,6 +158,7 @@ impl ShardWriter {
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
             uncertain: false,
             owed: None,
+            peers: None,
         })
     }
 
@@ -247,7 +253,7 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            let Some((at, record)) = stream_record(frame.version, &frame.record)? else { continue };
+            let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? else { continue };
             self.pipeline.durable_mut().apply(at.0, record)?;
         }
         for global in globals {
@@ -275,11 +281,22 @@ impl ShardWriter {
                 replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
             }
             let ends = match self.ready(request).await {
-                Ok(ready) => {
-                    let ends = alone || ready.kind.framed(&ready.transact);
-                    batch.push(ready);
-                    ends
-                }
+                Ok(ready) => match self.cross_participants(&ready) {
+                    // A write on several shards is a cross-shard transaction (SHARD-v1 §6), which runs alone. The batch
+                    // before it decides at the head it reads.
+                    Some(participants) => {
+                        if !batch.is_empty() {
+                            replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
+                        }
+                        replies.push(self.transact_cross(&ready, participants).await);
+                        false
+                    }
+                    None => {
+                        let ends = alone || ready.kind.framed(&ready.transact);
+                        batch.push(ready);
+                        ends
+                    }
+                },
                 // Answered at its preparation, alone: no batch is open.
                 Err(reply) => {
                     replies.push(reply);
@@ -535,7 +552,7 @@ impl ShardWriter {
                 folded = true;
             }
             self.note_frame(frame.version, frame.lsn);
-            if let Some((at, record)) = stream_record(frame.version, &frame.record)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? {
                 self.pipeline.durable_mut().apply(at.0, record)?;
             }
         }
@@ -578,7 +595,7 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            if let Some((at, record)) = stream_record(frame.version, &frame.record)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? {
                 receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
             }
         }
@@ -637,7 +654,7 @@ impl ShardWriter {
         let mut receipts = Vec::new();
         for frame in reopened.landed {
             self.note_frame(frame.version, frame.lsn);
-            if let Some((at, record)) = stream_record(frame.version, &frame.record)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? {
                 receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
             }
         }
@@ -679,9 +696,12 @@ impl ShardWriter {
         }
         self.take_granted(&granted)?;
         let buffers = Arc::clone(&self.buffers);
-        // Checked at the head the batch decides at, after the globals the grant shipped moved any place.
-        let claims = placed(opened, requests.iter().filter(|ready| ready.kind.claims().is_none())
+        // Checked at the head the batch decides at, after the globals the grant shipped moved any place. A writer with
+        // peers reads a claim's footprint on every shard at the version below its decision's (SHARD-v1 §6.3 step 3), so
+        // its claims may reach any place; one without reads its own places only.
+        let restricted = placed(opened, requests.iter().filter(|ready| ready.kind.claims().is_none())
             .flat_map(|ready| ready.transact.claims()), self.head(), self.shard);
+        let claims: &dyn ClaimVerifier = if self.peers.is_some() { opened } else { &restricted };
         let mut frames = Vec::new();
         let mut released = Vec::new();
         let mut timed = None;
@@ -697,13 +717,18 @@ impl ShardWriter {
                 planned[index] = Some(Planned::Reply(Err(error)));
                 continue;
             }
-            // A request whose route verified its claims is held to the places this shard owns too.
-            let own = ready.kind.claims().map(|verified| placed(verified, request.claims(), self.head(), self.shard));
-            let claims: &dyn ClaimVerifier = match &own {
-                Some(own) => own,
-                None => &claims,
+            // A request whose route verified its claims is held to the places this shard owns too, unless it reads the
+            // other shards.
+            let own = ready.kind.claims().filter(|_| self.peers.is_none())
+                .map(|verified| placed(verified, request.claims(), self.head(), self.shard));
+            let claims: &dyn ClaimVerifier = match (&own, ready.kind.claims()) {
+                (Some(own), _) => own,
+                (None, Some(verified)) => verified,
+                (None, None) => claims,
             };
-            let decided = resolve_rounds(&mut self.pipeline, &buffers, request, None, &mut admission,
+            let memory = Arc::clone(self.pipeline.durable().memory());
+            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,
                 |pipeline, reads: &ReadSet| match &ready.kind {
                     Kind::Plain | Kind::Granted { .. } => pipeline.decide(grant.frame(), request, reads, floor, FEATURES, claims),
                     Kind::Funded(entry) => pipeline.decide_funded(FundedDecisionInput {
@@ -866,13 +891,14 @@ impl ShardWriter {
 /// The transaction record the committed frame at `version` of a shard's own stream folds, and the version it folds at:
 /// a transaction or a timed write's terminal at the frame's own version, and a cross-shard share at its slot's
 /// (SHARD-v1 §6), the transaction's one serialization point on every participant. `None` for a record that folds no
-/// transaction: a slot, a coordinator's settle and a void fold nothing.
-pub(super) fn stream_record(version: Version, record: &Record) -> Result<Option<(Version, TransactionRecord)>> {
+/// transaction: a slot, a coordinator's settle and a void fold nothing. A share writes the transaction's receipt row only
+/// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
+pub(super) fn stream_record(version: Version, record: &Record, head: &HeadState, own: ShardId) -> Result<Option<(Version, TransactionRecord)>> {
     Ok(match record {
         Record::Tx { payload, .. } => Some((version, TransactionRecord::decode(payload)?)),
         Record::Settle { tx } => Some((version, TransactionRecord::Settle { tx: tx.0 })),
         Record::Refuse { tx } => Some((version, TransactionRecord::Refuse { tx: tx.0 })),
-        Record::Shard(ShardRecord::Apply { slot, share }) => Some((Version(*slot), rtdb_tx::log_entry::share_transaction(share)?)),
+        Record::Shard(ShardRecord::Apply { slot, share }) => Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?)),
         _ => None,
     })
 }
@@ -886,6 +912,12 @@ pub(super) fn stream_record(version: Version, record: &Record) -> Result<Option<
 /// row of a table no `PLACE BY` places lies where its request's anchor routes it.
 fn misplaced_row(request: &Transact, head: &HeadState, shard: ShardId) -> Option<Place> {
     let placement = head.meta.shard_placement();
+    row_places(request, head).into_iter().find(|place| placement.owner(*place).shard != shard)
+}
+
+/// The place of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table
+/// classes ([`misplaced_row`] says which rows): the places a cross-shard transaction takes its slots by (SHARD-v1 §6.1).
+fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
     let keys = head.snapshot.lineage_keys();
     let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot.placement(table).clone());
     let prefix_of = |iid: &rtdb_value::id::Iid| {
@@ -932,7 +964,7 @@ fn misplaced_row(request: &Transact, head: &HeadState, shard: ShardId) -> Option
             _ => {}
         }
     }
-    places.into_iter().find(|place| placement.owner(*place).shard != shard)
+    places
 }
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a

@@ -1269,7 +1269,12 @@ impl Committed {
             Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => {}
             Record::Shard(ShardRecord::Apply { slot, share }) => {
                 if !self.rooted(frame_version) {
-                    receipt = self.transactions.apply(*slot, crate::log_entry::share_transaction(share)?)?;
+                    let own = match self.scope {
+                        FoldScope::Home => ShardId::HOME,
+                        FoldScope::Shard(shard) => shard,
+                    };
+                    let record = crate::log_entry::share_for(share, self.transactions.head(), own)?;
+                    receipt = self.transactions.apply(*slot, record)?;
                 }
             }
             Record::Shard(record) => return Err(record.unsupported()),

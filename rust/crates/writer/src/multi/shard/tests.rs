@@ -19,6 +19,7 @@ use super::*;
 
 mod cross;
 mod exact;
+mod executor;
 mod reads;
 mod topology;
 
@@ -1023,7 +1024,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
         }
     }).unwrap();
     let apply = Record::Shard(ShardRecord::Apply { slot: 5, share });
-    let (folds_at, record) = writer::stream_record(Version(9), &apply).unwrap().unwrap();
+    let (folds_at, record) = writer::stream_record(Version(9), &apply, home.head(), ShardId::HOME).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "a share folds at its slot, not at its Apply's version");
     assert!(matches!(record, rtdb_tx::transact::TransactionRecord::Tx(_)));
 
@@ -1031,8 +1032,8 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
     let settle = ShardRecord::Settle { slot: 5, transaction: [2; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
     for record in [slot, settle, ShardRecord::Void { slot: 5 }] {
         let record = Record::Shard(record);
-        assert!(writer::stream_record(Version(9), &record).unwrap().is_none(), "{record:?}");
+        assert!(writer::stream_record(Version(9), &record, home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
     }
     let terminal = Record::Settle { tx: Version(4) };
-    assert_eq!(writer::stream_record(Version(9), &terminal).unwrap().map(|(at, _)| at), Some(Version(9)));
+    assert_eq!(writer::stream_record(Version(9), &terminal, home.head(), ShardId::HOME).unwrap().map(|(at, _)| at), Some(Version(9)));
 }

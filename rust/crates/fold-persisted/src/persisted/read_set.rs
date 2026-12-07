@@ -131,6 +131,41 @@ impl ReadSet {
         Ok(())
     }
 
+    /// Adds the reads another shard served for a decision of this one (SHARD-v1 §6.3 step 3): each was fetched on that
+    /// shard at its own cut, exactly at the version below the decision's, so its cut is not this set's. A row lies on
+    /// one shard, so a point, a receipt and a batch time one shard served is that shard's alone and a found one is kept
+    /// over a missing one; a range that spans shards merges by key, and a count sums each shard's rows. The size of the
+    /// largest group cannot be summed shard by shard, so a second shard's is refused.
+    pub fn adopt(&mut self, other: ReadSet) -> Result<()> {
+        for (key, events) in other.points {
+            let kept = self.points.entry(key).or_default();
+            if kept.is_empty() { *kept = events; }
+        }
+        for (key, entries) in other.ranges {
+            let merged = self.ranges.entry(key).or_default();
+            merged.extend(entries);
+            merged.sort_by(|left, right| left.0.cmp(&right.0));
+            merged.dedup_by(|later, earlier| later.0 == earlier.0);
+        }
+        for ((table, range), count) in other.counts {
+            if matches!(range, CountRange::LargestGroup { .. }) && self.counts.contains_key(&(table.clone(), range.clone())) {
+                return Err(Anomaly::unsupported("rtdb.shard/cross-shard",
+                    "The size of the largest group of a count constraint spanning shards cannot be summed shard by shard"));
+            }
+            let summed = self.counts.entry((table, range)).or_default();
+            *summed = summed.saturating_add(count);
+        }
+        for (key, receipt) in other.receipts {
+            let kept = self.receipts.entry(key).or_default();
+            if kept.is_none() { *kept = receipt; }
+        }
+        for (pos, time) in other.batch_times {
+            self.batch_times.entry(pos).or_insert(time);
+        }
+        self.bytes = self.bytes.saturating_add(other.bytes);
+        Ok(())
+    }
+
     /// `None` when `key` is not a prefetched `Count`.
     pub fn count(&self, key: &ReadKey) -> Option<u64> {
         let ReadKey::Count { table, range } = key else { return None; };

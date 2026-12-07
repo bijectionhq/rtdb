@@ -86,9 +86,12 @@ pub async fn exact_suffix(log: &dyn StreamTail, part: &ExactShard, v: Version) -
 /// its live index still empty since every frame after the root was undone, and a shard whose head lies at or below the
 /// restored batch restores only its global replica. Every shard reads one restore list: home's global records.
 ///
+/// `own` is the shard whose part this is: a cross-shard share writes its transaction's receipt row only where `own` owns
+/// the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
+///
 /// [`FoldMeta::restored`]: rtdb_fold_persisted::meta::FoldMeta::restored
 /// [`HeadState::restored_shard`]: rtdb_fold_persisted::head::HeadState::restored_shard
-pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version) -> Result<()> {
+pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version, own: ShardId) -> Result<()> {
     // Home's part carries the restores in its own frames; every other part in home's global records.
     let undone: Vec<(u64, Version)> = frames.iter().map(|frame| (frame.version, &frame.record))
         .chain(globals.iter().map(|global| (global.version, &global.record)))
@@ -114,7 +117,10 @@ pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals:
             // A timed write's terminal on the shard's own stream (SHARD-v1 §5).
             Record::Settle { tx } => { state.apply(frame.version.0, TransactionRecord::Settle { tx: tx.0 })?; }
             Record::Refuse { tx } => { state.apply(frame.version.0, TransactionRecord::Refuse { tx: tx.0 })?; }
-            Record::Shard(ShardRecord::Apply { slot, share }) => { state.apply(*slot, rtdb_tx::log_entry::share_transaction(share)?)?; }
+            Record::Shard(ShardRecord::Apply { slot, share }) => {
+                let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
+                state.apply(*slot, record)?;
+            }
             Record::Shard(ShardRecord::Place { .. }) | Record::Restored { .. } => {
                 fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() })?;
             }
