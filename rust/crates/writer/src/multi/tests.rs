@@ -3630,8 +3630,8 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     let successor = cell.reader(CHILD).await;
     assert_eq!(visible_docs_at(&successor, birth).await, 1, "the successor reads everything at its birth cut");
     assert_eq!(visible_docs(&successor).await, 2, "and its own row on top");
-    assert!(!cell.store.list(Some(&rtdb_store::key::ObjectKey::new(format!("~objects/{}", DATABASE.simple())).unwrap())).await.unwrap().is_empty(),
-        "the lost database's files the successor reaches are kept");
+    assert!(reached.is_subset(&left), "the lost database's files the successor reaches are kept: {:?}",
+        reached.difference(&left).collect::<Vec<_>>());
 }
 
 #[tokio::test]

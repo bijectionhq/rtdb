@@ -1407,6 +1407,26 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
     - `a_filtered_fork_re_roots…`, refused with `install-refused` at `catalog/roots.rs:219`.
     - The three `parked_with_a_pin` collection tests, where root objects are not retired after the pin expires.
     - No evidence points to SHARD; lldb could not attach to inspect them.
+  - **Attributed by verify-attr** (run at 9068bab2c0 with ea536f7489, using temporary local instrumentation). None of the 17 is SHARD's:
+    - **The `parked_with_a_pin` tests, 3; old code from 042a8dd129 (pre-baseline):** `FlushRead::reader_lease_floor` (`writer/src/multi/flush.rs`) folds `oldest_pin()` into `RootPublish.reader_lease_floor`. After the pin expires, that floor (1 000 000) still holds every root in `retire_root_objects`: the other floors are restorable 5 000 000, unpinned 4 999 999 and no live pins. With the lease term dropped as an experiment, all 3 pass. Not fixed here: `writer_history_floor` relies on the same floor to cover history pins. Owner: writer reader leases.
+    - **Disposal of a fork family, 5; old code from e0ca6d1927 (pre-baseline).** The tests are the 4 "Remaining { until: 60000010 } vs Gone" tests plus `a_grandchild_keeps…`.
+      - `reclaim::collection::reach` with `Readers::OtherThan(db)` uses `BirthPages::Protect`. In `BranchWalk::follow`, that returns the walked member's own incoming birth reference as the reader, so a disposed child counts as the reader of the parent pages its own birth root names.
+      - As a result, `settle_records` keeps its records pending and `collect_disposal` returns at the `pending > 0` branch. The reference is released only in `forget_ended`, which runs after the records settle.
+      - Excluding the member's own reference is not enough: the walk then deletes pages that the later steps still read (`missing-object`).
+      - Needs a redesign of the order of birth-reference release and settlement. `reclaim/src/collection.rs` is mounted by `RTDB.Erase.ReverseBirth`. Owner: erasure/reclaim.
+    - **`a_filtered_fork_re_roots…` and `a_multi_range_filtered_fork…`; old code from d224500170 (pre-baseline):** `Forks::filtered_birth` keeps the meta of `open_fork`, which records `fork_depth` 1. `open_fork_birth` requires depth 0 for a filtered root, so the install is refused. Both are the same at 1a6f6bab45. Owner: fork.
+    - **`a_released_lost_database…`; old test from d024f5fa75, fixed by `fix(writer,shard): check the lost database's reached files by key`:** the last check listed `~objects/{DATABASE.simple()}`. No object key carries a database id there: physical names are producer-allocation v4 UUIDs. The check now asserts that every shared `~objects` file the successor's birth reached is still stored. Run: passes.
+    - **`a_disposal_with_an_owed_destroy…`; old fixture:**
+      - `LogCell::end` wakes a writer on `ENDING_NODE` to park a hot database. That writer executes the owed destroy while the key home is up: 1 is owed before `end`, 0 after. The disposal then succeeds.
+      - Starting the outage before `end` makes the wake fail instead (`rtdb/key-home`).
+      - Before 23b1dd33df, `end` left the head `Hot`, so the first `is_err` held only by accident. Owner: writer custody tests.
+    - **`a_pass_that_failed_before_its_punctures…`; old code, SHA not pinned:**
+      - The failing key home now fails the disposal before it deletes anything: `rtdb.storage/remote` at a `catalog/…/c000…` page, "the key home refuses writes". The test expects deletion to come first.
+      - After the baseline, nothing changes keyrings, the unit store or collection, apart from neutral commits (da19d053e7, 27ed52b175).
+    - **`a_childs_revocation_of_an_inherited_group…`; not attributed:** no file is tainted (`tries.revoked()` count 0). The one SHARD change near revocation taint is b07d88367d, whose `readmit` nothing calls at N = 1.
+    - **The three source re-insert tests; not attributed:**
+      - The re-inserted row is committed at system time 14, above the inherited erase mark (12, 0), and `ErasedIids::erases` returns false for it. Yet `visible_docs` counts only row 2.
+      - SHARD's a78f6c2d74 changed the ingest key to `row_iid`, but the read and the mask use the same iid. Still open.
 
 ## Regressions
 
