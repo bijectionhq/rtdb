@@ -1344,6 +1344,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_every_genesis_is_sealed_at_offset_zero(self):
+        shell = "frame-address"
+        law = "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at"
+        for original, replacement in (
+            ("            || !at_birth\n", "            || (!at_birth && fork.is_none())\n"),
+            ("            || !at_birth\n", "            || (!at_birth && !is_empty_loss)\n"),
+            ("let at_birth = coordinates.version(lsn)?.0 == lsn.0;", "let at_birth = coordinates.version(lsn)?.0 <= lsn.0;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_merge_readmission_keeps_producer_relative_erase_checks_sound(self):
         shell = "merge-readmission"
         readmitted = ("re-admission inserts each giver file live as this catalog's own, admitted at 0 where the giver's erase "

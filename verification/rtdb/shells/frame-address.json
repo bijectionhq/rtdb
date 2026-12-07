@@ -46,6 +46,14 @@
       "require": {
         "a genesis frame is sealed under home's aligned coordinates": "let\\s+coordinates\\s+=\\s+stream\\.require_aligned\\(\\)\\?;[\\s\\S]*?let\\s+header\\s+=\\s+HeaderInput::Genesis\\s+\\{\\s+birth,\\s+filter\\s+\\};\\s*let\\s+frame\\s+=\\s+self\\.frame\\(lsn,\\s+coordinates,\\s+entry\\.epoch,\\s+\\&body\\.encode\\(\\)\\?,\\s+true,\\s+false,\\s+header\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at": "let\\s+at_birth\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0\\s+==\\s+lsn\\.0;\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
+      }
     }
   ]
 }

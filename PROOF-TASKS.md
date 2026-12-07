@@ -1941,3 +1941,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: `flush_shard` writes and returns a `ShardRoot` only if `catalog.image_complete(frontier)` holds for the catalog it writes, as home's `publish_catalog` and park do; otherwise it fails `rtdb/shard-image-incomplete` (Busy) before any root is written, leaving the shard's head unchanged. So the union theorem for exact reads across shard roots may assume every listed shard root's image complete.
 - maps-to: SHARD-v1 §0, exact reads across shard roots; `image_complete` (FL-3(a)).
 - mutation-controls: drop the `image_complete` check in `flush_shard` (enforced in `verification/rtdb/shell_gate.py::ShellTests::test_an_exact_read_takes_each_shard_root_complete_against_its_frontier`); check against `Version(through.0)` rather than `frontier`.
+
+## SHARD-v1 F3: every genesis is sealed at offset 0
+
+- status: todo
+- files: `rust/crates/tx/src/log_entry.rs` (`SegmentLog::encode_genesis`), `verification/rtdb/shells/frame-address.json`
+- obligation: `encode_genesis` refuses with `rtdb.log/plain-commitment` any genesis, `Created`, `Forked` or `EmptyLoss`, whose coordinates give `version(lsn) != lsn`, so every genesis frame has offset 0: a fork has no root and takes the default stream, and the genesis frame fixes the offset (`through = fork.at` gives lsn = version). So the birth address the fork filter is staged at (`FrameAddress::birth(lsn)`) is the address its genesis frame is sealed under at every reachable fork. This supersedes the F3-forked-offset coordinate-carrying ruling above.
+- maps-to: SHARD-v1 §3 step 4 and §11 F3; `tx/src/replay.rs:328-347,396-402,1145-1150`, `writer/src/multi/seat.rs:422,441-466`, `writer.rs:702-713`.
+- mutation-controls: exempt `Forked` from the offset check; exempt `EmptyLoss` from it (both enforced in `verification/rtdb/shell_gate.py::ShellTests::test_every_genesis_is_sealed_at_offset_zero`); weaken `==` to `<=`.

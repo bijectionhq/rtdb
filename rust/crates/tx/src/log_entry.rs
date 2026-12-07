@@ -104,10 +104,13 @@ impl RecordLog for SegmentLog {
             }
         };
         let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
+        // Every genesis, created, forked or empty-loss, is sealed at offset 0: its version is its log position.
+        let at_birth = coordinates.version(lsn)?.0 == lsn.0;
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
-            || (birth.created().is_some() && (lsn != Lsn(1) || coordinates.version(lsn)?.0 != 1 || self.database.is_nil() || entry.epoch.0 == 0))
-            || (is_empty_loss && (lsn != Lsn(1) || coordinates.version(lsn)?.0 != 1))
+            || (birth.created().is_some() && (lsn != Lsn(1) || self.database.is_nil() || entry.epoch.0 == 0))
+            || (is_empty_loss && lsn != Lsn(1))
             || (fork.is_some_and(|fork| fork.catalog().through.0.checked_add(1) != Some(lsn.0)))
+            || !at_birth
         {
             return Err(invalid_genesis());
         }
@@ -465,6 +468,34 @@ mod tests {
         let body = decode_body(&entry.encode().unwrap(), &header).unwrap();
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [2; 32], |_| unreachable!()).unwrap());
         assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [9; 32], |_| unreachable!()).unwrap());
+    }
+
+    #[tokio::test]
+    async fn every_genesis_is_sealed_at_offset_zero() {
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth};
+        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+        let database = uuid::Uuid::from_u128(1);
+        let birth = ForkedBirth::new(database.into(), ForkOrigin::Branch {
+            from: ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter: None },
+        }).unwrap();
+        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
+        let mut log = SegmentLog::new(database);
+        log.set_fork_birth(birth, None);
+        let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default() };
+        let forked = || GenesisAppend::Forked { catalog, opening: None };
+        // A fork's genesis on a stream with a non-zero offset is refused.
+        for offset in [1, 7] {
+            let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(offset), &mut entry(), &forked()).await.unwrap_err();
+            assert_eq!(error.code, "rtdb.log/plain-commitment", "offset {offset}");
+        }
+        // So is a created one.
+        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.log/plain-commitment");
+        // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
+        // unprotected log then refuses for another reason.
+        let error = log.encode_genesis(Lsn(5), FrameCoordinates::default(), &mut entry(), &forked()).await.unwrap_err();
+        assert_ne!(error.code, "rtdb.log/plain-commitment");
     }
 
     #[test]
