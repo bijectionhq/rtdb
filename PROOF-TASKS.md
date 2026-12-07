@@ -1090,7 +1090,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: Bypass the birth catalog sharing test, skip the last fresh reach check, swap the tombstone and retirement effects, or acknowledge `EraseRecorded` at a different receipt position.
 
 ## Authenticated reclaim range certification
-- status: claimed RT-A 2026-12-07T17:06:37+0100
+- status: written 8dadcf8127
 - answered: Bind the authenticated reclaim ledger's coverage input to `ReclamationSnapshot::certified_edges`, decoded at the same CAS revision as its allocations and erasure state.
   Bind `grant`, `grant_replica_trim`, `grant_source_trim` and `commit_erasure_clip` to that snapshot's coverage.
   Replace source readiness in the authenticated disposal plan and authorization with `intake_complete` at the decision's exact cut.
