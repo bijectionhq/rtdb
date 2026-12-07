@@ -31,6 +31,15 @@ pub(super) fn moved(placement: u64, owner: ShardId) -> Anomaly {
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.
 pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
 
+/// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
+/// home's [`SHARD_STALE`], the trim gate's `Overloaded` past `2U`, or home's refusal of a decision the keepers' witness
+/// shows late at its append. Any other failure of a submission leaves its outcome unknown.
+pub fn is_definite(error: &Anomaly) -> bool {
+    is_stale(error)
+        || error.code == rtdb_value::error::OverloadCause::UnpublishedBytes.code()
+        || error.code == rtdb_tx::transaction_api::workload::denied().code
+}
+
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ask {

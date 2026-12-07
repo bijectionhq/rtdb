@@ -5,8 +5,12 @@
 //! The writer runs one batch at a time to its acknowledgement, so a refused batch withdraws only its own decisions. A
 //! [`SHARD_STALE`](super::SHARD_STALE) refusal re-admits the batch after catching up on what home forwards, unless the
 //! catch-up shows this writer's epoch fenced, in which case the refusal is final. A submission whose outcome the writer
-//! did not learn may have landed: the writer catches up on what home holds of its stream before it decides its next
-//! batch, and home keeps the submission's versions outstanding until that batch's frame lands above them (V5).
+//! did not learn may have landed: the writer resolves it at once, as today's writer recovers after an `Unknown`. Home
+//! fences the writer's epoch and reads its stream's end ([`ShardPort::reopen`]), the writer applies what landed and
+//! answers it, and a timed original that landed without its terminal is decided with no witness, the witness having
+//! been lost with the answer. A port that cannot reopen leaves the outcome unknown: the writer catches up on what home
+//! holds of its stream before it decides its next batch, and home keeps the submission's versions outstanding until
+//! that batch's frame lands above them (V5).
 //!
 //! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
 //! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED).
@@ -51,7 +55,8 @@ use entry::{Kind, Ready, TerminalClock, receipt_of};
 
 use super::read::{ShardProgress, ShardReader};
 use super::port::{
-    Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_stale, moved, stale,
+    Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale, moved,
+    stale,
 };
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
@@ -221,10 +226,7 @@ impl ShardWriter {
     /// decision.
     pub async fn catch_up(&mut self) -> Result<()> {
         self.pipeline.withdraw();
-        let applied = Version(self.pipeline.durable().cut().basis.position());
-        // A committed timed original pending its terminal leaves the cut below it; the last frame noted covers it.
-        let applied = self.last_frame.map_or(applied, |(last, _)| last.max(applied));
-        let forwarded = self.port.forwarded(self.shard, applied, self.globals_through).await?;
+        let forwarded = self.port.forwarded(self.shard, self.stream_applied(), self.globals_through).await?;
         // Whatever the last submission's outcome, this writer now takes what home appended of it.
         self.uncertain = false;
         let mut globals = forwarded.globals.into_iter().peekable();
@@ -292,8 +294,8 @@ impl ShardWriter {
                 Ok(replies) => return replies,
                 Err(error) => {
                     self.pipeline.withdraw();
-                    // Anything but home's definite refusal leaves the outcome unknown.
-                    self.uncertain |= !is_stale(&error);
+                    // Anything but a definite refusal leaves the outcome unknown.
+                    self.uncertain |= !is_definite(&error);
                     let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {
                         Ok(()) => !self.fenced(),
                         Err(_) => false,
@@ -321,7 +323,8 @@ impl ShardWriter {
             }
         }
         let mut receipts = Vec::new();
-        // Why a timed write committed at its original has no receipt: its terminal failed.
+        // Why a request committed without its receipt, or resolved as not landed, has none: its timed write's terminal
+        // failed, or its submission's outcome was lost and the reopen found it not appended.
         let mut terminal_error = None;
         // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
         let _requested = (!admitted.is_empty()).then(|| self.progress.request());
@@ -357,8 +360,23 @@ impl ShardWriter {
                 }
             };
             if !frames.is_empty() || !released.is_empty() {
+                // Where this writer's stream stood before the submission: a reopen reads what landed above it.
+                let before = self.stream_applied();
                 let batch = FrameBatch { shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released };
-                if let Some(bound) = self.port.submit(batch).await? {
+                let submitted = match self.port.submit(batch).await {
+                    Ok(submitted) => submitted,
+                    Err(error) if is_definite(&error) => return Err(error),
+                    Err(error) => match self.reopen_lost(before, timed.map(|(version, _)| version)).await {
+                        // Resolved: what landed is answered, and the rest was not appended and never will be.
+                        Ok(landed) => {
+                            receipts = landed;
+                            terminal_error = Some(error);
+                            None
+                        }
+                        Err(_) => return Err(error),
+                    },
+                };
+                if let Some(bound) = submitted {
                     self.note_frame(bound.through, bound.lsn);
                     receipts = self.pipeline.acknowledge(bound.through.0)?;
                     self.settle_live();
@@ -440,17 +458,74 @@ impl ShardWriter {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame { version: grant.version, record }], released: Vec::new(),
         };
+        let before = self.stream_applied();
         match self.port.submit(batch).await {
             Ok(Some(bound)) => {
                 self.note_frame(bound.through, bound.lsn);
                 Ok(())
             }
             Ok(None) => Err(Anomaly::fault("rtdb/transaction-order", "Home appended no control frame")),
-            Err(error) => {
-                self.uncertain |= !is_stale(&error);
-                Err(error)
+            Err(error) if is_definite(&error) => Err(error),
+            Err(error) => match self.reopen_lost(before, None).await {
+                Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => Ok(()),
+                Ok(_) => Err(error),
+                Err(_) => {
+                    self.uncertain = true;
+                    Err(error)
+                }
+            },
+        }
+    }
+
+    /// The last version of this writer's own stream it has applied or noted: a pending timed original leaves the cut
+    /// below it, and the last frame noted covers it.
+    fn stream_applied(&self) -> Version {
+        let applied = Version(self.pipeline.durable().cut().basis.position());
+        self.last_frame.map_or(applied, |(last, _)| last.max(applied))
+    }
+
+    /// Resolves a submission whose outcome this writer did not learn, as today's writer recovers after an `Unknown`
+    /// (SHARD-v1 §3, §5, V5, V9): home fences this writer's epoch and reads its stream's frames above `before`
+    /// ([`ShardPort::reopen`]), so nothing of the submission lands later; the writer applies what landed, takes the
+    /// fence's epoch, and catches up. A timed original at `timed` that landed without its terminal keeps its terminal
+    /// version, which home grants again, and is decided with no witness, as today's recovery refuses a pending write
+    /// whose decision it lost; one that did not land releases it. Returns the receipts what landed releases. A failed
+    /// reopen leaves the writer as the failure left it, its outcome unknown.
+    async fn reopen_lost(&mut self, before: Version, timed: Option<Version>) -> Result<Vec<Receipt>> {
+        self.pipeline.withdraw();
+        let owed: Vec<Version> = timed.and_then(|original| original.0.checked_add(1)).map(Version).into_iter().collect();
+        let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, before, owed.clone()).await?;
+        self.hold_epoch(reopened.epoch);
+        self.uncertain = false;
+        let mut receipts = Vec::new();
+        for frame in reopened.landed {
+            self.note_frame(frame.version, frame.lsn);
+            if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
+                self.adopted.insert(*place);
+            }
+            if let Some(record) = stream_record(&frame.record)? {
+                receipts.extend(self.pipeline.recover_decoded(frame.version.0, record)?);
             }
         }
+        // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
+        self.catch_up().await?;
+        let pending = |writer: &Self, original: Version| matches!(writer.pipeline.durable().recover_pending(),
+            Some(TransactionRecord::Refuse { tx }) if tx == original.0);
+        match timed {
+            Some(original) if pending(self, original) => {
+                receipts.extend(self.submit_terminal(original, Timestamp::MAX).await?);
+            }
+            _ if !owed.is_empty() => {
+                // The original did not land: its terminal version is a hole, which no completeness waits on.
+                let release = FrameBatch {
+                    shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: owed,
+                };
+                drop(self.port.submit(release).await);
+            }
+            _ => {}
+        }
+        self.settle_live();
+        Ok(receipts)
     }
 
     /// The terminal of the timed write whose original was appended at `version`, decided by `upper`, the keepers'

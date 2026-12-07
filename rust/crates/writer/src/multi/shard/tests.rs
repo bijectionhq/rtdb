@@ -471,6 +471,101 @@ async fn a_lost_terminal_submission_is_settled_by_the_writer_itself_under_a_fenc
     }
 }
 
+/// Home's port losing the next submission of a batch that is no terminal: its frames before home sees them, or, with
+/// `ack`, home's answer after it appended them. It reopens a stream as home does.
+struct LoseBatch {
+    home: Arc<Home>,
+    ack: bool,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for LoseBatch {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        let terminal = batch.frames.iter().any(|frame| matches!(frame.record, Record::Settle { .. } | Record::Refuse { .. }));
+        if !batch.frames.is_empty() && !terminal && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            if self.ack {
+                self.home.submit(batch).await?;
+            }
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.shard-test/lost",
+                "The batch's submission or its answer was lost"));
+        }
+        self.home.submit(batch).await
+    }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+        self.home.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.home.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+}
+
+#[tokio::test]
+async fn a_lost_batch_is_resolved_by_the_writer_itself_under_a_fenced_epoch() {
+    for ack in [false, true] {
+        let database = Database::new();
+        database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        let port = Arc::new(LoseBatch { home: Arc::clone(&database.home), ack, armed: std::sync::atomic::AtomicBool::new(true) });
+        let mut one = database.writer_on(ShardId(1), 1, port).await;
+        let replies = one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await;
+        for reply in &replies {
+            match (ack, reply) {
+                (true, Ok(receipt)) => assert!(receipt.basis.position() >= 2, "a landed request is answered by its receipt"),
+                (false, Err(error)) => assert_eq!(error.code, "rtdb.shard-test/lost", "a request that did not land keeps the error"),
+                (ack, reply) => panic!("ack {ack}: {reply:?}"),
+            }
+        }
+        assert_eq!(database.home.route(ONE).epoch, Some(2), "ack {ack}: home fenced the epoch whose submission was in doubt");
+        assert_eq!(one.epoch(), 2);
+        assert!(!one.fenced());
+        assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)),
+            "ack {ack}: from the fence nothing of the lost batch can land, so none of its versions stays outstanding");
+        let landed = database.log.frames().iter()
+            .filter(|(_, frame)| matches!(frame.coordinates.stream, FrameStream::Shard { epoch: 1, .. })).count();
+        assert_eq!(landed, if ack { 2 } else { 0 }, "ack {ack}: the batch landed once or not at all");
+
+        let next = one.transact(&[delete(b"c", ONE)]).await;
+        assert!(next[0].is_ok(), "ack {ack}: the writer goes on under its new epoch: {next:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_lost_timed_original_is_refused_with_no_witness_or_releases_its_terminal_version() {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    for ack in [false, true] {
+        let database = Database::witnessed(1_500);
+        database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        let port = Arc::new(LoseBatch { home: Arc::clone(&database.home), ack, armed: std::sync::atomic::AtomicBool::new(true) });
+        let mut one = database.writer_on(ShardId(1), 1, port).await;
+        let replies = one.transact(&[timed(b"a", ONE, 2_000)]).await;
+        if ack {
+            let receipt = replies[0].as_ref().unwrap();
+            assert_eq!(receipt.basis.position(), 3, "its receipt is its terminal's, at v + 1");
+            assert!(matches!(receipt.outcome, Outcome::Refused { .. }), "the witness was lost with the answer: it is refused");
+            let frames = database.log.frames();
+            assert!(frames.iter().any(|(lsn, frame)| matches!(frame.record, Record::Refuse { tx: Version(2) })
+                && frame.version(*lsn).unwrap() == Version(3)), "the terminal lands at the original's adjacent version");
+        } else {
+            assert_eq!(replies[0].as_ref().unwrap_err().code, "rtdb.shard-test/lost");
+        }
+        assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "ack {ack}: neither framed version is left granted");
+        if ack {
+            assert_eq!(one.head().cut().basis.position(), 3, "nothing is left pending");
+        }
+    }
+}
+
 /// Home's port holding every submission of frames until `barrier`'s parties all submit: only writers that run at once
 /// get past it.
 struct Together {
