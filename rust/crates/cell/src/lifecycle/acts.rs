@@ -1,0 +1,446 @@
+//! Passive lifecycle executor (`LifecycleActs`) over [`Residency`] and per-database [`Tenancy`]
+//! Monitors, running ordered plans from pure `decide` and [`SealPlan`]
+//! (Pass C §1.3, §1.6, §2, §3.2, §3.3, T11a-C, T18, and binding Amendment 8).
+//!
+//! Plan execution order is strictly enforced:
+//! 1. Cover report (before seal, omitted only when cover adds nothing)
+//! 2. Seal / `Standing` head-annex CAS under the database's single [`Tenancy`] turn
+//!    (equivocation aborts before an `End` seal and records quarantine in `Standing` + evidence)
+//! 3. Create-only record writes (quarantine evidence, terminal-seal evidence, drop record, binding)
+//! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
+//! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_writer::EquivocationReport;
+
+use crate::due::{DueReporter, DueSet, ReportPosition};
+use crate::records::{
+    ControlFamily, ControlRecords, DropEvidenceRecord, LifecycleOutcome, QuarantineEvidenceRecord,
+    TerminalSealEvidenceRecord,
+};
+use crate::residency::{Residency, TenancyState};
+use crate::standing::{
+    ExpectedHead, Quarantine, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
+    TerminalDecision,
+};
+
+/// The ONLY way to plan a seal (Pass C §1.6, §2, §3.3, T11a-C): every seal is bracketed by an
+/// optional pre-seal cover report (`standing ⊔ exact`) and a mandatory post-seal exact report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealPlan<S> {
+    /// Pre-seal cover report written at `(successor_version, Cover)`. Omitted when it would add
+    /// nothing to the standing set (e.g. wake/takeover/resume over the same state, or move-out).
+    pub cover: Option<DueSet>,
+    /// The seal transition to apply on the head register.
+    pub seal: S,
+    /// Mandatory post-seal exact report written at `(successor_version, Sealed(sealed_lsn))`.
+    pub exact: DueSet,
+    pub successor_version: u64,
+    pub sealed_lsn: u64,
+}
+
+impl<S> SealPlan<S> {
+    /// Builds a bracketed `SealPlan` whose cover is `standing ⊔ exact`, eliding the cover when
+    /// `cover == *standing`.
+    pub fn bracketed(
+        standing: &DueSet,
+        exact: DueSet,
+        seal: S,
+        successor_version: u64,
+        sealed_lsn: u64,
+    ) -> Self {
+        let joined = standing.join(&exact);
+        let cover = (joined != *standing).then_some(joined);
+        Self { cover, seal, exact, successor_version, sealed_lsn }
+    }
+
+    /// Park always writes BOTH cover and exact (after the serving region has ended and its
+    /// supervisors have joined; T11a-C).
+    pub fn for_park(parked_set: DueSet, seal: S, successor_version: u64, sealed_lsn: u64) -> Self {
+        Self { cover: Some(parked_set.clone()), seal, exact: parked_set, successor_version, sealed_lsn }
+    }
+
+    /// Drop always writes BOTH cover (`standing ⊔ dropped`) and exact (`dropped`).
+    pub fn for_drop(
+        standing: &DueSet,
+        dropped_set: DueSet,
+        seal: S,
+        successor_version: u64,
+        sealed_lsn: u64,
+    ) -> Self {
+        let cover = standing.join(&dropped_set);
+        Self { cover: Some(cover), seal, exact: dropped_set, successor_version, sealed_lsn }
+    }
+
+    /// Unbracketed plan when the cover adds nothing (wake, takeover, resume reseal, move-out).
+    pub fn unbracketed(seal: S, exact: DueSet, successor_version: u64, sealed_lsn: u64) -> Self {
+        Self { cover: None, seal, exact, successor_version, sealed_lsn }
+    }
+
+    pub const fn cover_position(&self) -> ReportPosition {
+        ReportPosition::cover(self.successor_version)
+    }
+
+    pub const fn exact_position(&self) -> ReportPosition {
+        ReportPosition::sealed(self.successor_version, self.sealed_lsn)
+    }
+}
+
+/// Abstract seal action carried inside [`SealPlan`] and executed by [`HeadAuthority`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SealOp {
+    /// Update `Standing` in the head annex (with or without a head transition).
+    CommitStanding { expected_version: u64, next_standing: Standing },
+    /// Park a seated database into `Cold` carrying `next_standing`.
+    Park { expected_version: u64, next_standing: Standing },
+    /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
+    End { expected_version: u64, decision: TerminalDecision },
+}
+
+/// Record writes executed after the seal confirms and before the exact report lands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PostSealRecord {
+    DropEvidence(DropEvidenceRecord),
+    TerminalSealEvidence(TerminalSealEvidenceRecord),
+    QuarantineEvidence(QuarantineEvidenceRecord),
+}
+
+/// Result of attempting a seal against [`HeadAuthority`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SealOutcome {
+    Sealed { version: u64, lsn: u64 },
+    /// Writer equivocation detected during the act: abort before an `End` seal and record
+    /// quarantine in `Standing` + create-only `QuarantineEvidenceRecord` (Pass C §3.2).
+    Equivocated(EquivocationReport),
+}
+
+/// Passive head-authority port backing [`LifecycleActs`] (keeps `LifecycleActs` testable over
+/// in-memory or real Logkeeper heads without a 18-trait `seam`).
+#[async_trait]
+pub trait HeadAuthority: Send + Sync {
+    async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
+    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
+    async fn run_hygiene(&self, db: Db) -> Result<()>;
+}
+
+/// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
+/// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
+pub struct LifecycleActs {
+    cell: Cell,
+    pool: Pool,
+    residency: Arc<Residency>,
+    records: ControlRecords,
+    due_reporter: Arc<dyn DueReporter>,
+    heads: Arc<dyn HeadAuthority>,
+}
+
+impl LifecycleActs {
+    pub fn new(
+        cell: Cell,
+        pool: Pool,
+        residency: Arc<Residency>,
+        records: ControlRecords,
+        due_reporter: Arc<dyn DueReporter>,
+        heads: Arc<dyn HeadAuthority>,
+    ) -> Self {
+        Self { cell, pool, residency, records, due_reporter, heads }
+    }
+
+    pub fn residency(&self) -> &Arc<Residency> { &self.residency }
+
+    /// Executes one [`SealPlan`] in strict Pass C order under `db`'s single [`Tenancy`] turn:
+    /// cover report -> seal -> record writes -> exact report -> hygiene.
+    pub async fn execute_seal_plan(
+        &self,
+        db: Db,
+        plan: SealPlan<SealOp>,
+        post_seal_records: Vec<PostSealRecord>,
+    ) -> Result<SealOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+
+        // 1. Pre-seal cover report (when needed).
+        if let Some(cover) = &plan.cover {
+            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;
+        }
+
+        // 2. Execute seal; abort before End on equivocation and record quarantine instead.
+        let outcome = self.heads.apply_seal(db, plan.seal).await?;
+        if let SealOutcome::Equivocated(report) = &outcome {
+            let evidence = QuarantineEvidenceRecord {
+                database: db,
+                genesis: report.genesis.clone(),
+                held: report.held.clone(),
+                sent: report.sent.clone(),
+            };
+            let digest = evidence.digest();
+            let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+            let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
+            let (cur_ver, _, cur_standing) = self.heads.read_standing(db).await?;
+            if let Ok(next_standing) = cur_standing.step(StandingEvent::RecordQuarantine(Quarantine {
+                evidence_digest: digest,
+                verified_through: None,
+            })) {
+                let _ = self
+                    .heads
+                    .apply_seal(db, SealOp::CommitStanding { expected_version: cur_ver, next_standing })
+                    .await?;
+            }
+            tenancy.swap_state(TenancyState::Released);
+            self.residency.prune_if_released(db);
+            return Ok(outcome);
+        }
+
+        // 3. Create-only post-seal record writes.
+        for record in post_seal_records {
+            match record {
+                PostSealRecord::DropEvidence(ev) => {
+                    let key = ControlFamily::DropEvidence.key(self.pool.as_str(), &[&db.to_string()])?;
+                    let _ = self.records.drops().create(&key, &ev).await?;
+                }
+                PostSealRecord::TerminalSealEvidence(ev) => {
+                    let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+                    let _ = self.records.terminal_evidence().create(&key, &ev).await?;
+                }
+                PostSealRecord::QuarantineEvidence(ev) => {
+                    let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+                    let _ = self.records.quarantine_evidence().create(&key, &ev).await?;
+                }
+            }
+        }
+
+        // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
+        self.due_reporter.report(db.0, plan.exact_position(), &plan.exact).await?;
+
+        // 5. Hygiene (read errors propagate; I05-07, I05-08).
+        self.heads.run_hygiene(db).await?;
+
+        Ok(outcome)
+    }
+
+    /// Amendment 8 suspension act: transitions `Standing` -> `Suspending` -> `Suspended`, releases
+    /// any held seat/writer so the suspended database holds NO idle seat, and brackets the park
+    /// seal with cover and exact reports.
+    pub async fn suspend(
+        &self,
+        db: Db,
+        identity: SuspensionId,
+        parked_set: DueSet,
+    ) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let cut = SuspensionCut {
+            head_position: lsn,
+            head_version: version + 1,
+            time_micros: None,
+            frame_digest: None,
+        };
+        let suspending = current
+            .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
+            .map_err(|r| r.into_anomaly())?;
+        let suspended = suspending
+            .step(StandingEvent::CompleteSuspend { identity: identity.clone(), cut })
+            .map_err(|r| r.into_anomaly())?;
+
+        let plan = SealPlan::for_park(
+            parked_set,
+            SealOp::Park { expected_version: version, next_standing: suspended },
+            version + 1,
+            lsn,
+        );
+        let outcome = self.execute_seal_plan(db, plan, Vec::new()).await?;
+        // Ensure no idle writer/seat remains held while Suspended (Amendment 8).
+        let tenancy = self.residency.tenancy(db);
+        tenancy.swap_state(TenancyState::Released);
+        self.residency.prune_if_released(db);
+
+        match outcome {
+            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Suspended { identity, cut }),
+            SealOutcome::Equivocated(_) => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::WRITER_QUARANTINED,
+                "Writer equivocated during suspend; database quarantined",
+            )),
+        }
+    }
+
+    /// Amendment 8 resume act: requires mandatory `expected_head` CAS; returns `(current_head,
+    /// current_version, suspension_identity)` on mismatch.
+    pub async fn resume(
+        &self,
+        db: Db,
+        expected_head: ExpectedHead,
+        serving_set: DueSet,
+    ) -> Result<LifecycleOutcome> {
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let identity = match &current {
+            Standing::Live { service: Service::Suspended { identity, .. }, .. } => identity.clone(),
+            _ => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    "rtdb.multi/standing-state",
+                    "Database is not suspended",
+                ));
+            }
+        };
+        let resuming = current
+            .step(StandingEvent::BeginResume { expected_head, retire_through: version })
+            .map_err(|r| r.into_anomaly())?;
+        let successor_epoch = version + 1;
+        let serving = resuming
+            .step(StandingEvent::CompleteResume { successor_epoch })
+            .map_err(|r| r.into_anomaly())?;
+
+        let plan = SealPlan::unbracketed(
+            SealOp::CommitStanding { expected_version: version, next_standing: serving },
+            serving_set,
+            successor_epoch,
+            lsn,
+        );
+        let _ = self.execute_seal_plan(db, plan, Vec::new()).await?;
+        Ok(LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position: lsn })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
+
+    use parking_lot::Mutex;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::due::{DuePurpose, PendingRelease, Release};
+
+    #[derive(Default)]
+    struct Trace {
+        events: Mutex<Vec<String>>,
+        standing: Mutex<(u64, u64, Standing)>,
+        equivocate_next: Mutex<bool>,
+    }
+
+    impl DueReporter for Trace {
+        fn report<'a>(
+            &'a self,
+            _db: Uuid,
+            position: ReportPosition,
+            _set: &'a DueSet,
+        ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+            let label = if position.is_cover() {
+                format!("cover:v{}", position.head_version)
+            } else {
+                format!("exact:v{}", position.head_version)
+            };
+            self.events.lock().push(label);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[async_trait]
+    impl HeadAuthority for Trace {
+        async fn read_standing(&self, _db: Db) -> Result<(u64, u64, Standing)> {
+            Ok(self.standing.lock().clone())
+        }
+
+        async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
+            if *self.equivocate_next.lock() {
+                *self.equivocate_next.lock() = false;
+                self.events.lock().push("equivocated".into());
+                return Ok(SealOutcome::Equivocated(EquivocationReport {
+                    genesis: vec![1],
+                    held: Some(vec![2]),
+                    sent: vec![3],
+                }));
+            }
+            let mut state = self.standing.lock();
+            match op {
+                SealOp::CommitStanding { next_standing, .. } | SealOp::Park { next_standing, .. } => {
+                    state.0 += 1;
+                    state.2 = next_standing;
+                    self.events.lock().push(format!("seal:v{}", state.0));
+                }
+                SealOp::End { decision, .. } => {
+                    state.0 += 1;
+                    state.2 = Standing::Ended(decision);
+                    self.events.lock().push(format!("end:v{}", state.0));
+                }
+            }
+            Ok(SealOutcome::Sealed { version: state.0, lsn: state.1 })
+        }
+
+        async fn run_hygiene(&self, _db: Db) -> Result<()> {
+            self.events.lock().push("hygiene".into());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_resume() {
+        let trace = Arc::new(Trace {
+            events: Mutex::new(Vec::new()),
+            standing: Mutex::new((4, 10, Standing::default())),
+            equivocate_next: Mutex::new(false),
+        });
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let residency = Arc::new(Residency::new(8, 4));
+        let acts = LifecycleActs::new(
+            Cell::new("c1"),
+            Pool::new("p1"),
+            residency.clone(),
+            records.clone(),
+            trace.clone(),
+            trace.clone(),
+        );
+        let db = Db(Uuid::from_u128(1));
+        let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec() };
+
+        // Suspend runs cover -> seal -> exact -> hygiene and releases any idle seat.
+        let outcome = acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+        assert!(matches!(outcome, LifecycleOutcome::Suspended { .. }));
+        assert!(residency.held_databases().is_empty(), "suspended database holds no idle seat");
+        assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact:v5", "hygiene"]);
+
+        // Resume with wrong expected_head refuses with head-moved carrying suspension identity.
+        let err = acts
+            .resume(db, ExpectedHead { position: 99, version: 5 }, DueSet::empty())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "rtdb.multi/head-moved");
+
+        // Resume with exact expected_head succeeds.
+        let resumed = acts
+            .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
+            .await
+            .unwrap();
+        assert_eq!(
+            resumed,
+            LifecycleOutcome::Resumed { identity: id, successor_epoch: 6, resumed_position: 10 }
+        );
+
+        // Equivocation during a drop aborts before End and records quarantine in Standing + evidence.
+        *trace.equivocate_next.lock() = true;
+        let dropped_set = DueSet::from_iter([DuePurpose::LeaseRelease(Release::AtEnd(PendingRelease {
+            generation: 1,
+            source_kind: "postgres".into(),
+            credential_ref: "c".into(),
+            lease: vec![1],
+        }))]);
+        let drop_plan = SealPlan::for_drop(
+            &DueSet::empty(),
+            dropped_set,
+            SealOp::End { expected_version: 6, decision: TerminalDecision::Dropped { end_position: 10 } },
+            7,
+            10,
+        );
+        let res = acts.execute_seal_plan(db, drop_plan, Vec::new()).await.unwrap();
+        assert!(matches!(res, SealOutcome::Equivocated(_)));
+        assert!(trace.standing.lock().2.is_quarantined());
+        let ev_key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
+        assert!(records.quarantine_evidence().read(&ev_key).await.unwrap().is_some());
+    }
+}

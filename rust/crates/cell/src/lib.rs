@@ -62,6 +62,7 @@ pub mod peer;
 pub(crate) mod rank;
 pub mod records;
 pub mod registers;
+pub mod residency;
 pub mod membership;
 pub mod seam;
 pub(crate) mod timers;

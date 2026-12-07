@@ -46,7 +46,9 @@ use super::timers::{Requests as TimerRequests, arm_owed, awake_marker, orphan_ma
 use super::{PoolLogs, pool_id};
 use rtdb_identity::Clock as _;
 
+pub mod acts;
 mod adapter;
+pub mod desk;
 pub use adapter::AdapterLifecycle;
 pub(crate) mod create;
 pub use create::Planned;
