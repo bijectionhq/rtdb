@@ -14,7 +14,7 @@ use rtdb_store::directory::{Cell, Domain, Pool};
 use crate::registers::Registers;
 use rtdb_identity::Clock as _;
 use crate::membership::Membership;
-use rtdb_identity::{NodeIdentity, admit_pool};
+use rtdb_identity::{NodeIdentity, PeerPolicy};
 use rtdb_value::error::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -137,7 +137,7 @@ impl JobService for Jobs {
 
     /// Serves jobs until `cancellation`.
     async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()> {
-        let tls = identity.server_config(admit_pool(identity.scope()))?;
+        let tls = identity.server_config(PeerPolicy::Pool(identity.scope()))?;
         self.storage.serve_jobs(listener, tls, cancellation).await
     }
 }
@@ -178,5 +178,5 @@ impl rtdb_writer::WorkerDirectory for MemberWorkers {
 /// admits only certificates of the node's own pool, as the worker admits the writer.
 /// Which members of the pool are workers is the registers' to say (`MemberWorkers`).
 pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<tokio_rustls::rustls::ClientConfig>> {
-    identity.client_config(admit_pool(identity.scope()))
+    identity.client_config(PeerPolicy::Pool(identity.scope()))
 }

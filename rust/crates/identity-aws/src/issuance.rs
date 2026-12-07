@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use base64::Engine;
-use rtdb_identity::{CONTROL_POOL, Certificate, NodeId, NodeSubject, Scope, valid_name,
+use rtdb_identity::{CONTROL_POOL, Certificate, NodeId, NodeSubject, PoolAddress,
     issuance::{CertificateAuthority, Issuance, PlatformAttestation}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -46,10 +46,7 @@ impl PlatformAttestation for AwsAttestation {
         if cell != self.cell {
             return Err(forbidden("The caller's role belongs to another cell"));
         }
-        if !valid_name(pool) {
-            return Err(forbidden("The caller's role names an invalid pool"));
-        }
-        let scope = Scope::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell"))?;
+        let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         Ok(NodeSubject {
             node: NodeId(task_node(session)?),
             scope,
@@ -175,14 +172,14 @@ mod tests {
         let node = issuance.subject(&caller("rtdb.cell-a.pool-1.node")).unwrap();
         let worker = issuance.subject(&caller("rtdb.cell-a.pool-1.worker")).unwrap();
         assert_eq!(node, worker, "a certificate does not say which kind of task asked for it");
-        assert_eq!(node.scope, Scope::new("cell-a", "pool-1").unwrap());
+        assert_eq!(node.scope, PoolAddress::new("cell-a", "pool-1").unwrap());
     }
 
     #[test]
     fn the_control_plane_is_the_control_pool() {
         let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
         let subject = issuance.subject(&caller("rtdb.cell-a.control")).unwrap();
-        assert_eq!(subject.scope, Scope::control("cell-a").unwrap());
+        assert_eq!(subject.scope, PoolAddress::control("cell-a").unwrap());
     }
 
     #[test]

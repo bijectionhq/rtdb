@@ -177,7 +177,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
 
 pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
 
-    let scope = rtdb_identity::Scope::new(arguments.required("cell")?, arguments.required("pool")?)?;
+    let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;
     let version = arguments.required_number("version")?;
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;

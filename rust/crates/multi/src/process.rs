@@ -13,7 +13,7 @@ use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_cell::registers::Registers;
-use rtdb_identity::{NodeIdentity, Standing, admit_pool};
+use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::disk_cache::DiskCache;
@@ -51,7 +51,7 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// Each database derives its iids from its fork family's lineage secret, from the domain's key home; its log records
 /// are sealed by Logkeeper's client under each segment's own key `K_S`.
 pub async fn domain_storage(
-    configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
+    configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
 ) -> Result<DomainStorage> {
     let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
@@ -464,7 +464,7 @@ pub struct PeerCache<'a> {
 pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
-    let admitted = || admit_pool(peer.identity.scope());
+    let admitted = || PeerPolicy::Pool(peer.identity.scope());
     let membership = if let Some(membership) = peer.membership {
         membership
     } else {

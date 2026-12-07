@@ -178,7 +178,7 @@ pub async fn serve(listener: TcpListener, ingress: Arc<Ingress>, cancellation: C
 /// The first DNS label of the pool hostname.
 pub fn sni_pool(host: &str) -> Option<String> {
     let label = host.split('.').next()?.to_ascii_lowercase();
-    rtdb_identity::valid_name(&label).then_some(label)
+    rtdb_value::names::PoolName::try_from(label).ok().map(String::from)
 }
 
 /// `addr`'s host at the nodes' client port.

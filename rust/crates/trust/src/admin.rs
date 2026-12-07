@@ -104,8 +104,7 @@ fn invalid_transition() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rotation::Rotation;
-use crate::capability::PoolSigner;
+    use crate::capability::PoolSigner;
     use std::sync::Mutex;
 
     #[derive(Default)]

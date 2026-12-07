@@ -147,7 +147,7 @@ impl rtdb_budget::runtime::HostClock for TestHostClock {
 
 #[tokio::test]
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
-    use rtdb_identity::{Certified, NodeId as CertifiedNode, Scope};
+    use rtdb_identity::{Certified, NodeId as CertifiedNode, PoolAddress};
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
     use rtdb_value::lineage::LineageDbId;
 
@@ -162,7 +162,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
 
     let peer = Certified {
         node: CertifiedNode(uuid::Uuid::from_u128(2)),
-        scope: Scope::new("c", "pool-a").unwrap(),
+        scope: PoolAddress::new("c", "pool-a").unwrap(),
         not_after: std::time::SystemTime::now() + Duration::from_secs(60),
         key: key(2),
     };
@@ -196,7 +196,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     };
     let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(cell.admits_pool_node(&peer).await);
-    let other_pool = Certified { scope: Scope::new("c", "pool-b").unwrap(), ..peer.clone() };
+    let other_pool = Certified { scope: PoolAddress::new("c", "pool-b").unwrap(), ..peer.clone() };
     assert!(!cell.admits_pool_node(&other_pool).await);
 
     record.expires_at_millis = SystemClock.unix_millis() - 1;

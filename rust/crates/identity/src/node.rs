@@ -22,28 +22,26 @@ use rustls::{
 use zeroize::Zeroizing;
 
 use crate::{
-    Certificate, Certified, IdentityPort, NodeId, NodeKey, Scope, Trust, Usage,
+    Certificate, Certified, IdentityPort, NodeId, NodeKey, PoolAddress, Trust, Usage,
     subject::invalid,
 };
 
-/// Which authenticated peers a configuration accepts, after chain validation.
-pub type Admit = Arc<dyn Fn(&Certified) -> bool + Send + Sync>;
-
-/// Accepts every certificate under the regional root.
-pub fn admit_any() -> Admit {
-    Arc::new(|_| true)
+/// The peer names a TLS configuration admits after path validation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PeerPolicy {
+    Any,
+    Cell(rtdb_value::names::CellName),
+    Pool(PoolAddress),
 }
 
-/// Accepts peers of one cell, whatever their pool. Callers that act for a
-/// pool compare the peer's pool themselves.
-pub fn admit_cell(cell: impl Into<String>) -> Admit {
-    let cell = cell.into();
-    Arc::new(move |peer| peer.scope.cell == cell)
-}
-
-/// Accepts peers of exactly `scope`: one pool of one cell.
-pub fn admit_pool(scope: Scope) -> Admit {
-    Arc::new(move |peer| peer.scope == scope)
+impl PeerPolicy {
+    pub fn admits(&self, peer: &Certified) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Cell(cell) => peer.scope.cell == *cell,
+            Self::Pool(pool) => peer.scope == *pool,
+        }
+    }
 }
 
 struct Current {
@@ -129,7 +127,7 @@ impl NodeIdentity {
         self.inner.current.read().certified.node
     }
 
-    pub fn scope(&self) -> Scope {
+    pub fn scope(&self) -> PoolAddress {
         self.inner.current.read().certified.scope.clone()
     }
 
@@ -178,7 +176,7 @@ impl NodeIdentity {
 
     /// Mutual TLS as a client: presents this identity and accepts servers
     /// under the regional root that `admit` allows. Server names are unused.
-    pub fn client_config(&self, admit: Admit) -> Result<Arc<ClientConfig>> {
+    pub fn client_config(&self, admit: PeerPolicy) -> Result<Arc<ClientConfig>> {
         let provider = Arc::clone(self.inner.trust.provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -191,7 +189,7 @@ impl NodeIdentity {
 
     /// Mutual TLS as a server: presents this identity and requires a client
     /// certificate under the regional root that `admit` allows.
-    pub fn server_config(&self, admit: Admit) -> Result<Arc<ServerConfig>> {
+    pub fn server_config(&self, admit: PeerPolicy) -> Result<Arc<ServerConfig>> {
         let provider = Arc::clone(self.inner.trust.provider());
         let config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -214,7 +212,7 @@ impl NodeIdentity {
 }
 
 impl Trust {
-    pub fn server_client_config(&self, admit: Admit) -> Result<ClientConfig> {
+    pub fn server_client_config(&self, admit: PeerPolicy) -> Result<ClientConfig> {
         ClientConfig::builder_with_provider(Arc::clone(self.provider()))
             .with_safe_default_protocol_versions()
             .map_err(tls_error)
@@ -283,4 +281,25 @@ pub fn unix_seconds(instant: SystemTime) -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|since| since.as_secs())
         .unwrap_or(0)
+}
+
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn peer_policy_compares_validated_cells_and_pools() {
+        let pool = PoolAddress::new("cell", "data").unwrap();
+        let other_pool = PoolAddress::new("cell", "other").unwrap();
+        let other_cell = PoolAddress::new("other", "data").unwrap();
+        let make_peer = |scope| Certified {
+            scope, key: [0; 32], node: NodeId(uuid::Uuid::from_u128(1)), not_after: SystemTime::UNIX_EPOCH,
+        };
+        let cell = PeerPolicy::Cell(pool.cell.clone());
+        assert!(cell.admits(&make_peer(other_pool.clone())));
+        assert!(!cell.admits(&make_peer(other_cell)));
+        assert!(PeerPolicy::Pool(pool.clone()).admits(&make_peer(pool.clone())));
+        assert!(!PeerPolicy::Pool(pool).admits(&make_peer(other_pool)));
+    }
 }

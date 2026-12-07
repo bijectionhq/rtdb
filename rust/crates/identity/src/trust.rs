@@ -10,7 +10,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{Admit, Certified, SubjectCodec, certificate::parse_leaf, subject::invalid};
+use crate::{PeerPolicy, Certified, SubjectCodec, certificate::parse_leaf, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -59,11 +59,11 @@ impl Trust {
         certified(leaf, self.codec.as_ref())
     }
 
-    pub(crate) fn client_verifier(&self, admit: Admit) -> Arc<dyn rustls::server::danger::ClientCertVerifier> {
+    pub(crate) fn client_verifier(&self, admit: PeerPolicy) -> Arc<dyn rustls::server::danger::ClientCertVerifier> {
         self.verifier.client_verifier(peer_admission(admit, Arc::clone(&self.codec)), true)
     }
 
-    pub(crate) fn server_verifier(&self, admit: Admit) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
+    pub(crate) fn server_verifier(&self, admit: PeerPolicy) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
         self.verifier.server_verifier(peer_admission(admit, Arc::clone(&self.codec)))
     }
 }
@@ -78,10 +78,10 @@ fn certified(leaf: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Cert
     })
 }
 
-fn peer_admission(admit: Admit, codec: Arc<dyn SubjectCodec>) -> PeerAdmission {
+fn peer_admission(admit: PeerPolicy, codec: Arc<dyn SubjectCodec>) -> PeerAdmission {
     Arc::new(move |leaf| {
         let peer = certified(leaf, codec.as_ref()).map_err(|error| rustls::Error::General(error.message.unwrap_or(error.code)))?;
-        if admit(&peer) {
+        if admit.admits(&peer) {
             Ok(())
         } else {
             Err(rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))

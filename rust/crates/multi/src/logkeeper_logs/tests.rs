@@ -42,7 +42,7 @@ const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_
 async fn certified(authority: &Arc<rtdb_testkit::identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject {
         node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
-        scope: rtdb_identity::Scope::new("cell", "pool").unwrap(),
+        scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
     };
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }

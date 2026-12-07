@@ -21,7 +21,7 @@
 
 use std::{process::ExitCode, time::SystemTime};
 
-use rtdb_identity::{issuance::Issuance, valid_name};
+use rtdb_identity::{PoolAddress, issuance::Issuance};
 use rtdb_identity_aws::{PrivateCa, issuance::{AwsAttestation, handle}};
 
 const RUNTIME_API_VERSION: &str = "2018-06-01";
@@ -96,7 +96,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err("RTDB_ISSUER_ACCOUNT is not an AWS account id".into());
     }
-    if !valid_name(&cell) {
+    if PoolAddress::control(&cell).is_err() {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;

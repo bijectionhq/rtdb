@@ -48,6 +48,7 @@ fn the_sni_of_a_client_hello_names_the_pool() {
     let bytes = hello("primary.cell-a.example.com");
     assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
     assert_eq!(sni_pool("Primary.cell-a.example.com").as_deref(), Some("primary"));
+    assert!(sni_pool("control.cell-a.example.com").is_none());
     assert_eq!(parse_client_hello(&records(&hello_body(None), 1 << 14)).unwrap(), Hello::Complete { server_name: None });
 }
 

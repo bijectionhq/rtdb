@@ -21,6 +21,7 @@ pub mod lineage;
 #[cfg(feature = "arrow")]
 pub mod list_value;
 pub mod logical;
+pub mod names;
 pub mod murmur3;
 #[cfg(feature = "arrow")]
 pub mod numeric;

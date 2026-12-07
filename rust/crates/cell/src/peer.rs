@@ -16,7 +16,7 @@ use std::time::Duration;
 
 
 use rtdb_log::keeper::subject::KEEPERS_POOL;
-use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, Scope, Usage, admit_cell};
+use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, PoolAddress, Usage, PeerPolicy};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -61,7 +61,7 @@ pub fn data_pool(pool: &str) -> Result<rtdb_store::directory::Pool> {
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
 /// pool or the keepers'. Database-serving processes use this check before advertising membership.
-pub fn own_pool(scope: &Scope) -> Result<rtdb_store::directory::Pool> {
+pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::directory::Pool> {
     if scope.is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-certificate", "This process needs a data pool certificate, not the control pool's"));
     }
@@ -152,7 +152,7 @@ impl Answer {
 /// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
 /// certificate of the cell's control pool, as the control process does. A takeover or handoff seal needs a peer of
 /// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`).
-pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
+pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::TimerChanged { .. } => !own.is_control() && peer.scope.same_pool(own),
@@ -198,7 +198,7 @@ pub type PeerStream = tokio_rustls::client::TlsStream<TcpStream>;
 impl Dialer {
     /// Peers outside this process's cell fail the handshake.
     pub fn new(identity: NodeIdentity, timeout: Duration, clock: Arc<dyn Clock>) -> Result<Self> {
-        let config = identity.client_config(admit_cell(identity.scope().cell))?;
+        let config = identity.client_config(PeerPolicy::Cell(identity.scope().cell))?;
         Ok(Self { connector: TlsConnector::from(config), identity, timeout, clock })
     }
 
@@ -238,7 +238,7 @@ pub trait Handler: Send + Sync + 'static {
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { None }
 }
 
-fn admits_operator_http2(own: &Scope, peer: &Scope) -> bool {
+fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
     own.is_control() && peer.is_control() && own.cell == peer.cell
 }
 
@@ -246,7 +246,7 @@ fn admits_operator_http2(own: &Scope, peer: &Scope) -> bool {
 pub async fn serve(
     listener: TcpListener, identity: NodeIdentity, clock: Arc<dyn Clock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
 ) -> Result<()> {
-    let mut tls = identity.server_config(admit_cell(identity.scope().cell))?;
+    let mut tls = identity.server_config(PeerPolicy::Cell(identity.scope().cell))?;
     if identity.scope().is_control() && handler.operator_http2().is_some() {
         Arc::make_mut(&mut tls).alpn_protocols.push(b"h2".to_vec());
     }
@@ -341,7 +341,7 @@ mod tests {
     fn certified(pool: &str) -> Certified {
         Certified {
             node: NodeId(uuid::Uuid::from_u128(1)),
-            scope: Scope::new("cell-a", pool).unwrap(),
+            scope: PoolAddress::new("cell-a", pool).unwrap(),
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
@@ -351,7 +351,7 @@ mod tests {
     fn only_a_control_certificate_of_this_cell_reaches_operator_flight() {
         let control = certified(CONTROL_POOL).scope;
         let node = certified("pool-a").scope;
-        let foreign = Scope::new("other", CONTROL_POOL).unwrap();
+        let foreign = PoolAddress::new("other", CONTROL_POOL).unwrap();
         assert!(admits_operator_http2(&control, &control));
         assert!(!admits_operator_http2(&control, &node));
         assert!(!admits_operator_http2(&control, &foreign));
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn a_node_of_pool_a_is_refused_a_pool_b_takeover() {
-        let pool_b = Scope::new("cell-a", "pool-b").unwrap();
+        let pool_b = PoolAddress::new("cell-a", "pool-b").unwrap();
         let takeover = Request::Takeover { db_id: LineageDbId(uuid::Uuid::from_u128(7)) };
         assert!(!admits(&pool_b, &certified("pool-a"), &takeover));
         assert!(admits(&pool_b, &certified("pool-b"), &takeover));
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn only_same_pool_nodes_follow_a_lifecycle_redirect() {
-        let own = Scope::new("cell-a", "pool-b").unwrap();
+        let own = PoolAddress::new("cell-a", "pool-b").unwrap();
         let db = rtdb_store::directory::Db(uuid::Uuid::from_u128(7));
         let request = Request::Act(crate::wire::Act::DropBound { name: "orders".into(), db,
             origin: Default::default() });
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn only_the_control_pool_sends_operator_requests() {
-        let pool_b = Scope::new("cell-a", "pool-b").unwrap();
+        let pool_b = PoolAddress::new("cell-a", "pool-b").unwrap();
         for request in [Request::Drain, Request::Move { db_id: LineageDbId(uuid::Uuid::from_u128(7)), to: None }] {
             assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
             assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
@@ -415,13 +415,13 @@ mod tests {
 
     #[test]
     fn a_control_certificate_advertises_no_member() {
-        assert!(own_pool(&Scope::control("cell-a").unwrap()).is_err());
-        assert_eq!(own_pool(&Scope::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_store::directory::Pool::new("pool-a"));
+        assert!(own_pool(&PoolAddress::control("cell-a").unwrap()).is_err());
+        assert_eq!(own_pool(&PoolAddress::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_store::directory::Pool::new("pool-a"));
     }
 
     #[test]
     fn the_keepers_pool_is_reserved_as_the_control_pool_is() {
-        assert_eq!(own_pool(&Scope::new("cell-a", KEEPERS_POOL).unwrap()).unwrap_err().code, "rtdb.multi/reserved-pool");
+        assert_eq!(own_pool(&PoolAddress::new("cell-a", KEEPERS_POOL).unwrap()).unwrap_err().code, "rtdb.multi/reserved-pool");
         for reserved in [CONTROL_POOL, KEEPERS_POOL] {
             assert_eq!(data_pool(reserved).unwrap_err().code, "rtdb.multi/reserved-pool", "{reserved}");
         }

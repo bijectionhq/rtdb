@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_identity::{Clock, Trust, Usage, admit_cell};
+use rtdb_identity::{Clock, Trust, Usage, PeerPolicy};
 use rtdb_store::{Tag, directory::{Millis, Pool}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,7 @@ impl MembershipClient {
     }
 
     pub fn new(cell: &str, trust: Trust) -> Result<Self> {
-        let mut tls = trust.server_client_config(admit_cell(cell))?;
+        let mut tls = trust.server_client_config(PeerPolicy::Cell(rtdb_value::names::CellName::try_from(cell.to_owned())?))?;
         tls.alpn_protocols.push(ALPN.to_vec());
         Ok(Self { tls: TlsConnector::from(Arc::new(tls)), trust })
     }
@@ -122,7 +122,7 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_identity::{Certified, NodeIdentity, Scope, NodeSubject, SystemClock};
+    use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject, SystemClock};
     use rtdb_testkit::{identity::FakeAuthority, memory_store::MemoryStore};
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
@@ -149,7 +149,7 @@ mod tests {
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
         let authority = FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
-        let subject = NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: Scope::new("cell", pool.as_str()).unwrap() };
+        let subject = NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemClock.now()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let now = SystemClock.unix_millis();

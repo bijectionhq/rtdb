@@ -1,9 +1,9 @@
 //! The node name and isolation address established by a node certificate.
 
-use std::{fmt, time::SystemTime};
+use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::{CellName, PoolName}};
 use uuid::Uuid;
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
@@ -21,65 +21,86 @@ impl fmt::Display for NodeId {
     }
 }
 
-/// An isolation scope: one pool of one cell. A certificate is inside a scope when it names the same cell and pool.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
-pub struct Scope {
-    pub cell: String,
-    pub pool: String,
+#[serde(try_from = "String", into = "String")]
+pub enum NodePool {
+    Control,
+    Data(PoolName),
 }
 
-impl Scope {
-    pub fn new(cell: impl Into<String>, pool: impl Into<String>) -> Result<Self> {
-        let scope = Self {
-            cell: cell.into(),
-            pool: pool.into(),
-        };
-        if valid_name(&scope.cell) && valid_name(&scope.pool) {
-            Ok(scope)
-        } else {
-            Err(invalid("A cell or pool name is 1 to 63 bytes of [a-z0-9-]"))
+impl NodePool {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Control => CONTROL_POOL,
+            Self::Data(name) => name.as_str(),
         }
     }
+}
 
-    /// The cell's control plane.
+impl TryFrom<String> for NodePool {
+    type Error = Anomaly;
+
+    fn try_from(name: String) -> Result<Self> {
+        if name == CONTROL_POOL { return Ok(Self::Control); }
+        PoolName::try_from(name).map(Self::Data)
+    }
+}
+
+impl From<NodePool> for String {
+    fn from(pool: NodePool) -> Self {
+        match pool {
+            NodePool::Control => CONTROL_POOL.into(),
+            NodePool::Data(name) => name.into(),
+        }
+    }
+}
+
+impl Deref for NodePool {
+    type Target = str;
+
+    fn deref(&self) -> &str { self.as_str() }
+}
+
+impl fmt::Display for NodePool {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.as_str().fmt(formatter) }
+}
+
+/// The isolation address named by a node certificate.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+pub struct PoolAddress {
+    pub cell: CellName,
+    pub pool: NodePool,
+}
+
+impl PoolAddress {
+    pub fn new(cell: impl Into<String>, pool: impl Into<String>) -> Result<Self> {
+        let cell = CellName::try_from(cell.into()).map_err(|_| invalid("Invalid cell URI"))?;
+        let pool = NodePool::try_from(pool.into()).map_err(|_| invalid("Invalid pool URI"))?;
+        Ok(Self { cell, pool })
+    }
+
     pub fn control(cell: impl Into<String>) -> Result<Self> {
         Self::new(cell, CONTROL_POOL)
     }
 
-    pub fn pool(&self) -> &str {
-        &self.pool
-    }
+    pub fn pool(&self) -> &str { self.pool.as_str() }
 
-    pub fn is_control(&self) -> bool {
-        self.pool == CONTROL_POOL
-    }
+    pub fn is_control(&self) -> bool { self.pool == NodePool::Control }
 
-    /// Whether `other` is a process of this same pool.
-    pub fn same_pool(&self, other: &Scope) -> bool {
-        self == other
-    }
+    pub fn same_pool(&self, other: &Self) -> bool { self == other }
 }
 
-impl fmt::Display for Scope {
+impl fmt::Display for PoolAddress {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}/{}", self.cell, self.pool)
     }
-}
-
-/// Cell and pool names are also IAM role-name segments and URN segments.
-pub fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 63
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 /// The names a certificate carries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NodeSubject {
     pub node: NodeId,
-    pub scope: Scope,
+    pub scope: PoolAddress,
 }
 
 pub trait SubjectCodec: Send + Sync {
@@ -133,7 +154,7 @@ impl SubjectCodec for UrnSubjectCodec {
             }
         }
         match (node, cell, pool) {
-            (Some(node), Some(cell), Some(pool)) => Ok(NodeSubject { node, scope: Scope::new(cell, pool)? }),
+            (Some(node), Some(cell), Some(pool)) => Ok(NodeSubject { node, scope: PoolAddress::new(cell, pool)? }),
             _ => Err(invalid("The certificate lacks a node, cell or pool URI")),
         }
     }
@@ -143,7 +164,7 @@ impl SubjectCodec for UrnSubjectCodec {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certified {
     pub node: NodeId,
-    pub scope: Scope,
+    pub scope: PoolAddress,
     pub not_after: SystemTime,
     /// The peer's key digest: the identity key keepers record.
     pub key: KeyDigest,
@@ -171,7 +192,7 @@ mod tests {
     use super::*;
 
     fn subject(pool: &str) -> NodeSubject {
-        NodeSubject { node: NodeId(Uuid::from_u128(1)), scope: Scope::new("cell-a", pool).unwrap() }
+        NodeSubject { node: NodeId(Uuid::from_u128(1)), scope: PoolAddress::new("cell-a", pool).unwrap() }
     }
 
     #[test]
@@ -192,7 +213,7 @@ mod tests {
     #[test]
     fn there_is_no_cell_wide_pool() {
         let codec = UrnSubjectCodec::rtdb();
-        assert!(Scope::new("cell-a", "*").is_err());
+        assert!(PoolAddress::new("cell-a", "*").is_err());
         let mut uris = codec.encode(&subject("pool-a"));
         uris[2] = "urn:rtdb:pool:*".into();
         assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err());
@@ -200,11 +221,11 @@ mod tests {
 
     #[test]
     fn a_scope_is_one_pool() {
-        let a = Scope::new("cell-a", "pool-a").unwrap();
-        assert!(a.same_pool(&Scope::new("cell-a", "pool-a").unwrap()));
-        assert!(!a.same_pool(&Scope::new("cell-a", "pool-b").unwrap()));
-        assert!(!a.same_pool(&Scope::new("cell-b", "pool-a").unwrap()));
-        assert!(Scope::control("cell-a").unwrap().is_control());
+        let a = PoolAddress::new("cell-a", "pool-a").unwrap();
+        assert!(a.same_pool(&PoolAddress::new("cell-a", "pool-a").unwrap()));
+        assert!(!a.same_pool(&PoolAddress::new("cell-a", "pool-b").unwrap()));
+        assert!(!a.same_pool(&PoolAddress::new("cell-b", "pool-a").unwrap()));
+        assert!(PoolAddress::control("cell-a").unwrap().is_control());
         assert!(!a.is_control());
     }
 }
