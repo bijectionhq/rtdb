@@ -187,6 +187,27 @@ theorem an_assertion_group_checks_later_evidence_after_a_false_predicate :
     Resolve.runProgram port 0 (.assertElse (.assertAll group) .empty fallback) =
       .error (.assertionUnavailable unavailable) := rfl
 
+private def gatedAdd : Resolve.SaturatingAdd Int64 :=
+  ⟨counterCell, 1, 0, 9, some 2, none⟩
+
+/-- Eligibility reads the original state 1, below the floor 2, so the add records a zero result and writes
+nothing; the mutant that reads eligibility from the evolving state 5 applies the delta. -/
+theorem eligibility_from_the_evolving_state_changes_the_result :
+    Resolve.saturatingStep counterPort 1 5 0 gatedAdd = .ok ⟨[], [⟨0, 0, false⟩]⟩ ∧
+      (Resolve.saturatingStep counterPort 5 5 0 gatedAdd).map Resolve.Run.results = .ok [⟨0, 1, false⟩] := by
+  exact ⟨rfl, rfl⟩
+
+private def headroomAdd : Resolve.SaturatingAdd Int64 :=
+  ⟨counterCell, 1, 0, 5, none, none⟩
+
+/-- The committed frame ran at 4 and recorded a delta of 1; recomputing at the retry head 5 gives 0, so replay
+must return the recorded results. -/
+theorem recomputing_results_at_the_retry_head_differs :
+    let frame : Resolve.CommittedFrame Int64 Int64 := ⟨4, .saturatingAdd 0 headroomAdd, ⟨[counterWrite 5], [⟨0, 1, false⟩]⟩⟩
+    frame.Recorded counterPort ∧ Resolve.replayOutcomes frame = [⟨0, 1, false⟩] ∧
+      (Resolve.runProgramWithResults counterPort 5 5 frame.program).map Resolve.Run.results = .ok [⟨0, 0, false⟩] := by
+  exact ⟨rfl, rfl, rfl⟩
+
 private def counterMachine : Machine Int64 (Batch Int64) :=
   ⟨0, fun current batch => batch.ops.foldl counterStep current⟩
 

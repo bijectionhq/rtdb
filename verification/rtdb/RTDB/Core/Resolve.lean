@@ -364,6 +364,306 @@ theorem assertion_refusal_never_runs_fallback (port : ProgramPort S V) (s : S) (
   rw [runProgram, refused]
   rfl
 
+/-! ## Saturating adds and their recorded results
+
+`runProgram` is unchanged. `runProgramWithResults` refines it: it runs the same programs, threads the original
+(predecessor) state beside the evolving one, and records each selected saturating add's result in program
+order, including a zero delta. Its writes projection is `runProgram` on every program without a saturating
+add (`run_program_with_results_refines`). -/
+
+/-- `SaturatingAddSpec`: a counter cell, a signed requested delta, inclusive bounds, an optional predecessor
+floor and an optional crossing threshold with its put. -/
+structure SaturatingAdd (V : Type) where
+  cell : CounterCell
+  requested : Int64
+  minimum : Int64
+  maximum : Int64
+  predecessorFloor : Option Int64
+  crossing : Option (Int64 × Op V)
+
+/-- `SaturatingAddResult`. -/
+structure SaturatingResult where
+  ordinal : Nat
+  effectiveDelta : Int
+  crossed : Bool
+  deriving DecidableEq, Repr
+
+/-- A program with saturating adds. Each saturating add carries its mutation ordinal. -/
+inductive ResultProgram (V : Type) where
+  | proposed (op : ProposedOp V)
+  | saturatingAdd (ordinal : Nat) (add : SaturatingAdd V)
+  | sequence (first next : ResultProgram V)
+
+/-- The writes of a run and its saturating results, in program order. -/
+structure Run (V : Type) where
+  writes : List (Op V)
+  results : List SaturatingResult
+
+def Run.ofWrites (writes : List (Op V)) : Run V := ⟨writes, []⟩
+
+def Run.append (before after : Run V) : Run V :=
+  ⟨before.writes ++ after.writes, before.results ++ after.results⟩
+
+/-- Run `next` on the state `first` leaves and append the two runs. -/
+def runThen (first : Except ε (Run V)) (next : Run V → Except ε (Run V)) : Except ε (Run V) :=
+  match first with
+  | .error cause => .error cause
+  | .ok before => (next before).map (Run.append before)
+
+/-- The predecessor eligibility read: `if_predecessor_at_least` compares the original state's counter. -/
+def eligibleAt (port : ProgramPort S V) (original : S) (add : SaturatingAdd V) : Except ProgramRefusal Bool :=
+  match add.predecessorFloor with
+  | none => .ok true
+  | some floor => (port.counter original add.cell).map fun value => decide (floor.toInt ≤ (value.getD 0).toInt)
+
+/-- The effective delta: `saturatingDelta` from the evolving value when eligible, and zero otherwise. -/
+def saturatingEffect (add : SaturatingAdd V) (before : Int) (eligible : Bool) : Int :=
+  if eligible then saturatingDelta before add.requested.toInt add.minimum.toInt add.maximum.toInt else 0
+
+/-- A crossing happens only from below the threshold to at or above it. -/
+def crosses (before delta : Int) : Option (Int64 × Op V) → Bool
+  | some (threshold, _) => decide (before < threshold.toInt ∧ threshold.toInt ≤ before + delta)
+  | none => false
+
+/-- The counter write, only for a nonzero delta. -/
+def counterWrites (port : ProgramPort S V) (s : S) (add : SaturatingAdd V) (before delta : Int) : List (Op V) :=
+  if delta = 0 then []
+  else [.put add.cell.table add.cell.iid add.cell.valid (port.counterValue s add.cell (Int64.ofInt (before + delta)))]
+
+/-- The crossing put, only for a forward crossing. -/
+def crossingWrites (before delta : Int) : Option (Int64 × Op V) → List (Op V)
+  | some (threshold, put) => if crosses before delta (some (threshold, put)) then [put] else []
+  | none => []
+
+/-- The run of one selected saturating add from the evolving value `before`: the counter write, then the
+crossing put, and always one result. -/
+def saturatingOutcome (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : SaturatingAdd V) (before : Int)
+    (eligible : Bool) : Run V :=
+  ⟨counterWrites port s add before (saturatingEffect add before eligible) ++
+      crossingWrites before (saturatingEffect add before eligible) add.crossing,
+    [⟨ordinal, saturatingEffect add before eligible, crosses before (saturatingEffect add before eligible) add.crossing⟩]⟩
+
+/-- `materialize`'s `Op::SaturatingAdd` arm: refuse inverted bounds, read the evolving value, read eligibility
+from the original state, then record the outcome. -/
+def saturatingStep (port : ProgramPort S V) (original s : S) (ordinal : Nat) (add : SaturatingAdd V) :
+    Except ProgramRefusal (Run V) :=
+  if add.maximum.toInt < add.minimum.toInt then .error (.counterOutOfBounds add.cell)
+  else
+    match port.counter s add.cell with
+    | .error cause => .error cause
+    | .ok current =>
+      match eligibleAt port original add with
+      | .error cause => .error cause
+      | .ok eligible => .ok (saturatingOutcome port s ordinal add (current.getD 0).toInt eligible)
+
+def runProgramWithResults (port : ProgramPort S V) (original : S) :
+    S → ResultProgram V → Except ProgramRefusal (Run V)
+  | s, .proposed op => (runProgram port s op).map Run.ofWrites
+  | s, .saturatingAdd ordinal add => saturatingStep port original s ordinal add
+  | s, .sequence first next =>
+    runThen (runProgramWithResults port original s first) fun before =>
+      runProgramWithResults port original (before.writes.foldl port.apply s) next
+
+/-- The program, if it has no saturating add. -/
+def ResultProgram.proposedOnly : ResultProgram V → Option (ProposedOp V)
+  | .proposed op => some op
+  | .saturatingAdd _ _ => none
+  | .sequence first next =>
+    match first.proposedOnly, next.proposedOnly with
+    | some a, some b => some (.sequence a b)
+    | _, _ => none
+
+/-- The saturating adds' ordinals in program order. -/
+def ResultProgram.ordinals : ResultProgram V → List Nat
+  | .proposed _ => []
+  | .saturatingAdd ordinal _ => [ordinal]
+  | .sequence first next => first.ordinals ++ next.ordinals
+
+theorem and_then_of_writes {x : Except ε (List (Op V))} {k : Run V → Except ε (Run V)}
+    (g : List (Op V) → Except ε (List (Op V))) (hk : ∀ writes, k (Run.ofWrites writes) = (g writes).map Run.ofWrites) :
+    runThen (x.map Run.ofWrites) k = (x >>= fun before => g before >>= fun after => pure (before ++ after)).map Run.ofWrites := by
+  cases x with
+  | error _ => rfl
+  | ok before =>
+    show (k (Run.ofWrites before)).map (Run.append (Run.ofWrites before)) =
+      (g before >>= fun after => pure (before ++ after)).map Run.ofWrites
+    rw [hk before]
+    cases g before with
+    | error _ => rfl
+    | ok _ => rfl
+
+theorem and_then_eq_ok {x : Except ε (Run V)} {k : Run V → Except ε (Run V)} {run : Run V}
+    (h : runThen x k = .ok run) : ∃ before after, x = .ok before ∧ k before = .ok after ∧ run = before.append after := by
+  cases x with
+  | error _ => simp [runThen] at h
+  | ok before =>
+    cases hk : k before with
+    | error cause =>
+      have failed : runThen (.ok before) k = .error cause := by simp [runThen, hk, Except.map]
+      rw [failed] at h
+      cases h
+    | ok after =>
+      have done : runThen (.ok before) k = .ok (before.append after) := by simp [runThen, hk, Except.map]
+      rw [done] at h
+      cases h
+      exact ⟨before, after, rfl, hk, rfl⟩
+
+/-- The refinement: on a program without a saturating add, `runProgramWithResults` returns exactly
+`runProgram`'s writes and records no result. -/
+theorem run_program_with_results_refines (port : ProgramPort S V) (original : S) :
+    ∀ (r : ResultProgram V) (p : ProposedOp V), r.proposedOnly = some p →
+      ∀ s, runProgramWithResults port original s r = (runProgram port s p).map Run.ofWrites
+  | .proposed op, p, only, s => by
+    have same : op = p := Option.some.inj only
+    subst same
+    rfl
+  | .saturatingAdd _ _, _, only, _ => by
+    simp [ResultProgram.proposedOnly] at only
+  | .sequence first next, p, only, s => by
+    cases hf : first.proposedOnly with
+    | none => simp [ResultProgram.proposedOnly, hf] at only
+    | some a =>
+      cases hn : next.proposedOnly with
+      | none => simp [ResultProgram.proposedOnly, hf, hn] at only
+      | some b =>
+        have unfolded : (ResultProgram.sequence first next).proposedOnly = some (.sequence a b) := by
+          simp only [ResultProgram.proposedOnly, hf, hn]
+        have same : ProposedOp.sequence a b = p := Option.some.inj (unfolded.symm.trans only)
+        subst same
+        show runThen (runProgramWithResults port original s first)
+            (fun before => runProgramWithResults port original (before.writes.foldl port.apply s) next) =
+          (runProgram port s (.sequence a b)).map Run.ofWrites
+        rw [run_program_with_results_refines port original first a hf s]
+        exact and_then_of_writes (x := runProgram port s a)
+          (k := fun before => runProgramWithResults port original (before.writes.foldl port.apply s) next)
+          (fun writes => runProgram port (writes.foldl port.apply s) b)
+          (fun writes => run_program_with_results_refines port original next b hn (writes.foldl port.apply s))
+
+/-- The writes projection of the refinement: a program without a saturating add commits `runProgram`'s writes
+and records no saturating result. -/
+theorem run_program_with_results_projects_to_run_program (port : ProgramPort S V) (s : S)
+    {r : ResultProgram V} {p : ProposedOp V} (only : r.proposedOnly = some p) :
+    (runProgramWithResults port s s r).map Run.writes = runProgram port s p ∧
+      (runProgramWithResults port s s r).map Run.results =
+        (runProgram port s p).map fun _ => ([] : List SaturatingResult) := by
+  rw [run_program_with_results_refines port s r p only s]
+  cases runProgram port s p with
+  | error _ => exact ⟨rfl, rfl⟩
+  | ok _ => exact ⟨rfl, rfl⟩
+
+theorem saturating_step_eq_ok {port : ProgramPort S V} {original s : S} {ordinal : Nat} {add : SaturatingAdd V}
+    {run : Run V} (h : saturatingStep port original s ordinal add = .ok run) :
+    ∃ current eligible, port.counter s add.cell = .ok current ∧ eligibleAt port original add = .ok eligible ∧
+      run = saturatingOutcome port s ordinal add (current.getD 0).toInt eligible := by
+  unfold saturatingStep at h
+  by_cases inverted : add.maximum.toInt < add.minimum.toInt
+  · rw [if_pos inverted] at h
+    cases h
+  · rw [if_neg inverted] at h
+    cases hc : port.counter s add.cell with
+    | error _ =>
+      rw [hc] at h
+      cases h
+    | ok current =>
+      rw [hc] at h
+      cases he : eligibleAt port original add with
+      | error _ =>
+        rw [he] at h
+        cases h
+      | ok eligible =>
+        rw [he] at h
+        cases h
+        exact ⟨current, eligible, rfl, rfl, rfl⟩
+
+/-- Eligibility reads the original state only: two original states that agree on the cell's counter give the
+same step, whatever the evolving state. -/
+theorem the_eligibility_read_is_the_original_state (port : ProgramPort S V) {original original' : S} (s : S)
+    (ordinal : Nat) (add : SaturatingAdd V) (same : port.counter original add.cell = port.counter original' add.cell) :
+    saturatingStep port original s ordinal add = saturatingStep port original' s ordinal add := by
+  have eligible : eligibleAt port original add = eligibleAt port original' add := by
+    unfold eligibleAt
+    rw [same]
+  unfold saturatingStep
+  rw [eligible]
+
+/-- Headroom and the crossing read the evolving state: the selected add's delta is `saturatingDelta` of the
+evolving value when eligible and zero otherwise, its result is recorded even when the delta is zero, and the
+counter is written only for a nonzero delta. -/
+theorem a_saturating_add_records_its_result_from_the_evolving_state {port : ProgramPort S V} {original s : S}
+    {ordinal : Nat} {add : SaturatingAdd V} {run : Run V} (h : saturatingStep port original s ordinal add = .ok run) :
+    ∃ current eligible, port.counter s add.cell = .ok current ∧ eligibleAt port original add = .ok eligible ∧
+      run.results = [⟨ordinal, saturatingEffect add (current.getD 0).toInt eligible,
+        crosses (current.getD 0).toInt (saturatingEffect add (current.getD 0).toInt eligible) add.crossing⟩] ∧
+      (saturatingEffect add (current.getD 0).toInt eligible = 0 →
+        run.writes = crossingWrites (current.getD 0).toInt 0 add.crossing) := by
+  obtain ⟨current, eligible, counted, read, rfl⟩ := saturating_step_eq_ok h
+  refine ⟨current, eligible, counted, read, rfl, fun zero => ?_⟩
+  simp [saturatingOutcome, counterWrites, zero]
+
+/-- A crossing only moves forward. -/
+theorem a_crossing_moves_the_counter_forward {before delta : Int} {crossing : Option (Int64 × Op V)}
+    (crossed : crosses before delta crossing = true) : 0 < delta := by
+  rcases crossing with _ | ⟨threshold, _⟩
+  · simp [crosses] at crossed
+  · simp only [crosses, decide_eq_true_eq] at crossed
+    omega
+
+/-- The results of a run are the program's saturating adds in program order. -/
+theorem results_follow_program_order (port : ProgramPort S V) (original : S) :
+    ∀ (r : ResultProgram V) (s : S) (run : Run V), runProgramWithResults port original s r = .ok run →
+      run.results.map SaturatingResult.ordinal = r.ordinals
+  | .proposed op, s, run, h => by
+    have mapped : (runProgram port s op).map Run.ofWrites = .ok run := h
+    cases hp : runProgram port s op with
+    | error _ =>
+      rw [hp] at mapped
+      simp [Except.map] at mapped
+    | ok writes =>
+      rw [hp] at mapped
+      simp only [Except.map, Except.ok.injEq] at mapped
+      subst mapped
+      rfl
+  | .saturatingAdd ordinal add, s, run, h => by
+    have step : saturatingStep port original s ordinal add = .ok run := h
+    obtain ⟨_, _, _, _, rfl⟩ := saturating_step_eq_ok step
+    rfl
+  | .sequence first next, s, run, h => by
+    have split : runThen (runProgramWithResults port original s first)
+        (fun before => runProgramWithResults port original (before.writes.foldl port.apply s) next) = .ok run := h
+    obtain ⟨before, after, ran, rest, rfl⟩ := and_then_eq_ok split
+    show (before.results ++ after.results).map SaturatingResult.ordinal = first.ordinals ++ next.ordinals
+    rw [List.map_append, results_follow_program_order port original first s before ran,
+      results_follow_program_order port original next _ after rest]
+
+/-- A committed frame: the original state its program ran at, the program, and the run it recorded. -/
+structure CommittedFrame (S V : Type) where
+  original : S
+  program : ResultProgram V
+  run : Run V
+
+def CommittedFrame.Recorded (port : ProgramPort S V) (frame : CommittedFrame S V) : Prop :=
+  runProgramWithResults port frame.original frame.original frame.program = .ok frame.run
+
+/-- Replay returns the results the committed frame recorded; it does not recompute them at the retry head. -/
+def replayOutcomes (frame : CommittedFrame S V) : List SaturatingResult := frame.run.results
+
+theorem replay_recovers_the_committed_outcomes (port : ProgramPort S V) (frame : CommittedFrame S V)
+    (recorded : frame.Recorded port) :
+    runProgramWithResults port frame.original frame.original frame.program =
+        .ok ⟨frame.run.writes, replayOutcomes frame⟩ ∧
+      (replayOutcomes frame).map SaturatingResult.ordinal = frame.program.ordinals :=
+  ⟨recorded, results_follow_program_order port frame.original frame.program frame.original frame.run recorded⟩
+
+/-- The mutant crossing that ignores direction. -/
+def crossesEitherWay (before delta : Int) : Option (Int64 × Op V) → Bool
+  | some (threshold, _) => decide (threshold.toInt ≤ before + delta)
+  | none => false
+
+/-- The direction-blind mutant emits a put for a downward move that the bound crossing refuses. -/
+theorem the_downward_crossing_mutant_emits_a_put (put : Op V) :
+    crossesEitherWay 5 (-1) (some ((3 : Int64), put)) = true ∧ crosses 5 (-1) (some ((3 : Int64), put)) = false := by
+  constructor <;> rfl
+
 inductive Submission (V : Type) where
   | guardedWrite (guards : List Guard) (program : ProposedOp V)
   | guardsOnly (guards : List Guard)
