@@ -7,7 +7,7 @@ use arrow_array::{
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
-use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, OwnedBatch, to_field}};
+use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch, OwnedBatch, to_field}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{ArrowArgumentTypes, SqlArguments};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
@@ -433,16 +433,22 @@ unsafe fn import_arguments_with_lifetime(
     let names = native_schema.fields().iter().map(|field| field.name().clone()).collect();
     let options = RecordBatchOptions::new().with_row_count(Some(array.len()));
     let batch = if retain {
+        let declared_bytes = declared_foreign_buffer_bytes(array.columns())?;
+        let reservation = memory.reserve(declared_bytes)?;
         let batch = RecordBatch::try_new_with_options(native_schema, array.columns().to_vec(), &options).map_err(arrow_error)?;
-        OwnedBatch::new(batch, memory)?
+        let funded = FundedBatch::admit_transport(batch, reservation, None)?;
+        OwnedBatch::with_funded_columns(
+            funded.as_record_batch().clone(),
+            Arc::new(memory.empty_reservation()),
+        )
     } else {
-        let bound = super::add(4096, super::mul(array.get_array_memory_size(), 4)?)?;
-        let mut reservation = memory.reserve(bound)?;
-        let columns = array.columns().iter().map(|column| copy_foreign_data(column.to_data()).map(make_array))
+        let columns = array
+            .columns()
+            .iter()
+            .map(|column| copy_foreign_data_funded(column.to_data(), memory).map(make_array))
             .collect::<Result<Vec<_>>>()?;
         let batch = RecordBatch::try_new_with_options(native_schema, columns, &options).map_err(arrow_error)?;
-        Arc::get_mut(&mut reservation).expect("Arrow import owns its reservation").shrink_to(batch.get_array_memory_size())?;
-        OwnedBatch::with_reservation(batch, reservation)?
+        OwnedBatch::with_funded_columns(batch, Arc::new(memory.empty_reservation()))
     };
     drop(array);
     let arguments = SqlArguments::from_admitted_arrow_with_canonical_source(batch, types)?;
@@ -524,14 +530,63 @@ unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
     Ok(imported)
 }
 
-fn copy_foreign_data(data: ArrayData) -> Result<ArrayData> {
-    let buffers = data.buffers().iter().map(|buffer| Buffer::from_slice_ref(buffer.as_slice())).collect();
-    let children = data.child_data().iter().map(|child| copy_foreign_data(child.clone())).collect::<Result<Vec<_>>>()?;
-    let nulls = data.nulls().map(|nulls| {
-        let buffer = Buffer::from_slice_ref(nulls.buffer().as_slice());
-        NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len()))
-    });
-    data.into_builder().buffers(buffers).child_data(children).nulls(nulls).build().map_err(arrow_error)
+fn declared_foreign_buffer_bytes(columns: &[arrow_array::ArrayRef]) -> Result<usize> {
+    fn visit(data: &ArrayData, seen: &mut Vec<(usize, usize)>, total: &mut usize) -> Result<()> {
+        let mut add_buf = |buffer: &Buffer| -> Result<()> {
+            if buffer.capacity() == 0 {
+                return Ok(());
+            }
+            let key = (buffer.data_ptr().as_ptr() as usize, buffer.capacity());
+            if !seen.contains(&key) {
+                seen.push(key);
+                *total = super::add(*total, buffer.capacity())?;
+            }
+            Ok(())
+        };
+        for buffer in data.buffers() {
+            add_buf(buffer)?;
+        }
+        if let Some(nulls) = data.nulls() {
+            add_buf(nulls.buffer())?;
+        }
+        for child in data.child_data() {
+            visit(child, seen, total)?;
+        }
+        Ok(())
+    }
+    let mut seen = Vec::new();
+    let mut total = 0usize;
+    for column in columns {
+        visit(&column.to_data(), &mut seen, &mut total)?;
+    }
+    Ok(total)
+}
+
+fn copy_foreign_data_funded(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<ArrayData> {
+    let buffers = data
+        .buffers()
+        .iter()
+        .map(|buffer| Ok(rtdb_columnar::ipc::copy_into_funded_ipc_body(buffer.as_slice(), memory, None)?.0))
+        .collect::<Result<Vec<_>>>()?;
+    let children = data
+        .child_data()
+        .iter()
+        .map(|child| copy_foreign_data_funded(child.clone(), memory))
+        .collect::<Result<Vec<_>>>()?;
+    let nulls = data
+        .nulls()
+        .map(|nulls| -> Result<NullBuffer> {
+            let (buffer, _) =
+                rtdb_columnar::ipc::copy_into_funded_ipc_body(nulls.buffer().as_slice(), memory, None)?;
+            Ok(NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len())))
+        })
+        .transpose()?;
+    data.into_builder()
+        .buffers(buffers)
+        .child_data(children)
+        .nulls(nulls)
+        .build()
+        .map_err(arrow_error)
 }
 
 fn decimal_format(format: &str) -> Result<Option<DecimalParameters>> {
@@ -682,4 +737,47 @@ fn c_schema_export_rejects_reserved_decimal_annotations_on_non_decimal_fields() 
     let schema = Schema::new(vec![Field::new_list("values", child, false)]);
     assert_eq!(export_schema(&schema, &memory).unwrap_err().code, "rtdb/decimal-metadata");
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
+    use arrow_array::{ArrayRef, Int64Array, StringArray};
+    use arrow_schema::Field;
+
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("n", DataType::Int64, false),
+        Field::new("s", DataType::Utf8, true),
+    ]));
+    let source = RecordBatch::try_new(
+        Arc::clone(&schema),
+        vec![
+            Arc::new(Int64Array::from(vec![10, 20, 30])) as ArrayRef,
+            Arc::new(StringArray::from(vec![Some("a"), None, Some("ccc")])) as ArrayRef,
+        ],
+    )
+    .unwrap();
+
+    for retain in [false, true] {
+        let export_memory = MemoryBudget::new(1 << 20);
+        let import_memory = MemoryBudget::new(1 << 20);
+        let owned = OwnedBatch::new(source.clone(), &export_memory).unwrap();
+        let (mut c_array, mut c_schema) = export_batch(owned, &export_memory).unwrap();
+
+        let bound = if retain {
+            unsafe { import_retained_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
+        } else {
+            unsafe { import_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
+        };
+        assert_eq!(bound.names, vec!["n", "s"]);
+        assert!(import_memory.used_bytes() > 0);
+        if !retain {
+            assert_eq!(export_memory.used_bytes(), 0);
+        } else {
+            assert!(export_memory.used_bytes() > 0);
+        }
+        drop(bound);
+        assert_eq!(export_memory.used_bytes(), 0);
+        assert_eq!(import_memory.used_bytes(), 0);
+    }
 }

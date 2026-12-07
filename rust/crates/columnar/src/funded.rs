@@ -4,11 +4,15 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, RecordBatch, RecordBatchOptions, StructArray, UnionArray, make_array,
+    Array, ArrayRef, ListArray, RecordBatch, RecordBatchOptions, StructArray, UnionArray,
+    make_array,
 };
-use arrow_buffer::{ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, ScalarBuffer, alloc::Allocation};
+use arrow_buffer::{
+    ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer,
+    alloc::Allocation,
+};
 use arrow_data::ArrayData;
-use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, UnionFields};
+use arrow_schema::{DataType, Field, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use rtdb_budget::{
     credit::FundedVec,
     memory::MemoryReservation,
@@ -347,6 +351,32 @@ impl FundedColumn {
             arrays.push(child.array);
         }
         let array = UnionArray::try_new(fields, type_ids.0, offsets_buf, arrays)
+            .map_err(super::arrow_error)?;
+        Ok(Self::from_parts(Arc::new(array), owners))
+    }
+
+    /// Assembles a 32-bit list column from funded offsets, a funded values column, and an optional funded null buffer.
+    pub fn from_list(
+        field: FieldRef,
+        offsets: (OffsetBuffer<i32>, Option<Arc<FundedAllocation>>),
+        values: FundedColumn,
+        nulls: Option<(NullBuffer, Option<Arc<FundedAllocation>>)>,
+    ) -> Result<Self> {
+        let mut owners = Vec::new();
+        if let Some(owner) = offsets.1 {
+            owners.push(owner);
+        }
+        owners.extend(values.owners.iter().cloned());
+        let null_buffer = match nulls {
+            Some((nulls, owner)) => {
+                if let Some(owner) = owner {
+                    owners.push(owner);
+                }
+                Some(nulls)
+            }
+            None => None,
+        };
+        let array = ListArray::try_new(field, offsets.0, Arc::clone(values.array()), null_buffer)
             .map_err(super::arrow_error)?;
         Ok(Self::from_parts(Arc::new(array), owners))
     }
