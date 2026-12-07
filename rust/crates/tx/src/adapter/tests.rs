@@ -272,3 +272,43 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     batch.guards = vec![Guard::Absent { predicate: part_in(&[b"p2"]) }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Validated { .. })));
 }
+
+#[test]
+fn a_put_writes_its_ordered_index_entries_an_erase_erases_those_of_its_versions_and_a_drop_drops_the_index() {
+    let mut indexed = def();
+    indexed.indexes = vec![crate::typed::model::IndexDef {
+        name: "by_owner".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
+    }];
+    let mut view = View { definitions: [(table(), indexed.clone())].into(), ..View::default() };
+    let entry = |row: &Row| crate::typed::index::ordered_entry(&["owner".to_owned()], row).unwrap();
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
+    let ada = row(b"a", "ada", &[]);
+    assert_eq!(writes, vec![
+        Write::Put { table: table(), row: ada.clone() },
+        Write::Index(IndexWrite::Put { table: table(), index: "by_owner".to_owned(), key: entry(&ada), row: ada.key() }),
+    ]);
+
+    let erased = row(b"b", "old", &[b"subject"]);
+    let survivor = row(b"b", "old", &[]);
+    view.rows.insert((table(), survivor.key()), vec![survivor.clone()]);
+    view.unit_versions = vec![UnitVersion {
+        table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: erased.clone(), origin: 2,
+    }];
+    let erase = Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
+    let index_writes: Vec<&Write> = writes.iter().filter(|write| matches!(write, Write::Index(_))).collect();
+    assert_eq!(index_writes, vec![&Write::Index(IndexWrite::Erase {
+        table: table(), index: "by_owner".to_owned(), key: entry(&erased), permit: [1; 32],
+    })], "only the erased version's entry is erased");
+    assert_ne!(entry(&erased), entry(&survivor), "a version with the same values and no erased unit keeps its own entry");
+
+    let drop = Op::Drop { table: table(), permit: [4; 32] };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![drop])) else { panic!("writes") };
+    assert_eq!(writes, vec![Write::Index(IndexWrite::Drop { table: table(), index: "by_owner".to_owned() }), Write::Drop(table())]);
+
+    let mut evolved = indexed.clone();
+    evolved.indexes[0].kind = crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned(), "balance".to_owned()] };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Op::Define(evolved)])) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [Write::Index(IndexWrite::Drop { .. }), Write::Define { evolves: true, .. }]),
+        "a changed index drops its entries and is declared anew");
+}

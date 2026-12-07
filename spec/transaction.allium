@@ -159,6 +159,12 @@ invariant InvalidWindowNeverCommits {
 -- A row's storage key leads with its place, so a place's rows are one key range of the table.
 -- Guards, erasure by unit and reads seek these ranges and indexes and never scan a table, so what a judge or a read
 -- decides depends only on the rows at the places it names; a read's estimate counts only what those seeks decoded.
+-- Each declared ordered index is one more table beside it, keyed by place, the indexed values and the row's id.
+-- The judge names its entries in the batch: each put writes the entry of the version it puts, and each erase by unit
+-- erases the entries of the versions it erases; a delete leaves them, and a read applies its whole filter to the rows
+-- an entry names.
+-- Defining a table anew marks each of its ordered indexes seekable; dropping the table, or an evolving definition that
+-- removes or changes an index, drops that index's entries.
 
 enum Overflow {
     refuse
@@ -232,6 +238,7 @@ rule DefineTypedTable {
     -- keeps every column and type, relaxes columns to nullable, adds nullable or defaulted columns, adds a lifetime or
     -- changes indexes, and a version stored before a defaulted column was added reads its default.
     -- Defining an undefined table starts a new generation.
+    -- An ordered index an evolving definition adds misses the rows put before it, so it is kept but never sought.
     when: TypedTableDefined(table, fresh, position)
     ensures:
         table.defined = true
