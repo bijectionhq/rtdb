@@ -6,7 +6,7 @@ verus! {
 /// Acknowledgement is of a record, so every coordinate is a log position: `at` is the record's, `durable_through` the
 /// log's durable Lsn and `applied_through` the applied one.
 pub open spec fn acknowledges(at: u64, durable_through: u64, applied_through: u64, readback_matches: bool) -> bool {
-    at > 0 && at <= durable_through && at <= applied_through && readback_matches
+    0 < at && at <= durable_through && at <= applied_through && readback_matches
 }
 
 /// The aligned stream map's record of a version: `stream.lsn(v) = v - offset`, and none below the offset.
