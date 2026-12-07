@@ -1129,8 +1129,8 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Bound the placed reclaim certification register
 
-- status: written 0f68c19d6b (except the fork-inherited positions sub-status below)
-- status (fork-inherited positions): claimed RT-A 2026-12-07T18:00
+- status: written 0f68c19d6b
+- status (fork-inherited positions): written e1eb800cbf
 - ruling: (coordinator 2026-12-07, on RT-A's question) a fork's inherited positions are those at or below the child's birth edge (its fork cut).
   They are covered by the parent's register, because forks protect by reachability; the child register's bound covers only its own positions above the birth edge.
   Prove the child bound over positions above the birth edge, and a lemma that inherited positions are outside the child register's domain and inside the parent's.
@@ -1152,7 +1152,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 - status: partly written; see the sub-statuses
 - status (saturatingDelta binding, 64-bit fit and materialize shell): written 6aabf2752b
-- status (runProgram threading and replay outcomes): todo
+- status (runProgram threading and replay outcomes): claimed RT-A 2026-12-07T18:20
 - ruling: (coordinator 2026-12-07, on RT-A's question) do not change `runProgram`.
   Add `runProgramWithResults`, which threads the original state and the saturating results, with a refinement theorem that its state projection equals `runProgram`; prove the remaining obligations over it.
   The delta, the 64-bit fit, the predecessor eligibility read, the forward-only crossing, zero-delta results and the replayed frame evidence are bound in `shells/saturating-adds.json` with their controls.
