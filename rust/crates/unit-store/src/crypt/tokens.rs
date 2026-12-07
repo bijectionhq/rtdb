@@ -569,7 +569,7 @@ impl TokenIssuer {
 
     /// Fails with `erased_under_view` once the issuer's token key generation is destroyed.
     pub async fn check_readable(&self) -> Result<()> {
-        if self.authority.service.destroyed(self.key.generation).await? {
+        if self.authority.service.state(self.key.generation).await? == crate::crypt::GenerationState::Destroyed {
             return Err(erased_under_view());
         }
         Ok(())

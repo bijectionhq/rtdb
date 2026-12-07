@@ -45,7 +45,7 @@ mod memory_store {
 pub mod disposal;
 pub mod root_registry;
 
-pub mod keyrings;
+pub use rtdb_keys::keyrings;
 pub mod record_payload;
 pub mod unit;
 pub mod unit_name;

@@ -15,7 +15,7 @@ use aws_sdk_s3::{
     operation::get_object::GetObjectError,
     primitives::ByteStream,
 };
-use rtdb_unit_store::crypt::bucket::{
+use rtdb_keys::bucket::{
     BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture,
 };
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

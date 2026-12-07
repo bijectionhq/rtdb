@@ -2119,13 +2119,21 @@ mod tests {
 
         let (service, retirement) = LocalKeyService::default().with_retirement();
         let other = KeyName {
-            generation: 2,
-            ..key
+            domain: DatabaseId([99; 32]),
+            generation: 1,
         };
+        let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(
+            Arc::clone(&service) as Arc<dyn rtdb_keys::KeyService>,
+            uuid::Uuid::nil(),
+            key.domain,
+        );
         service.create(key).await.unwrap();
         service.create(other).await.unwrap();
-        assert!(destroy_key_grant(&foreign, grant, async |key| Ok(retirement.destroy(key).await?.generation)).await.is_err());
-        assert!(!service.destroyed(key).await.unwrap());
+        assert!(destroy_key_grant(&foreign, grant, async |grant| {
+            db_keys.destroy_series(&retirement, grant).await?;
+            Ok(KeyName { domain: grant.domain(), generation: grant.generation() })
+        }).await.is_err());
+        assert_eq!(service.state(key).await.unwrap(), rtdb_keys::GenerationState::Live);
         assert_eq!(
             ledger.read().await.unwrap().key_settlement_revision(&key),
             None,
@@ -2133,11 +2141,14 @@ mod tests {
 
         let wrong = destroy_key_grant(&ledger, grant, async |_| Ok(other)).await.unwrap_err();
         assert_eq!(wrong.code, "rtdb.storage/key-destruction-generation");
-        assert!(!service.destroyed(key).await.unwrap());
+        assert_eq!(service.state(key).await.unwrap(), rtdb_keys::GenerationState::Live);
 
-        let confirmed = destroy_key_grant(&ledger, grant, async |key| Ok(retirement.destroy(key).await?.generation)).await.unwrap();
-        assert!(service.destroyed(key).await.unwrap());
-        assert!(!service.destroyed(other).await.unwrap());
+        let confirmed = destroy_key_grant(&ledger, grant, async |grant| {
+            db_keys.destroy_series(&retirement, grant).await?;
+            Ok(KeyName { domain: grant.domain(), generation: grant.generation() })
+        }).await.unwrap();
+        assert_eq!(service.state(key).await.unwrap(), rtdb_keys::GenerationState::Destroyed);
+        assert_eq!(service.state(other).await.unwrap(), rtdb_keys::GenerationState::Live);
         let before = ledger.read().await.unwrap();
         let first = before.revision() + 1;
         assert_eq!(

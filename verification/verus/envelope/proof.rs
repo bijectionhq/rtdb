@@ -1,4 +1,4 @@
-#[path = "../../../rust/crates/unit-store/src/crypt/aad.rs"]
+#[path = "../../../rust/crates/keys/src/aad.rs"]
 mod production;
 
 use production::{associated_prefix, big_endian, service_associated_prefix};

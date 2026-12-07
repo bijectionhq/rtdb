@@ -168,8 +168,8 @@ rust/crates/simulation/tests/sessions.rs	eg-w2-sim
 rust/crates/spatial/**	r-w4-query
 rust/crates/sql/**	r-w4-query
 rust/crates/unit-store/src/crypt/**	r-w7-erase
-rust/crates/unit-store/src/crypt/aad.rs	r-w7-erase
-rust/crates/unit-store/src/crypt/key_state.rs	r-w7-erase
+rust/crates/keys/src/aad.rs	r-w7-erase
+rust/crates/keys/src/key_state.rs	r-w7-erase
 rust/crates/s3/src/version_step.rs	r-w2-replication
 rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/unit-store/src/delivery.rs	r-w7-erase

@@ -9,8 +9,8 @@ publish.workspace = true
 [dependencies]
 rtdb-blob.workspace = true
 rtdb-effects.workspace = true
+rtdb-keys.workspace = true
 rtdb-value.workspace = true
-rtdb-unit-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true

@@ -3,11 +3,11 @@ use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, hkdf_sha
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
-use super::{DataKey, invalid_envelope};
+use crate::{DataKey, invalid_envelope};
 
 const SALT_LEN: usize = 32;
 
-pub(super) fn sealed_size(plaintext_bytes: usize) -> Option<usize> {
+pub fn sealed_size(plaintext_bytes: usize) -> Option<usize> {
     plaintext_bytes.checked_add(SALT_LEN + GCM_TAG_BYTES)
 }
 
@@ -23,7 +23,7 @@ fn random(bytes: &mut [u8]) -> Result<()> {
         .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
 }
 
-pub(super) fn seal(key: &DataKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+pub fn seal(key: &DataKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     let mut salt = [0; SALT_LEN];
     random(&mut salt)?;
     let key = one_time_key(key, &salt)?;
@@ -41,7 +41,7 @@ pub(super) fn seal(key: &DataKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8
     Ok(bytes)
 }
 
-pub(super) fn open(key: &DataKey, aad: &[u8], envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+pub fn open(key: &DataKey, aad: &[u8], envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let (salt, ciphertext) = envelope
         .split_first_chunk::<SALT_LEN>()
         .ok_or_else(invalid_envelope)?;

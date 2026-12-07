@@ -2,13 +2,13 @@ use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
 
 use rtdb_unit_store::delivery::erased_under_view;
 use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey}, rand::{SecureRandom, SystemRandom}};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::{DatabaseId, RetirementGrant}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::DatabaseId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use {
-    crate::crypt::{Context, Destroyed, KeyFailure, KeyRetirement, KeyService, Plaintext, SealedRecord, ServicePlaintext, open_in_generation, record_key_failure, seal_with_service},
+    crate::crypt::{Context, GenerationState, KeyFailure, KeyService, Plaintext, SealedRecord, ServicePlaintext, open_in_generation, record_key_failure, seal_with_service},
     rtdb_budget::kernel::KeyName as ServiceGeneration,
 };
 
@@ -113,23 +113,9 @@ impl CustodyVault {
     /// Whether the group's key is destroyed; an error where the key home or service cannot say.
     pub async fn destroyed(&self, group: [u8; 16]) -> Result<bool> {
         match &self.keys {
-            Keys::Service(keys) => keys.destroyed(self.generation(group)).await,
+            Keys::Service(keys) => Ok(keys.state(self.generation(group)).await? == GenerationState::Destroyed),
             Keys::Home(keys) => Ok(keys.key(self.origin(group), group).await?.is_none()),
         }
-    }
-
-    /// Destroys a classic group's generation. The grant must condemn exactly that generation.
-    pub async fn destroy<G: RetirementGrant>(&self, group: [u8; 16], retirement: &KeyRetirement<G>, grant: &G) -> Result<Destroyed> {
-        let Keys::Service(keys) = &self.keys else {
-            return Err(Anomaly::incorrect("rtdb.crypt/custody-grant", "A key-home custody group is revoked, not destroyed under a grant"));
-        };
-        if !retirement.belongs_to(keys.as_ref()) || grant.condemned_key() != self.generation(group) {
-            return Err(Anomaly::incorrect(
-                "rtdb.crypt/custody-grant",
-                "The destruction grant does not condemn this custody group's generation",
-            ));
-        }
-        retirement.destroy(grant).await
     }
 
     /// Destroys the key of `group`, one this database id owns, for every fork of its family; repeatable.

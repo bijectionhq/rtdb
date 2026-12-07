@@ -9,7 +9,9 @@ publish.workspace = true
 [dependencies]
 aes-siv = "0.7"
 async-trait.workspace = true
+futures.workspace = true
 sha2.workspace = true
+rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -21,13 +23,13 @@ bytes.workspace = true
 keyhome.workspace = true
 parking_lot.workspace = true
 ring = "0.17"
+tempfile.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
 rtdb-value = { workspace = true, features = ["arrow"] }
-futures.workspace = true
 rtdb-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

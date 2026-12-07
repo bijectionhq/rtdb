@@ -287,6 +287,29 @@ pub fn backup_erased(
     in_domain && cut < erase_at && (bound_reached || clipped)
 }
 
+/// Pass D's series-condemnation grant, constructed only from a `Gone` disposal verdict
+/// (Pass L X13-g'').
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CondemnedSeries {
+    database: rtdb_budget::kernel::DatabaseId,
+}
+
+impl CondemnedSeries {
+    pub fn from_gone(database: rtdb_budget::kernel::DatabaseId) -> Self {
+        Self { database }
+    }
+
+    pub fn database(&self) -> rtdb_budget::kernel::DatabaseId {
+        self.database
+    }
+}
+
+impl rtdb_budget::kernel::RetirementGrant for CondemnedSeries {
+    fn condemned_series(&self) -> rtdb_budget::kernel::DatabaseId {
+        self.database
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CondemnedKey {
     grant: crate::Grant,
@@ -295,8 +318,8 @@ pub struct CondemnedKey {
 }
 
 impl rtdb_budget::kernel::RetirementGrant for CondemnedKey {
-    fn condemned_key(&self) -> KeyName {
-        KeyName { domain: self.domain, generation: self.generation }
+    fn condemned_series(&self) -> rtdb_budget::kernel::DatabaseId {
+        self.domain
     }
 }
 

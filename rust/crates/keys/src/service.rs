@@ -1,9 +1,11 @@
 use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::{ErasureProfile, RetirementGrant}};
+use rtdb_budget::kernel::{ErasureProfile, KeyName as ServiceGeneration, RetirementGrant};
+use rtdb_effects::deterministic::{Consultation, FaultDecision, FaultSite, ProcessIdentity};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use {crate::crypt::{DataKey, aead, invalid_envelope}, rtdb_budget::kernel::KeyName as ServiceGeneration};
+use crate::{DataKey, aead, invalid_envelope};
 
 /// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,9 +54,15 @@ pub fn qualify_key_service(
     ))
 }
 
+/// Three-way point state of a generation in a [`KeyService`] (Pass L X13-g'').
+///
+/// Distinguishes `Destroyed` from `Absent` so [`crate::database_keys::DatabaseKeys`] can enforce
+/// dense generation minting and terminate `destroy_series` without any listing method.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Destroyed {
-    pub generation: ServiceGeneration,
+pub enum GenerationState {
+    Live,
+    Destroyed,
+    Absent,
 }
 
 #[derive(Debug)]
@@ -89,35 +97,113 @@ pub trait KeyService: Send + Sync {
     fn max_wrapped_key_bytes(&self) -> Option<usize> {
         None
     }
+
     async fn create(&self, generation: ServiceGeneration) -> Result<()>;
+
     async fn wrap(
         &self,
         generation: ServiceGeneration,
         key: &DataKey,
         context: &[u8],
     ) -> Result<Vec<u8>>;
+
     async fn unwrap(
         &self,
         generation: ServiceGeneration,
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure>;
-    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool>;
+
+    async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState>;
 }
 
 #[async_trait]
 pub(crate) trait RetirementBackend: KeyService {
-    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed>;
+    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<()>;
 }
 
-type RetirementFuture<'a> = Pin<Box<dyn Future<Output = Result<Destroyed>> + Send + 'a>>;
+type RetirementFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
-/// The retirement capability the opener keeps before sharing the key service with readers and writers.
+/// Deterministic key-media fault decorator built by the key crate (Pass L X13-p'').
+///
+/// Used both by [`KeyRetirement::faulty`] (re-binding the compared service while keeping destroy
+/// on the undecorated provider) and by pass O for its `Shared` key-service arm.
+pub struct FaultyKeyService {
+    inner: Arc<dyn KeyService>,
+    consultation: Consultation,
+    process: ProcessIdentity,
+}
+
+impl FaultyKeyService {
+    pub fn new(
+        inner: Arc<dyn KeyService>,
+        consultation: Consultation,
+        process: ProcessIdentity,
+    ) -> Self {
+        Self { inner, consultation, process }
+    }
+
+    fn check(&self, operation: &'static str, generation: ServiceGeneration) -> Result<()> {
+        let site = FaultSite::new("key-service", operation, format!("gen-{}", generation.generation));
+        match self.consultation.consult(&self.process, &site) {
+            FaultDecision::Proceed => Ok(()),
+            FaultDecision::Fail(anomaly) => Err(anomaly),
+        }
+    }
+}
+
+#[async_trait]
+impl KeyService for FaultyKeyService {
+    fn qualification(&self) -> Qualification {
+        self.inner.qualification()
+    }
+
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        self.inner.max_wrapped_key_bytes()
+    }
+
+    async fn create(&self, generation: ServiceGeneration) -> Result<()> {
+        self.check("create", generation)?;
+        self.inner.create(generation).await
+    }
+
+    async fn wrap(
+        &self,
+        generation: ServiceGeneration,
+        key: &DataKey,
+        context: &[u8],
+    ) -> Result<Vec<u8>> {
+        self.check("wrap", generation)?;
+        self.inner.wrap(generation, key, context).await
+    }
+
+    async fn unwrap(
+        &self,
+        generation: ServiceGeneration,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<DataKey, KeyFailure> {
+        self.check("unwrap", generation).map_err(KeyFailure::Unavailable)?;
+        self.inner.unwrap(generation, wrapped, context).await
+    }
+
+    async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
+        self.check("state", generation)?;
+        self.inner.state(generation).await
+    }
+}
+
+/// The non-`Clone` retirement capability separated at open for pass D's `Disposer` alone
+/// (Pass L X13, X13-g'', X13-p / X13-p' / X13-p'').
+///
+/// Per-generation destruction is private to `rtdb-keys`; callers destroy a disposed database's
+/// generation series only through [`crate::database_keys::DatabaseKeys::destroy_series`].
 ///
 /// ```compile_fail
-/// use crate::crypt::{KeyService, ServiceGeneration};
+/// use rtdb_keys::KeyService;
+/// use rtdb_budget::kernel::KeyName;
 ///
-/// async fn destroy_without_retirement(service: &dyn KeyService, generation: ServiceGeneration) {
+/// async fn destroy_without_retirement(service: &dyn KeyService, generation: KeyName) {
 ///     service.destroy(&generation).await.unwrap();
 /// }
 /// ```
@@ -148,12 +234,30 @@ impl<G: RetirementGrant> KeyRetirement<G> {
         (service, retirement)
     }
 
-    pub async fn destroy(&self, grant: &G) -> Result<Destroyed> {
-        (self.destroy_key)(grant.condemned_key()).await
+    /// The [`KeyService`] handle bound to this retirement capability (decorated after [`Self::faulty`]).
+    pub fn service(&self) -> &Arc<dyn KeyService> {
+        &self.service
+    }
+
+    /// Wraps the compared service in [`FaultyKeyService`] while keeping the internal destroy handle
+    /// on the undecorated provider (Pass L X13-p'').
+    ///
+    /// Takes no service and no wrapping closure: the key crate constructs the decorator itself.
+    pub fn faulty(mut self, consultation: &Consultation, process: ProcessIdentity) -> Self {
+        self.service = Arc::new(FaultyKeyService::new(
+            Arc::clone(&self.service),
+            consultation.clone(),
+            process,
+        ));
+        self
     }
 
     pub(crate) fn belongs_to(&self, service: &dyn KeyService) -> bool {
         std::ptr::addr_eq(service, self.service.as_ref())
+    }
+
+    pub(crate) async fn destroy_generation(&self, generation: ServiceGeneration) -> Result<()> {
+        (self.destroy_key)(generation).await
     }
 }
 
@@ -181,7 +285,7 @@ pub fn unwrap_wrapped_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypt::local_key_service::LocalKeyService;
+    use crate::local_key_service::LocalKeyService;
 
     #[test]
     fn erasure_qualification_cannot_waive_database_key_durability() {

@@ -31,7 +31,13 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::RetirementGrant}
 use zeroize::Zeroizing;
 
 use {
-    crate::crypt::{DataKey, aead, service::{Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, RetirementBackend, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size}},
+    crate::{
+        DataKey, aead,
+        service::{
+            GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification,
+            RetirementBackend, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+        },
+    },
     rtdb_budget::kernel::KeyName as ServiceGeneration,
 };
 
@@ -180,6 +186,18 @@ pub struct BucketKeyService {
 }
 
 impl BucketKeyService {
+    /// Separates the retirement capability for pass D's `Disposer`, refusing at open if the
+    /// underlying key media do not guarantee irreversible key destruction (Pass L X13).
+    pub fn open_retiring<G: RetirementGrant>(self) -> Result<(Arc<Self>, KeyRetirement<G>)> {
+        if !self.qualification().irreversible_destroy {
+            return Err(Anomaly::incorrect(
+                "rtdb/key-service-unqualified",
+                "Cannot open a retiring key service without irreversible destroy qualification",
+            ));
+        }
+        Ok(KeyRetirement::for_service(self))
+    }
+
     pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
         KeyRetirement::for_service(self)
     }
@@ -427,25 +445,28 @@ impl KeyService for BucketKeyService {
         unwrap_wrapped_key(&master, wrapped, context)
     }
 
-    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
-        Ok(matches!(
-            self.read(self.primary.bucket.as_ref(), &self.object(generation))
-                .await
-                .map_err(Anomaly::from)?,
-            Some(Stored::Destroyed)
-        ))
+    async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
+        match self
+            .read(self.primary.bucket.as_ref(), &self.object(generation))
+            .await
+            .map_err(Anomaly::from)?
+        {
+            None => Ok(GenerationState::Absent),
+            Some(Stored::Live(_)) => Ok(GenerationState::Live),
+            Some(Stored::Destroyed) => Ok(GenerationState::Destroyed),
+        }
     }
 }
 
 #[async_trait]
 impl RetirementBackend for BucketKeyService {
-    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed> {
+    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<()> {
         self.require_qualified()?;
         let name = self.object(generation);
         self.masters.lock().remove(&generation);
         self.primary.bucket.replace(&name, TOMBSTONE).await?;
         self.replica.bucket.replace(&name, TOMBSTONE).await?;
-        Ok(Destroyed { generation })
+        Ok(())
     }
 }
 

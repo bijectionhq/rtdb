@@ -305,7 +305,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
                 self.resume.notified().await;
             }
             if let Some(number) = generation
-                && self.keys.destroyed(fixture_generation(self.database, number)).await? {
+                && self.keys.state(fixture_generation(self.database, number)).await? == rtdb_keys::GenerationState::Destroyed {
                 return Err(rtdb_unit_store::delivery::erased_under_view());
             }
             Ok(())
@@ -428,7 +428,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
-    retirement.destroy(&condemn(data_gen)).await.unwrap();
+    let data_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, data_gen.domain);
+    data_keys.destroy_series(&retirement, &condemn(data_gen)).await.unwrap();
     fenced.resume.notify_one();
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
@@ -478,7 +479,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(ints(&batches), vec![1]);
     let token = page_one.next.expect("continuation token");
 
-    retirement.destroy(&condemn(token_gen)).await.unwrap();
+    let token_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, token_gen.domain);
+    token_keys.destroy_series(&retirement, &condemn(token_gen)).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
     error(token_err, AnomalyCategory::NotFound, "rtdb/erased-under-view");

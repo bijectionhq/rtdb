@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_budget::kernel::{DatabaseId, KeyName as ServiceGeneration};
 
 const DOMAIN: DatabaseId = DatabaseId([17; 32]);
 

@@ -1,5 +1,5 @@
 {
- "format_version": 268,
+ "format_version": 269,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -109,12 +109,13 @@
    "rtdb.columnar/invalid-union-layout",
    "rtdb.columnar/text-cell",
    "rtdb.config/search-format",
-   "rtdb.crypt/custody-grant",
    "rtdb.crypt/custody-key",
    "rtdb.crypt/custody-revoke",
    "rtdb.crypt/custody-seal",
    "rtdb.crypt/domain-key",
    "rtdb.crypt/generation-destroyed",
+   "rtdb.crypt/generation-gap",
+   "rtdb.crypt/generation-overflow",
    "rtdb.crypt/invalid-envelope",
    "rtdb.crypt/key-bucket",
    "rtdb.crypt/key-file",

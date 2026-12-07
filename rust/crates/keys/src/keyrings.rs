@@ -20,7 +20,7 @@ use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 /// `error`, met while sealing or opening `object`, as a storage error.
-pub(crate) fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
+pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     let key = object.to_string();
     match error {
         keyhome::Error::Punctured | keyhome::Error::Destroyed => Error::KeyPunctured { key },
@@ -213,13 +213,13 @@ impl UnitKeyrings {
     }
 
     /// The keyring `seal` names, read from the key home past every lease.
-    pub(crate) async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
+    pub async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
         self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
             .map_err(|error| key_error(object, error))?
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
     }
 
-    pub(crate) async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
+    pub async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
         let until = self.now() + L_KEY;
         let keyring = Arc::new(self.fresh(object, seal).await?);
         Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.clock()) })
@@ -580,6 +580,17 @@ impl PublicationKeys {
     }
 }
 
+/// The keyring a seal encrypts under, asked for again before each chunk is encrypted.
+pub trait SealingKeyring {
+    /// The keyring, or `None` once it may no longer seal.
+    fn current(&self) -> Option<&Keyring>;
+}
+
+#[cfg(test)]
+impl SealingKeyring for Keyring {
+    fn current(&self) -> Option<&Keyring> { Some(self) }
+}
+
 /// The keyring a publication assigned one object, which seals it only while the lease it was read under holds.
 pub struct AssignedKeyring {
     pub seal: UnitSeal,
@@ -590,7 +601,7 @@ pub struct AssignedKeyring {
 
 impl AssignedKeyring {
     /// The keyring, unless its lease has ended on the lease clock.
-    pub(crate) fn leased(&self) -> Option<Arc<Keyring>> {
+    pub fn leased(&self) -> Option<Arc<Keyring>> {
         self.has_live_lease().then(|| Arc::clone(&self.keyring))
     }
 
@@ -600,7 +611,7 @@ impl AssignedKeyring {
     }
 }
 
-impl super::unit::SealingKeyring for AssignedKeyring {
+impl SealingKeyring for AssignedKeyring {
     fn current(&self) -> Option<&Keyring> {
         self.has_live_lease().then_some(&*self.keyring)
     }
@@ -931,56 +942,6 @@ mod tests {
             .await.unwrap();
         let renewed = publication.renewed(&object, assigned).await.unwrap();
         assert!(renewed.leased().unwrap().is_punctured(keyhome::Leaf { object: 0, page: 0 }), "the ended lease is read again from the key home");
-    }
-
-    /// A plaintext source that moves the lease clock past `L_KEY` once `lapse_after` of its bytes have been read.
-    struct LapsingSource<'a> {
-        body: &'a [u8],
-        clock: Arc<ManualClock>,
-        lapse_after: usize,
-        read: usize,
-    }
-
-    impl std::io::Read for LapsingSource<'_> {
-        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-            let count = std::io::Read::read(&mut &self.body[self.read..], buffer)?;
-            if self.read < self.lapse_after && self.read + count >= self.lapse_after {
-                self.clock.advance(L_KEY);
-            }
-            self.read += count;
-            Ok(count)
-        }
-    }
-
-    impl super::unit::SealSource for LapsingSource<'_> {}
-
-    #[tokio::test]
-    async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
-        use rtdb_budget::page_layout::{FIXED_PAGE_BYTES, PageLayout};
-
-        use super::super::unit::{self, LeaseEnded};
-
-        let clock = Arc::new(ManualClock::default());
-        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
-        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
-        publication.assign(&ObjectKey::new("~objects/f/0").unwrap()).await.unwrap();
-        let object = ObjectKey::new("~objects/f/1").unwrap();
-        let assigned = publication.assign(&object).await.unwrap();
-        let body = (0..FIXED_PAGE_BYTES as usize + 9).map(|byte| (byte % 251) as u8).collect::<Vec<_>>();
-        let layout = PageLayout::fixed(body.len() as u64);
-
-        let mut source = LapsingSource { body: &body, clock: clock.clone(), lapse_after: FIXED_PAGE_BYTES as usize + 1, read: 0 };
-        let mut sink = Vec::new();
-        let stopped = unit::seal_stream(&assigned, assigned.seal, &object, &layout, &mut source, &mut sink).unwrap();
-        assert!(matches!(stopped, Err(LeaseEnded)), "the lease lapsed while the second chunk was read");
-        let header = unit::UnitHeader::parse(&object, &sink).unwrap();
-        assert_eq!(header.sealed_length() - sink.len() as u64, 9 + 16, "the chunk read across the lapse is never encrypted");
-
-        let renewed = publication.renewed(&object, assigned).await.unwrap();
-        let mut sealed = Vec::new();
-        unit::seal_stream(&renewed, renewed.seal, &object, &layout, &mut &body[..], &mut sealed).unwrap().unwrap();
-        assert_eq!(&unit::open(&renewed.leased().unwrap(), &object, &sealed).unwrap()[..], &body[..],
-            "the seal is retried under a fresh lease");
     }
 
     #[tokio::test]

@@ -72,8 +72,11 @@ pub enum ErasureProfile {
 }
 
 /// The erasure authority supplies this grant type when a key service is opened for retirement.
+///
+/// One grant condemns a disposed database's entire generation series (Pass L X13-g''),
+/// constructed by pass D only from a `Gone` disposal verdict.
 pub trait RetirementGrant {
-    fn condemned_key(&self) -> KeyName;
+    fn condemned_series(&self) -> DatabaseId;
 }
 
 

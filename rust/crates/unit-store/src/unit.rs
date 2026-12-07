@@ -29,7 +29,8 @@ use ring::{
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_budget::kernel::{LineageId, UnitSeal};
 
-use super::keyrings::key_error;
+use rtdb_keys::keyrings::key_error;
+pub use rtdb_keys::keyrings::SealingKeyring;
 use rtdb_blob::{error::Error, key::ObjectKey};
 
 const MAGIC: &[u8; 5] = b"RTDBU";
@@ -399,17 +400,6 @@ impl<'a> Frames<'a> {
     }
 }
 
-/// The keyring a seal encrypts under, asked for again before each chunk is encrypted.
-pub trait SealingKeyring {
-    /// The keyring, or `None` once it may no longer seal.
-    fn current(&self) -> Option<&Keyring>;
-}
-
-#[cfg(test)]
-impl SealingKeyring for Keyring {
-    fn current(&self) -> Option<&Keyring> { Some(self) }
-}
-
 /// A seal stopped before a chunk because its keyring could no longer seal; nothing it wrote is a unit.
 #[derive(Debug)]
 pub struct LeaseEnded;
@@ -530,8 +520,13 @@ mod tests {
         (0..length).map(|byte| (byte % 251) as u8).collect()
     }
 
+    struct BareKeyring<'a>(&'a Keyring);
+    impl SealingKeyring for BareKeyring<'_> {
+        fn current(&self) -> Option<&Keyring> { Some(self.0) }
+    }
+
     fn sealed(keys: &Keyring, name: &ObjectKey, body: &[u8]) -> Bytes {
-        seal(keys, SEAL, name, &PageLayout::fixed(body.len() as u64), body).unwrap().unwrap()
+        seal(&BareKeyring(keys), SEAL, name, &PageLayout::fixed(body.len() as u64), body).unwrap().unwrap()
     }
 
     /// A columnar layout: a schema page, `batches` pages of a metadata chunk and two column chunks, and a footer page.
@@ -571,7 +566,7 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/6"));
         let layout = columnar(4);
         let body = plaintext(layout.length() as usize);
-        let sealed = seal(&keys, SEAL, &name, &layout, &body).unwrap().unwrap();
+        let sealed = seal(&BareKeyring(&keys), SEAL, &name, &layout, &body).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         assert_eq!(header.page_count() as usize, layout.page_count(), "one keyring leaf per columnar page");
         let second_batch = header.page_range(2).unwrap();
@@ -585,7 +580,7 @@ mod tests {
     fn a_columns_chunk_is_sealed_under_its_own_chunk_key() {
         let (keys, name) = (keyring(), object("~objects/a/7"));
         let layout = columnar(1);
-        let sealed = seal(&keys, SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap().unwrap();
+        let sealed = seal(&BareKeyring(&keys), SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         let frames = Frames::new(&keys, &header, &name);
         let columns: Vec<usize> = (0..header.entries.len()).filter(|chunk| header.entries[*chunk].of != ChunkOf::Page).collect();
@@ -605,7 +600,7 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/1"));
         let body = plaintext(FIXED_PAGE_BYTES as usize + 9);
         let mut sealed = Vec::new();
-        let (digest, length) = seal_stream(&keys, SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
+        let (digest, length) = seal_stream(&BareKeyring(&keys), SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
         let expected: [u8; 32] = ring::digest::digest(&SHA256, &sealed).as_ref().try_into().unwrap();
         assert_eq!((digest, length), (expected, sealed.len() as u64));
         assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);
@@ -665,17 +660,67 @@ mod tests {
         altered[0] ^= 1;
         let layout = PageLayout::fixed(body.len() as u64);
 
-        let first = seal(&keys, SEAL, &name, &layout, &body).unwrap().unwrap();
-        let second = seal(&keys, SEAL, &name, &layout, &body).unwrap().unwrap();
+        let first = seal(&BareKeyring(&keys), SEAL, &name, &layout, &body).unwrap().unwrap();
+        let second = seal(&BareKeyring(&keys), SEAL, &name, &layout, &body).unwrap().unwrap();
         assert_eq!(first, second, "identical unit seals produce byte-identical output");
 
         let mut streamed = Vec::new();
-        seal_stream(&keys, SEAL, &name, &layout, &mut &body[..], &mut streamed).unwrap().unwrap();
+        seal_stream(&BareKeyring(&keys), SEAL, &name, &layout, &mut &body[..], &mut streamed).unwrap().unwrap();
         assert_eq!(&first[..], &streamed[..], "in-memory and streamed seals derive the same salt");
 
-        let diff_body = seal(&keys, SEAL, &name, &layout, &altered).unwrap().unwrap();
-        let diff_object = seal(&keys, SEAL, &other, &layout, &body).unwrap().unwrap();
+        let diff_body = seal(&BareKeyring(&keys), SEAL, &name, &layout, &altered).unwrap().unwrap();
+        let diff_object = seal(&BareKeyring(&keys), SEAL, &other, &layout, &body).unwrap().unwrap();
         assert_ne!(UnitHeader::parse(&name, &first).unwrap().salt, UnitHeader::parse(&name, &diff_body).unwrap().salt);
         assert_ne!(UnitHeader::parse(&name, &first).unwrap().salt, UnitHeader::parse(&other, &diff_object).unwrap().salt);
+    }
+
+    /// A plaintext source that moves the lease clock past `L_KEY` once `lapse_after` of its bytes have been read.
+    struct LapsingSource<'a> {
+        body: &'a [u8],
+        clock: std::sync::Arc<crate::test_keyrings::ManualClock>,
+        lapse_after: usize,
+        read: usize,
+    }
+
+    impl std::io::Read for LapsingSource<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = std::io::Read::read(&mut &self.body[self.read..], buffer)?;
+            if self.read < self.lapse_after && self.read + count >= self.lapse_after {
+                self.clock.advance(crate::keyrings::L_KEY);
+            }
+            self.read += count;
+            Ok(count)
+        }
+    }
+
+    impl SealSource for LapsingSource<'_> {}
+
+    #[tokio::test]
+    async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
+        use std::sync::Arc;
+        use crate::keyrings::PublicationKeys;
+        use crate::test_keyrings::{ManualClock, memory_keyrings};
+
+        let clock = Arc::new(ManualClock::default());
+        let keyrings = memory_keyrings(clock.clone()).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        publication.assign(&ObjectKey::new("~objects/f/0").unwrap()).await.unwrap();
+        let object = ObjectKey::new("~objects/f/1").unwrap();
+        let assigned = publication.assign(&object).await.unwrap();
+        let body = (0..FIXED_PAGE_BYTES as usize + 9).map(|byte| (byte % 251) as u8).collect::<Vec<_>>();
+        let layout = PageLayout::fixed(body.len() as u64);
+
+        let mut source = LapsingSource { body: &body, clock: clock.clone(), lapse_after: FIXED_PAGE_BYTES as usize + 1, read: 0 };
+        let mut sink = Vec::new();
+        let stopped = seal_stream(&assigned, assigned.seal, &object, &layout, &mut source, &mut sink).unwrap();
+        assert!(matches!(stopped, Err(LeaseEnded)), "the lease lapsed while the second chunk was read");
+        let header = UnitHeader::parse(&object, &sink).unwrap();
+        assert_eq!(header.sealed_length() - sink.len() as u64, 9 + 16, "the chunk read across the lapse is never encrypted");
+
+        let renewed = publication.renewed(&object, assigned).await.unwrap();
+        let mut sealed = Vec::new();
+        seal_stream(&renewed, renewed.seal, &object, &layout, &mut &body[..], &mut sealed).unwrap().unwrap();
+        assert_eq!(&open(&renewed.leased().unwrap(), &object, &sealed).unwrap()[..], &body[..],
+            "the seal is retried under a fresh lease");
     }
 }
