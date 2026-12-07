@@ -33,11 +33,9 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         || tx.receipt.key != admitted.key
         || tx.fingerprint != admitted.fingerprint
         || tx.before.is_some()
-        || tx.timed_store.is_some()
         || tx.receipt.decision_clock.is_some()
         || tx.workload.is_some()
         || tx.workload_digest.is_some()
-        || tx.receipt.store_reading.is_some()
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
     {
@@ -136,7 +134,6 @@ pub(crate) fn decide_erasure(
         replayed: false,
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
         decision_clock: None,
-        store_reading: None,
         adapter: None,
     };
     let admission = ErasureAdmission {
@@ -157,7 +154,6 @@ pub(crate) fn decide_erasure(
         workload: None,
         workload_digest: None,
         request: Some(canonical),
-        timed_store: None,
         adapter_frame: None,
         receipt_elsewhere: false,
     };
