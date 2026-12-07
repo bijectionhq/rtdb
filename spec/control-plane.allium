@@ -1,0 +1,289 @@
+-- allium: 3
+-- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
+-- receipt idempotence, MembershipAgent and PoolMembership, restore with writer epoch handoff,
+-- fork filters (MAX_FORK_FILTER_RANGES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
+-- and SHARD-v1 intra-database shard placement and sharded due/feed topology.
+
+use "./history.allium" as history
+use "./log.allium" as log
+use "./trust.allium" as trust
+
+enum Standing {
+    live
+    parked
+    suspended
+    ended
+}
+
+enum MemberLiveness {
+    live
+    absent
+    unknown
+}
+
+enum RegisterClass {
+    create_only_node
+    tagged_cas
+}
+
+value SuspensionId {
+    id: Bytes
+}
+
+value ByteRange {
+    start_inclusive: Bytes
+    end_exclusive: Bytes
+}
+
+value ForkFilter {
+    ranges: List<ByteRange>
+}
+
+value RowDeadline {
+    event_id: Bytes
+    due_micros: Integer
+    restore_marker: history/Version?
+    fired: Boolean
+    deferred: Boolean
+}
+
+value RangeCursor {
+    range_id: String
+    at: Integer
+    closed: Boolean
+    drained: Boolean
+}
+
+value FeedPosition {
+    cursors: List<RangeCursor>
+    needs_reset: Boolean
+}
+
+entity LifecycleDesk {
+    pool: trust/PoolId
+    expired_through_micros: Integer
+    receipts: Map<String, Boolean>
+    finished_receipts: Set<String>
+
+    invariant PoolWatermarkMonotonic {
+        expired_through_micros >= 0
+    }
+}
+
+entity ControlDatabase {
+    database: history/DatabaseId
+    pool: trust/PoolId
+    storage_domain: String
+    standing: Standing
+    head_version: history/Version
+    writer_epoch: log/WriterEpoch
+    has_idle_seat: Boolean
+    suspension: SuspensionId?
+    restorable_floor: history/Version
+    fork_filter: ForkFilter?
+    row_deadlines: List<RowDeadline>
+    -- SHARD-v1 intra-database shard placement and sharded due queue:
+    shard_placement_epochs: Map<Integer, Integer>
+    due_shard_count: Integer
+
+    invariant SuspendedHoldsNoIdleSeat {
+        -- Amendment 8: a suspended database holds no idle seat or writer; an erasure-only seat is transient for the erase only.
+        standing == suspended implies not has_idle_seat
+    }
+
+    invariant ForkFilterBoundedTo64Ranges {
+        -- Amendment 6: control-plane owns MAX_FORK_FILTER_RANGES = 64.
+        fork_filter != null implies fork_filter.ranges.length <= 64
+    }
+
+    invariant EndedDatabaseAcceptsNoTransitions {
+        standing == ended implies not has_idle_seat
+    }
+}
+
+entity MembershipAgent {
+    node_id: String
+    own_tag: String?
+    displaced: Boolean
+    parked_all: Boolean
+    pool_view: Map<String, MemberLiveness>
+}
+
+entity PoolFeed {
+    position: FeedPosition
+    keeper_floor: Integer
+    replayed_without_skip: Boolean
+
+    invariant NoSilentGapOnReplay {
+        -- Amendment 11 (LKVIEW-v1): replay never skips [at, keeper_floor); a gap sets needs_reset explicitly.
+        replayed_without_skip or position.needs_reset
+    }
+}
+
+---- Rules
+
+rule AdmitLifecycleReceipt {
+    -- LifecycleDesk admits each ReceiptKey at most once above the single per-pool expired_through watermark.
+    when: LifecycleAdmitted(desk, key, now_micros)
+    requires: not desk.receipts.contains(key) and now_micros >= desk.expired_through_micros
+
+    ensures:
+        desk.receipts[key] = true
+}
+
+rule FinishLifecycleReceipt {
+    when: LifecycleFinished(desk, key)
+    requires: desk.receipts.contains(key) and not desk.finished_receipts.contains(key)
+
+    ensures:
+        desk.finished_receipts = desk.finished_receipts.add(key)
+}
+
+rule SuspendDatabase {
+    -- Amendment 8: suspending parks the database under a fresh SuspensionId, releases its idle seat, and defers pending row deadlines without dropping them.
+    when: DatabaseSuspended(db, suspension_id)
+    requires: db.standing == live or db.standing == parked
+
+    ensures:
+        db.standing = suspended
+        db.has_idle_seat = false
+        db.suspension = suspension_id
+        for d in db.row_deadlines:
+            if not d.fired:
+                d.deferred = true
+}
+
+rule SuspendedEraseRequiresExpectedHead {
+    -- Amendment 8: an ordered erase while suspended requires mandatory expected_head CAS and leaves the database with no idle seat afterward.
+    when: SuspendedEraseApplied(db, expected_head, next_head)
+    requires: db.standing == suspended
+        and expected_head == db.head_version
+        and next_head.value > db.head_version.value
+
+    ensures:
+        db.head_version = next_head
+        db.has_idle_seat = false
+}
+
+rule SuspendedFloorRaiseAdmitted {
+    -- Amendment 8: admitted restorable-floor raises advance the parked head while keeping the suspension identity.
+    when: SuspendedFloorRaised(db, next_floor)
+    requires: db.standing == suspended and next_floor.value >= db.restorable_floor.value
+
+    ensures:
+        db.restorable_floor = next_floor
+        db.has_idle_seat = false
+}
+
+rule ResumeDatabaseWithCas {
+    -- Amendment 8 & Amendment 7: Resume requires mandatory expected_head CAS, retires the suspension writer_epoch with successor epoch + 1,
+    -- and makes deferred row deadlines eligible to fire once.
+    when: DatabaseResumed(db, expected_head)
+    requires: db.standing == suspended and expected_head == db.head_version
+
+    ensures:
+        db.standing = live
+        db.suspension = null
+        db.writer_epoch.epoch = db.writer_epoch.epoch + 1
+        for d in db.row_deadlines:
+            if d.deferred:
+                d.deferred = false
+}
+
+rule RestoreDatabaseAdvancesWriterEpoch {
+    -- Restore cites log's segment fence over pass C's writer epoch and handoff, and rewinds row deadlines above cap to re-fire with a new event id.
+    when: DatabaseRestored(db, cap_version, marker_version)
+    requires: db.standing != ended and cap_version.value < marker_version.value
+
+    ensures:
+        db.writer_epoch.epoch = db.writer_epoch.epoch + 1
+        db.head_version = marker_version
+        for d in db.row_deadlines:
+            if d.fired:
+                d.fired = false
+                d.restore_marker = marker_version
+}
+
+rule PoolMoveWithinSameDomain {
+    -- Pool moves stay within one storage domain, preserve SuspensionId if suspended, and ensure destination-only row deadline firing.
+    when: PoolMoved(db, dest_pool, dest_domain)
+    requires: db.standing != ended and db.storage_domain == dest_domain
+
+    ensures:
+        db.pool = dest_pool
+}
+
+rule FireRowDeadline {
+    -- Amendment 7: a pending, non-deferred row deadline fires once in store-microseconds when due while not suspended.
+    when: RowDeadlineFired(db, idx, now_micros)
+    requires: db.standing != suspended
+        and db.standing != ended
+        and idx >= 0 and idx < db.row_deadlines.length
+        and not db.row_deadlines[idx].fired
+        and not db.row_deadlines[idx].deferred
+        and now_micros >= db.row_deadlines[idx].due_micros
+
+    ensures:
+        db.row_deadlines[idx].fired = true
+}
+
+rule MembershipDisplacedOnlyByForeignPresentRecord {
+    -- MembershipAgent enters terminal Displaced with bounded park-all drain only on a present foreign tag conflict; an absent conflict rejoins by Absent-CAS.
+    when: MembershipConflictObserved(agent, foreign_present, own_record_present, observed_tag)
+    requires: not agent.displaced
+
+    ensures:
+        if foreign_present and not own_record_present:
+            agent.displaced = true
+            agent.parked_all = true
+        else if own_record_present:
+            agent.own_tag = observed_tag
+        else:
+            agent.own_tag = null
+}
+
+rule PoolFeedExpandDrainedSuccessors {
+    -- Amendment 11 (LKVIEW-v1): a range closes only on a terminal Successors page, and a merge successor starts only after every intersecting predecessor is drained.
+    when: SuccessorsExpanded(feed, next_cursors)
+    requires: not feed.position.needs_reset
+        and (for c in feed.position.cursors: c.closed implies c.drained)
+
+    ensures:
+        feed.position.cursors = next_cursors
+}
+
+rule PoolFeedLosslessRepairOrReset {
+    -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
+    when: PoolFeedRepaired(feed, gap_encountered)
+    requires: feed.keeper_floor >= 0
+
+    ensures:
+        if gap_encountered:
+            feed.position.needs_reset = true
+            feed.replayed_without_skip = false
+        else:
+            feed.replayed_without_skip = true
+}
+
+rule RouteAndNameRegistersCreateOnlyForNodes {
+    -- Route and name-binding registers remain create-only for node roles (route-hijack invariant).
+    when: NodeRegisterClassChecked(class_kind)
+    requires: class_kind == create_only_node
+
+    ensures:
+        class_kind == create_only_node
+}
+
+---- Invariants
+
+invariant RowDeadlinesNeverDroppedWhileSuspended {
+    -- Amendment 7: suspended databases defer deadlines rather than dropping or firing them.
+    for db in ControlDatabase:
+        db.standing == suspended implies
+            (for d in db.row_deadlines: not d.fired implies d.deferred)
+}
+
+invariant SuspensionPreservedAcrossPoolMove {
+    for db in ControlDatabase:
+        db.standing == suspended implies db.suspension != null
+}

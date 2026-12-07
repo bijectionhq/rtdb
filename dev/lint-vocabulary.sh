@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 command -v rg >/dev/null || { echo "lint-vocabulary: ripgrep (rg) is required" >&2; exit 2; }
 
-paths=(rust dev/doc allium aws)
+paths=(rust dev/doc allium spec aws)
 excluded=(
   --glob '!rust/vendor/**'
   --glob '!**/*LICEN[CS]E*' --glob '!**/*COPYRIGHT*' --glob '!**/*NOTICE*' --glob '!**/ASSEMBLY_EXCEPTION'

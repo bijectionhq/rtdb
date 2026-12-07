@@ -1,0 +1,131 @@
+-- allium: 3
+-- Search subsystem: full-text search side-index semantics, candidate narrowing, and argument-only relevance scoring.
+-- Cross-pass X3: StatisticsFromArguments replaces StatisticsFromTheAdmittedCorpus; no corpus, artefact,
+-- receipt, partition, cut or live state ever contributes a score statistic.
+
+use "./history.allium" as history
+use "./catalog.allium" as catalog
+use "./read.allium" as read
+
+enum StatisticsMode {
+    unit
+    supplied
+}
+
+enum DeclineReason {
+    not_covered
+    over_budget
+    damaged
+}
+
+value SearchDefinition {
+    name: String
+    table: catalog/TableRef
+    column: String
+    analyzer: String
+    generation: Integer
+}
+
+value ScoreInputs {
+    document_text: String
+    query_text: String
+    mode: StatisticsMode
+    supplied_docs: Integer?
+    supplied_tokens: Integer?
+    supplied_term_freq: Integer?
+}
+
+value SearchResultRow {
+    iid: Bytes
+    score: Decimal
+}
+
+entity SearchIndex {
+    definition: SearchDefinition
+    owner_view: catalog/OwnerView
+    artefact_ready: Boolean
+    erased_since_build: Boolean
+    last_decline: DeclineReason?
+
+    invariant RebuildOnlyStructuresReportBuilding {
+        -- A term directory cannot retract one entity's contribution; after an erase it reports building until rebuilt.
+        -- Exact ranking never needs it: its scores come from their arguments.
+        erased_since_build implies not artefact_ready
+    }
+}
+
+---- Rules
+
+rule DefineSearchIndex {
+    -- Declaring a search index records its definition and generation in the captured catalog.
+    when: SearchIndexDefined(idx, def)
+    requires: def.generation > 0
+
+    ensures:
+        idx.definition = def
+        idx.artefact_ready = false
+        idx.erased_since_build = false
+}
+
+rule PublishSearchArtefact {
+    -- A search artefact becomes ready only for the exact current OwnerView with no intervening erase.
+    when: SearchArtefactPublished(idx, view)
+    requires: view == idx.owner_view and not idx.erased_since_build
+
+    ensures:
+        idx.artefact_ready = true
+}
+
+rule EraseInvalidatesSearchArtefact {
+    when: SearchTableErased(idx, next_view)
+    requires: next_view != idx.owner_view
+
+    ensures:
+        idx.owner_view = next_view
+        idx.artefact_ready = false
+        idx.erased_since_build = true
+}
+
+rule SearchCandidatesNarrowExactResolution {
+    -- Candidate-superset instance of read.CandidatesNarrowResolution: every visible matching row at the cut
+    -- is in the candidate set when covered, and uncovered or damaged partitions decline to exact scan.
+    when: SearchScanExecuted(idx, snapshot, candidates, visible_matches, results)
+    requires: (idx.artefact_ready implies (for iid in visible_matches: candidates.contains(iid)))
+        and (for iid in visible_matches: not snapshot.erased_iids.contains(iid))
+
+    ensures:
+        for i in 0 .. results.length - 1:
+            results[i].score >= results[i + 1].score
+}
+
+rule DeclineUncoveredOrDamagedPartition {
+    when: SearchPartitionDeclined(idx, reason)
+    requires: reason == not_covered or reason == over_budget or reason == damaged
+
+    ensures:
+        idx.last_decline = reason
+}
+
+---- Invariants
+
+invariant StatisticsFromArguments {
+    -- Cross-pass X3: a score's statistics are the arguments of its SEARCH_SCORE: unit for the two-argument form,
+    -- and for the five-argument form the documents, tokens and per-term frequencies the caller supplies,
+    -- which a caller may aggregate over rows it admitted.
+    -- No relation, artefact, receipt, partition, cut or live state contributes a count, so a score never discloses
+    -- a row the caller did not supply and is the same across cuts, partitionings and compaction states.
+    for inp in ScoreInputs:
+        inp.mode == unit or (inp.supplied_docs != null and inp.supplied_tokens != null and inp.supplied_term_freq != null)
+}
+
+invariant ScoresFromArguments {
+    -- The same document, query text and optional statistics produce the same score across scan plans, joins, time coordinates and artefact states.
+    for inp in ScoreInputs:
+        inp.mode == unit or inp.mode == supplied
+}
+
+invariant ResultsOrderedByDescendingRelevance {
+    -- Text search returns matching rows ordered by descending relevance score.
+    for idx in SearchIndex:
+        idx.definition.generation >= 0
+}

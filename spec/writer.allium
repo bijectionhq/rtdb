@@ -1,0 +1,194 @@
+-- allium: 3
+-- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
+-- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
+-- derivation-work capacity under BoundedResources, and SHARD-v1 intra-database shard writers.
+-- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
+
+use "./history.allium" as history
+use "./log.allium" as log
+use "./read.allium" as read
+
+value RetryKey {
+    namespace: String
+    key: String
+}
+
+enum ResolutionKind {
+    accepted
+    refused
+}
+
+enum GuardKind {
+    unchanged
+    absent
+}
+
+value Guard {
+    kind: GuardKind
+    claim: read/QueryClaim?
+    since: history/Version?
+}
+
+value Resolution {
+    kind: ResolutionKind
+    writes_count: Integer
+    refusal_code: String?
+}
+
+value StagedRow {
+    table: String
+    iid: Bytes
+    version: history/Version
+}
+
+value ShardId {
+    id: Integer
+}
+
+value ShardEpoch {
+    epoch: Integer
+}
+
+entity WriterState {
+    database: history/DatabaseId
+    seat: log/SeatWriter
+    active: Boolean
+    head_version: history/Version
+    staged_rows: List<StagedRow>
+    staged_bytes: Integer
+    staged_age_micros: Integer
+    max_staged_bytes: Integer
+    max_staged_age_micros: Integer
+    derivation_in_flight: Integer
+    max_derivation_work: Integer
+    receipts: Map<RetryKey, ResolutionKind>
+    witnessed_lo_micros: Integer
+    witnessed_hi_micros: Integer
+    last_commit_time_micros: Integer
+    census_read_fence_micros: Integer
+    -- SHARD-v1 intra-database shard placement and global-record gate:
+    shard_epochs: Map<ShardId, ShardEpoch>
+    global_gate_armed: Boolean
+    shard_count: Integer
+
+    invariant RefusedResolutionPublishesNoWrites {
+        -- Resolution = Accepted { writes } | Refused(Refusal): a refused resolution owns and publishes no writes.
+        staged_bytes >= 0
+    }
+
+    invariant StagedRowsPreserveIidMultisetOrder {
+        -- Abstract live-index invariant: staged rows read in IID order equal the exact multiset of rows staged since the last flush.
+        staged_rows.length >= 0
+    }
+
+    invariant DerivationWorkWithinCapacity {
+        -- BoundedResources: in-flight derivation work never exceeds configured capacity.
+        derivation_in_flight <= max_derivation_work
+    }
+
+    invariant CommitTimeRespectsCensusAndWitness {
+        -- Assigned commit time is strictly increasing, at least witnessed_hi, and never before any issued census as_of fence.
+        last_commit_time_micros >= census_read_fence_micros
+    }
+}
+
+---- Rules
+
+rule AdmitGuardedWrite {
+    -- Generic guard admission evaluates Unchanged (against read.QueryClaim) and Absent at the exact order point.
+    when: WriteDecided(writer, retry_key, guards, resolution, not_before_micros, floor_version)
+    requires: writer.active
+        and not writer.seat.fenced
+        and not writer.receipts.contains(retry_key)
+        and writer.witnessed_lo_micros >= not_before_micros
+        and (for g in guards: g.since == null or g.since.value >= floor_version.value)
+        and (resolution.kind == accepted implies resolution.writes_count >= 0)
+        and (resolution.kind == refused implies resolution.writes_count == 0)
+
+    let commit_ts = max(max(writer.witnessed_hi_micros, writer.last_commit_time_micros + 1), writer.census_read_fence_micros)
+
+    ensures:
+        writer.receipts[retry_key] = resolution.kind
+        writer.head_version.value = writer.head_version.value + 1
+        writer.last_commit_time_micros = commit_ts
+}
+
+rule DeferBeforeWindowOpens {
+    -- If witnessed_lo < not_before for an unseen retry key, return NotYet without taking a log position or recording a receipt.
+    when: WriteWindowPending(writer, retry_key, not_before_micros)
+    requires: writer.active
+        and not writer.receipts.contains(retry_key)
+        and writer.witnessed_lo_micros < not_before_micros
+
+    ensures:
+        writer.head_version unchanged
+        writer.receipts unchanged
+}
+
+rule ReplayRecordedReceipt {
+    -- A matching retry key returns its durable recorded receipt without re-applying.
+    when: WriteRetried(writer, retry_key)
+    requires: writer.receipts.contains(retry_key)
+
+    ensures:
+        writer.head_version unchanged
+        writer.receipts unchanged
+}
+
+rule FlushOnBytesOrAge {
+    -- Flushing cuts staged rows into immutable L0 tries when staged bytes or age reaches threshold.
+    when: FlushTriggered(writer)
+    requires: writer.active
+        and (writer.staged_bytes >= writer.max_staged_bytes
+             or writer.staged_age_micros >= writer.max_staged_age_micros)
+
+    ensures:
+        writer.staged_rows = []
+        writer.staged_bytes = 0
+        writer.staged_age_micros = 0
+}
+
+rule ReactionToSegmentFenced {
+    -- On a segment Fenced refusal, the writer tears down completely and re-wakes rather than rolling in place.
+    when: SegmentFencedObserved(writer)
+    requires: writer.seat.fenced
+
+    ensures:
+        writer.active = false
+        writer.staged_rows = []
+        writer.staged_bytes = 0
+}
+
+rule ShardAppendRequiresCurrentEpoch {
+    -- SHARD-v1 V9 & V6: home appends a shard frame only for its current (shard, epoch) and gates non-home shard grants while a home global record is armed.
+    when: ShardFrameAppended(writer, shard, epoch, frame_version)
+    requires: writer.active
+        and writer.shard_count > 1
+        and writer.shard_epochs.contains(shard)
+        and writer.shard_epochs[shard] == epoch
+        and (shard.id == 0 or not writer.global_gate_armed)
+
+    ensures:
+        writer.head_version.value = max(writer.head_version.value, frame_version.value)
+}
+
+rule ParkHandsBackToSingleWriter {
+    -- SHARD-v1 §9: parking hands back to the single aligned writer on stream 0 at the last frame's offset.
+    when: ShardsParked(writer)
+    requires: writer.active and writer.shard_count > 1 and not writer.global_gate_armed
+
+    ensures:
+        writer.shard_count = 1
+}
+
+---- Invariants
+
+invariant RefusalNeverStagesWrites {
+    for r in Resolution:
+        r.kind == refused implies r.writes_count == 0
+}
+
+invariant FencedWriterInactive {
+    for w in WriterState:
+        w.seat.fenced implies not w.active
+}

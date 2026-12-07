@@ -41,27 +41,7 @@ RTDB is deployed as critical infrastructure.
 
 ## Allium specs
 
-`.allium` files are behavioural specifications of RTDB's subsystems — entities, rules, invariants, contracts and surfaces.
-Before making an architectural claim or changing behaviour covered by a spec, read the corresponding spec and update it in the same commit when behaviour changes.
-
-A spec states the aim, and what it does not state, it excludes.
-Put rationale comparing against rejected alternatives in commit messages, not specs.
-
-| Spec | Covers |
-| --- | --- |
-| `allium/live-index.allium` | In-memory staging of transactions before block flush, transaction lifecycle, snapshot visibility, and the apply pipeline. |
-| `allium/database-lifecycle.allium` | Per-database lifecycle on a node — attachment, detachment, and name resolution. |
-| `allium/log-processor-lifecycle.allium` | Log replication leadership, promotion steps, term fencing, and log obligations. |
-| `allium/memory-hash-trie.allium` | Immutable in-memory hash trie indexing rows by IID within a live table. |
-| `allium/rtdb-multi.allium` | Cell control plane — `Standing` in the head annex, `LifecycleDesk`/`LifecycleActs`, `Residency`/`Tenancy`, `DueRunner` (X7 lease releases, X12 source wakes, row deadlines), per-process `Membership`/`PoolMembership`, `PoolFeed` over keeper advances, and class-based `RegisterFamily` layout. |
-| `dev/doc/db.allium` | End-to-end database processing model, log records, catalogs, and compaction flow. |
-| `dev/doc/tx.allium` | Connection-level transaction lifecycle, access modes, read basis, and pgwire/Flight SQL semantics. |
-| `dev/doc/trie-cat.allium` | Per-table trie catalog state machine and supersession by compaction. |
-| `dev/doc/compaction.allium` | Coordination-free compaction job selection and merge algorithm. |
-| `dev/doc/gc.allium` | Trie garbage collection and deletion publication. |
-| `dev/doc/ordered-index.allium` | Ordered secondary indexes, checkpoint chains, and tail replay. |
-| `dev/doc/fts.allium` | Full-text search derived artefacts and bitemporal candidate narrowing. |
-| `dev/doc/source.allium` | External source ingestion contract (generic core and PostgreSQL specialization). |
+Every RTDB subsystem has one behavioural specification at `spec/<subsystem>.allium` (with system guarantees and `RTDB.Env` premises in `spec/rtdb.allium`), whose file stem names both the Lean namespace `RTDB.<Subsystem>` and the architecture record `dev/architecture/<subsystem>.md`; read and update the owning `spec/<subsystem>.allium` in the same commit when behaviour changes.
 
 ## Style
 

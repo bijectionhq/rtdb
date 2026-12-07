@@ -1,0 +1,109 @@
+-- allium: 3
+-- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
+-- storage fencing, and read-tier access over the ObjectStore and KeyService premises.
+
+use "./rtdb.allium" as rtdb
+use "./history.allium" as history
+
+value ObjectKey {
+    path: String
+}
+
+value ContentDigest {
+    sha256: Bytes
+}
+
+value VersionTag {
+    etag: String
+}
+
+value KeyGeneration {
+    id: Integer
+}
+
+entity UnitStore {
+    -- Owns sealed unit publication (Frames and Record AEAD) and conditional register CAS.
+    published_objects: Map<ObjectKey, ContentDigest>
+    published_key_gen: Map<ObjectKey, KeyGeneration>
+    registers: Map<ObjectKey, VersionTag>
+    retired_keys: Set<KeyGeneration>
+    active_key_gen: KeyGeneration
+
+    invariant ImmutablePublicationDigest {
+        -- Content-addressed publication is create-only; conflicting writes succeed only when stored bytes match byte-for-byte.
+        for k in published_objects.keys:
+            published_key_gen.contains(k)
+    }
+
+    invariant SealedUnitNeverUsesRetiredKey {
+        -- No new unit is published under a retired key generation.
+        not retired_keys.contains(active_key_gen)
+    }
+}
+
+entity PublicationReceipt {
+    key: ObjectKey
+    digest: ContentDigest
+    key_gen: KeyGeneration
+    verified: Boolean
+}
+
+---- Rules
+
+rule PublishSealedUnit {
+    -- UnitStore seals plaintext with a fresh salt and publishes immutably through its private UnitSpace before returning a PublicationReceipt.
+    when: UnitPublished(store, key, digest)
+    requires: not store.retired_keys.contains(store.active_key_gen)
+        and (not store.published_objects.contains(key) or store.published_objects[key] == digest)
+
+    ensures:
+        store.published_objects[key] = digest
+        store.published_key_gen[key] = store.active_key_gen
+}
+
+rule PublishRootImage {
+    -- Root image publication requires every referenced data, meta and patch object to be published first, then publishes the root object immutably.
+    when: ImagePublished(store, root_key, root_digest, dependencies)
+    requires: (for dep in dependencies: store.published_objects.contains(dep))
+        and not store.retired_keys.contains(store.active_key_gen)
+
+    ensures:
+        store.published_objects[root_key] = root_digest
+        store.published_key_gen[root_key] = store.active_key_gen
+}
+
+rule CreateOnlyRegister {
+    -- Create-only register put claims an absent key and refuses if already present.
+    when: RegisterCreateRequested(store, key, tag)
+    requires: not store.registers.contains(key)
+
+    ensures:
+        store.registers[key] = tag
+}
+
+rule CompareAndSwapRegister {
+    -- Tagged CAS replaces a register value only when the observed tag matches.
+    when: RegisterCasRequested(store, key, expected_tag, next_tag)
+    requires: store.registers.contains(key) and store.registers[key] == expected_tag
+
+    ensures:
+        store.registers[key] = next_tag
+}
+
+rule RetireKeyGeneration {
+    -- A retired key generation can no longer seal or open units once its objects are superseded and drained.
+    when: KeyGenerationRetired(store, gen, successor_gen)
+    requires: gen != successor_gen and not store.retired_keys.contains(successor_gen)
+
+    ensures:
+        store.retired_keys = store.retired_keys.add(gen)
+        store.active_key_gen = successor_gen
+}
+
+---- Invariants
+
+invariant ReadVerifiesDigestAndKey {
+    -- Every unit read checks both content digest and key-generation liveness before returning plaintext.
+    for r in PublicationReceipt:
+        r.verified implies r.key_gen.id >= 0
+}

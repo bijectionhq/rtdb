@@ -1,0 +1,192 @@
+-- allium: 3
+-- Source subsystem: external source ingestion contract (generic core and PostgreSQL/Kafka adapters).
+-- Covers bindings, inclusive per-lane cursors, bind-time frontiers, single-position upstream acknowledgement,
+-- supervision and fault classification, payload-free quarantine, replay over erases, upstream lease release,
+-- and stateless wake probing.
+
+use "./history.allium" as history
+use "./writer.allium" as writer
+
+enum SourceKind {
+    postgres
+    kafka
+}
+
+enum BindingState {
+    unbound
+    running
+    rewound
+    halted
+    inherited
+}
+
+enum SourceHealth {
+    healthy
+    degraded
+    halted
+    unrunnable
+}
+
+enum HaltedKind {
+    misconfigured
+    unauthorized
+    missing_resource
+    upstream_behind
+    upstream_changed
+    protocol
+    refused
+}
+
+value UpstreamId {
+    kind: SourceKind
+    identity: String
+}
+
+value Mark {
+    at: Integer
+}
+
+value LaneCursor {
+    has_mark: Boolean
+    through: Mark?
+}
+
+value PendingRelease {
+    kind: SourceKind
+    generation: Integer
+    resource_name: String
+    credential_ref: String
+}
+
+entity SourceBinding {
+    database: history/DatabaseId
+    is_writer: Boolean
+    kind: SourceKind
+    upstream: UpstreamId
+    binding_state: BindingState
+    bound_at: Integer?
+    frontier_fixed: Boolean
+    snapshot_resumable: Boolean
+    committed_cursor: Map<String, LaneCursor>
+    acknowledged_cursor: Map<String, LaneCursor>
+    pending_releases: Map<Integer, PendingRelease>
+    lease_generation_high_water: Integer
+    health: SourceHealth
+    attempt: Integer
+
+    invariant AckNeverLeadsCommit {
+        -- CommittedThrough is constructible only from a writer-committed answer; upstream ack never leads committed_cursor.
+        for lane in acknowledged_cursor.keys:
+            committed_cursor.contains(lane)
+            and (acknowledged_cursor[lane].has_mark implies
+                (committed_cursor[lane].has_mark
+                 and acknowledged_cursor[lane].through.at <= committed_cursor[lane].through.at))
+    }
+
+    invariant LeaseGenerationMonotonic {
+        -- lease_generation_high_water strictly increases for every fresh lease and outlives Unbind and LeaseReleased.
+        lease_generation_high_water >= 0
+    }
+}
+
+---- Rules
+
+rule StartRunningBinding {
+    when: WriterServesSource(binding)
+    requires: binding.is_writer and binding.binding_state == running
+
+    ensures:
+        binding.health = healthy
+        binding.attempt = 0
+}
+
+rule UninstalledKindMarksUnrunnable {
+    -- Missing kind on a node marks unrunnable locally without folding BindingState::Halted.
+    when: SourceKindMissingOnNode(binding)
+    requires: binding.binding_state == running
+
+    ensures:
+        binding.health = unrunnable
+}
+
+rule CommitAndAcknowledgeBatch {
+    -- Rows, payload-free quarantine records, optional FrontierFixed and cursor advance commit atomically under matching bound_at.
+    when: SourceBatchCommitted(binding, bound_at, lane, next_mark)
+    requires: binding.is_writer
+        and binding.binding_state == running
+        and binding.bound_at == bound_at
+        and binding.frontier_fixed
+        and (not binding.committed_cursor.contains(lane)
+             or not binding.committed_cursor[lane].has_mark
+             or next_mark.at > binding.committed_cursor[lane].through.at)
+
+    ensures:
+        binding.committed_cursor[lane] = LaneCursor { has_mark: true, through: next_mark }
+        binding.acknowledged_cursor[lane] = LaneCursor { has_mark: true, through: next_mark }
+        binding.health = healthy
+        binding.attempt = 0
+}
+
+rule HaltOnIntrinsicFault {
+    -- Misconfigured, Unauthorized, MissingResource, UpstreamBehind, UpstreamChanged, Protocol and Halt-policy Refused fold durable Halted under matching bound_at.
+    when: SourceIntrinsicFault(binding, bound_at, kind)
+    requires: binding.binding_state == running and binding.bound_at == bound_at
+
+    ensures:
+        binding.binding_state = halted
+        binding.health = halted
+}
+
+rule TransientFaultAdvancesBackoff {
+    when: SourceTransientFault(binding, degraded_threshold_reached)
+    requires: binding.binding_state == running
+
+    ensures:
+        binding.attempt = binding.attempt + 1
+        if degraded_threshold_reached:
+            binding.health = degraded
+}
+
+rule ForkChildInheritsWithoutLeaseOwnership {
+    -- A fork child holds BindingState::Inherited with empty pending_releases and zero lease_generation_high_water.
+    when: SourceForked(parent, child)
+    requires: parent.database != child.database
+
+    ensures:
+        child.binding_state = inherited
+        child.pending_releases = {}
+        child.lease_generation_high_water = 0
+}
+
+rule RestoreRewindsRunningBinding {
+    when: SourceRestored(binding)
+    requires: binding.binding_state == running
+
+    ensures:
+        binding.binding_state = rewound
+}
+
+rule SupersedeLeaseQueuesPendingRelease {
+    -- Superseding or unbinding moves the old PendingRelease into pending_releases without lowering lease_generation_high_water.
+    when: SourceLeaseSuperseded(binding, old_release)
+    requires: old_release.generation <= binding.lease_generation_high_water
+
+    ensures:
+        binding.pending_releases[old_release.generation] = old_release
+}
+
+rule CompletePendingLeaseRelease {
+    -- Head-free lease release clears the pending entry once upstream confirms release without waking a parked database.
+    when: SourceLeaseReleased(binding, generation)
+    requires: binding.pending_releases.contains(generation)
+
+    ensures:
+        binding.pending_releases = binding.pending_releases.without(generation)
+}
+
+---- Invariants
+
+invariant InheritedBindingOwnsNoLeases {
+    for b in SourceBinding:
+        b.binding_state == inherited implies (b.pending_releases.is_empty and b.lease_generation_high_water == 0)
+}

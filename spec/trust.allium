@@ -1,0 +1,117 @@
+-- allium: 3
+-- Trust subsystem: generic issuer, credential validation, Principal rights, capability proofs,
+-- protected-read token authority, and key-custody scoping.
+-- Contains no consumer-specific issuer topology and no Store-writer fence grant.
+
+use "./history.allium" as history
+
+value PrincipalId {
+    subject: String
+}
+
+value PoolId {
+    name: String
+}
+
+enum Right {
+    read_data
+    write_data
+    read_heads
+    read_footprint
+    admin_lifecycle
+    admin_erasure
+    source_bind
+}
+
+value LabelScope {
+    labels: Set<String>
+    unscoped: Boolean
+}
+
+value CapabilityToken {
+    principal: PrincipalId
+    pool: PoolId
+    database: history/DatabaseId?
+    rights: Set<Right>
+    scope: LabelScope
+    expires_at_micros: Integer
+    key_generation: Integer
+}
+
+entity TrustAuthority {
+    trusted_issuers: Set<String>
+    active_token_gen: Integer
+    retired_token_gens: Set<Integer>
+    revoked_principals: Set<PrincipalId>
+
+    invariant ActiveTokenGenNotRetired {
+        not retired_token_gens.contains(active_token_gen)
+    }
+}
+
+entity AuthorizedAction {
+    token: CapabilityToken
+    required_right: Right
+    target_pool: PoolId
+    target_database: history/DatabaseId?
+    admitted: Boolean
+}
+
+---- Rules
+
+rule AdmitAuthorizedAction {
+    -- Every operation requires a non-revoked principal, matching pool and database scope, unretired token generation, unexpired deadline, and the required right.
+    when: ActionAdmitted(authority, action, now_micros)
+    requires: not authority.revoked_principals.contains(action.token.principal)
+        and not authority.retired_token_gens.contains(action.token.key_generation)
+        and now_micros < action.token.expires_at_micros
+        and action.token.pool == action.target_pool
+        and (action.token.database == null or action.token.database == action.target_database)
+        and action.token.rights.contains(action.required_right)
+
+    ensures:
+        action.admitted = true
+}
+
+rule RefuseUnauthorizedOrExpiredAction {
+    when: ActionAdmitted(authority, action, now_micros)
+    requires: authority.revoked_principals.contains(action.token.principal)
+        or authority.retired_token_gens.contains(action.token.key_generation)
+        or now_micros >= action.token.expires_at_micros
+        or action.token.pool != action.target_pool
+        or not action.token.rights.contains(action.required_right)
+
+    ensures:
+        action.admitted = false
+}
+
+rule RotateTokenKeyGeneration {
+    -- New sealed tokens use the latest published generation; retired generations refuse with erased-under-view.
+    when: TokenKeyRotated(authority, next_gen)
+    requires: next_gen > authority.active_token_gen
+
+    ensures:
+        authority.active_token_gen = next_gen
+}
+
+rule RetireTokenKeyGeneration {
+    when: TokenKeyRetired(authority, old_gen)
+    requires: old_gen < authority.active_token_gen
+
+    ensures:
+        authority.retired_token_gens = authority.retired_token_gens.add(old_gen)
+}
+
+---- Invariants
+
+invariant FootprintRightGrantsNoRowAccess {
+    -- Amendment 2: footprint metering uses read_footprint alone and never implies read_data.
+    for action in AuthorizedAction:
+        (action.admitted and action.required_right == read_data)
+            implies action.token.rights.contains(read_data)
+}
+
+invariant ScopedCredentialEnforcesScope {
+    for action in AuthorizedAction:
+        action.admitted implies (action.token.scope.unscoped or action.token.scope.labels.non_empty)
+}

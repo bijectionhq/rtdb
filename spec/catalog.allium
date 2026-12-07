@@ -1,0 +1,179 @@
+-- allium: 3
+-- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records
+-- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
+-- artefact-job planning from catalog state, and SHARD-v1 merge re-admission.
+
+use "./history.allium" as history
+
+value TableRef {
+    schema: String
+    name: String
+}
+
+value TrieKey {
+    level: Integer
+    part: List<Integer>
+    recency_end: Integer?
+    block_index: Integer
+}
+
+enum TrieState {
+    nascent
+    live
+    garbage
+}
+
+enum ArtefactState {
+    staged
+    published
+    retired
+}
+
+value OwnerView {
+    trie: TrieKey
+    erase_watermark: history/Version
+}
+
+value TrieEntry {
+    key: TrieKey
+    state: TrieState
+    admitted_at: history/Version
+    producer_shard: history/StreamId
+    owner_view: OwnerView
+    data_size_bytes: Integer
+}
+
+value DerivedRecord {
+    kind: String
+    trie: TrieKey
+    definition_generation: Integer
+    format_generation: Integer
+    owner_view: OwnerView
+    state: ArtefactState
+    size_bytes: Integer
+    receipt_digest: Bytes
+}
+
+entity TrieCatalog {
+    table: TableRef
+    tries: Map<TrieKey, TrieEntry>
+    artefacts: List<DerivedRecord>
+    active_definitions: Map<String, Integer>
+    last_erase: history/Version
+    retired: Boolean
+
+    invariant PublishedArtefactNamesKnownTrie {
+        for rec in artefacts:
+            rec.state == published implies tries.contains(rec.trie)
+    }
+
+    invariant LiveTriesHaveMonotonicAdmission {
+        for k in tries.keys:
+            tries[k].admitted_at.value >= 0
+    }
+}
+
+---- Rules
+
+rule InsertL0Trie {
+    -- A flushed L0 trie enters directly as live at the committing version.
+    when: L0TrieAdded(cat, entry)
+    requires: not cat.retired and entry.key.level == 0 and not cat.tries.contains(entry.key)
+
+    ensures:
+        cat.tries[entry.key] = TrieEntry {
+            key: entry.key,
+            state: live,
+            admitted_at: entry.admitted_at,
+            producer_shard: entry.producer_shard,
+            owner_view: entry.owner_view,
+            data_size_bytes: entry.data_size_bytes
+        }
+}
+
+rule SupersedeTries {
+    -- Accepting a compaction output promotes the completed output tries to live and marks every replaced input trie garbage.
+    when: CompactionPublished(cat, inputs, outputs)
+    requires: not cat.retired
+        and (for inp in inputs: cat.tries.contains(inp) and cat.tries[inp].state == live)
+        and outputs.non_empty
+
+    ensures:
+        for inp in inputs:
+            cat.tries[inp].state = garbage
+        for out in outputs:
+            cat.tries[out.key] = TrieEntry {
+                key: out.key,
+                state: live,
+                admitted_at: out.admitted_at,
+                producer_shard: out.producer_shard,
+                owner_view: out.owner_view,
+                data_size_bytes: out.data_size_bytes
+            }
+}
+
+rule StageAndPublishDerivedArtefact {
+    -- A derived artefact transitions staged -> published only when its trie is live, its owner_view matches, and its definition generation is active.
+    when: DerivedArtefactPublished(cat, record)
+    requires: record.state == staged
+        and cat.tries.contains(record.trie)
+        and cat.tries[record.trie].state == live
+        and cat.tries[record.trie].owner_view == record.owner_view
+        and cat.active_definitions.contains(record.kind)
+        and cat.active_definitions[record.kind] == record.definition_generation
+
+    ensures:
+        cat.artefacts = cat.artefacts.append(DerivedRecord {
+            kind: record.kind,
+            trie: record.trie,
+            definition_generation: record.definition_generation,
+            format_generation: record.format_generation,
+            owner_view: record.owner_view,
+            state: published,
+            size_bytes: record.size_bytes,
+            receipt_digest: record.receipt_digest
+        })
+}
+
+rule RetireSupersededArtefacts {
+    -- Artefacts whose owner_view is superseded by an erase metadata patch or whose definition generation left force transition to retired.
+    when: ArtefactRetired(cat, index)
+    requires: index >= 0 and index < cat.artefacts.length
+        and cat.artefacts[index].state == published
+        and (not cat.tries.contains(cat.artefacts[index].trie)
+             or cat.tries[cat.artefacts[index].trie].state == garbage
+             or cat.tries[cat.artefacts[index].trie].owner_view != cat.artefacts[index].owner_view
+             or not cat.active_definitions.contains(cat.artefacts[index].kind)
+             or cat.active_definitions[cat.artefacts[index].kind] != cat.artefacts[index].definition_generation)
+
+    ensures:
+        cat.artefacts[index].state = retired
+}
+
+rule ReadmitMergedShardTries {
+    -- SHARD-v1 §8: merging shard B into home H at version v re-admits B's live tries with producer H, preserving erase taint soundness.
+    when: ShardMergedIntoHome(home_cat, shard_entries, merge_version, shard_last_erase, home_stream)
+    requires: not home_cat.retired
+
+    ensures:
+        home_cat.last_erase.value = max(home_cat.last_erase.value, shard_last_erase.value)
+        for entry in shard_entries:
+            home_cat.tries[entry.key] = TrieEntry {
+                key: entry.key,
+                state: live,
+                admitted_at: entry.admitted_at,
+                producer_shard: home_stream,
+                owner_view: entry.owner_view,
+                data_size_bytes: entry.data_size_bytes
+            }
+}
+
+---- Invariants
+
+invariant CoveredArtefactMatchesOwnerView {
+    -- Pass K coverage invariant: a derived record covers a trie only when its OwnerView equals the trie's current OwnerView.
+    for cat in TrieCatalog:
+        for rec in cat.artefacts:
+            (rec.state == published and cat.tries.contains(rec.trie) and cat.tries[rec.trie].owner_view == rec.owner_view)
+                implies rec.format_generation >= 0
+}

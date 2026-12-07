@@ -1,0 +1,209 @@
+-- allium: 3
+-- System-level guarantee catalogue and environment premise vocabulary for RTDB.
+-- Elaborates to RTDB.Env (premises, importing no other RTDB module) and RTDB.System.Guarantee_<Name>.
+
+---- Environment Premise Entities (elaborate to RTDB.Env)
+
+entity LogContract {
+    -- Ordered append-only segment log premise supplied by a log provider (e.g. Logkeeper).
+    -- Discharged by proof/providers/ for Logkeeper; parameterised, never an axiom.
+    prefix_durable: Boolean
+    fenced_append_exclusive: Boolean
+    witnessed_time_monotonic: Boolean
+    lost_end_certified: Boolean
+}
+
+entity ObjectStore {
+    -- Immutable content-addressed object and conditional register premise.
+    immutable_publication: Boolean
+    conditional_cas_atomic: Boolean
+    readable_until_retired: Boolean
+}
+
+entity KeyService {
+    -- Key-custody premise for RTDB's own database, lineage and publication keys.
+    generation_states_disjoint: Boolean
+    destroyed_key_unreadable: Boolean
+    unversioned_key_home: Boolean
+}
+
+entity Clock {
+    -- Host and keeper clock accuracy premise; used ONLY in deadline and liveness guarantees.
+    bounded_skew: Boolean
+    monotonic_advance: Boolean
+}
+
+entity Capacity {
+    -- Bounded memory, spill, derivation and admission capacity premise.
+    memory_bounded: Boolean
+    spill_bounded: Boolean
+    admission_bounded: Boolean
+}
+
+entity SystemState {
+    log_env: LogContract
+    store_env: ObjectStore
+    key_env: KeyService
+    clock_env: Clock
+    capacity_env: Capacity
+    -- Abstract predicates instantiated by RTDB.System theorems composing subsystem Laws:
+    single_writer_epoch_per_order_point: Boolean
+    history_linear_order: Boolean
+    guards_checked_at_order_point: Boolean
+    claims_cover_read_footprint: Boolean
+    ack_follows_durable_receipt: Boolean
+    query_matches_reference_eval: Boolean
+    representation_independent: Boolean
+    captured_cut_stable: Boolean
+    undone_reads_refused: Boolean
+    retained_roots_and_floor_safe: Boolean
+    reclamation_reaches_unreferenced: Boolean
+    checkpoint_plus_suffix_equals_fold: Boolean
+    declared_loss_bounded_by_lost_end: Boolean
+    retry_key_at_most_once: Boolean
+    erased_rows_unobservable: Boolean
+    erased_keys_and_pages_destroyed: Boolean
+    every_outcome_states_apply_status: Boolean
+    live_requests_make_progress: Boolean
+    databases_isolated: Boolean
+    lineage_and_fork_filters_exact: Boolean
+    location_transparent: Boolean
+    history_verifiable_from_seals: Boolean
+    capability_scoped_and_enforced: Boolean
+    resources_within_capacity: Boolean
+}
+
+---- Twenty Named System Guarantees (RTDB.System.Guarantee_<Name>)
+
+guarantee SerialHistory {
+    -- At most one writer epoch appends at any order point (log.SingleWriterEpochAtOrderPoint) and every committed record stands in one total history order.
+    for s in SystemState:
+        s.log_env.fenced_append_exclusive and s.log_env.prefix_durable
+            implies (s.single_writer_epoch_per_order_point and s.history_linear_order)
+}
+
+guarantee SerializableDecision {
+    -- Every guarded write evaluates its requirements, QueryClaim Unchanged guards and Absent guards against the exact state at the order point.
+    for s in SystemState:
+        s.log_env.fenced_append_exclusive
+            implies (s.guards_checked_at_order_point and s.claims_cover_read_footprint)
+}
+
+guarantee DurableAcknowledgement {
+    -- An acknowledgement is constructible only from a durable log receipt, so every acknowledged commit survives crashes and restarts.
+    for s in SystemState:
+        s.log_env.prefix_durable implies s.ack_follows_durable_receipt
+}
+
+guarantee ReferenceAnswer {
+    -- Every query answer equals the reference semantics over the captured snapshot, independent of compaction layout and side-index artefact availability.
+    for s in SystemState:
+        s.store_env.immutable_publication
+            implies (s.query_matches_reference_eval and s.representation_independent)
+}
+
+guarantee ExactCut {
+    -- A captured read observes one immutable cut, stays stable across continuation pages, returns a QueryClaim covering its dependencies even on an empty window, and refuses cuts strictly inside an in-place restore interval.
+    for s in SystemState:
+        s.store_env.readable_until_retired
+            implies (s.captured_cut_stable and s.claims_cover_read_footprint and s.undone_reads_refused)
+}
+
+guarantee RetentionSafety {
+    -- No retained root, pinned cut, active hold or restorable floor loses any object or log frame it depends on.
+    for s in SystemState:
+        s.store_env.readable_until_retired and s.log_env.prefix_durable
+            implies s.retained_roots_and_floor_safe
+}
+
+guarantee ReclamationProgress {
+    -- Retired tries, stray artefacts, unreferenced objects and disposed database generation series are eventually collected and deleted once no pin, hold or fork edge retains them.
+    for s in SystemState:
+        s.clock_env.monotonic_advance and s.store_env.conditional_cas_atomic
+            implies s.reclamation_reaches_unreferenced
+}
+
+guarantee ExactRecovery {
+    -- Recovering from any eligible published root image plus replaying its log suffix produces the exact fold of the full prefix, with readiness determined by the recovered cut.
+    for s in SystemState:
+        s.log_env.prefix_durable and s.store_env.immutable_publication
+            implies s.checkpoint_plus_suffix_equals_fold
+}
+
+guarantee DeclaredLoss {
+    -- Every unrecoverable log loss is bounded by a certified lost_end, recorded explicitly as a declared-loss successor, and never silently skipped.
+    for s in SystemState:
+        s.log_env.lost_end_certified implies s.declared_loss_bounded_by_lost_end
+}
+
+guarantee KeyedRetryOnce {
+    -- A submission carrying a retry key is admitted and applied at most once within its receipt namespace, and matching retries return the recorded receipt.
+    for s in SystemState:
+        s.log_env.prefix_durable implies s.retry_key_at_most_once
+}
+
+guarantee LogicalErasure {
+    -- Once an erase commits, erased row values are excluded from all subsequent reads, captures, continuations, side indexes and census totals across the issuer and its descendants.
+    for s in SystemState:
+        s.log_env.prefix_durable and s.store_env.immutable_publication
+            implies s.erased_rows_unobservable
+}
+
+guarantee PhysicalErasure {
+    -- Erased pages are patched or rewritten and superseded page keys and retired generation series are destroyed in the unversioned key home before erasure settles.
+    for s in SystemState:
+        s.key_env.destroyed_key_unreadable and s.key_env.unversioned_key_home
+            implies s.erased_keys_and_pages_destroyed
+}
+
+guarantee DefiniteOutcome {
+    -- Every write or control outcome is a typed value stating whether it NOT_APPLIED or MAY_HAVE_APPLIED, with no meaning carried in free-form strings.
+    for s in SystemState:
+        s.every_outcome_states_apply_status
+}
+
+guarantee ServiceProgress {
+    -- Under bounded clock skew and available capacity, non-quarantined databases serve admitted reads, writes, lifecycle transitions and due work within their deadlines.
+    for s in SystemState:
+        s.clock_env.bounded_skew and s.clock_env.monotonic_advance and s.capacity_env.admission_bounded
+            implies s.live_requests_make_progress
+}
+
+guarantee DatabaseNoninterference {
+    -- Operations, erasures, restores, suspensions and failures on one database never corrupt or disclose state of another database outside explicit fork lineage.
+    for s in SystemState:
+        s.key_env.generation_states_disjoint implies s.databases_isolated
+}
+
+guarantee ExactLineage {
+    -- Fork births, fork-filter openings under derived sub-salts, restore chains and census moments preserve exact lineage provenance across forks, restores and declared-loss successors.
+    for s in SystemState:
+        s.log_env.prefix_durable and s.store_env.immutable_publication
+            implies s.lineage_and_fork_filters_exact
+}
+
+guarantee LocationTransparency {
+    -- Pool moves, node restarts, follower attachment and shard placement preserve database identity, cut semantics, continuation validity and census continuity.
+    for s in SystemState:
+        s.store_env.conditional_cas_atomic and s.log_env.prefix_durable
+            implies s.location_transparent
+}
+
+guarantee VerifiableHistory {
+    -- Sealed frame headers, chain digests, signed births and writer batch seals let any verifier of the public root verify cut provenance without revealing record salts.
+    for s in SystemState:
+        s.log_env.prefix_durable implies s.history_verifiable_from_seals
+}
+
+guarantee CapabilityIsolation {
+    -- Every operation requires a valid principal credential and scoped right for its exact database, pool, label scope and action.
+    for s in SystemState:
+        s.capability_scoped_and_enforced
+}
+
+guarantee BoundedResources {
+    -- Memory allocation, disk spill, concurrent derivation work, fork-filter ranges, census register entries and batch sizes remain within declared capacity bounds.
+    for s in SystemState:
+        s.capacity_env.memory_bounded and s.capacity_env.spill_bounded and s.capacity_env.admission_bounded
+            implies s.resources_within_capacity
+}

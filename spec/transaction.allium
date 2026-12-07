@@ -1,0 +1,146 @@
+-- allium: 3
+-- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
+-- read basis, HistoryWindow checks, generic Guard::{Unchanged, Absent}, keyed retry receipts,
+-- and definite apply-status outcomes (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- Contains no route-advertisement rule and no wire/expression header.
+
+use "./history.allium" as history
+use "./read.allium" as read
+use "./writer.allium" as writer
+
+enum AccessMode {
+    read_only
+    read_write
+}
+
+enum TxState {
+    idle
+    open
+    committed
+    aborted
+}
+
+enum ApplyStatus {
+    not_applied
+    may_have_applied
+}
+
+value HistoryWindow {
+    not_before_micros: Integer?
+    before_micros: Integer?
+}
+
+value Outcome {
+    applied: Boolean
+    apply_status: ApplyStatus
+    basis: read/Basis?
+    refusal_code: String?
+}
+
+entity Transaction {
+    state: TxState
+    access_mode: AccessMode
+    read_basis: read/Basis?
+    buffered_ops: Integer
+    guards: List<writer/Guard>
+    window: HistoryWindow?
+    retry_key: writer/RetryKey?
+    last_outcome: Outcome?
+
+    invariant ReadOnlyBuffersNoWrites {
+        access_mode == read_only implies buffered_ops == 0
+    }
+
+    invariant EveryRefusalDeclaresApplyStatus {
+        -- Amendment 9: every outcome explicitly states whether it NOT_APPLIED or MAY_HAVE_APPLIED.
+        last_outcome != null implies (last_outcome.apply_status == not_applied or last_outcome.apply_status == may_have_applied)
+    }
+}
+
+---- Rules
+
+rule BeginTransaction {
+    when: TransactionBegun(tx, mode, basis)
+    requires: tx.state == idle
+
+    ensures:
+        tx.state = open
+        tx.access_mode = mode
+        tx.read_basis = basis
+        tx.buffered_ops = 0
+        tx.guards = []
+}
+
+rule BufferWriteOperation {
+    when: WriteBuffered(tx)
+    requires: tx.state == open and tx.access_mode == read_write
+
+    ensures:
+        tx.buffered_ops = tx.buffered_ops + 1
+}
+
+rule AttachClaimGuard {
+    -- A transaction attaches an Unchanged guard carrying a QueryClaim issued by read.
+    when: GuardAttached(tx, guard)
+    requires: tx.state == open and (guard.kind == unchanged implies guard.claim != null)
+
+    ensures:
+        tx.guards = tx.guards.append(guard)
+}
+
+rule CommitTransaction {
+    -- Commit checks HistoryWindow against the assigned keeper-witnessed time and evaluates every guard at the order point.
+    when: TransactionCommitted(tx, assigned_time_micros, result_basis, guards_passed)
+    requires: tx.state == open
+        and (tx.window == null
+             or ((tx.window.not_before_micros == null or assigned_time_micros >= tx.window.not_before_micros)
+                 and (tx.window.before_micros == null or assigned_time_micros < tx.window.before_micros)))
+        and guards_passed
+
+    ensures:
+        tx.state = committed
+        tx.last_outcome = Outcome {
+            applied: true,
+            apply_status: may_have_applied,
+            basis: result_basis,
+            refusal_code: null
+        }
+}
+
+rule RefuseOutsideWindowOrFailedGuard {
+    -- Outside(Early | Late) and failed guards produce a terminal refused receipt with NOT_APPLIED and apply no row or catalog effects.
+    when: TransactionRefused(tx, code)
+    requires: tx.state == open
+
+    ensures:
+        tx.state = aborted
+        tx.buffered_ops = 0
+        tx.last_outcome = Outcome {
+            applied: false,
+            apply_status: not_applied,
+            basis: null,
+            refusal_code: code
+        }
+}
+
+rule RollbackTransaction {
+    when: TransactionRolledBack(tx)
+    requires: tx.state == open
+
+    ensures:
+        tx.state = aborted
+        tx.buffered_ops = 0
+}
+
+---- Invariants
+
+invariant AbortedTransactionPublishesNothing {
+    for tx in Transaction:
+        tx.state == aborted implies tx.buffered_ops == 0
+}
+
+invariant InvalidWindowNeverCommits {
+    for tx in Transaction:
+        (tx.state == committed and tx.window != null and tx.window.not_before_micros != null and tx.window.before_micros != null)
+            implies tx.window.not_before_micros < tx.window.before_micros
+}

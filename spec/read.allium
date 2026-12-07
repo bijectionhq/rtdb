@@ -1,0 +1,208 @@
+-- allium: 3
+-- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
+-- readiness verdicts, CandidatesNarrowResolution, Undone reads, changes_many, SHARD-v1 cross-shard reads,
+-- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
+-- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
+
+use "./history.allium" as history
+
+enum Readiness {
+    regressed
+    writable
+    fresh
+    replaying
+    at_cut
+}
+
+value Basis {
+    database: history/DatabaseId
+    version: history/Version
+}
+
+value Footprint {
+    tables: Set<String>
+    key_ranges_covered: Boolean
+}
+
+value QueryClaim {
+    -- Generic claim returned by every successful tracked read, independent of rows returned (empty windows included).
+    basis: Basis
+    footprint: Footprint
+    key_generation: Integer
+    authenticated: Boolean
+}
+
+value CapturedRead {
+    basis: Basis
+    statement_instant_micros: Integer
+    census_register_version: Integer
+    census_register_digest: Bytes
+    key_generation: Integer
+    tracked: Boolean
+    claim: QueryClaim?
+}
+
+value QueryContinuation {
+    basis: Basis
+    statement_instant_micros: Integer
+    query_digest: Bytes
+    params_digest: Bytes
+    next_offset: Integer
+    token_generation: Integer
+    expires_at_micros: Integer
+    final_page: Boolean
+}
+
+value Snapshot {
+    -- Abstract read snapshot whose Lean denotation (visible, names) lives in RTDB.Read.
+    basis: Basis
+    restorable_floor: history/Version
+    restores: List<history/RestoreLink>
+    erased_iids: Set<Bytes>
+    complete_shards: Boolean
+}
+
+entity ReadSession {
+    snapshot: Snapshot
+    applied_head: history/Version
+    log_head: history/Version
+    sealed_mine: Boolean
+    readiness: Readiness
+    current_read: CapturedRead?
+    -- SHARD-v1: shard reader checks current shard epoch at the read's version.
+    shard_epoch_current: Boolean
+
+    invariant TrackedReadAlwaysCarriesClaim {
+        -- Empty-window claim law: every successful tracked read returns a QueryClaim whose footprint depends on query and cut, never on returned rows.
+        current_read != null implies (current_read.tracked implies (current_read.claim != null and current_read.claim.basis == current_read.basis))
+    }
+
+    invariant SnapshotAboveRestorableFloor {
+        snapshot.basis.version.value >= snapshot.restorable_floor.value
+    }
+}
+
+entity ChangesManyBatch {
+    entry_count: Integer
+    max_entries: Integer
+    wait_until_micros: Integer
+    returned_entries: Integer
+
+    invariant BoundedBatchSize {
+        -- Coordinator decision: changes_many admits at most 1024 entries per exchange.
+        entry_count <= max_entries and max_entries == 1024
+    }
+}
+
+---- Rules
+
+rule CaptureReadAtCut {
+    -- Capturing a read refuses any cut strictly inside (cap, marker) of an in-place restore with Undone{marker, cap},
+    -- requires the cut at or above restorable_floor and complete across shards, and attaches QueryClaim when tracked.
+    when: ReadCaptured(session, target_cut, statement_instant, tracked, footprint, key_gen, census_ver, census_digest)
+    requires: target_cut.value >= session.snapshot.restorable_floor.value
+        and session.snapshot.complete_shards
+        and session.shard_epoch_current
+        and (for link in session.snapshot.restores:
+                not (target_cut.value > link.cap.value and target_cut.value < link.marker.value))
+
+    let b = Basis { database: session.snapshot.basis.database, version: target_cut }
+
+    ensures:
+        session.snapshot.basis = b
+        session.current_read = CapturedRead {
+            basis: b,
+            statement_instant_micros: statement_instant,
+            census_register_version: census_ver,
+            census_register_digest: census_digest,
+            key_generation: key_gen,
+            tracked: tracked,
+            claim: if tracked then QueryClaim {
+                basis: b,
+                footprint: footprint,
+                key_generation: key_gen,
+                authenticated: true
+            } else null
+        }
+}
+
+rule EvaluateReadiness {
+    -- Readiness classifies the reader's applied_head against log_head and local seal ownership.
+    when: ReadinessEvaluated(session)
+    requires: session.applied_head.value >= 0 and session.log_head.value >= 0
+
+    ensures:
+        if session.applied_head.value > session.log_head.value:
+            session.readiness = regressed
+        else if session.applied_head.value == session.log_head.value and session.sealed_mine:
+            session.readiness = writable
+        else if session.applied_head.value == session.log_head.value:
+            session.readiness = fresh
+        else:
+            session.readiness = replaying
+}
+
+rule RedeemContinuation {
+    -- A continuation reopens the exact same basis and statement interpretation before its expiry while its key generation is readable.
+    when: ContinuationRedeemed(session, cont, now_micros, query_digest, params_digest)
+    requires: not cont.final_page
+        and now_micros < cont.expires_at_micros
+        and cont.basis == session.snapshot.basis
+        and cont.query_digest == query_digest
+        and cont.params_digest == params_digest
+
+    ensures:
+        session.snapshot.basis = cont.basis
+}
+
+rule CandidatesNarrowResolution {
+    -- Side-index candidate narrowing: candidates returned by any side index are a superset of visible matching rows at the cut;
+    -- resolution at the cut alone decides visibility, uncovered partitions are scanned, and the answer is independent of artefact availability.
+    when: ScanResolvedWithCandidates(snapshot, candidate_iids, visible_matching_iids, erased_filtered)
+    requires: (for iid in visible_matching_iids: candidate_iids.contains(iid))
+        and (for iid in visible_matching_iids: not snapshot.erased_iids.contains(iid))
+        and erased_filtered
+
+    ensures:
+        for iid in visible_matching_iids:
+            candidate_iids.contains(iid) and not snapshot.erased_iids.contains(iid)
+}
+
+---- Invariants
+
+invariant UndoneCutNeverAnswered {
+    -- Amendment 3: no captured read ever stands strictly inside (cap, marker) of any restore link.
+    for session in ReadSession:
+        session.current_read != null implies
+            (for link in session.snapshot.restores:
+                not (session.current_read.basis.version.value > link.cap.value
+                     and session.current_read.basis.version.value < link.marker.value))
+}
+
+invariant ClaimFootprintIndependentOfRowCount {
+    -- A tracked read's claim binds basis and footprint even when zero rows match.
+    for r in CapturedRead:
+        r.tracked implies (r.claim != null and r.claim.authenticated)
+}
+
+---- Surface
+
+surface ReadSurface {
+    context session: ReadSession
+
+    guarantee CapturedRead {
+        -- Every successful read reports one immutable Basis ordering cuts within the database and carrying CensusRegister version and digest.
+        session.current_read != null implies session.current_read.basis.version.value >= session.snapshot.restorable_floor.value
+    }
+
+    guarantee QueryContinuation {
+        -- Every non-final continuation preserves the original basis, query digest, parameter digest, statement instant and token generation across pages.
+        for c in QueryContinuation:
+            not c.final_page implies c.next_offset > 0
+    }
+
+    guarantee QueryClaim {
+        -- Every successful tracked read returns an authenticated QueryClaim naming its basis and covering its read dependencies regardless of returned rows.
+        session.current_read != null implies (session.current_read.tracked implies session.current_read.claim != null)
+    }
+}

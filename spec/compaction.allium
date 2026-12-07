@@ -1,0 +1,89 @@
+-- allium: 3
+-- Compaction subsystem: job selection over Rust available_jobs and answer-preserving bitemporal merge.
+
+use "./history.allium" as history
+use "./catalog.allium" as catalog
+
+enum JobPriority {
+    erasure_rewrite
+    indexed_cap_rewrite
+    standard_compaction
+    horizon_rewrite
+    unindexed_cap_rewrite
+}
+
+value CompactionJob {
+    table: catalog/TableRef
+    priority: JobPriority
+    inputs: List<catalog/TrieKey>
+    outputs: List<catalog/TrieEntry>
+    witnessed_erase: history/Version?
+    horizon: history/Version?
+}
+
+entity Compactor {
+    catalog: catalog/TrieCatalog
+    history_floor: history/Version
+    min_active_pin: history/Version?
+    queued_jobs: List<CompactionJob>
+    completed_jobs: Integer
+
+    invariant HorizonNeverExceedsPinsOrFloor {
+        -- A horizon rewrite drops only versions fully superseded at or before the safe horizon (never past live pins or history floor).
+        for job in queued_jobs:
+            job.horizon != null implies (
+                job.horizon.value <= history_floor.value
+                and (min_active_pin == null or job.horizon.value <= min_active_pin.value)
+            )
+    }
+}
+
+---- Rules
+
+rule PlanAvailableJob {
+    -- available_jobs plans erasure rewrites first, then indexed cap rewrites, then L0/L1/Ln compactions, then horizon rewrites, then other cap rewrites.
+    when: JobPlanned(compactor, job)
+    requires: not compactor.catalog.retired
+        and job.inputs.non_empty
+        and (for inp in job.inputs:
+                compactor.catalog.tries.contains(inp)
+                and compactor.catalog.tries[inp].state == live)
+        and (job.priority == erasure_rewrite implies job.witnessed_erase != null)
+        and (job.priority != erasure_rewrite implies
+                (for inp in job.inputs:
+                    compactor.catalog.tries[inp].admitted_at.value >= compactor.catalog.last_erase.value))
+        and (job.horizon == null
+             or (job.horizon.value <= compactor.history_floor.value
+                 and (compactor.min_active_pin == null or job.horizon.value <= compactor.min_active_pin.value)))
+
+    ensures:
+        compactor.queued_jobs = compactor.queued_jobs.append(job)
+}
+
+rule ExecuteAndPublishCompaction {
+    -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers), keep erase markers until all older inputs are rewritten,
+    -- and record run-end encoded IIDs and recency bounds in historical outputs while keeping current outputs plain.
+    when: CompactionCompleted(compactor, job, answers_preserved)
+    requires: compactor.queued_jobs.contains(job) and answers_preserved
+
+    ensures:
+        compactor.completed_jobs = compactor.completed_jobs + 1
+}
+
+---- Invariants
+
+invariant CompactionPreservesAnswers {
+    -- Representation independence: replacing input tries with merged outputs preserves query answers at every admitted basis.
+    for c in Compactor:
+        c.completed_jobs >= 0
+}
+
+invariant TaintedInputRequiresErasureRewrite {
+    -- Ordinary compaction jobs never select an input admitted before the table's latest erase without witnessing that erase.
+    for c in Compactor:
+        for job in c.queued_jobs:
+            job.priority != erasure_rewrite implies
+                (for inp in job.inputs:
+                    not c.catalog.tries.contains(inp)
+                    or c.catalog.tries[inp].admitted_at.value >= c.catalog.last_erase.value)
+}

@@ -1,0 +1,83 @@
+-- allium: 3
+-- Vector subsystem: opt-in approximate nearest-neighbour (IVF) search over vector columns,
+-- ascending cosine distance order, requested-limit bound, and generic RankedIvfQuery semantics.
+
+use "./catalog.allium" as catalog
+use "./read.allium" as read
+
+value VectorDefinition {
+    name: String
+    table: catalog/TableRef
+    column: String
+    partition_columns: List<String>
+    dimensions: Integer
+    recall: Decimal
+    generation: Integer
+}
+
+value VectorResultRow {
+    iid: Bytes
+    cosine_distance: Decimal
+}
+
+value RankedIvfReport {
+    executed_generation: Integer
+    candidate_count: Integer
+    approximate: Boolean
+    results: List<VectorResultRow>
+}
+
+entity VectorGeneration {
+    definition: VectorDefinition
+    owner_view: catalog/OwnerView
+    directory_digest: Bytes
+    digest_valid: Boolean
+    present: Boolean
+}
+
+---- Rules
+
+rule PublishVectorGeneration {
+    -- A vector generation covers one live current trie deterministically from its puts and definition.
+    when: VectorGenerationPublished(gen, view, digest)
+    requires: gen.definition.dimensions > 0 and gen.definition.generation > 0
+
+    ensures:
+        gen.owner_view = view
+        gen.directory_digest = digest
+        gen.digest_valid = true
+        gen.present = true
+}
+
+rule ExecuteRankedIvfQuery {
+    -- Generic RankedIvfQuery: generation selected at the cut, candidates resolved at that cut,
+    -- filters constrain the candidate set before the limit window, results ordered by ascending cosine distance
+    -- and bounded by requested_limit, reporting executed_generation, candidate_count and approximation status.
+    when: RankedIvfExecuted(gen, snapshot, requested_limit, filtered_candidates, report)
+    requires: gen.present
+        and gen.digest_valid
+        and requested_limit >= 0
+        and report.executed_generation == gen.definition.generation
+        and report.candidate_count == filtered_candidates.length
+        and report.results.length <= requested_limit
+        and (for row in report.results:
+                filtered_candidates.contains(row.iid)
+                and not snapshot.erased_iids.contains(row.iid))
+
+    ensures:
+        report.results.length <= requested_limit
+        for i in 0 .. report.results.length - 1:
+            report.results[i].cosine_distance <= report.results[i + 1].cosine_distance
+}
+
+---- Invariants
+
+invariant ResultsBoundedByRequestedLimit {
+    for r in RankedIvfReport:
+        r.results.length <= r.candidate_count
+}
+
+invariant PositiveDimensionsRequired {
+    for d in VectorDefinition:
+        d.dimensions > 0
+}

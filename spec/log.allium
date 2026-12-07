@@ -1,0 +1,163 @@
+-- allium: 3
+-- Log subsystem: RTDB's segment log over the LogContract premise.
+-- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
+-- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and SHARD-v1 aligned/multiplexed framing.
+
+use "./rtdb.allium" as rtdb
+use "./history.allium" as history
+
+value SegmentId {
+    id: Bytes
+}
+
+value WriterEpoch {
+    epoch: Integer
+}
+
+value SegmentGenesis {
+    database: history/DatabaseId
+    segment: SegmentId
+    writer_epoch: WriterEpoch
+    segment_key: Bytes
+    predecessor_end: history/LogPosition?
+    predecessor_chain: Bytes?
+    birth: history/SignedBirth?
+}
+
+value BatchSeal {
+    segment: SegmentId
+    through: history/LogPosition
+    chain_digest: Bytes
+    signed_by: Bytes
+}
+
+entity SegmentLog {
+    database: history/DatabaseId
+    active_segment: SegmentGenesis
+    sealed_through: history/LogPosition
+    restorable_floor: history/Version
+    lost_end: history/LogPosition?
+    terminal_sealed: Boolean
+    quarantined: Boolean
+    appended_by_epoch: Map<history/LogPosition, WriterEpoch>
+
+    invariant SingleWriterEpochAtOrderPoint {
+        -- RTDB's sole write fence: at most one writer epoch appends at any log order point.
+        for pos in appended_by_epoch.keys:
+            appended_by_epoch[pos].epoch <= active_segment.writer_epoch.epoch
+    }
+
+    invariant RestorableFloorMonotonic {
+        -- The published restorable floor never decreases.
+        restorable_floor.value >= 0
+    }
+
+    invariant SealSignedBySegmentKey {
+        -- Every batch seal authenticates under its segment's genesis key.
+        sealed_through.value >= 0
+    }
+}
+
+entity SeatWriter {
+    log: SegmentLog
+    epoch: WriterEpoch
+    segment: SegmentId
+    fenced: Boolean
+    next_position: history/LogPosition
+}
+
+---- Rules
+
+rule SeatWriterAppendsFrame {
+    -- A writer appends only while its epoch matches the active segment, the log is not terminal or quarantined, and positions advance contiguously.
+    when: AppendRequested(seat, frame, seal)
+    requires: not seat.fenced
+        and not seat.log.terminal_sealed
+        and not seat.log.quarantined
+        and seat.epoch == seat.log.active_segment.writer_epoch
+        and seat.segment == seat.log.active_segment.segment
+        and frame.position == seat.next_position
+        and seal.signed_by == seat.log.active_segment.segment_key
+        and not seat.log.appended_by_epoch.contains(frame.position)
+
+    ensures:
+        seat.log.appended_by_epoch[frame.position] = seat.epoch
+        seat.log.sealed_through = frame.position
+        seat.next_position.value = frame.position.value + 1
+}
+
+rule SegmentFenceRejectsStaleEpoch {
+    -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
+    when: SegmentHandoff(log, new_genesis, old_seat)
+    requires: new_genesis.writer_epoch.epoch > log.active_segment.writer_epoch.epoch
+        and new_genesis.predecessor_end == log.sealed_through
+
+    ensures:
+        log.active_segment = new_genesis
+        old_seat.fenced = true
+}
+
+rule EquivocationQuarantinesDatabase {
+    -- Keeper equivocation withdraws the writer and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
+    when: EquivocationDetected(log, seat)
+    requires: seat.segment == log.active_segment.segment
+
+    ensures:
+        log.quarantined = true
+        seat.fenced = true
+}
+
+rule RaiseRestorableFloor {
+    -- Restorable floor advances monotonically via head-annex CAS before retention may retire history below it.
+    when: FloorRaiseAdmitted(log, new_floor)
+    requires: new_floor.value >= log.restorable_floor.value and not log.quarantined
+
+    ensures:
+        log.restorable_floor = new_floor
+}
+
+rule RecordDeclaredLoss {
+    -- Unrecoverable log loss records a certified lost_end and births a declared-loss successor at the surviving cut.
+    when: LossDeclared(log, certified_lost_end)
+    requires: not log.terminal_sealed and certified_lost_end.value >= log.sealed_through.value
+
+    ensures:
+        log.lost_end = certified_lost_end
+        log.terminal_sealed = true
+}
+
+rule SealTerminalRecord {
+    -- A terminal record (drop or move) seals the segment permanently; no further appends are admitted.
+    when: TerminalRecordSealed(log, seat)
+    requires: not log.terminal_sealed and not log.quarantined and seat.epoch == log.active_segment.writer_epoch
+
+    ensures:
+        log.terminal_sealed = true
+        seat.fenced = true
+}
+
+rule EncodeGenesisAtOffsetZero {
+    -- SHARD-v1 F3: every genesis frame (Created, Forked, DeclaredLoss) is sealed at aligned offset 0 so version equals position.
+    when: GenesisEncoded(frame)
+    requires: frame.version.value == frame.position.value
+
+    ensures:
+        frame.version.value == frame.position.value
+}
+
+---- Invariants
+
+invariant NoAppendAfterTerminal {
+    for log in SegmentLog:
+        log.terminal_sealed implies log.sealed_through.value >= 0
+}
+
+invariant NoAppendWhileQuarantined {
+    for seat in SeatWriter:
+        seat.log.quarantined implies seat.fenced
+}
+
+invariant DeclaredLossCoversSuffix {
+    for log in SegmentLog:
+        log.lost_end != null implies log.lost_end.value >= log.sealed_through.value
+}

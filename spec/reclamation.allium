@@ -1,0 +1,145 @@
+-- allium: 3
+-- Reclamation subsystem: reachability-based collection, logical and physical erasure,
+-- destruction of a disposed database's generation series, retired/stray artefact collection,
+-- two-phase leaf birth-reference release, and exact census quantities and first moments.
+-- Custody groups leave RTDB per cross-pass X13.
+
+use "./history.allium" as history
+use "./storage.allium" as storage
+
+value CensusEntry {
+    name: String
+    quantity: Integer
+    moment_mod_u128: Integer
+}
+
+value CensusRegister {
+    version: Integer
+    digest: Bytes
+    entries: List<CensusEntry>
+    ungrouped_quantity: Integer
+    ungrouped_moment_mod_u128: Integer
+}
+
+value BirthReleaseCheck {
+    certified_disposal: Boolean
+    has_lineage_holds: Boolean
+    has_pending_registry: Boolean
+    has_incoming_birth: Boolean
+    kept_covered_by_birth: Boolean
+}
+
+entity ReclamationState {
+    database: history/DatabaseId
+    retained_objects: Set<storage/ObjectKey>
+    reachable_objects: Set<storage/ObjectKey>
+    retired_artefacts: Set<storage/ObjectKey>
+    stray_artefacts: Set<storage/ObjectKey>
+    live_pins: Set<history/Version>
+    active_fork_edges: Set<history/DatabaseId>
+    erased_through: history/Version
+    disposed: Boolean
+    generation_series_destroyed: Boolean
+    -- Exact census (Amendments 1 & 2, SHARD-v1 per-shard merge):
+    census_register: CensusRegister
+    census_as_of_micros: Integer
+    quarantined: Boolean
+
+    invariant ReachableObjectsNeverCollected {
+        -- RetentionSafety: every object reachable from a retained root, live pin or active fork edge remains stored.
+        for obj in reachable_objects:
+            retained_objects.contains(obj)
+    }
+
+    invariant CensusRegisterAtMost64Entries {
+        -- Amendment 2: a per-database CensusRegister holds at most 64 key-prefix groups and BoundedAdd counters combined.
+        census_register.entries.length <= 64
+    }
+}
+
+---- Rules
+
+rule CollectUnreachableObjects {
+    -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.
+    when: CollectionPassRan(state, candidates)
+    requires: for obj in candidates: not state.reachable_objects.contains(obj)
+
+    ensures:
+        for obj in candidates:
+            state.retained_objects = state.retained_objects.remove(obj)
+}
+
+rule CollectRetiredAndStrayArtefacts {
+    -- Retired and stray derived artefacts outside live catalog references are deleted unconditionally.
+    when: ArtefactSweepRan(state, targets)
+    requires: for obj in targets:
+        (state.retired_artefacts.contains(obj) or state.stray_artefacts.contains(obj))
+        and not state.reachable_objects.contains(obj)
+
+    ensures:
+        for obj in targets:
+            state.retained_objects = state.retained_objects.remove(obj)
+            state.retired_artefacts = state.retired_artefacts.remove(obj)
+            state.stray_artefacts = state.stray_artefacts.remove(obj)
+}
+
+rule TwoPhaseLeafBirthRelease {
+    -- A disposed fork leaf releases its incoming birth reference only after certified disposal with no lineage holds,
+    -- no pending registry work, and every still-stored object covered by the birth.
+    when: LeafBirthReleased(state, check, parent_id)
+    requires: check.certified_disposal
+        and not check.has_lineage_holds
+        and not check.has_pending_registry
+        and check.has_incoming_birth
+        and check.kept_covered_by_birth
+
+    ensures:
+        state.active_fork_edges = state.active_fork_edges.remove(parent_id)
+}
+
+rule DestroyDisposedGenerationSeries {
+    -- Physical erasure destroys the condemned generation series of a disposed database once no fork edge or pin retains it.
+    when: GenerationSeriesDestroyed(state)
+    requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
+
+    ensures:
+        state.generation_series_destroyed = true
+}
+
+rule UpdateCensusAtCommitTime {
+    -- Amendment 1: every census moment advances by delta_S * commit_ts (keeper-witnessed commit time, never bitemporal system_time);
+    -- across SHARD-v1 splits, historical moments stay on the giver and start at 0 on the receiver; merges sum both quantities and moments.
+    when: CensusDeltaApplied(state, delta_qty, commit_ts_micros)
+    requires: not state.quarantined and commit_ts_micros >= state.census_as_of_micros
+
+    ensures:
+        state.census_register.ungrouped_quantity = state.census_register.ungrouped_quantity + delta_qty
+        state.census_register.ungrouped_moment_mod_u128 = state.census_register.ungrouped_moment_mod_u128 + delta_qty * commit_ts_micros
+        state.census_as_of_micros = commit_ts_micros
+}
+
+rule EditCensusRegister {
+    -- Amendment 2: editing the CensusRegister advances the register version, enforces <= 64 entries, and starts moments at S * commit_ts.
+    when: CensusRegisterEdited(state, next_register, commit_ts_micros)
+    requires: not state.quarantined
+        and next_register.version > state.census_register.version
+        and next_register.entries.length <= 64
+        and commit_ts_micros >= state.census_as_of_micros
+
+    ensures:
+        state.census_register = next_register
+        state.census_as_of_micros = commit_ts_micros
+}
+
+---- Invariants
+
+invariant DisposedSeriesDestroysOnlyWithoutRetainers {
+    for s in ReclamationState:
+        s.generation_series_destroyed implies (s.disposed and s.live_pins.is_empty and s.active_fork_edges.is_empty)
+}
+
+invariant QuarantineYieldsUnknownCensus {
+    -- Amendment 2: writer quarantine is the sole unknown census state; otherwise totals and moments are exact.
+    for s in ReclamationState:
+        not s.quarantined implies s.census_register.version >= 1
+}

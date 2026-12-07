@@ -2877,3 +2877,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `docs(proof-tasks): add holistic-RTDB design paths, resolve Pass P target format, and queue Pass P1-P6 proof tasks` (px-specs, Pass P §1-§4, X2', X3, X4', X11). Built: no. From repository root, run `dev/lint-vocabulary.sh` (docs-only commit; Codex proof lanes execute `lake build` and `cargo verus` when implementing Pass P1-P6).
 - Per commit: `feat(net): create rtdb-net crate with Network port, TcpNetwork, MemoryNetwork, stream fault decorator, and contract suite` (ox-assembly, Pass O §2, §3.2, N5, N10(b), N23). Built: no. From repository root, run `cargo test --locked -p rtdb-net`.
+
+- Per commit: `docs(spec): create flat spec/ directory with 17 subsystem Allium specs and update AGENTS.md` (px-specs, Pass P §1-§3, X2'(d'), X3, X13, SHARD-v1, DEVIATIONS 1-11). Built: no. From repository root, run `dev/lint-vocabulary.sh` (specs-only; `spec-lean` elaboration runs under Pass P1).

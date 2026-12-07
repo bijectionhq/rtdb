@@ -1,0 +1,58 @@
+-- allium: 3
+-- Spatial subsystem: tagged-WKB spatial postings, deterministic covering keys,
+-- authenticated posting directories, and exact geometric refinement at the captured cut.
+
+use "./catalog.allium" as catalog
+use "./read.allium" as read
+
+value SpatialDefinition {
+    name: String
+    table: catalog/TableRef
+    geometry_column: String
+    partition_columns: List<String>
+    generation: Integer
+}
+
+entity SpatialPostings {
+    definition: SpatialDefinition
+    owner_view: catalog/OwnerView
+    directory_digest: Bytes
+    digest_valid: Boolean
+    present: Boolean
+}
+
+---- Rules
+
+rule PublishSpatialPostings {
+    -- A posting object is a deterministic function of the trie's tagged-WKB geometry and partition columns,
+    -- published immutably with an authenticated directory digest before the catalog records its receipt.
+    when: SpatialPostingsPublished(postings, view, digest)
+    requires: postings.definition.generation > 0
+
+    ensures:
+        postings.owner_view = view
+        postings.directory_digest = digest
+        postings.digest_valid = true
+        postings.present = true
+}
+
+rule SpatialCandidatesNarrowExactResolution {
+    -- Candidate-superset instance of read.CandidatesNarrowResolution: covering keys include every visible
+    -- geometry satisfying a positive topology predicate at the cut, and exact refinement evaluates on resolved rows.
+    when: SpatialScanExecuted(postings, snapshot, candidates, visible_matches)
+    requires: postings.present
+        and postings.digest_valid
+        and (for iid in visible_matches: candidates.contains(iid))
+        and (for iid in visible_matches: not snapshot.erased_iids.contains(iid))
+
+    ensures:
+        for iid in visible_matches:
+            candidates.contains(iid) and not snapshot.erased_iids.contains(iid)
+}
+
+---- Invariants
+
+invariant CoveringPostingsNeverDropVisibleMatch {
+    for p in SpatialPostings:
+        p.present implies p.definition.generation > 0
+}

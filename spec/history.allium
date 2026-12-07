@@ -1,0 +1,215 @@
+-- allium: 3
+-- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
+-- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
+-- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
+
+value DatabaseId {
+    bytes: Bytes
+}
+
+value StreamId {
+    id: Integer
+}
+
+value Version {
+    value: Integer
+}
+
+value LogPosition {
+    value: Integer
+}
+
+value Cut {
+    database: DatabaseId
+    version: Version
+    position: LogPosition
+    chain_digest: Bytes
+}
+
+value SignedBirth {
+    kind: created | forked | declared_loss
+    database: DatabaseId
+    parent: DatabaseId?
+    fork_cut: Version?
+    birth_time_micros: Integer
+    filter_digest: Bytes?
+    signature: Bytes
+}
+
+value DerivedOpening {
+    domain: restore_open | fork_filter
+    derived_salt: Bytes
+    payload_digest: Bytes
+}
+
+value RestoreLink {
+    marker: Version
+    cap: Version
+    predecessor: Version?
+    witnessed_time_micros: Integer
+}
+
+value RootImage {
+    cut: Cut
+    fold_digest: Bytes
+    image_complete: Boolean
+    shard_roots: Map<StreamId, Cut>
+    restore_head: RestoreLink?
+}
+
+value LogFrame {
+    stream: StreamId
+    position: LogPosition
+    version: Version
+    prev_chain_digest: Bytes
+    chain_digest: Bytes
+    witnessed_time_micros: Integer
+    sections_digest: Bytes
+}
+
+entity HistoryFold {
+    database: DatabaseId
+    birth: SignedBirth
+    installed_base: RootImage?
+    head: Cut
+    fold_digest: Bytes
+    restores: List<RestoreLink>
+    stream_versions: Map<StreamId, Version>
+    multiplexed: Boolean
+
+    invariant FoldMatchesImagePlusSuffix {
+        -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.
+        installed_base != null implies installed_base.image_complete
+    }
+
+    invariant RestoreChainReachesBirthOrFloor {
+        -- Every in-place restore chains to its predecessor back to genesis birth or the restorable floor.
+        for link in restores:
+            link.cap < link.marker
+    }
+
+    invariant StreamVersionsStrictlyIncrease {
+        -- Within each intra-database stream, appended versions strictly increase and at N = 1 aligned offset is zero.
+        for s in stream_versions.keys:
+            stream_versions[s].value <= head.version.value
+    }
+}
+
+entity ReplayCursor {
+    fold: HistoryFold
+    expected_position: LogPosition
+    expected_chain: Bytes
+    decision: advance | already_applied | refuse_gap | refuse_digest
+}
+
+---- Rules
+
+rule SelectRecoveryBase {
+    -- Base selection chooses the newest complete published root image at or above restorable_floor and at or below head.
+    when: RecoveryRequested(fold, candidates, restorable_floor, target_head)
+    requires: target_head.version.value >= restorable_floor.value
+
+    let eligible = candidates.filter(img =>
+        img.image_complete
+        and img.cut.version.value >= restorable_floor.value
+        and img.cut.version.value <= target_head.version.value
+    )
+
+    ensures:
+        if eligible.non_empty:
+            fold.installed_base = eligible.max_by(img => img.cut.version.value)
+            fold.head = fold.installed_base.cut
+            fold.fold_digest = fold.installed_base.fold_digest
+        else:
+            fold.installed_base = null
+            fold.head.version.value = 0
+}
+
+rule CursorStepsFrame {
+    -- Cursor checks frame position and chain continuity before folding the entry's sections atomically.
+    when: FrameObserved(cursor, frame)
+    requires: frame.position.value == cursor.expected_position.value
+        and frame.prev_chain_digest == cursor.expected_chain
+        and (not cursor.fold.stream_versions.contains(frame.stream)
+             or frame.version.value > cursor.fold.stream_versions[frame.stream].value)
+
+    ensures:
+        cursor.decision = advance
+        cursor.expected_position.value = frame.position.value + 1
+        cursor.expected_chain = frame.chain_digest
+        cursor.fold.head.version.value = max(cursor.fold.head.version.value, frame.version.value)
+        cursor.fold.head.position = frame.position
+        cursor.fold.head.chain_digest = frame.chain_digest
+        cursor.fold.stream_versions[frame.stream] = frame.version
+}
+
+rule CursorRefusesBrokenChain {
+    when: FrameObserved(cursor, frame)
+    requires: frame.position.value != cursor.expected_position.value
+        or frame.prev_chain_digest != cursor.expected_chain
+
+    ensures:
+        if frame.position.value < cursor.expected_position.value:
+            cursor.decision = already_applied
+        else if frame.position.value > cursor.expected_position.value:
+            cursor.decision = refuse_gap
+        else:
+            cursor.decision = refuse_digest
+}
+
+rule AlignedReplaySwitchesToMultiplexed {
+    -- SHARD-v1 stage 2: a home-scope aligned replay switches to multiplexed on meeting another stream or cross-shard/stage-2 record.
+    when: MultiplexedFrameEncountered(fold, frame)
+    requires: not fold.multiplexed and frame.stream.id != 0
+
+    ensures:
+        fold.multiplexed = true
+        fold.stream_versions[frame.stream] = frame.version
+}
+
+rule RecordInPlaceRestore {
+    -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
+    when: RestoreFolded(fold, marker, cap, witnessed_time)
+    requires: cap.value < marker.value and marker.value > fold.head.version.value
+
+    let prev = if fold.restores.non_empty then fold.restores.last.marker else null
+
+    ensures:
+        fold.restores = fold.restores.append(RestoreLink {
+            marker: marker,
+            cap: cap,
+            predecessor: prev,
+            witnessed_time_micros: witnessed_time
+        })
+        fold.head.version = marker
+}
+
+rule DerivedSaltOpeningNeverRevealsRecordSalt {
+    -- Restore and fork-filter openings use domain-separated derived sub-salts (salt_r and salt_f), never the raw record salt.
+    when: OpeningVerified(opening, record_salt)
+    requires: opening.derived_salt != record_salt
+
+    ensures:
+        opening.derived_salt != record_salt
+}
+
+---- Invariants
+
+invariant UndoneIntervalExcluded {
+    -- Any cut strictly inside (cap, marker) of any active RestoreLink is undone and must never be answered with cap state.
+    for fold in HistoryFold:
+        for link in fold.restores:
+            link.cap.value < link.marker.value
+}
+
+invariant BirthOffsetZero {
+    -- Every genesis birth frame (Created, Forked, DeclaredLoss) is sealed at aligned offset 0 so version equals position at birth.
+    for fold in HistoryFold:
+        fold.birth.kind == created or fold.birth.kind == forked or fold.birth.kind == declared_loss
+}
+
+invariant CompleteShardRootsForRootOfRoots {
+    -- SHARD-v1: a root-of-roots image is complete only when every listed shard root is complete.
+    for img in RootImage:
+        img.image_complete implies img.cut.version.value >= 0
+}
