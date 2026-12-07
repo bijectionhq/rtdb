@@ -29,6 +29,10 @@ use super::port::stale;
 /// How many ended slots the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;
 
+/// How many times in a row an ending home's own check refused is retried at once, before it waits for the next landing,
+/// release or grant: a refusal that keeps recurring must not spin the leader.
+const IMMEDIATE_RETRIES: u32 = 4;
+
 /// The definite end of a cross-shard transaction (SHARD-v1 §6.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotEnd {
@@ -77,6 +81,11 @@ pub(super) struct SlotLedger {
     waiting: Vec<Behalf>,
     /// The ends of slots every participant ended, newest last.
     finished: BTreeMap<Version, SlotEnd>,
+    /// The endings whose append's outcome home lost, each with its participant's stream head before that append: home
+    /// reads the stream back once a later append of its own made the log's end final ([`SlotLedger::lost`]).
+    lost: BTreeMap<(ShardId, Version), Version>,
+    /// How many times in a row home's check refused each owed ending.
+    refusals: BTreeMap<(ShardId, Version), u32>,
 }
 
 impl SlotLedger {
@@ -201,6 +210,8 @@ impl SlotLedger {
             }
             ShardRecord::Apply { slot, .. } | ShardRecord::Void { slot } => {
                 let slot = Version(*slot);
+                self.lost.remove(&(shard, slot));
+                self.refusals.remove(&(shard, slot));
                 if let Some(open) = self.open.get_mut(&slot) {
                     open.ended.insert(shard);
                     if open.ended.len() == open.holds.len() {
@@ -232,20 +243,48 @@ impl SlotLedger {
         }
     }
 
-    /// Records that home refused `record`, which it appended on `shard`'s behalf, or lost its append's outcome
-    /// (`lost`): a `Slot` will then never land, so its slot can only be voided; a refused ending is owed again, under
-    /// the participant's epoch then. A lost ending is not owed again, as it may have landed: a reseated home reads it.
-    pub(super) fn refused(&mut self, shard: ShardId, record: &Record, lost: bool) {
-        match record {
-            Record::Shard(ShardRecord::Slot { slot, .. }) => {
+    /// Records that home refused `record`, which it appended on `shard`'s behalf, or lost its append's outcome (`lost`,
+    /// with `after` the participant's stream head before that append): a `Slot` will then never land, so its slot can
+    /// only be voided; a refused ending is owed again, under the participant's epoch then. A lost ending is not owed
+    /// again, as it may have landed: it waits for home to read the participant's stream back ([`SlotLedger::lost`]).
+    /// Returns whether a refused ending is retried at once, in home's next group, rather than at the next landing,
+    /// release or grant.
+    pub(super) fn refused(&mut self, shard: ShardId, record: &Record, lost: Option<Version>) -> bool {
+        match (record, lost) {
+            (Record::Shard(ShardRecord::Slot { slot, .. }), _) => {
                 if let Some(open) = self.open.get_mut(&Version(*slot)) {
                     open.failed = true;
                 }
+                false
             }
-            Record::Shard(ShardRecord::Apply { slot, .. } | ShardRecord::Void { slot }) if !lost => {
-                self.owe(Behalf::End { shard, slot: Version(*slot) });
+            (Record::Shard(ShardRecord::Apply { slot, .. } | ShardRecord::Void { slot }), None) => {
+                let slot = Version(*slot);
+                self.owe(Behalf::End { shard, slot });
+                let refusals = self.refusals.entry((shard, slot)).or_default();
+                *refusals = refusals.saturating_add(1);
+                *refusals <= IMMEDIATE_RETRIES
             }
-            _ => {}
+            (Record::Shard(ShardRecord::Apply { slot, .. } | ShardRecord::Void { slot }), Some(after)) => {
+                self.lost.insert((shard, Version(*slot)), after);
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// The endings whose append's outcome home lost, as `(participant, slot, stream head before the append)`: once a
+    /// later append of home's commits, the log's end is final for them, and home reads each participant's stream back
+    /// above that head.
+    pub(super) fn lost(&self) -> Vec<(ShardId, Version, Version)> {
+        self.lost.iter().map(|(&(shard, slot), &after)| (shard, slot, after)).collect()
+    }
+
+    /// Records that `shard`'s stream, read back once its end was final, holds no ending of `slot`: the lost append did
+    /// not land, and never will, so the ending is owed again. An ending that did land is recorded by
+    /// [`SlotLedger::landed`] instead.
+    pub(super) fn not_landed(&mut self, shard: ShardId, slot: Version) {
+        if self.lost.remove(&(shard, slot)).is_some() && self.open.get(&slot).is_some_and(|open| !open.ended.contains(&shard)) {
+            self.owe(Behalf::End { shard, slot });
         }
     }
 
@@ -439,14 +478,40 @@ mod tests {
         ledger.open(Version(10), [4; 32], ShardId(1), 1, holds(&[0, 1])).unwrap();
         ledger.take_waiting();
         let slot = slot_of(&ledger, 0, 10);
-        ledger.refused(ShardId(0), &slot, false);
+        assert!(!ledger.refused(ShardId(0), &slot, None));
         assert!(ledger.durable(Version(10)).unwrap().is_err());
         ledger.landed(ShardId(1), &settle(10, ShardOutcome::Refused, Vec::new()));
         ledger.take_waiting();
         let void = Record::Shard(ShardRecord::Void { slot: 10 });
-        ledger.refused(ShardId(0), &void, true);
+        assert!(!ledger.refused(ShardId(0), &void, Some(Version(12))));
         assert!(ledger.take_waiting().is_empty(), "a lost ending may have landed");
-        ledger.refused(ShardId(0), &void, false);
-        assert_eq!(ledger.take_waiting(), vec![Behalf::End { shard: ShardId(0), slot: Version(10) }]);
+        assert_eq!(ledger.lost(), vec![(ShardId(0), Version(10), Version(12))]);
+        for _ in 0..IMMEDIATE_RETRIES {
+            assert!(ledger.refused(ShardId(0), &void, None), "a refused ending is retried at once");
+            assert_eq!(ledger.take_waiting(), vec![Behalf::End { shard: ShardId(0), slot: Version(10) }]);
+        }
+        assert!(!ledger.refused(ShardId(0), &void, None), "a refusal that keeps recurring waits for the next landing");
+        assert_eq!(ledger.take_waiting(), vec![Behalf::End { shard: ShardId(0), slot: Version(10) }], "it stays owed");
+    }
+
+    /// A lost ending is decided by reading its participant's stream back once the log's end is final: one that landed
+    /// ends the slot there, one that did not is owed again, and neither is appended twice.
+    #[test]
+    fn a_lost_ending_is_owed_again_only_once_the_stream_shows_it_did_not_land() {
+        let mut ledger = SlotLedger::default();
+        ledger.open(Version(10), [4; 32], ShardId(1), 1, holds(&[0, 1])).unwrap();
+        ledger.landed(ShardId(1), &settle(10, ShardOutcome::Refused, Vec::new()));
+        ledger.take_waiting();
+        let void = Record::Shard(ShardRecord::Void { slot: 10 });
+        ledger.refused(ShardId(0), &void, Some(Version(10)));
+        ledger.refused(ShardId(1), &void, Some(Version(11)));
+        assert!(ledger.holds(ShardId(0)) && ledger.holds(ShardId(1)), "a lost ending holds its participant");
+
+        ledger.landed(ShardId(0), &void);
+        ledger.not_landed(ShardId(0), Version(10));
+        assert!(ledger.take_waiting().is_empty(), "the stream held it: it is not appended again");
+        ledger.not_landed(ShardId(1), Version(10));
+        assert_eq!(ledger.take_waiting(), vec![Behalf::End { shard: ShardId(1), slot: Version(10) }]);
+        assert!(ledger.lost().is_empty());
     }
 }

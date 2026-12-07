@@ -458,6 +458,59 @@ impl Home {
         Ok(())
     }
 
+    /// Recovers the endings whose append's outcome home lost (SHARD-v1 §6.3 step 6, §6.6), as a shard writer recovers a
+    /// lost append ([`ShardPort::reopen`]), without waiting for a reseat. Home is the one appender of its log, so once a
+    /// later append of its own commits, the lost one has landed or never will: home appends a marker `Beacon` on its own
+    /// stream, which folds no row and takes no time, then reads each participant's stream back above its head before
+    /// the lost append. An ending found there ends its slot on that participant, and the participant folds it; one not
+    /// found is owed again at a fresh version. A participant whose ending is lost takes no version meanwhile, so nothing
+    /// of its stream lands between. A failure leaves the endings lost: the next lost append, or a reseat, retries.
+    pub(super) async fn recover_lost(self: Arc<Self>) {
+        if self.lock().slots.lost().is_empty() {
+            return;
+        }
+        if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![Record::Beacon], ())) }).await {
+            tracing::warn!(%error, "Home could not settle its log's end after losing a cross-shard ending's append");
+            return;
+        }
+        let mut pushed = false;
+        let lost = self.lock().slots.lost();
+        for (shard, slot, after) in lost {
+            let read = self.log.stream_end(shard, after).await;
+            let mut state = self.lock();
+            match read {
+                Ok(frames) => {
+                    let ended = frames.into_iter().find(|frame| matches!(&frame.record,
+                        Record::Shard(ShardRecord::Apply { slot: at, .. } | ShardRecord::Void { slot: at }) if *at == slot.0));
+                    match ended {
+                        Some(frame) => {
+                            state.slots.landed(shard, &frame.record);
+                            let head = state.streams.entry(shard).or_insert(frame.version);
+                            *head = (*head).max(frame.version);
+                            state.forwarded.entry(shard).or_default().push(frame);
+                            pushed = true;
+                        }
+                        None => state.slots.not_landed(shard, slot),
+                    }
+                }
+                // A log that reads no stream back holds only what its appends answered: the lost one did not land.
+                Err(error) if error.code == super::SHARD_UNSUPPORTED => state.slots.not_landed(shard, slot),
+                Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost ending"),
+            }
+        }
+        let lead = {
+            let mut state = self.lock();
+            self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
+        };
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        if pushed {
+            self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        }
+        if lead {
+            self.lead().await;
+        }
+    }
+
     /// Appends `count` records of home's own stream as one group with the log to itself (SHARD-v1 §8 "Flush"): once no
     /// append runs and no global record home began is in flight, home takes `count` versions, which take no time, and
     /// the log positions they will land at, consecutive from the log's next; `build` makes the records from those
@@ -759,6 +812,8 @@ impl Home {
         let mut behalf: Vec<bool> = Vec::with_capacity(queued.len());
         let mut frames = Vec::new();
         let mut resumed = false;
+        // Whether an ending home appends on a participant's behalf was refused and is retried in the next group.
+        let mut retry = false;
         // Read once before the group is checked, right before its append, as today's append reads it (SHARD-v1 §5).
         let lower = self.log.witnessed_lower();
         {
@@ -795,7 +850,7 @@ impl Home {
                     Err(error) => {
                         if on_behalf {
                             for frame in &batch.frames {
-                                state.slots.refused(batch.shard, &frame.record, false);
+                                retry |= state.slots.refused(batch.shard, &frame.record, None);
                             }
                         }
                         // A refusal is definite: nothing of the batch is appended, now or later, so its versions are
@@ -840,6 +895,11 @@ impl Home {
                 accepted.push((batch, reply));
                 behalf.push(on_behalf);
             }
+            // A refused ending is owed again under its participant's epoch then, and goes in the leader's next group
+            // rather than waiting for the next landing, release or grant (SHARD-v1 §6.3 step 6).
+            if retry {
+                self.queue_due(&mut state);
+            }
         }
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         if frames.is_empty() {
@@ -862,12 +922,17 @@ impl Home {
             Err(error) => {
                 // Nothing of the group is known appended, and any of it may be: every batch learns the outcome is
                 // unknown, and each stream goes on above the group's versions so no later frame lands below one.
+                let mut lost = false;
                 {
                     let mut state = self.lock();
+                    // Each stream's head before the group: where home reads a lost ending back from.
+                    let before: BTreeMap<ShardId, Version> = accepted.iter()
+                        .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
                     for (version, index, record, _) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
-                            state.slots.refused(shard, record, true);
+                            state.slots.refused(shard, record, before.get(&shard).copied());
+                            lost |= matches!(record, Record::Shard(ShardRecord::Apply { .. } | ShardRecord::Void { .. }));
                         }
                         let last = state.streams.entry(shard).or_insert(*version);
                         *last = (*last).max(*version);
@@ -889,6 +954,14 @@ impl Home {
                 }
                 self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
                 self.resume_deferred(resumed);
+                // A lost ending holds its participant until home learns whether it landed, without waiting for a
+                // reseat: once no append runs, home recovers it as a shard writer recovers a lost append.
+                if lost
+                    && let Some(home) = self.this.upgrade()
+                    && let Ok(runtime) = tokio::runtime::Handle::try_current()
+                {
+                    drop(runtime.spawn(async move { home.recover_lost().await }));
+                }
                 return;
             }
         };

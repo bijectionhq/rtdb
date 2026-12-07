@@ -123,3 +123,88 @@ async fn a_reseated_home_voids_the_slots_its_log_holds_no_settle_for() {
     assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Void { slot }) if *slot == grant.version.0)));
     assert!(reseated.complete_through(ShardId::HOME, grant.version));
 }
+
+/// Home's log that loses the answer of its first append holding a participant's ending: the append lands (`lands`) or
+/// not, and home learns neither.
+struct LosesEnding {
+    inner: Arc<MemoryHomeLog>,
+    lands: bool,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl HomeLog for LosesEnding {
+    fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let ending = frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Apply { .. } | ShardRecord::Void { .. })));
+        if ending && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            if self.lands {
+                self.inner.append(frames).await?;
+            }
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/test-lost", "The append's answer was lost"));
+        }
+        self.inner.append(frames).await
+    }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> { self.inner.stream_end(shard, after).await }
+}
+
+/// A database whose home log loses its first ending's answer, and the slot shard 1 coordinates over itself and home,
+/// settled committed with home's share.
+async fn lost_ending(lands: bool) -> (Database, ShardGrant) {
+    let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
+    let log = Arc::new(LosesEnding { inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true) });
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0), FoldMeta::new([1; 16]));
+    let database = Database { home, log: inner, store: Arc::new(rtdb_testkit::memory_store::MemoryStore::default()) };
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    let ask = SlotAsk {
+        shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: true, global: false },
+        transaction: TRANSACTION,
+        participants: BTreeMap::from([(ShardId::HOME, Hold::default()), (PARTICIPANT, Hold::default())]),
+    };
+    let granted = database.home.grant_slot(ask).await.unwrap();
+    let grant = granted.grants[0];
+    database.home.slot_durable(grant.version).await.unwrap();
+    settle(&database, grant, ShardOutcome::Committed, vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }]).await.unwrap().unwrap();
+    (database, grant)
+}
+
+/// Waits until every participant of `slot` has ended it.
+async fn ended(database: &Database, slot: Version) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !(database.home.complete_through(ShardId::HOME, slot) && database.home.complete_through(PARTICIPANT, slot)) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }).await.expect("every participant ends its slot without a reseat");
+}
+
+/// SHARD-v1 §6.6: an ending whose append's answer was lost but which landed is read back, once home's own marker made
+/// the log's end final, and is never appended twice.
+#[tokio::test]
+async fn a_lost_ending_that_landed_is_read_back_without_a_reseat() {
+    let (database, grant) = lost_ending(true).await;
+    ended(&database, grant.version).await;
+    let endings: Vec<u32> = cross_frames(&database).into_iter()
+        .filter(|(_, _, record)| matches!(record, ShardRecord::Apply { slot, .. } | ShardRecord::Void { slot } if *slot == grant.version.0))
+        .map(|(stream, ..)| stream).collect();
+    let mut sorted = endings.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, vec![0, 1], "each participant holds exactly one ending: {endings:?}");
+    let granted = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
+    assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Apply { slot, .. }) if *slot == grant.version.0)),
+        "the participant folds the ending home read back");
+}
+
+/// SHARD-v1 §6.6: an ending whose append's answer was lost and which did not land is owed again and lands once.
+#[tokio::test]
+async fn a_lost_ending_that_did_not_land_is_appended_again_without_a_reseat() {
+    let (database, grant) = lost_ending(false).await;
+    ended(&database, grant.version).await;
+    let endings = cross_frames(&database).into_iter()
+        .filter(|(_, _, record)| matches!(record, ShardRecord::Apply { slot, .. } | ShardRecord::Void { slot } if *slot == grant.version.0))
+        .count();
+    assert_eq!(endings, 2, "each participant holds exactly one ending");
+    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Beacon)), "home settled its log's end with a marker");
+}

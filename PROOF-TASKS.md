@@ -1593,3 +1593,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a receipt read still passes session admission after the anchor is decoded; the anchor only chooses the shard the receipt is read at, never the admission.
 - maps-to: the view-cache shell's "Flight passes transactions and receipt reads through session admission".
 - mutation-controls: read an anchored receipt through the handle without `admit_attached`; resolve the anchor's place before the attachment is admitted.
+
+## SHARD-v1 §6: a lost or refused cross-shard ending
+
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/slots.rs` (`SlotLedger::{refused, lost, not_landed, landed}`), `rust/crates/writer/src/multi/shard/home.rs` (`Home::{append_group, recover_lost}`).
+- obligation: (a) each participant still gets exactly one ending of each slot when home loses an ending's append answer, whether it landed or not; (b) a lost ending is re-owed only after a later append of home's committed and the participant's stream, read back above its head before the lost append, holds no ending of that slot; (c) the participant takes no version while its ending is lost; (d) a refused ending is re-owed at a fresh version under the participant's then-current epoch, retried at once at most `IMMEDIATE_RETRIES` times in a row.
+- maps-to: SHARD-v1 §6.3 step 6, §6.6, V1, V5, V9; extends the "home's slot ledger" task above.
+- mutation-controls: re-owe a lost ending before the marker commits (a duplicate `Apply` folds the share twice); read the stream back from its head after the lost group rather than before it; release the participant's hold while its ending is lost; retry a refused ending without bound.
