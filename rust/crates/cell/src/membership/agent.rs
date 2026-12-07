@@ -51,6 +51,82 @@ pub enum MembershipExit {
     Displaced,
 }
 
+/// Store-free mirror of [`PresenceState`] for Verus-verifiable pure transition steps (Pass C4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenewState<T> {
+    Starting,
+    Active { tag: T, expires_at_millis: i64 },
+    Lapsed { since_millis: i64, last_tag: Option<T> },
+    Displaced,
+}
+
+/// Disambiguated outcome of one conditional member write attempt (no async, no store types).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenewWriteOutcome<T> {
+    /// Conditional write applied, yielding the new observed tag and expiry.
+    Applied { tag: T, expires_at_millis: i64 },
+    /// Conflict readback observed a PRESENT foreign record -> terminal displacement.
+    ConflictForeignPresent,
+    /// Conflict readback observed an ABSENT record (our expired record was deleted) -> lapsed,
+    /// clearing `last_tag` so the next attempt rejoins via Absent-CAS without draining.
+    ConflictAbsent,
+    /// Transient transport/store failure during write or readback -> never displaces.
+    TransportError,
+}
+
+/// Pure planning step for [`MembershipAgent::renew_once`] (no async, no store types; Pass C4).
+///
+/// Returns `None` when already terminally [`RenewState::Displaced`]; otherwise returns the
+/// expected conditional tag (`None` for Absent-CAS) and any prior advertisement expiry.
+pub fn plan_renew<T: Clone>(state: &RenewState<T>) -> Option<(Option<T>, Option<i64>)> {
+    match state {
+        RenewState::Displaced => None,
+        RenewState::Starting => Some((None, None)),
+        RenewState::Active { tag, expires_at_millis } => {
+            Some((Some(tag.clone()), Some(*expires_at_millis)))
+        }
+        RenewState::Lapsed { last_tag, since_millis } => Some((last_tag.clone(), Some(*since_millis))),
+    }
+}
+
+/// Pure transition step for [`MembershipAgent::renew_once`] (no async, no store types; Pass C4).
+pub fn renew_step<T: Clone>(
+    current: &RenewState<T>,
+    now_millis: i64,
+    prior_expiry: Option<i64>,
+    outcome: RenewWriteOutcome<T>,
+) -> RenewState<T> {
+    if matches!(current, RenewState::Displaced) {
+        return RenewState::Displaced;
+    }
+    match outcome {
+        RenewWriteOutcome::Applied { tag, expires_at_millis } => {
+            RenewState::Active { tag, expires_at_millis }
+        }
+        RenewWriteOutcome::ConflictForeignPresent => RenewState::Displaced,
+        RenewWriteOutcome::ConflictAbsent => {
+            let since_millis = match current {
+                RenewState::Lapsed { since_millis, .. } => *since_millis,
+                _ => prior_expiry.unwrap_or(now_millis),
+            };
+            RenewState::Lapsed { since_millis, last_tag: None }
+        }
+        RenewWriteOutcome::TransportError => match current {
+            RenewState::Lapsed { since_millis, last_tag } => {
+                RenewState::Lapsed { since_millis: *since_millis, last_tag: last_tag.clone() }
+            }
+            _ if prior_expiry.is_some_and(|exp| now_millis >= exp) => {
+                let last_tag = match current {
+                    RenewState::Active { tag, .. } => Some(tag.clone()),
+                    _ => None,
+                };
+                RenewState::Lapsed { since_millis: prior_expiry.unwrap_or(now_millis), last_tag }
+            }
+            other => other.clone(),
+        },
+    }
+}
+
 /// Current advertisement state of this process's [`MembershipAgent`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PresenceState {
@@ -58,6 +134,36 @@ pub enum PresenceState {
     Active { tag: Tag, expires_at_millis: i64 },
     Lapsed { since_millis: i64, last_tag: Option<Tag> },
     Displaced,
+}
+
+impl From<PresenceState> for RenewState<Tag> {
+    fn from(state: PresenceState) -> Self {
+        match state {
+            PresenceState::Starting => Self::Starting,
+            PresenceState::Active { tag, expires_at_millis } => {
+                Self::Active { tag, expires_at_millis }
+            }
+            PresenceState::Lapsed { since_millis, last_tag } => {
+                Self::Lapsed { since_millis, last_tag }
+            }
+            PresenceState::Displaced => Self::Displaced,
+        }
+    }
+}
+
+impl From<RenewState<Tag>> for PresenceState {
+    fn from(state: RenewState<Tag>) -> Self {
+        match state {
+            RenewState::Starting => Self::Starting,
+            RenewState::Active { tag, expires_at_millis } => {
+                Self::Active { tag, expires_at_millis }
+            }
+            RenewState::Lapsed { since_millis, last_tag } => {
+                Self::Lapsed { since_millis, last_tag }
+            }
+            RenewState::Displaced => Self::Displaced,
+        }
+    }
 }
 
 /// Configuration for [`MembershipAgent`]; enforces non-zero TTL and displaced park deadline.
@@ -138,18 +244,20 @@ impl MembershipAgent {
 
     /// Executes one conditional advertisement step against `member/<pool>/<node>`.
     ///
-    /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write).
-    /// - A `PutOutcome::Conflict` means another writer holds our key (foreign tag): enters
-    ///   [`PresenceState::Displaced`] terminally!
+    /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write / rejoin).
+    /// - On `PutOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
+    ///   ABSENT deleted/expired record:
+    ///   - PRESENT foreign record -> terminal [`PresenceState::Displaced`].
+    ///   - ABSENT record (e.g. deleted after expiry by `expire_stale_members`) -> re-registers via
+    ///     an Absent-CAS rejoin without draining (or stays [`PresenceState::Lapsed`] with
+    ///     `last_tag: None` if the rejoin cannot complete yet).
     /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
     ///   `expires_at_millis` passes.
     pub async fn renew_once(&self) -> PresenceState {
         let now = crate::wall_millis(self.clock);
-        let (last_tag, prior_expiry) = match self.state() {
-            PresenceState::Displaced => return PresenceState::Displaced,
-            PresenceState::Starting => (None, None),
-            PresenceState::Active { tag, expires_at_millis } => (Some(tag), Some(expires_at_millis)),
-            PresenceState::Lapsed { last_tag, since_millis } => (last_tag, Some(since_millis)),
+        let current = RenewState::from(self.state());
+        let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
+            return PresenceState::Displaced;
         };
 
         let key = match self.records.member_key(&self.pool, &self.node) {
@@ -158,22 +266,59 @@ impl MembershipAgent {
         };
         let record = self.build_record(now);
         let reg = self.records.members();
-        match reg.cas(&key, last_tag.as_ref(), &record).await {
+        let outcome = match reg.cas(&key, last_tag.as_ref(), &record).await {
             Ok(PutOutcome::Applied(tag)) => {
-                let next = PresenceState::Active { tag, expires_at_millis: record.expires_at_millis };
-                *self.state.lock() = next.clone();
-                next
+                RenewWriteOutcome::Applied { tag, expires_at_millis: record.expires_at_millis }
             }
-            Ok(PutOutcome::Conflict) => {
-                tracing::error!(
-                    target: "rtdb::incident",
-                    pool = %self.pool,
-                    node = %self.node,
-                    "Member key conflicted with a foreign tag; entering terminal Displaced state"
-                );
-                *self.state.lock() = PresenceState::Displaced;
-                PresenceState::Displaced
-            }
+            Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                Ok(Some(_foreign)) => {
+                    tracing::error!(
+                        target: "rtdb::incident",
+                        pool = %self.pool,
+                        node = %self.node,
+                        "Member key conflicted with a present foreign record; entering terminal Displaced state"
+                    );
+                    RenewWriteOutcome::ConflictForeignPresent
+                }
+                Ok(None) => {
+                    tracing::warn!(
+                        target: "rtdb::incident",
+                        pool = %self.pool,
+                        node = %self.node,
+                        "Expired member record was deleted; attempting Absent-CAS rejoin"
+                    );
+                    match reg.cas(&key, None, &record).await {
+                        Ok(PutOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
+                            tag,
+                            expires_at_millis: record.expires_at_millis,
+                        },
+                        Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                            Ok(Some(_foreign)) => {
+                                tracing::error!(
+                                    target: "rtdb::incident",
+                                    pool = %self.pool,
+                                    node = %self.node,
+                                    "Absent-CAS rejoin conflicted with a present foreign record; entering terminal Displaced state"
+                                );
+                                RenewWriteOutcome::ConflictForeignPresent
+                            }
+                            Ok(None) => RenewWriteOutcome::ConflictAbsent,
+                            Err(_) => RenewWriteOutcome::ConflictAbsent,
+                        },
+                        Err(_) => RenewWriteOutcome::ConflictAbsent,
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        target: "rtdb::incident",
+                        pool = %self.pool,
+                        node = %self.node,
+                        code = %error.code,
+                        "Failed to read member key after conflict"
+                    );
+                    RenewWriteOutcome::TransportError
+                }
+            },
             Err(error) => {
                 tracing::warn!(
                     target: "rtdb::incident",
@@ -182,19 +327,12 @@ impl MembershipAgent {
                     code = %error.code,
                     "Failed to renew member advertisement"
                 );
-                let next = match self.state() {
-                    PresenceState::Lapsed { since_millis, last_tag } => {
-                        PresenceState::Lapsed { since_millis, last_tag }
-                    }
-                    _ if prior_expiry.is_some_and(|exp| now >= exp) => {
-                        PresenceState::Lapsed { since_millis: prior_expiry.unwrap_or(now), last_tag }
-                    }
-                    other => other,
-                };
-                *self.state.lock() = next.clone();
-                next
+                RenewWriteOutcome::TransportError
             }
-        }
+        };
+        let next = PresenceState::from(renew_step(&current, now, prior_expiry, outcome));
+        *self.state.lock() = next.clone();
+        next
     }
 
     /// While holding the snapshot-refresher slot, scans pool members and deletes expired records
@@ -362,5 +500,82 @@ mod tests {
         assert_eq!(monitor.by_writer_key([3; 32], 200), MemberStatus::Live(live));
         assert_eq!(monitor.by_writer_key([4; 32], 200), MemberStatus::Absent);
         assert_eq!(monitor.by_writer_key([3; 32], 10_000), MemberStatus::Unknown, "stale snapshot answers Unknown");
+    }
+
+    #[tokio::test]
+    async fn expired_and_deleted_member_rejoins_via_absent_cas_without_draining() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p1");
+        let node = NodeId::new("n1");
+        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
+        let role = MemberRole::Node {
+            writer_key: [9; 32],
+            addr: "10.0.0.5:1".into(),
+            peer_cache: None,
+            cache: None,
+            reads_up_to: 228,
+            draining: false,
+            utilization: 0.0,
+        };
+        let agent = Arc::new(MembershipAgent::new(
+            &TestHostClock,
+            pool.clone(),
+            node.clone(),
+            "z1".into(),
+            role,
+            cfg,
+            records.clone(),
+            drain.clone(),
+        ));
+
+        // Initial registration succeeds.
+        assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
+
+        // Simulate the record expiring and being deleted by `expire_stale_members` while the
+        // agent still holds its old tag.
+        let key = records.member_key(&pool, &node).unwrap();
+        let current = records.members().read(&key).await.unwrap().unwrap();
+        assert!(records.members().delete_tagged(&key, &current.tag).await.unwrap());
+        assert!(records.members().read(&key).await.unwrap().is_none());
+
+        // Next renewal sees Conflict against an ABSENT record and rejoins via Absent-CAS without
+        // displacing or parking held databases.
+        let rejoined = agent.renew_once().await;
+        assert!(matches!(rejoined, PresenceState::Active { .. }));
+        assert!(!drain.0.load(Ordering::SeqCst));
+        assert!(records.members().read(&key).await.unwrap().is_some());
+    }
+
+    #[test]
+    fn pure_renew_step_distinguishes_absent_conflict_from_present_foreign_displacement() {
+        let active = RenewState::Active { tag: "t1", expires_at_millis: 100 };
+        assert_eq!(plan_renew(&active), Some((Some("t1"), Some(100))));
+        assert_eq!(plan_renew(&RenewState::<&str>::Displaced), None);
+
+        // Absent conflict lapses with last_tag = None (never Displaced).
+        let lapsed = renew_step(&active, 120, Some(100), RenewWriteOutcome::ConflictAbsent);
+        assert_eq!(lapsed, RenewState::Lapsed { since_millis: 100, last_tag: None });
+        assert_eq!(plan_renew(&lapsed), Some((None, Some(100))));
+
+        // Present foreign conflict displaces terminally.
+        assert_eq!(
+            renew_step(&active, 120, Some(100), RenewWriteOutcome::ConflictForeignPresent),
+            RenewState::Displaced,
+        );
+        assert_eq!(
+            renew_step(&lapsed, 125, Some(100), RenewWriteOutcome::ConflictForeignPresent),
+            RenewState::Displaced,
+        );
+
+        // Transport error lapses only when expired, keeping tag.
+        assert_eq!(
+            renew_step(&active, 50, Some(100), RenewWriteOutcome::TransportError),
+            active,
+        );
+        assert_eq!(
+            renew_step(&active, 100, Some(100), RenewWriteOutcome::TransportError),
+            RenewState::Lapsed { since_millis: 100, last_tag: Some("t1") },
+        );
     }
 }

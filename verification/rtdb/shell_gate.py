@@ -690,26 +690,33 @@ class ShellTests(unittest.TestCase):
 
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
-        writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
-        node = "pub fn by_node(&self, node: &NodeId, now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
+        writer = "pub fn lookup_by_writer_key(\n    snapshot: Option<&PoolSnapshotRecord>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> MemberStatus {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return MemberStatus::Unknown;"
+        node = "pub fn lookup_by_node(\n    snapshot: Option<&PoolSnapshotRecord>,\n    max_staleness_millis: i64,\n    node: &NodeId,\n    now_millis: i64,\n) -> MemberStatus {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return MemberStatus::Unknown;"
         for law, original, replacement in (
             ("a displaced agent returns before it writes, and a write expects its own last observed tag",
-             "PresenceState::Displaced => return PresenceState::Displaced,", "PresenceState::Displaced => (None, None),"),
+             "RenewState::Displaced => None,", "RenewState::Displaced => Some((None, None)),"),
             ("a displaced agent returns before it writes, and a write expects its own last observed tag",
              "reg.cas(&key, last_tag.as_ref(), &record)", "reg.cas(&key, None, &record)"),
-            ("a conflicting write displaces the agent",
-             "*self.state.lock() = PresenceState::Displaced;\n                PresenceState::Displaced", "self.state()"),
+            ("a conflicting write displaces the agent only for a present foreign record and rejoins on absent",
+             "RenewWriteOutcome::ConflictForeignPresent => RenewState::Displaced,",
+             "RenewWriteOutcome::ConflictForeignPresent => current.clone(),"),
+            ("a conflicting write displaces the agent only for a present foreign record and rejoins on absent",
+             "RenewState::Lapsed { since_millis, last_tag: None }",
+             "RenewState::Displaced"),
+            ("a conflicting write displaces the agent only for a present foreign record and rejoins on absent",
+             "match reg.cas(&key, None, &record).await {",
+             "match reg.cas(&key, last_tag.as_ref(), &record).await {"),
             ("a failed write lapses only an expired advertisement and never displaces",
-             "_ if prior_expiry.is_some_and(|exp| now >= exp) => {", "_ if prior_expiry.is_some() => {"),
+             "_ if prior_expiry.is_some_and(|exp| now_millis >= exp) => {", "_ if prior_expiry.is_some() => {"),
             ("both the TTL and the displaced park deadline are non-zero",
              "if ttl.is_zero() || displaced_park_deadline.is_zero() {", "if ttl.is_zero() {"),
             ("a displaced agent drains under its park deadline and exits",
              "let _ = tokio::time::timeout(\n                    self.config.displaced_park_deadline,\n                    self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),\n                )\n                .await;",
              "self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline).await;"),
             ("a snapshot replaces the held one only at an equal or higher version",
-             "snapshot.version >= cur.version", "true"),
+             "Some(cur) => incoming_version >= cur,", "Some(_) => true,"),
             ("a snapshot is fresh only within the staleness bound",
-             "(now_millis.saturating_sub(snap.updated_at_millis) <= self.max_staleness_millis)", "(true)"),
+             "now_millis.saturating_sub(updated_at_millis) <= max_staleness_millis", "true"),
             ("a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match",
              writer, writer.replace("MemberStatus::Unknown", "MemberStatus::Absent")),
             ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
