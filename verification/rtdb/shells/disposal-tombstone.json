@@ -5,7 +5,38 @@
         "rust/crates/reclaim/src/disposal.rs"
       ],
       "require": {
-        "an absent drop returns before creating a record": "if\\s+matches!\\(evidence\\.ending\\.kind,\\s*EndingKind::Dropped\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!evidence\\.tombstone\\.present\\s*&&\\s*!evidence\\.has_root_objects\\s*&&\\s*!evidence\\.has_final_retirement\\s*&&\\s*!evidence\\.has_root_register\\s*&&\\s*!evidence\\.remaining_objects\\s*&&\\s*evidence\\.progress_swept\\s*&&\\s*evidence\\.ledger_swept\\s*&&\\s*!evidence\\.lineage\\.has_lineage_holds\\(\\)\\s*\\{\\s*return\\s+DisposalVerdict::Gone\\(CondemnedSeries::from_gone\\(db\\)\\);\\s*\\}"
+        "an absent drop returns before creating a record": "if\\s+matches!\\(evidence\\.ending\\.kind,\\s*EndingKind::Dropped\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!evidence\\.tombstone\\.present\\s*&&\\s*evidence\\.predicates_resolved\\s*&&\\s*!evidence\\.has_fork_staging_writers\\s*&&\\s*!evidence\\.has_root_objects\\s*&&\\s*!evidence\\.has_final_retirement\\s*&&\\s*!evidence\\.has_root_register\\s*&&\\s*!evidence\\.remaining_objects\\s*&&\\s*evidence\\.progress_swept\\s*&&\\s*evidence\\.ledger_swept\\s*&&\\s*!evidence\\.lineage\\.has_lineage_holds\\(\\)\\s*\\{\\s*return\\s+DisposalVerdict::Gone\\(CondemnedSeries::from_gone\\(db\\)\\);\\s*\\}",
+        "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds": "if\\s+let\\s+EndingKind::Dropped\\s*\\{\\s*retain_until:\\s*Some\\(until\\)\\s*\\}\\s*=\\s*evidence\\.ending\\.kind\\s*\\{\\s*let\\s+released\\s*=\\s*evidence\\.tombstone\\.present\\s*\\|\\|\\s*evidence\\.lineage_destroyed\\s*\\|\\|\\s*evidence\\.witness\\.is_some_and\\(\\|w\\|\\s*w\\.lower\\s*>=\\s*until\\);\\s*if\\s+!released\\s*\\{\\s*return\\s+DisposalVerdict::Await\\(AwaitReason::RetentionHeld\\s*\\{\\s*until\\s*\\}\\);\\s*\\}\\s*\\}",
+        "disposal_verdict yields Gone only with complete swept evidence and no active holds": "if\\s+evidence\\.has_fork_staging_writers\\s*\\{\\s*return\\s+DisposalVerdict::Await\\(AwaitReason::ForkStagingActive\\);\\s*\\}[\\s\\S]*?let\\s+swept\\s*=\\s*evidence\\.tombstone\\.present\\s*&&\\s*evidence\\.predicates_resolved\\s*&&\\s*!evidence\\.has_root_objects\\s*&&\\s*!evidence\\.has_root_register\\s*&&\\s*!evidence\\.remaining_objects\\s*&&\\s*!evidence\\.lineage\\.has_lineage_holds\\(\\)\\s*&&\\s*evidence\\.progress_swept\\s*&&\\s*evidence\\.ledger_swept;\\s*if\\s+!swept\\s*\\{\\s*return\\s+DisposalVerdict::Sweep;\\s*\\}\\s*DisposalVerdict::Gone\\(CondemnedSeries::from_gone\\(db\\)\\)"
+      },
+      "forbid": {
+        "disposal_verdict never reads a local clock": "SystemTime|std::time::Instant|tokio::time|\\.wall\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/evidence.rs"
+      ],
+      "require": {
+        "CondemnedSeries has a private field and only a crate-internal from_gone constructor": "pub\\s+struct\\s+CondemnedSeries\\(DatabaseId\\);\\s*impl\\s+CondemnedSeries\\s*\\{\\s*pub\\(crate\\)\\s+fn\\s+from_gone\\(database:\\s*Uuid\\)\\s*->\\s*Self\\s*\\{\\s*Self\\(rtdb_budget::kernel::catalog_database_id\\(\\*database\\.as_bytes\\(\\)\\)\\)\\s*\\}\\s*pub\\s+fn\\s+database_id\\(&self\\)\\s*->\\s*DatabaseId\\s*\\{\\s*self\\.0\\s*\\}\\s*\\}"
+      },
+      "forbid": {
+        "CondemnedSeries cannot expose a public field": "pub\\s+struct\\s+CondemnedSeries\\s*\\(\\s*pub\\b",
+        "CondemnedSeries cannot expose a public constructor": "(?:pub\\s+fn\\s+\\w+\\s*\\([^)]*\\)\\s*->\\s*CondemnedSeries\\b|impl\\s+CondemnedSeries\\s*\\{(?:(?!\\n\\})[\\s\\S])*?pub\\s+fn\\s+\\w+\\s*\\([^)]*\\)\\s*->\\s*(?:Self|CondemnedSeries)\\b)",
+        "CondemnedSeries cannot implement Default or From": "impl\\s+(?:Default|From<[^>]*>)\\s+for\\s+CondemnedSeries\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/due.rs",
+        "rust/crates/reclaim/src/history.rs",
+        "rust/crates/reclaim/src/lib.rs",
+        "rust/crates/reclaim/src/physical.rs",
+        "rust/crates/reclaim/src/reach.rs",
+        "rust/crates/reclaim/src/removal.rs"
+      ],
+      "forbid": {
+        "CondemnedSeries is constructed only by disposal_verdict": "CondemnedSeries::from_gone"
       }
     },
     {

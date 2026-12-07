@@ -9,6 +9,19 @@ use uuid::Uuid;
 
 use crate::evidence::{BirthReference, CatalogRoot};
 
+/// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MissingEvidence {
+    /// A visited lineage member has no projected current root set.
+    MemberRoots(Uuid),
+    /// A current root has no projected reachable object set.
+    RootObjects(CatalogRoot),
+    /// A birth catalog reference has no projected index-page set.
+    BirthIndexPages(CatalogRoot),
+    /// A birth catalog reference has no projected historical object set.
+    BirthHistoricalObjects(CatalogRoot),
+}
+
 /// Which readers of a lineage count during a reachability check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReachReaders {
@@ -30,23 +43,38 @@ pub struct ReachEvidence {
 }
 
 impl ReachEvidence {
-    fn member_reaches(&self, member: Uuid, key: &ObjectKey) -> bool {
-        self.member_roots.get(&member).is_some_and(|roots| {
-            roots.iter().any(|root| self.root_objects.get(root).is_some_and(|objs| objs.contains(key)))
-        })
+    fn member_reaches(&self, member: Uuid, key: &ObjectKey) -> Result<bool, MissingEvidence> {
+        let roots = self.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
+        for root in roots {
+            let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;
+            if objs.contains(key) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
-    fn birth_protects_page(&self, root: CatalogRoot, key: &ObjectKey) -> bool {
-        self.birth_index_pages.get(&root).is_some_and(|pages| pages.contains(key))
+    fn birth_protects_page(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
+        let pages = self.birth_index_pages.get(&root).ok_or(MissingEvidence::BirthIndexPages(root))?;
+        Ok(pages.contains(key))
     }
 
-    fn birth_shares(&self, root: CatalogRoot, key: &ObjectKey) -> bool {
-        self.birth_historical_objects.get(&root).is_some_and(|objs| objs.contains(key))
+    fn birth_shares(&self, root: CatalogRoot, key: &ObjectKey) -> Result<bool, MissingEvidence> {
+        let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;
+        Ok(objs.contains(key))
     }
 }
 
-/// Returns the first reader in the sharing lineage that reaches or protects `key`, or `None` if unreached.
-pub fn reach(evidence: &ReachEvidence, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Option<Uuid> {
+/// Returns the first reader in the sharing lineage that reaches or protects `key`, or `Ok(None)` if unreached.
+///
+/// Missing or unreadable root/birth evidence aborts with [`Err(MissingEvidence)`] rather than treating the
+/// object as unreached (Pass D N8).
+pub fn reach(
+    evidence: &ReachEvidence,
+    start: Uuid,
+    key: &ObjectKey,
+    readers: ReachReaders,
+) -> Result<Option<Uuid>, MissingEvidence> {
     let protect_pages = matches!(readers, ReachReaders::Any | ReachReaders::OtherThan(_));
     let mut pending = vec![start];
     let mut seen = BTreeSet::new();
@@ -60,29 +88,29 @@ pub fn reach(evidence: &ReachEvidence, start: Uuid, key: &ObjectKey, readers: Re
             ReachReaders::OtherThan(excluded) => member != excluded,
             ReachReaders::Live => !evidence.disposed.contains(&member),
         };
-        if included && evidence.member_reaches(member, key) {
-            return Some(member);
+        if included && evidence.member_reaches(member, key)? {
+            return Ok(Some(member));
         }
         if let Some(incoming) = evidence.incoming_birth.get(&member) {
-            if protect_pages && evidence.birth_protects_page(incoming.root, key) {
-                return Some(member);
+            if protect_pages && evidence.birth_protects_page(incoming.root, key)? {
+                return Ok(Some(member));
             }
-            if !seen.contains(&incoming.database) && evidence.birth_shares(incoming.root, key) {
+            if !seen.contains(&incoming.database) && evidence.birth_shares(incoming.root, key)? {
                 pending.push(incoming.database);
             }
         }
         if let Some(outgoing) = evidence.outgoing_births.get(&member) {
             for child in outgoing {
-                if protect_pages && evidence.birth_protects_page(child.root, key) {
-                    return Some(child.database);
+                if protect_pages && evidence.birth_protects_page(child.root, key)? {
+                    return Ok(Some(child.database));
                 }
-                if !seen.contains(&child.database) && evidence.birth_shares(child.root, key) {
+                if !seen.contains(&child.database) && evidence.birth_shares(child.root, key)? {
                     pending.push(child.database);
                 }
             }
         }
     }
-    None
+    Ok(None)
 }
 
 /// Prerequisites for a disposed leaf to release its incoming birth reference when its retirement records
@@ -105,9 +133,18 @@ impl BirthReleaseCheck {
 }
 
 /// Whether every still-stored object in `kept` is covered by the leaf's incoming `birth` catalog.
-pub fn kept_covered_by_birth(evidence: &ReachEvidence, birth: CatalogRoot, kept: &[ObjectKey]) -> bool {
-    kept.iter()
-        .all(|key| evidence.birth_protects_page(birth, key) || evidence.birth_shares(birth, key))
+pub fn kept_covered_by_birth(
+    evidence: &ReachEvidence,
+    birth: CatalogRoot,
+    kept: &[ObjectKey],
+) -> Result<bool, MissingEvidence> {
+    for key in kept {
+        if evidence.birth_protects_page(birth, key)? || evidence.birth_shares(birth, key)? {
+            continue;
+        }
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -127,17 +164,45 @@ mod tests {
     fn reach_follows_sharing_birth_edges_and_protects_birth_pages() {
         let mut evidence = ReachEvidence::default();
         evidence.member_roots.insert(PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.member_roots.insert(CHILD, BTreeSet::new());
         evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([key("shared"), key("private")]));
         evidence.birth_index_pages.insert(BIRTH, BTreeSet::from([key("birth-page")]));
         evidence.birth_historical_objects.insert(BIRTH, BTreeSet::from([key("shared")]));
         evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
         evidence.outgoing_births.insert(PARENT, vec![BirthReference { database: CHILD, root: BIRTH }]);
 
-        assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::OtherThan(CHILD)), Some(PARENT));
-        assert_eq!(reach(&evidence, CHILD, &key("private"), ReachReaders::OtherThan(CHILD)), None);
-        assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::OtherThan(CHILD)), Some(CHILD));
-        assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::Live), None);
-        assert!(kept_covered_by_birth(&evidence, BIRTH, &[key("birth-page"), key("shared")]));
-        assert!(!kept_covered_by_birth(&evidence, BIRTH, &[key("private")]));
+        assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::OtherThan(CHILD)), Ok(Some(PARENT)));
+        assert_eq!(reach(&evidence, CHILD, &key("private"), ReachReaders::OtherThan(CHILD)), Ok(None));
+        assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::OtherThan(CHILD)), Ok(Some(CHILD)));
+        assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::Live), Ok(None));
+        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("birth-page"), key("shared")]), Ok(true));
+        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("private")]), Ok(false));
+    }
+
+    #[test]
+    fn missing_evidence_aborts_reach_with_error() {
+        let empty = ReachEvidence::default();
+        assert_eq!(reach(&empty, CHILD, &key("x"), ReachReaders::Any), Err(MissingEvidence::MemberRoots(CHILD)));
+
+        let mut missing_root_objects = ReachEvidence::default();
+        missing_root_objects.member_roots.insert(PARENT, BTreeSet::from([PARENT_ROOT]));
+        assert_eq!(
+            reach(&missing_root_objects, PARENT, &key("x"), ReachReaders::Any),
+            Err(MissingEvidence::RootObjects(PARENT_ROOT)),
+        );
+
+        let mut missing_birth_pages = ReachEvidence::default();
+        missing_birth_pages.member_roots.insert(CHILD, BTreeSet::new());
+        missing_birth_pages.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
+        assert_eq!(
+            reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
+            Err(MissingEvidence::BirthIndexPages(BIRTH)),
+        );
+
+        missing_birth_pages.birth_index_pages.insert(BIRTH, BTreeSet::new());
+        assert_eq!(
+            reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
+            Err(MissingEvidence::BirthHistoricalObjects(BIRTH)),
+        );
     }
 }

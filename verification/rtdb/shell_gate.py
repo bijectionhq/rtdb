@@ -127,6 +127,34 @@ class ShellTests(unittest.TestCase):
                     driver.write_text(sources[relative].replace(original, replacement, 1))
                     self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
+    def check_forbidden_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None):
+        manifest = manifest or RULES / f"{shell}.json"
+        check = next((check for check in json.loads(manifest.read_text())["checks"]
+                      if law in check.get("forbid", {})), None)
+        self.assertIsNotNone(check, f"{shell}: no bound forbid law {law!r}")
+        paths = check["paths"]
+        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths)}
+        matches = [relative for relative, source in sources.items() if original in source]
+        self.assertEqual(len(matches), 1, (law, original))
+        relative, = matches
+        self.assertEqual(sources[relative].count(original), 1, (law, original))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = root / relative
+            for path, source in sources.items():
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(source)
+            trial = root / f"{shell}.json"
+            trial.write_text(json.dumps({"checks": [{"paths": paths, "forbid": {law: check["forbid"][law]}}]}))
+            self.assertEqual(check_shell(root, trial), [])
+            for replacement in replacements:
+                with self.subTest(replacement=replacement):
+                    driver.write_text(sources[relative].replace(original, replacement, 1))
+                    failures = check_shell(root, trial)
+                    self.assertTrue(failures, (law, replacement))
+                    self.assertIn(f"{shell}: forbidden {law}", failures[0])
+
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(
@@ -3501,6 +3529,202 @@ class ShellTests(unittest.TestCase):
              "BatchOutcome::Refused(_) => return Err(clock_refused()),"),
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
+
+    def test_collection_aborts_on_missing_evidence_and_requires_reach_before_delete(self):
+        root_law = "root object retirement aborts on missing or unreadable evidence and keeps protected roots"
+        for original, replacement in (
+            ("let objects = placed_roots::root_objects(store.as_ref(), db).await?;",
+             "let objects = placed_roots::root_objects(store.as_ref(), db).await.unwrap_or_default();"),
+            ("let protected = protected_roots(store.as_ref(), db).await?;",
+             "let protected = protected_roots(store.as_ref(), db).await.unwrap_or_default();"),
+            ("if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {\n            continue;\n        }",
+             ""),
+        ):
+            self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
+
+        placed_law = "root object loading aborts on missing or corrupt roots and retired keeps protected roots"
+        for original, replacement in (
+            ("let image = RootObject::decode(&store.read_object(&key, ObjectRead::Whole).await?)?.image()?;",
+             "let Ok(bytes) = store.read_object(&key, ObjectRead::Whole).await else { continue }; let Ok(image) = RootObject::decode(&bytes).and_then(|o| o.image()) else { continue };"),
+            ("ColdRoot::Root(root) => !protected.contains(&(root.root_publish.through.0, root.root_publish.root)),",
+             "ColdRoot::Root(_) => true,"),
+        ):
+            self.check_rejected_replacements("reverse-birth", placed_law, original, (replacement,))
+
+        head_match = (
+            "match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {\n"
+            "                        Err(StorageError::MissingObject(_)) => {}\n"
+            "                        Ok(_) => { emptied = false; break; }\n"
+            "                        Err(error) => return Err(error.into()),\n"
+            "                    }"
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "puncture_retired aborts on unreadable keyring or head evidence before retiring a keyring",
+            head_match,
+            (head_match.replace("Err(error) => return Err(error.into()),", "Err(_) => {}"),),
+        )
+
+        puncture_delete_match = (
+            "match self.storage.units().puncture_object(key, seal).await {\n"
+            "                Ok(()) | Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => {}\n"
+            "                Err(error) => return Err(error.into()),\n"
+            "            }"
+        )
+        for original, replacement in (
+            (puncture_delete_match, puncture_delete_match.replace("Err(error) => return Err(error.into()),", "Err(_) => {}")),
+            ("Some(seal) => self.unshared(family, db, vec![(key.clone(), Some(seal))]).await?.into_iter().next().and(Some(seal)),",
+             "Some(seal) => Some(seal),"),
+        ):
+            self.check_rejected_replacements(
+                "reverse-birth",
+                "puncture_then_delete aborts on unreadable unshared or puncture evidence before deleting",
+                original,
+                (replacement,),
+            )
+
+        current_root_match = (
+            "Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),\n"
+            "            Err(error) => return Err(error.into()),"
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "current root object read aborts on unreadable storage or decode errors",
+            current_root_match,
+            (current_root_match.replace("Err(error) => return Err(error.into()),", "Err(_) => return Ok(false),"),),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "retirement refreshes roots and checks other readers before deleting",
+            "if family.reader(db, &key, Readers::OtherThan(db)).await?.is_some() {",
+            ("if family.reader(db, &key, Readers::OtherThan(db)).await.ok().flatten().is_some() {",),
+        )
+
+    def test_pass_d_reclaim_kernel_removal_ranking_disposal_and_condemned_series(self):
+        removal_law = "decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence"
+        reach_check = (
+            "if let Some(reader) = reach(reach_evidence, database, key, readers)? {\n"
+            "        return Ok(RemovalDecision::Keep(KeepReason::ReachableBy(reader)));\n"
+            "    }"
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            removal_law,
+            reach_check,
+            (
+                "",
+                reach_check.replace("reach(reach_evidence, database, key, readers)?", "reach(reach_evidence, database, key, readers).ok().flatten()"),
+            ),
+        )
+
+        pure_reach_law = "pure reach aborts on missing member roots, root objects, or birth catalog evidence"
+        for original, replacement in (
+            ("let roots = self.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;",
+             "let Some(roots) = self.member_roots.get(&member) else { return Ok(false); };"),
+            ("let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;",
+             "let Some(objs) = self.root_objects.get(root) else { continue; };"),
+            ("let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;",
+             "let Some(objs) = self.birth_historical_objects.get(&root) else { return Ok(false); };"),
+        ):
+            self.check_rejected_replacements("reverse-birth", pure_reach_law, original, (replacement,))
+
+        ranking_law = "rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold"
+        withheld = (
+            "let own_roots_withheld = input.has_final_retirement\n"
+            "        && input.checked_ending.is_some_and(|ending| ending.database == input.database);"
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            ranking_law,
+            withheld,
+            (
+                "let own_roots_withheld = input.has_final_retirement;",
+                "let own_roots_withheld = input.checked_ending.is_some_and(|ending| ending.database == input.database);",
+                withheld.replace("&&", "||"),
+            ),
+        )
+
+        retention_law = "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds"
+        lower_check = "|| evidence.witness.is_some_and(|w| w.lower >= until);"
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            retention_law,
+            lower_check,
+            (
+                "|| evidence.witness.is_some_and(|w| w.upper >= until);",
+                "|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok();",
+            ),
+        )
+        self.check_forbidden_replacements(
+            "disposal-tombstone",
+            "disposal_verdict never reads a local clock",
+            "let db = evidence.ending.database;",
+            ("let _ = std::time::SystemTime::now();\n    let db = evidence.ending.database;",),
+        )
+
+        gone_law = "disposal_verdict yields Gone only with complete swept evidence and no active holds"
+        swept = (
+            "let swept = evidence.tombstone.present\n"
+            "        && evidence.predicates_resolved\n"
+            "        && !evidence.has_root_objects\n"
+            "        && !evidence.has_root_register\n"
+            "        && !evidence.remaining_objects\n"
+            "        && !evidence.lineage.has_lineage_holds()\n"
+            "        && evidence.progress_swept\n"
+            "        && evidence.ledger_swept;\n\n"
+            "    if !swept {\n"
+            "        return DisposalVerdict::Sweep;\n"
+            "    }"
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            gone_law,
+            swept,
+            (
+                swept.replace("        && evidence.predicates_resolved\n", ""),
+                swept.replace("        && !evidence.has_root_objects\n", ""),
+                swept.replace("        && !evidence.has_root_register\n", ""),
+                swept.replace("        && !evidence.remaining_objects\n", ""),
+                swept.replace("        && !evidence.lineage.has_lineage_holds()\n", ""),
+                swept.replace("        && evidence.progress_swept\n", ""),
+                swept.replace("        && evidence.ledger_swept;\n", ";\n"),
+                swept.replace("if !swept {\n        return DisposalVerdict::Sweep;\n    }", ""),
+            ),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            gone_law,
+            "if evidence.has_fork_staging_writers {\n        return DisposalVerdict::Await(AwaitReason::ForkStagingActive);\n    }",
+            ("",),
+        )
+
+        series_law = "CondemnedSeries has a private field and only a crate-internal from_gone constructor"
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            series_law,
+            "pub(crate) fn from_gone(database: Uuid) -> Self {",
+            ("pub fn from_gone(database: Uuid) -> Self {",),
+        )
+        self.check_forbidden_replacements(
+            "disposal-tombstone",
+            "CondemnedSeries cannot expose a public field",
+            "pub struct CondemnedSeries(DatabaseId);",
+            ("pub struct CondemnedSeries(pub DatabaseId);",),
+        )
+        self.check_forbidden_replacements(
+            "disposal-tombstone",
+            "CondemnedSeries cannot expose a public constructor",
+            "pub fn database_id(&self) -> DatabaseId {\n        self.0\n    }",
+            (
+                "pub fn database_id(&self) -> DatabaseId {\n        self.0\n    }\n\n    pub fn new(id: DatabaseId) -> Self {\n        Self(id)\n    }",
+            ),
+        )
+        self.check_forbidden_replacements(
+            "disposal-tombstone",
+            "CondemnedSeries cannot expose a public constructor",
+            "impl RetirementGrant for CondemnedSeries {",
+            ("pub fn make_condemned(id: DatabaseId) -> CondemnedSeries { CondemnedSeries(id) }\n\nimpl RetirementGrant for CondemnedSeries {",),
+        )
 
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:

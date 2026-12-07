@@ -23,7 +23,7 @@ pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope,
     classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,
 };
-pub use reach::{BirthReleaseCheck, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
+pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
 pub use removal::{
     KeepReason, RemovalDecision, RootRankingInput, claim_collectable, decide_object_removal,
     rank_root_objects,

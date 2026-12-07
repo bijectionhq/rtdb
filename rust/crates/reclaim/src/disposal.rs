@@ -81,6 +81,8 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     // destruction re-runs cleanly on retry.
     if matches!(evidence.ending.kind, EndingKind::Dropped { .. })
         && !evidence.tombstone.present
+        && evidence.predicates_resolved
+        && !evidence.has_fork_staging_writers
         && !evidence.has_root_objects
         && !evidence.has_final_retirement
         && !evidence.has_root_register
@@ -126,8 +128,11 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     }
 
     // Sweep runs once final retirement exists (and tombstone exists or is writable) until every prefix,
-    // register, erase progress, erase ledger (including `punctured` records), and lineage hold is clear.
+    // register, root object, predicate resolution, erase progress, erase ledger (including `punctured`
+    // records), and lineage hold is clear.
     let swept = evidence.tombstone.present
+        && evidence.predicates_resolved
+        && !evidence.has_root_objects
         && !evidence.has_root_register
         && !evidence.remaining_objects
         && !evidence.lineage.has_lineage_holds()
@@ -135,12 +140,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         && evidence.ledger_swept;
 
     if !swept {
-        if evidence.tombstone.present
-            && evidence.remaining_objects
-            && evidence.condemned_until.is_some()
-        {
-            return DisposalVerdict::Sweep;
-        }
         return DisposalVerdict::Sweep;
     }
 
@@ -223,6 +222,7 @@ mod tests {
         ev.has_fork_staging_writers = false;
         assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
 
+        ev.has_root_objects = false;
         ev.has_root_register = false;
         ev.remaining_objects = false;
         ev.progress_swept = true;
@@ -230,6 +230,14 @@ mod tests {
         assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
 
         ev.ledger_swept = true;
+        // Unresolved predicates or remaining root objects never return Gone.
+        let mut unresolved = ev.clone();
+        unresolved.predicates_resolved = false;
+        assert_eq!(disposal_verdict(&unresolved), DisposalVerdict::Sweep);
+        let mut with_roots = ev.clone();
+        with_roots.has_root_objects = true;
+        assert_eq!(disposal_verdict(&with_roots), DisposalVerdict::Sweep);
+
         match disposal_verdict(&ev) {
             DisposalVerdict::Gone(grant) => {
                 assert_eq!(grant.condemned_series(), rtdb_budget::kernel::catalog_database_id(*DB.as_bytes()));
