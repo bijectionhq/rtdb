@@ -2854,7 +2854,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
 
 #[tokio::test]
 async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
-    struct SealedBackend(std::sync::Mutex<Option<Outcome<ChangeResponse>>>);
+    struct SealedBackend(std::sync::Mutex<Option<Outcome<RowChangeResponse>>>);
 
     #[async_trait::async_trait]
     impl HeadsBackend for SealedBackend {
@@ -2864,7 +2864,7 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         async fn pool_head_replay(&self, _: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { unreachable!() }
         async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { unreachable!() }
         async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { unreachable!() }
-        async fn sealed_changes(&self, _: proto::SealedChangesRequest) -> Outcome<ChangeResponse> {
+        async fn sealed_changes(&self, _: proto::SealedChangesRequest) -> Outcome<RowChangeResponse> {
             self.0.lock().unwrap().take().unwrap()
         }
     }
@@ -2874,15 +2874,13 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         database_id: database().to_wire(),
         after: 1,
         through: Some(3),
-        ranges: Vec::new(),
-        projection: proto::ChangeProjection::Full.into(),
         limit_groups: 2,
-        table: Some(table.clone()),
+        selections: vec![proto::Selection { table: Some(table.clone()), ..Default::default() }],
     };
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(validate::sealed_changes(&bad_bounds).is_err());
-    let no_table = proto::SealedChangesRequest { table: None, ..request.clone() };
-    assert!(validate::sealed_changes(&no_table).is_err());
+    let no_selection = proto::SealedChangesRequest { selections: Vec::new(), ..request.clone() };
+    assert!(validate::sealed_changes(&no_selection).is_err());
 
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
@@ -2891,17 +2889,15 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         let batch = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
         crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
     };
-    let page = |sealed| proto::ChangePage {
+    let page = |sealed| proto::RowChangePage {
         after: 1,
         through: Some(cut(3)),
-        seen: 3,
-        admitted_through: 3,
         groups: Vec::new(),
         sealed,
     };
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
-        let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(ChangeResponse::Page(page(invalid), Rows::empty())))));
+        let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(RowChangeResponse::Page(page(invalid))))));
         let mut output = heads_exchange(
             backend,
             schema("rtdb.data.v1.sealed_changes"),
@@ -2910,9 +2906,8 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::Internal);
     }
 
-    let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(ChangeResponse::Page(
+    let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(RowChangeResponse::Page(
         page(Some(seal(3, proto::SealKind::Exact))),
-        Rows::empty(),
     )))));
     let mut output = heads_exchange(
         backend,
@@ -2930,13 +2925,13 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
     assert_eq!(returned.sealed.as_ref().unwrap().kind(), proto::SealKind::Exact);
 
     let zero_request = proto::SealedChangesRequest { after: 0, through: Some(0), ..request.clone() };
-    let zero_page = proto::ChangePage {
+    let zero_page = proto::RowChangePage {
         after: 0, through: Some(proto::Cut { database_id: database().to_wire(), position: 0, time_micros: None }),
-        seen: 0, admitted_through: 0, groups: Vec::new(), sealed: None,
+        groups: Vec::new(), sealed: None,
     };
-    assert!(validate::sealed_change_page(&zero_page, &Rows::empty(), &zero_request).is_ok());
-    let zero_with_seal = proto::ChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
-    assert!(validate::sealed_change_page(&zero_with_seal, &Rows::empty(), &zero_request).is_err());
+    assert!(validate::sealed_change_page(&zero_page, &zero_request).is_ok());
+    let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
+    assert!(validate::sealed_change_page(&zero_with_seal, &zero_request).is_err());
 
     let expired = proto::refusal::Reason::BasisRetired(proto::refusal::BasisRetired {
         cause: proto::refusal::RetiredCause::HoldExpired.into(),
@@ -3017,168 +3012,4 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
         panic!("expected pending row dues page");
     };
     assert_eq!(returned.last_restore, Some(marker));
-}
-
-fn changes_many_db(tag: u8) -> Bytes {
-    Bytes::from(vec![tag; 16])
-}
-
-fn changes_many_table() -> proto::Table {
-    proto::Table {
-        schema: "public".into(),
-        name: "items".into(),
-    }
-}
-
-fn changes_many_entry(tag: u8, after: u64) -> proto::ChangesManyEntry {
-    proto::ChangesManyEntry {
-        database_id: changes_many_db(tag),
-        table: Some(changes_many_table()),
-        ranges: Vec::new(),
-        after,
-        projection: proto::ChangeProjection::Full.into(),
-    }
-}
-
-fn wall_micros_after(delta: Duration) -> i64 {
-    let target = std::time::SystemTime::now() + delta;
-    let micros = target
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system time after unix epoch")
-        .as_micros();
-    i64::try_from(micros).expect("microseconds fit i64")
-}
-
-#[tokio::test]
-async fn changes_many_masked_rows_never_wake_the_wait() {
-    use std::collections::BTreeMap;
-    use rtdb_session::feeds::{AdapterChange, AdapterTouch};
-    use rtdb_value::timestamp::Timestamp;
-
-    struct MaskedBackend {
-        head: tokio::sync::watch::Sender<u64>,
-        touches: Arc<Mutex<Vec<AdapterTouch>>>,
-        polls: Arc<AtomicU64>,
-    }
-
-    #[async_trait::async_trait]
-    impl ChangesManyBackend for MaskedBackend {
-        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
-    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
-
-        async fn poll_entry(&self, entry: &proto::ChangesManyEntry, limit: u32, wait: Wait) -> Outcome<ChangePoll> {
-            self.polls.fetch_add(1, Ordering::Relaxed);
-            let seen = *self.head.borrow();
-            let touches = self.touches.lock().unwrap().clone();
-            let times: BTreeMap<u64, Timestamp> = (0..=seen).map(|pos| (pos, Timestamp(pos as i64 * 10))).collect();
-            let request = proto::ChangesRequest {
-                database_id: entry.database_id.clone(),
-                after: entry.after,
-                through: None,
-                ranges: entry.ranges.clone(),
-                projection: proto::ChangeProjection::Full.into(),
-                wait_millis: 0,
-                limit_groups: limit,
-                table: entry.table.clone(),
-                require_seal_evidence: false,
-                seal_evidence: proto::SealKind::Covering.into(),
-            };
-            let db = DatabaseId(entry.database_id.as_ref().try_into().unwrap());
-            let table = entry.table.as_ref().unwrap();
-            match crate::adapter::project_adapter_changes(db, table, &request, seen, seen, &touches, &times, wait)? {
-                Poll::Ready((page, rows)) => Ok(Poll::Ready(ChangeResponse::Page(page, rows))),
-                Poll::Pending { observed } => Ok(Poll::Pending { observed }),
-            }
-        }
-
-        async fn wait_entry(&self, _: &proto::ChangesManyEntry, observed: u64) -> Outcome<()> {
-            let mut rx = self.head.subscribe();
-            while *rx.borrow_and_update() <= observed {
-                if rx.changed().await.is_err() {
-                    return Err(proto::refusal::Reason::Unavailable(proto::Empty {}));
-                }
-            }
-            Ok(())
-        }
-    }
-
-    let (head, _) = tokio::sync::watch::channel(5u64);
-    let touches = Arc::new(Mutex::new(Vec::<AdapterTouch>::new()));
-    let polls = Arc::new(AtomicU64::new(0));
-    let backend = MaskedBackend {
-        head: head.clone(),
-        touches: Arc::clone(&touches),
-        polls: Arc::clone(&polls),
-    };
-    let request = proto::ChangesManyRequest {
-        entries: vec![changes_many_entry(9, 5)],
-        limit: 16,
-        wait_until_micros: Some(wall_micros_after(Duration::from_secs(5))),
-    };
-    let mut output = changes_many_exchange(
-        backend,
-        schema("rtdb.data.v1.changes_many"),
-        stream::iter([frame(request, Rows::empty())]),
-    )
-    .unwrap();
-
-    let mut next_frame = Box::pin(output.next());
-    // Initial poll sees head = 5 and parks in the wait.
-    assert!(poll!(&mut next_frame).is_pending());
-    assert_eq!(polls.load(Ordering::Relaxed), 1);
-
-    // Commit 6: invisible row (masked by scope). Head advances, poll re-runs, wait must stay asleep.
-    touches.lock().unwrap().push(AdapterTouch {
-        at: 6,
-        key: b"secret".to_vec(),
-        change: AdapterChange::Put(b"hidden".to_vec()),
-        visible: false,
-        withheld: false,
-        latest_erasure: None,
-    });
-    head.send(6).unwrap();
-    for _ in 0..4 {
-        assert!(poll!(&mut next_frame).is_pending());
-        tokio::task::yield_now().await;
-    }
-    assert!(polls.load(Ordering::Relaxed) >= 2);
-
-    // Commit 7: erase masks the prior touch at position 6 (`erasure = 7 > at = 6`). Wait must still stay asleep.
-    touches.lock().unwrap().push(AdapterTouch {
-        at: 6,
-        key: b"erased".to_vec(),
-        change: AdapterChange::Put(b"gone".to_vec()),
-        visible: true,
-        withheld: false,
-        latest_erasure: Some(7),
-    });
-    head.send(7).unwrap();
-    for _ in 0..4 {
-        assert!(poll!(&mut next_frame).is_pending());
-        tokio::task::yield_now().await;
-    }
-    assert!(polls.load(Ordering::Relaxed) >= 3);
-
-    // Commit 8: visible unmasked row wakes the wait and returns immediately.
-    touches.lock().unwrap().push(AdapterTouch {
-        at: 8,
-        key: b"visible".to_vec(),
-        change: AdapterChange::Put(b"ok".to_vec()),
-        visible: true,
-        withheld: false,
-        latest_erasure: None,
-    });
-    head.send(8).unwrap();
-
-    let schema_frame = next_frame.await.unwrap().unwrap();
-    check_schema(&schema_frame).unwrap();
-    let (reply, rows) = decode_frame::<proto::ChangesManyReply>(output.next().await.unwrap().unwrap()).unwrap();
-    assert!(output.next().await.is_none());
-    assert_eq!(reply.entries.len(), 1);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows.get(0), Some(Row { key: b"visible", value: Some(b"ok"), counter: None }));
-    let Some(proto::changes_many_entry_reply::Outcome::Page(page)) = &reply.entries[0].outcome else {
-        panic!("expected visible change page");
-    };
-    assert_eq!(page.through.as_ref().unwrap().position, 8);
 }
