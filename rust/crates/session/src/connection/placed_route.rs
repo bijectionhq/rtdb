@@ -33,7 +33,6 @@ use std::sync::Arc;
 
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::meta::ShardPlacement;
 use rtdb_keys::lineage::RowIids;
 use rtdb_plan::{Dml, Expr, Relation, RelationNode, Statement};
 use rtdb_plan::access::{IdentityParameters, ScanKeys};
@@ -41,24 +40,6 @@ use rtdb_tx::values::TxOp;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value};
 
 use crate::cut::{NoParameters, bound_statements};
-
-/// The shard whose writer admits a write, and the place its request is anchored at, which that shard owns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WriteRoute {
-    pub shard: ShardId,
-    pub anchor: Place,
-}
-
-impl WriteRoute {
-    /// A write of home's places, or of none.
-    pub const HOME: Self = Self { shard: ShardId::HOME, anchor: Place::Home };
-
-    /// A write anchored at `place`, on the shard owning it by `placement`.
-    fn at(place: Place, placement: &ShardPlacement) -> Self {
-        let shard = placement.owner(place).shard;
-        Self { shard, anchor: if shard == ShardId::HOME { Place::Home } else { place } }
-    }
-}
 
 /// The places `operation` names in a write whose read is `view`, read against home's part: none at one shard, and
 /// `None` where it names places it cannot bound. An update moving a row names the places it reads and the one it moves to.
@@ -68,39 +49,6 @@ pub(crate) fn operation_places_in(database: &str, view: &DatabaseRead, operation
         "A write's read across shards holds no part of home's, whose catalog binds its statements"))?;
     let head = CapturedHead::from(home.engine_read().head().clone());
     operation_places(&head, database, operation, memory)
-}
-
-/// Where a write naming `places` by `placement` is anchored: `None` for no place; at one of them where one shard owns
-/// them all (home's anchor is `Home`); and where they span shards, or are unbounded (`None`) while a shard other than
-/// home owns a range, at the shard coordinating it as a cross-shard transaction (§6.1): its first place's, or home's.
-pub(crate) fn route(places: Option<&BTreeSet<Place>>, placement: &ShardPlacement) -> Option<WriteRoute> {
-    match one_shard(places, placement) {
-        Ok(route) => route,
-        Err(Spanning) => Some(places.and_then(|places| places.first()).map_or(WriteRoute::HOME, |place| WriteRoute::at(*place, placement))),
-    }
-}
-
-/// Places spanning several shards.
-struct Spanning;
-
-/// The one shard owning every one of `places` by `placement`, anchored at a place of it: `None` for no place, and
-/// [`Spanning`] for a set spanning several shards, or an unbounded one (`None`) while a shard other than home owns a
-/// range.
-fn one_shard(places: Option<&BTreeSet<Place>>, placement: &ShardPlacement) -> std::result::Result<Option<WriteRoute>, Spanning> {
-    let Some(places) = places else {
-        let only_home = placement.shards().all(|shard| shard == ShardId::HOME || placement.ranges_of(shard).is_empty());
-        return if only_home { Ok(Some(WriteRoute::HOME)) } else { Err(Spanning) };
-    };
-    let mut route: Option<WriteRoute> = None;
-    for place in places {
-        let at = WriteRoute::at(*place, placement);
-        match route {
-            None => route = Some(at),
-            Some(chosen) if chosen.shard == at.shard => {}
-            Some(_) => return Err(Spanning),
-        }
-    }
-    Ok(route)
 }
 
 /// The places `operation`'s resolution reads or writes, with `head` (home's part) keying each table's rows: `None`
@@ -268,7 +216,8 @@ fn constant(expr: &Expr, parameters: &dyn IdentityParameters) -> Option<EntityId
 #[cfg(test)]
 mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
-    use rtdb_fold_persisted::meta::{FoldMeta, place_effect};
+    use rtdb_cell::database_handle::placement::Placement;
+    use rtdb_fold_persisted::meta::{FoldMeta, ShardPlacement, place_effect};
 
     use super::*;
 
@@ -277,34 +226,6 @@ mod tests {
         let meta = FoldMeta::new([1; 16]);
         let meta = meta.apply(place_effect(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, 1)).unwrap();
         meta.shard_placement().clone()
-    }
-
-    const ONE: Place = Place::At([0x50, 0, 0, 0]);
-    const ALSO_ONE: Place = Place::At([0x60, 0, 0, 0]);
-    const HOMED: Place = Place::At([0x10, 0, 0, 0]);
-
-    #[test]
-    fn a_write_of_one_shard_s_places_is_anchored_at_one_of_them() {
-        let placement = placement();
-        assert_eq!(route(Some(&BTreeSet::from([ONE, ALSO_ONE])), &placement), Some(WriteRoute { shard: ShardId(1), anchor: ONE }));
-        assert_eq!(route(Some(&BTreeSet::from([HOMED, Place::Home])), &placement), Some(WriteRoute::HOME),
-            "a prefix no range covers is home's, and home's anchor is Home");
-        assert_eq!(route(Some(&BTreeSet::new()), &placement), None, "a write naming no place takes no route");
-    }
-
-    #[test]
-    fn a_write_spanning_shards_is_anchored_at_its_coordinator_and_an_unbounded_one_at_home() {
-        let placement = placement();
-        assert_eq!(route(Some(&BTreeSet::from([ONE, HOMED])), &placement), Some(WriteRoute::HOME),
-            "its first place, home's, coordinates it");
-        assert_eq!(route(Some(&BTreeSet::from([ONE, Place::At([0x90, 0, 0, 0])])), &placement), Some(WriteRoute { shard: ShardId(1), anchor: ONE }),
-            "its first place, shard 1's, coordinates it");
-        assert!(one_shard(Some(&BTreeSet::from([ONE, HOMED])), &placement).is_err(), "it spans shards");
-        assert_eq!(route(None, &placement), Some(WriteRoute::HOME), "an unbounded write is coordinated by home");
-        assert!(one_shard(None, &placement).is_err(), "an unbounded scan of a placed table reads every shard");
-        assert_eq!(route(None, &ShardPlacement::default()), Some(WriteRoute::HOME),
-            "while only home owns places, an unbounded write is home's alone");
-        assert!(one_shard(None, &ShardPlacement::default()).is_ok());
     }
 
     fn orders(class: rtdb_value::id::PlacementClass) -> RowIids {
@@ -338,10 +259,9 @@ mod tests {
         let from = rows.place(&customer(on_one[0]));
 
         let moved: BTreeSet<Place> = assigned_places(&rows, &assign("customer", at_home), &NoParameters).unwrap().into_iter().chain([from]).collect();
-        assert!(one_shard(Some(&moved), &placement).is_err(), "a row of shard 1 assigned a place of home's moves across shards");
+        assert_eq!(Placement::new(&placement).read_shards(Some(&moved)), BTreeSet::from([ShardId::HOME, ShardId(1)]));
         let kept: BTreeSet<Place> = assigned_places(&rows, &assign("customer", on_one[1]), &NoParameters).unwrap().into_iter().chain([from]).collect();
-        assert_eq!(one_shard(Some(&kept), &placement).ok().flatten().map(|route| route.shard), Some(ShardId(1)),
-            "a move within shard 1 stays there");
+        assert_eq!(Placement::new(&placement).read_shards(Some(&kept)), BTreeSet::from([ShardId(1)]));
     }
 
     #[test]

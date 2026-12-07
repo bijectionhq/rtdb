@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 rtdb-store.workspace = true
 rtdb-budget.workspace = true
-rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-data.workspace = true
 event-listener = "5.4"

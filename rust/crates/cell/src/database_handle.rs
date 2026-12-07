@@ -7,6 +7,7 @@ pub mod history;
 pub mod maintenance;
 pub mod managed_workload;
 pub mod ordered_reads;
+pub mod placement;
 pub mod read_capture;
 pub mod read_files;
 pub mod read_progress;

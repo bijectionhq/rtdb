@@ -5,8 +5,8 @@ use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_plan::access::IdentityParameters;
-use rtdb_query_scan::read_route;
+use rtdb_cell::database_handle::placement::Placement;
+use rtdb_plan::access::{IdentityParameters, ScanKeys};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Cut as Basis}, rtdb_log::selection::At};
 
 use rtdb_value::coord::PageToken;
@@ -59,7 +59,7 @@ impl Reads {
 }
 
 /// The shards a read touches (SHARD-v1 §4), routed against home's `head`: SQL by its scans' `PLACE BY` predicates
-/// ([`read_route`]); named tables to home alone where none is placed by a column, else to `every` shard, since naming a
+/// ([`ScanKeys`]); named tables to home alone where none is placed by a column, else to `every` shard, since naming a
 /// table bounds none of its places; and a read naming none, or a statement that is not a query, to `every` shard.
 pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>, memory: &Arc<MemoryBudget>) -> Result<BTreeSet<ShardId>> {
     let placement = head.shard_placement();
@@ -71,7 +71,8 @@ pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>, memo
                 let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
                 let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
                 let relation = rtdb_plan::prepare(Arc::clone(relation), false)?;
-                shards.extend(read_route(&relation, &NoParameters, &|table| head.row_iids(table), placement)?.shards());
+                let keys = ScanKeys::of(&relation, &NoParameters, |name| Ok(head.row_iids(&name.table)))?;
+                shards.extend(Placement::new(placement).read_shards(keys.places().as_ref()));
             }
             shards
         }

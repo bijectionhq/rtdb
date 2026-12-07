@@ -83,7 +83,7 @@ USES = {
     'query-columnar': 'plan',
     'query-functions': 'expr plan query-columnar',
     'query-operators': 'expr keys scratch plan query-columnar query-functions store',
-    'query-scan': 'expr keys unit-store plan query-columnar query-functions store',
+    'query-scan': 'expr unit-store plan query-columnar query-functions store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'auth': 'fold-persisted trust log plan store tx',

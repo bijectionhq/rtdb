@@ -30,7 +30,9 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, ClaimedWrite, RetryKey, complete_write}, QueryCapture, QueryHead, QueryView, TransactionCapture};
-use super::placed_route::{operation_places_in, route};
+use rtdb_cell::database_handle::placement::Placement;
+
+use super::placed_route::operation_places_in;
 
 use crate::cut::{QuerySource, Reads};
 
@@ -100,7 +102,9 @@ impl Across {
 
     /// The place the write's request is anchored at, by home's placement map in the write's read.
     fn anchor(&self) -> Place {
-        self.view.shard_parts().and_then(|parts| route(self.places.as_ref(), &parts.placement)).map_or(Place::Home, |route| route.anchor)
+        self.view.shard_parts()
+            .and_then(|parts| Placement::new(&parts.placement).anchor_write(self.places.as_ref()))
+            .map_or(Place::Home, |route| route.anchor)
     }
 }
 
