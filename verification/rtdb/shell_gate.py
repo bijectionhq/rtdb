@@ -1414,6 +1414,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
+        shell = "global-gate"
+        grant_wait = ("                let held = state.slots.holds(ask.shard);\n"
+                      "                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n"
+                      "                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n"
+                      "                    let grants = match")
+        home_gate = ("                let gate = if ask.shard == ShardId::HOME {\n                    GlobalGate::Owner\n"
+                     "                } else {\n                    GlobalGate::Shard { uncommitted: state.armed.first().copied() }\n"
+                     "                };\n                // SHARD-v1 §6: a participant")
+        for law, original, replacement in (
+            ("home's grants take the owner gate and another shard's wait while a global record is armed",
+             grant_wait, grant_wait.replace("state.armed.is_empty()", "true")),
+            ("home's grants take the owner gate and another shard's wait while a global record is armed",
+             home_gate, home_gate.replace("ask.shard == ShardId::HOME", "false")),
+            ("home's gate has no ceiling and another shard's stops below the oldest uncommitted global record",
+             "Self::Shard { uncommitted: Some(global) } => Some(Version(global.0.saturating_sub(1))),",
+             "Self::Shard { uncommitted: Some(global) } => Some(global),"),
+            ("every committed global above the shard's mark ships and a global is kept until every placed shard applied it",
+             ".map(|shard| state.globals_applied.get(&shard).copied().unwrap_or(Version(0)))",
+             ".filter_map(|shard| state.globals_applied.get(&shard).copied())"),
+            ("home's own write that may write a global record arms its versions", "if ask.global {", "if false {"),
+            ("each appended frame of home's settles its version and a committed global that ships joins the shipped list",
+             "if ships {", "if false {"),
+            ("a shard writer folds the shipped global records before it decides at its grant",
+             "        self.take_granted(&granted).await?;\n        let buffers", "        let buffers"),
+            ("every granted version of a decision that does not append is released",
+             "Ok(Decision::Answer(receipt)) => {\n                    released.push(grant.version);",
+             "Ok(Decision::Answer(receipt)) => {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"

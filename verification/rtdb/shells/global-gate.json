@@ -1,0 +1,50 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/sequencer.rs"
+      ],
+      "require": {
+        "home's gate has no ceiling and another shard's stops below the oldest uncommitted global record": "fn\\s+ceiling\\(self\\)\\s*\\->\\s*Option<Version>\\s*\\{\\s*match\\s+self\\s*\\{\\s*Self::Owner\\s*\\|\\s*Self::Shard\\s*\\{\\s*uncommitted:\\s*None\\s*\\}\\s*=>\\s*None,\\s*Self::Shard\\s*\\{\\s*uncommitted:\\s*Some\\(global\\)\\s*\\}\\s*=>\\s*Some\\(Version\\(global\\.0\\.saturating_sub\\(1\\)\\)\\),\\s*\\}\\s*\\}",
+        "a grant whose last version passes the gate's ceiling is refused": "let\\s+last\\s*=\\s*terminal\\.unwrap_or\\(version\\);\\s*if\\s+gate\\.ceiling\\(\\)\\.is_some_and\\(\\|ceiling\\|\\s*last\\s*>\\s*ceiling\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\"rtdb/transaction\\-order\",\\s*\"A\\s+grant\\s+passes\\s+an\\s+uncommitted\\s+global\\s+record\"\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home's grants take the owner gate and another shard's wait while a global record is armed": "let\\s+gate\\s*=\\s*if\\s+ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*GlobalGate::Owner\\s*\\}\\s*else\\s*\\{\\s*GlobalGate::Shard\\s*\\{\\s*uncommitted:\\s*state\\.armed\\.first\\(\\)\\.copied\\(\\)\\s*\\}\\s*\\};[\\s\\S]*?let\\s+held\\s*=\\s*state\\.slots\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*\\(gate\\s*==\\s*GlobalGate::Owner\\s*\\|\\|\\s*state\\.armed\\.is_empty\\(\\)\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+grants\\s*=\\s*match",
+        "a cross-shard grant takes the same gate": "let\\s+gate\\s*=\\s*if\\s+ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*GlobalGate::Owner\\s*\\}\\s*else\\s*\\{\\s*GlobalGate::Shard\\s*\\{\\s*uncommitted:\\s*state\\.armed\\.first\\(\\)\\.copied\\(\\)\\s*\\}\\s*\\};\\s*let\\s+held\\s*=\\s*state\\.slots\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*\\(gate\\s*==\\s*GlobalGate::Owner\\s*\\|\\|\\s*state\\.armed\\.is_empty\\(\\)\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+grant\\s*=\\s*match",
+        "home's own write that may write a global record arms its versions": "if\\s+ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*\\(grant,\\s*ask\\)\\s*in\\s+grants\\.iter\\(\\)\\.zip\\(\\&ask\\.asks\\)\\s*\\{\\s*if\\s+ask\\.global\\s*\\{[\\s\\S]*?state\\.armed\\.insert\\(grant\\.version\\);\\s*state\\.armed\\.extend\\(grant\\.terminal\\);\\s*\\}\\s*\\}\\s*\\}",
+        "every committed global above the shard's mark ships and a global is kept until every placed shard applied it": "state\\.globals_applied\\.insert\\(ask\\.shard,\\s*ask\\.globals_through\\);[\\s\\S]*?let\\s+globals\\s*=\\s*state\\.globals\\.iter\\(\\)\\.filter\\(\\|global\\|\\s*global\\.version\\s*>\\s*ask\\.globals_through\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?let\\s+oldest\\s*=\\s*state\\.meta\\.shard_placement\\(\\)\\.shards\\(\\)\\s*\\.map\\(\\|shard\\|\\s*state\\.globals_applied\\.get\\(\\&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\)\\s*\\.min\\(\\)\\.unwrap_or\\(state\\.appended\\);\\s*state\\.globals\\.retain\\(\\|global\\|\\s*global\\.version\\s*>\\s*oldest\\);",
+        "a global record home begins arms the gate": "if\\s+gate\\s*\\{\\s*state\\.armed\\.insert\\(version\\);\\s*\\}\\s*state\\.begun\\.insert\\(version\\);",
+        "settle_home disarms the versions home will not append": "fn\\s+settle_home\\(\\&mut\\s+self,\\s*versions:\\s*impl\\s+IntoIterator<Item\\s*=\\s*Version>\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s+begun\\s*=\\s*self\\.begun\\.len\\(\\);\\s*for\\s+version\\s+in\\s+versions\\s*\\{\\s*self\\.armed\\.remove\\(\\&version\\);\\s*self\\.begun\\.remove\\(\\&version\\);\\s*\\}",
+        "a refused batch of home's settles every version it named": "let\\s+refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);[\\s\\S]*?if\\s+batch\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*resumed\\s*\\|=\\s*state\\.settle_home\\(refused\\);\\s*\\}",
+        "an accepted batch of home's settles its released versions at once": "if\\s+batch\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*resumed\\s*\\|=\\s*state\\.settle_home\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\);",
+        "each appended frame of home's settles its version and a committed global that ships joins the shipped list": "if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*let\\s+armed\\s*=\\s*state\\.armed\\.contains\\(\\&version\\);\\s*resumed\\s*\\|=\\s*state\\.settle_home\\(\\[version\\]\\);[\\s\\S]*?let\\s+ships\\s*=\\s*ships_to_shards\\(\\&record,\\s*\\&sections\\);\\s*committed_globals\\s*\\|=\\s*armed\\s*\\|\\|\\s*ships;\\s*if\\s+ships\\s*\\{\\s*state\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version,\\s*record:\\s*record\\.clone\\(\\),\\s*sections:\\s*sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}",
+        "a released version of home's leaves the gate": "let\\s+resumed\\s*=\\s*shard\\s*==\\s*ShardId::HOME\\s*\\&\\&\\s*state\\.settle_home\\(versions\\.iter\\(\\)\\.copied\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard writer folds the shipped global records before it decides at its grant": "if\\s+granted\\.grants\\.len\\(\\)\\s*!=\\s*admitted\\.len\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\"rtdb/transaction\\-order\",\\s*\"A\\s+grant\\s+answers\\s+every\\s+ask\"\\)\\);\\s*\\}\\s*self\\.take_granted\\(\\&granted\\)\\.await\\?;",
+        "take_granted applies each shipped global record before any later frame and the rest after": "while\\s+let\\s+Some\\(global\\)\\s*=\\s*globals\\.next_if\\(\\|global\\|\\s*global\\.version\\s*<\\s*frame\\.version\\)\\s*\\{\\s*self\\.apply_global\\(global\\)\\.await\\?;\\s*\\}[\\s\\S]*?for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(global\\)\\.await\\?;\\s*\\}",
+        "every granted version of a decision that does not append is released": "Ok\\(Decision::Answer\\(receipt\\)\\)\\s*=>\\s*\\{\\s*released\\.push\\(grant\\.version\\);\\s*released\\.extend\\(grant\\.terminal\\);\\s*Planned::Reply\\(Ok\\(receipt\\)\\)\\s*\\}\\s*Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\)\\s*=>\\s*\\{\\s*released\\.push\\(grant\\.version\\);\\s*released\\.extend\\(grant\\.terminal\\);[\\s\\S]*?Err\\(error\\)\\s*=>\\s*\\{\\s*released\\.push\\(grant\\.version\\);\\s*released\\.extend\\(grant\\.terminal\\);\\s*Planned::Reply\\(Err\\(error\\)\\)\\s*\\}",
+        "a batch whose decisions failed releases every granted version": "Err\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?let\\s+batch\\s*=\\s*FrameBatch\\s*\\{\\s*terms:\\s*Default::default\\(\\),\\s*shard:\\s*self\\.shard,\\s*epoch:\\s*self\\.epoch,\\s*home_epoch:\\s*self\\.home_epoch,\\s*frames:\\s*Vec::new\\(\\),\\s*released:\\s*versions,\\s*\\};\\s*drop\\(self\\.port\\.submit\\(batch\\)\\.await\\);\\s*return\\s+Err\\(error\\);\\s*\\}",
+        "home's writer asks a gated grant for a write that may write a global record": "Ask::of\\(\\&ready\\.transact,\\s*admitted\\.floor,\\s*self\\.shard\\s*==\\s*ShardId::HOME\\s*\\&\\&\\s*may_gate\\(\\&ready\\.transact\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "at one shard the writer's grant takes the owner gate": "self\\.sequencer\\.grant\\(stream,\\s*after,\\s*GlobalGate::Owner,\\s*\\&\\[request\\]\\)"
+      }
+    }
+  ]
+}

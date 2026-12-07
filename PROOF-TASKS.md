@@ -1320,7 +1320,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 V6: the global-record gate holds for shards other than home and never for home
 
-- status: todo
+- status: claimed RT-A 2026-12-08T00:20
 - files: `rust/crates/writer/src/multi/sequencer.rs` (`GlobalGate::{Owner, Shard}`, `GlobalGate::ceiling`, `Sequencer::grant_to`), `rust/crates/writer/src/multi/shard/home.rs` (`Home::begin_global`, `PendingGlobal::{commit, drop}`, `HomeState::armed`, `ShardPort::grant` for `Home`, `Home::append_group`, `Home::release`), `rust/crates/writer/src/multi/shard/writer.rs` (`may_gate`, `ShardWriter::apply_global`, `ShardWriter::decide_granted`), `rust/crates/tx/src/log_entry.rs` (`gates_shard_grants`).
 - obligation: (a) while any home version that holds, or may hold, a global record of the visible class (`gates_shard_grants`) is uncommitted and unreleased, no grant to a shard other than home takes a version above it; (b) a grant to home never waits on one (home speculates past its own global records); (c) every committed global record of the visible class is shipped with the next grant to every shard whose `globals_through` is below it, and the shard applies it before deciding any version above it; (d) a global record is dropped from home's list only once every placed shard has applied it; (e) a home version armed and then left unwritten is released (the gate opens) whether its decision answered, failed or its attempt failed before submission; (f) at N = 1 no grant passes through `Home`, and `Writer::grant` uses `GlobalGate::Owner`, so no grant ever waits.
 - maps-to: SHARD-v1 V6, §4 ("Writes never stall on another shard") and §10 ("One participant ⇒ one record").
