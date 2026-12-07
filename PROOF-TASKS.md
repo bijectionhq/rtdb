@@ -1247,7 +1247,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F6: `image_complete` per shard root of the root of roots
 
-- status: claimed RT-A 2026-12-07
+- status: written b38563a47e
 - files: `rust/crates/fold-persisted/src/pages/pages/shards.rs` (`ShardRoot`, `exact_read_root`, `ShardRoot::serves_exact_read`), `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::{with_shard_roots, shard_roots_at, with_frontier}`, `FoldImage::frontier`), `rust/crates/fold-persisted/src/pages/pages/tables.rs` (`image_complete`), `rust/crates/format/src/envelope/chained.rs` (`CheckpointPublish.frontier`), `verification/rtdb/RTDB/Repr/Flush.lean` (`imageComplete`).
 - obligation: a database's image at version `v` is the union over shards of each shard's image at `v`. For every shard `s` listed in home's root of roots, `image_complete` holds of `s`'s root against that entry's `frontier` (the shard root's own `FoldImage::frontier(through)`, equal to the entry's), never its `through`; and an exact read at `v` built from, for each shard, `exact_read_root(roots_s, v)` plus `s`'s stream in `(frontier_s, v]` sees exactly the versions `≤ v` of every place, each from the one shard owning it at that version (V3). With one shard (no entries, `frontier = through`), the statement is the F1 `imageComplete` theorem.
 - maps-to: SHARD-v1 §4 (exact read at a past `v`), §8 (root of roots) and §11 F6.
@@ -1256,7 +1256,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F3: a frame's payload opens only at its version-line address
 
-- status: todo
+- status: claimed RT-A 2026-12-07
 - files: `rust/crates/unit-store/src/record_payload.rs` (`record_object`, `RecordKeys::{seal, open, puncture, seal_fork_birth, stage_fork_filter, open_staged_fork_filter}`), `rust/crates/writer/src/record_protection.rs` (`LogRecordProtection::{seal, open_payload, puncture}`), `rust/crates/log/src/frame_header.rs` (`FrameCoordinates::address`, `FrameAddress::birth`), `verification/rtdb/shells/frame-commitment.json`, `verification/rtdb/shells/fork-filter-opening.json`, `verification/rtdb/shell_gate.py`.
 - obligation: the keyring unit name, which is the unit's AEAD associated data, is injective over `(database, stream, version, ordinal)` and does not depend on the frame's Lsn. Seal, open and puncture of one frame name the same unit, computed from the signed header's coordinates and the frame's position (`version = lsn + offset`). A fork birth's staged filter and its birth record share the unit at `FrameAddress::birth(at)`. The shell laws were re-pointed mechanically and their labels still say "position": restate them by address.
 - maps-to: SHARD-v1 §3 step 4 and §11 F3; engine audit A54; CONVERGENCE M-R6.
