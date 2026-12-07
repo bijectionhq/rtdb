@@ -1204,6 +1204,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
+        shell = "shard-image"
+        for law, original, replacement in (
+            ("a shard root serves an exact read at v only if it covers no version above v",
+             "pub fn serves_exact_read(&self, v: Version) -> bool { self.frontier <= v }",
+             "pub fn serves_exact_read(&self, v: Version) -> bool { let _ = v; true }"),
+            ("a shard's root records the frontier and position its entry carries",
+             "?.with_frontier(frontier, through);", "?.with_frontier(Version(through.0), through);"),
+            ("plan_exact plans every shard's part from its read root and its stream above that root's frontier",
+             "shards.iter().map(|&shard| {", "shards.iter().skip(1).map(|&shard| {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_anchored_receipts_are_read_where_they_are_written(self):
         shell = "anchored-receipts"
         for law, original, replacement in (

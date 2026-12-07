@@ -1,0 +1,64 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/pages/shards.rs"
+      ],
+      "require": {
+        "a shard root serves an exact read at v only if it covers no version above v": "pub\\s+fn\\s+serves_exact_read\\(\\&self,\\s+v:\\s+Version\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.frontier\\s+<=\\s+v\\s+\\}",
+        "exact_read_root picks the newest candidate by frontier and position among those serving v": "candidates\\.into_iter\\(\\)\\.filter\\(\\|root\\|\\s+root\\.serves_exact_read\\(v\\)\\)\\.max_by_key\\(\\|root\\|\\s+\\(root\\.frontier,\\s+root\\.through\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/pages.rs"
+      ],
+      "require": {
+        "an image records its frontier only where it differs from its position, and reads the position otherwise": "pub\\s+fn\\s+frontier\\(\\&self,\\s+through:\\s+Lsn\\)\\s+\\->\\s+Version\\s+\\{\\s+self\\.frontier\\.unwrap_or\\(Version\\(through\\.0\\)\\)\\s+\\}[\\s\\S]*?Self\\s+\\{\\s+frontier:\\s+\\(frontier\\s+!=\\s+Version\\(through\\.0\\)\\)\\.then_some\\(frontier\\),\\s+\\.\\.self\\.clone\\(\\)\\s+\\}",
+        "a catalog's frontier is its image's at the root's own position": "pub\\s+fn\\s+frontier\\(\\&self\\)\\s+\\->\\s+Version\\s+\\{\\s+self\\.root\\.fold\\.frontier\\(Lsn\\(self\\.root\\.at\\.0\\)\\)\\s+\\}",
+        "a catalog records its frontier in its image": "pub\\s+fn\\s+with_frontier\\(\\&self,\\s+frontier:\\s+Version,\\s+through:\\s+Lsn\\)\\s+\\->\\s+Self\\s+\\{\\s+self\\.with_fold\\(self\\.root\\.fold\\.with_frontier\\(frontier,\\s+through\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/envelope/chained.rs"
+      ],
+      "require": {
+        "a checkpoint publication writes a frontier only where it differs from its position and refuses one equal to it": "let\\s+frontier\\s+=\\s+\\(root_publish\\.frontier\\s+!=\\s+Version\\(root_publish\\.through\\.0\\)\\)\\.then_some\\(root_publish\\.frontier\\.0\\);[\\s\\S]*?if\\s+wire\\.frontier\\s+==\\s+Some\\(through\\)\\s+\\{[\\s\\S]*?frontier:\\s+Version\\(wire\\.frontier\\.unwrap_or\\(through\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "a shard's root records the frontier and position its entry carries": "let\\s+catalog\\s+=\\s+head\\.catalog\\.with_fold_meta\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s+through\\);[\\s\\S]*?let\\s+\\(root,\\s+image\\)\\s+=\\s+write_root\\(\\&catalog,\\s+\\&since,\\s+through,\\s+\\&publication\\.store\\)\\.await\\?;[\\s\\S]*?Ok\\(ShardRoot\\s+\\{\\s+shard,\\s+places,\\s+root,\\s+frontier,\\s+through\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "plan_exact plans every shard's part from its read root and its stream above that root's frontier": "shards\\.iter\\(\\)\\.map\\(\\|\\&shard\\|\\s+\\{\\s*if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{\\s*if\\s+home_frontier\\s+>\\s+v\\s+\\{\\s*return\\s+Err\\(missing\\(shard,\\s+v\\)\\);\\s*\\}\\s*return\\s+Ok\\(ExactShard\\s+\\{\\s+shard,\\s+root:\\s+None,\\s+frontier:\\s+home_frontier,\\s+suffix:\\s+suffix\\(shard,\\s+home_frontier\\)\\s+\\}\\);\\s*\\}\\s*let\\s+root\\s+=\\s+exact_read_root\\(candidates\\.iter\\(\\)\\.filter\\(\\|root\\|\\s+root\\.shard\\s+==\\s+shard\\),\\s+v\\)\\.ok_or_else\\(\\|\\|\\s+missing\\(shard,\\s+v\\)\\)\\?;\\s*Ok\\(ExactShard\\s+\\{\\s+shard,\\s+root:\\s+Some\\(root\\.clone\\(\\)\\),\\s+frontier:\\s+root\\.frontier,\\s+suffix:\\s+suffix\\(shard,\\s+root\\.frontier\\)\\s+\\}\\)",
+        "a part's suffix is its streams' frames in (frontier, v]": "\\.flat_map\\(\\|stream\\|\\s+stream\\.frames_in\\(frontier,\\s+v\\)\\.iter\\(\\)\\.copied\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "frames_in holds the frames above after and at or below through": "let\\s+start\\s+=\\s+self\\.frames\\.partition_point\\(\\|\\&\\(_,\\s+held\\)\\|\\s+held\\s+<=\\s+after\\);\\s*let\\s+end\\s+=\\s+self\\.frames\\.partition_point\\(\\|\\&\\(_,\\s+held\\)\\|\\s+held\\s+<=\\s+through\\)\\.max\\(start\\);\\s*\\&self\\.frames\\[start\\.\\.end\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/pages/pages/tables.rs"
+      ],
+      "require": {
+        "image_complete compares versions against the root's frontier": "pub\\s+fn\\s+image_complete\\(\\&self,\\s+frontier:\\s+Version\\)\\s+\\->\\s+bool\\s+\\{\\s*self\\.tables\\.0\\.values\\(\\)\\.all\\(\\|slot\\|\\s+slot\\.scalars\\.last_write\\s+<=\\s+slot\\.scalars\\.flushed\\s+\\&\\&\\s+slot\\.scalars\\.flushed\\s+<=\\s+frontier\\)"
+      }
+    }
+  ]
+}
