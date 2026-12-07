@@ -748,6 +748,7 @@ mod writer_scope {
     use rtdb_cell::registers::{Registers};
     use rtdb_testkit::placed::TestCell;
     use rtdb_value::timestamp::Timestamp;
+    use rtdb_writer::{Narrowing, SeatGrant};
     use tokio::sync::Notify;
     use uuid::Uuid;
 
@@ -907,9 +908,21 @@ mod writer_scope {
             scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
         });
         delay.ready.notified().await;
-        let successor = cell.writer(DATABASE, 2).await;
+        let successor = Arc::new(Attachment::new(
+            rtdb_cell::database_handle::DatabaseHandle::open(
+                cell.writer_with_grant(DATABASE, 2, SeatGrant::Serving { retired_through: epoch }).await,
+            ),
+            Arc::clone(&cell.memory),
+        ));
         let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
         assert!(successor_epoch > epoch);
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi(
+            "tenant-resumed".into(),
+            Arc::clone(&successor),
+            PlacementAt { database: DATABASE, version: successor_epoch, segment: 2 },
+            permit,
+        ).await.unwrap();
         let db = Db(DATABASE);
         let cut = TerminalCut { position: 0, time_micros: None };
         let suspension = Suspension {
@@ -921,10 +934,13 @@ mod writer_scope {
             successor_epoch, retired_through: epoch,
         };
         assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
-        writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&resumed))).await.unwrap();
+        writer.maintenance().restrict(Narrowing::ToErasureOnly).await.unwrap();
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
-        let read_reply::Outcome::Refusal(refused) = reply else { panic!("a retired epoch must never serve a page: {reply:?}") };
+        assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
+        let mut resumed_client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant-resumed")).await;
+        let retired_reply = read_outcome(scoped_exchange(&mut resumed_client, epoch, "rtdb.data.v1.read", read()).await);
+        let read_reply::Outcome::Refusal(refused) = retired_reply else { panic!("a retired epoch must never serve a page: {retired_reply:?}") };
         assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
         drop(successor);
         running.stop().await;
@@ -950,24 +966,12 @@ mod writer_scope {
             });
             delay.ready.notified().await;
             monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
-            let successor = cell.writer(DATABASE, 2).await;
+            let successor = cell.writer_with_grant(DATABASE, 2, SeatGrant::Serving { retired_through: epoch }).await;
             let successor_epoch = log.head().await.unwrap().version.0;
-            let db = Db(DATABASE);
-            let cut = TerminalCut { position: 0, time_micros: None };
-            let suspension = Suspension {
-                scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
-                fence: cut, fence_head_version: epoch, frame_digest: None, sealed: None,
-            };
-            let resumed = SuspensionRecord::Resumed {
-                resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
-                successor_epoch, retired_through: epoch,
-            };
-            assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
-            writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&resumed))).await.unwrap();
             delay.release.notify_one();
             let reply = read_outcome(pending.await.unwrap());
             let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
-            assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
+            assert_eq!(refused.reason, Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(successor_epoch) })));
             drop(successor);
             running.stop().await;
         });
@@ -1020,7 +1024,7 @@ mod writer_scope {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
         };
         assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
-        writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&suspending))).await.unwrap();
+        writer.maintenance().restrict(Narrowing::ToErasureOnly).await.unwrap();
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
@@ -1206,7 +1210,7 @@ mod erase {
     #[tokio::test]
     async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
         use rtdb_store::directory::Db;
-        use rtdb_writer::{ScopeRef, WriterAdmission};
+        use rtdb_writer::{ScopeRef, SeatGrant, WriterAdmission};
         use rtdb_store::directory::registers::terminal::TerminalCut;
 
         let running = Running::start_with_options(
@@ -1218,29 +1222,36 @@ mod erase {
         ).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
+        let ids = [1, 2].map(EntityId::Integer);
+        let initial = cell.writer(DATABASE, 1).await;
+        let written = initial.transact(request(1, vec![put("ints", &ids), erasable("ints")]).into()).await.unwrap();
+        let fence = written.basis.position();
+        drop(initial);
+        let suspended_writer = cell.writer_with_grant(
+            DATABASE,
+            1,
+            SeatGrant::from_admission(WriterAdmission::Suspended {
+                scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
+                fence: Some(TerminalCut { position: fence, time_micros: None }),
+                retired_through: 0,
+            }),
+        ).await;
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(suspended_writer), Arc::clone(&cell.memory)));
+        let epoch = serving.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
             Arc::clone(&serving),
-            PlacementAt { database: DATABASE, version: 1, segment: 1 },
+            PlacementAt { database: DATABASE, version: epoch, segment: 2 },
             permit,
         ).await.unwrap();
-        let ids = [1, 2].map(EntityId::Integer);
-        let written = serving.handle().transact(request(1, vec![put("ints", &ids), erasable("ints")]).into()).await.unwrap();
-        let fence = written.basis.position();
-        serving.maintenance().admit_writes(WriterAdmission::Suspended {
-            scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-            fence: Some(TerminalCut { position: fence, time_micros: None }),
-            retired_through: 0,
-        }).await.unwrap();
         let keys = |id: i64| erase_request::Selector::Keys(proto::EraseKeys {
             keys: vec![], ids: vec![proto::EraseId { id: Some(erase_id::Id::Integer(id)) }],
         });
 
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let mut bound = client.request(stream::iter(adapter_request("rtdb.data.v1.erase", [erase(9, "ints", keys(1))])));
-        bound.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "1".parse().unwrap());
+        bound.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, epoch.to_string().parse().unwrap());
         let response: Vec<_> = client.client.do_exchange(bound).await.unwrap().into_inner().try_collect().await.unwrap();
         let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
         match proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap() {

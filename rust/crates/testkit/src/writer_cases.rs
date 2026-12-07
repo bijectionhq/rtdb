@@ -295,11 +295,16 @@ macro_rules! suspended_writer_fixture {
             writer.transact(erasable(2)).await.unwrap();
             writer.transact(put(3, 3, "before")).await.unwrap();
             let fence = writer.applied_head().await.unwrap().cut().basis.position();
-            writer.admit_writes(WriterAdmission::Suspended {
-                scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                fence: Some(TerminalCut { position: fence, time_micros: None }),
-                retired_through: 0,
-            }).await.unwrap();
+            drop(writer);
+            let writer = cell.writer_with_grant(
+                DATABASE,
+                1,
+                rtdb_writer::SeatGrant::from_admission(WriterAdmission::Suspended {
+                    scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
+                    fence: Some(TerminalCut { position: fence, time_micros: None }),
+                    retired_through: 0,
+                }),
+            ).await;
             (writer, fence)
         }
     };

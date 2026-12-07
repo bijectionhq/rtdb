@@ -1,5 +1,5 @@
 use rtdb_store::directory::Db;
-use crate::{ScopeRef, WriterAdmission};
+use crate::{Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
@@ -37,15 +37,19 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
     assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED);
     assert_eq!(writer.require_scope(epoch.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
 
-    let mut successor = cell.writer(DATABASE, 2).await;
+    let successor = cell.writer(DATABASE, 2).await;
     let Role::Writer(current) = successor.role() else { panic!("expected a successor") };
     assert!(epoch.0 < current.0);
     successor.require_scope(current.0).await.unwrap();
     assert_eq!(successor.require_scope(epoch.0).await.unwrap_err().code, WRITER_EPOCH_STALE);
-    successor.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: epoch.0 });
-    assert_eq!(successor.require_scope(epoch.0).await.unwrap_err().code, GONE);
-    assert_eq!(successor.require_scope(current.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
-    successor.require_scope(current.0).await.unwrap();
+    drop(successor);
+
+    let resumed = cell.writer_with_grant(DATABASE, 3, SeatGrant::Serving { retired_through: epoch.0 }).await;
+    let Role::Writer(resumed_epoch) = resumed.role() else { panic!("expected a resumed successor") };
+    assert!(current.0 < resumed_epoch.0);
+    assert_eq!(resumed.require_scope(epoch.0).await.unwrap_err().code, GONE);
+    assert_eq!(resumed.require_scope(resumed_epoch.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
+    resumed.require_scope(resumed_epoch.0).await.unwrap();
 }
 
 #[test]
@@ -83,14 +87,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         assert_eq!(heads.load(Relaxed), before + 1);
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 
-        writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-            scope: ScopeRef {
-                database_id: rtdb_store::directory::Db(DATABASE),
-                writer_epoch: epoch.0,
-            },
-            fence: None,
-            retired_through: 0,
-        });
+        writer.seat_lifecycle().restrict(Narrowing::ToErasureOnly).unwrap();
         assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED);
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
     });
@@ -138,20 +135,37 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     assert_eq!(writer.drop_limit().0, end, "segments ending at or below the read head may drop");
     assert_eq!(writer.write_view().read_suspended(ReadTo::Rolled, None).await.unwrap(), None, "no rolled segment is unread");
 
-    writer.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: 0 });
-    let slipped = writer.apply_transaction(&put(5, 5, "slipped through")).await.unwrap().basis.position();
-    writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-        scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: Some(TerminalCut { position: fence, time_micros: None }), retired_through: 0,
-    });
-    let Some(SegmentReading::NonErase { position, .. }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
+    drop(writer);
+    let mut serving = cell.writer(DATABASE, 2).await;
+    let slipped = serving.apply_transaction(&put(5, 5, "slipped through")).await.unwrap().basis.position();
+    drop(serving);
+
+    let checked = cell.writer_with_grant(
+        DATABASE,
+        3,
+        SeatGrant::from_admission(WriterAdmission::Suspended {
+            scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
+            fence: Some(TerminalCut { position: fence, time_micros: None }),
+            retired_through: 0,
+        }),
+    ).await;
+    let Some(SegmentReading::NonErase { position, .. }) = checked.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
         panic!("a put is not erasure")
     };
     assert_eq!(position, slipped);
-    writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-        scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: None, retired_through: 0,
-    });
-    assert_eq!(writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), None, "nothing is read while the suspension is being decided");
-    assert_eq!(writer.drop_limit().0, u64::MAX, "and nothing holds a drop");
+    drop(checked);
+
+    let deciding = cell.writer_with_grant(
+        DATABASE,
+        4,
+        SeatGrant::from_admission(WriterAdmission::Suspended {
+            scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
+            fence: None,
+            retired_through: 0,
+        }),
+    ).await;
+    assert_eq!(deciding.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), None, "nothing is read while the suspension is being decided");
+    assert_eq!(deciding.drop_limit().0, u64::MAX, "and nothing holds a drop");
 }
 
 #[tokio::test]

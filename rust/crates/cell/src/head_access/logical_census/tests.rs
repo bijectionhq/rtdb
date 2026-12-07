@@ -611,10 +611,13 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert_eq!(stale.code, "rtdb.census/masks-changed",
         "census at the old version must never silently return erased totals before the child head advances");
 
-    let mut child_writer = fixture.cell.writer(child, 1).await;
-    child_writer.admit_writes(WriterAdmission::Suspended {
-        scope, fence: Some(fence), retired_through: 0,
-    }).await.unwrap();
+    let mut child_writer = fixture.cell.writer_with_grant(
+        child,
+        1,
+        rtdb_writer::SeatGrant::from_admission(WriterAdmission::Suspended {
+            scope, fence: Some(fence), retired_through: 0,
+        }),
+    ).await;
     assert_eq!(
         child_writer.transact(put(4, 3, "blocked while suspended")).await.unwrap_err().code,
         rtdb_value::error::SUSPENDED,

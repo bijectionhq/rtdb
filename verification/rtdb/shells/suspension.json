@@ -48,7 +48,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the new writer uses its sampled admission": "database\\.admit_writes\\(admission\\)\\.await\\?;\\s+database\\.open_writer\\(won\\)\\.await\\?;"
+        "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+SeatGrant::from_admission\\(admission\\)\\)\\.await\\?;"
       }
     },
     {
@@ -101,7 +101,8 @@
         "writer scope is checked against the held admission and the live writer seat": "pub\\s+async\\s+fn\\s+require_scope\\([\\s\\S]*?let\\s+admission\\s*=\\s*self\\.seat\\.admission\\.suspension;[\\s\\S]*?if seat\\.has_head_lease\\(\\)\\.is_some\\(\\) && self\\.authority\\(\\)\\.is_ok\\(\\) \\{\\s*return admission\\.require_scope\\(&log\\.db, seat\\.epoch\\.0, writer_epoch\\);\\s*\\}\\s*let \\(recorded_epoch, owns_head\\) = seat\\.writer\\.observe_head\\(log\\)\\.await[\\s\\S]*?let current_epoch = if owns_head \\{ seat\\.epoch\\.0 \\} else \\{ recorded_epoch \\};\\s*admission\\.require_scope\\(&log\\.db, current_epoch, writer_epoch\\)\\?;\\s*if !owns_head \\|\\| seat\\.stand\\(\\)\\.fence_seen\\(\\) \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}\\s*self\\.authority\\(\\)"
       },
       "forbid": {
-        "the writer reads no suspension or directory register": "directory_registers|suspensions\\s*\\("
+        "the writer reads no suspension or directory register": "directory_registers|suspensions\\s*\\(",
+        "seated writers expose no admit_writes mutator": "fn\\s+admit_writes\\b"
       }
     },
     {

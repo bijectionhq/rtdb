@@ -16,14 +16,6 @@ use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifec
 /// `rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
 pub const SUSPENSION_NON_ERASE_RECORD: &str = "rtdb.multi/suspension-non-erase-record";
 
-impl SeatLifecycle<'_> {
-    /// What the writer this database opens admits: the database's suspension register as the wake read it before its
-    /// seal.
-    pub fn admit_writes(&mut self, admission: WriterAdmission) {
-        self.database.seat.admission.suspension = admission;
-    }
-}
-
 impl WriterCore {
     pub fn admission(&self) -> WriterAdmission { self.seat.admission.suspension }
 

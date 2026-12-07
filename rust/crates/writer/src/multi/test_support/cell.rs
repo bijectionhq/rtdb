@@ -229,6 +229,10 @@ impl Cell {
         self.logs.writer(db_id, node).await.unwrap()
     }
 
+    pub async fn writer_with_grant(&self, db_id: Uuid, node: u8, grant: crate::SeatGrant) -> WriterCore {
+        self.logs.writer_with_grant(db_id, node, grant).await.unwrap()
+    }
+
     pub async fn reader(&self, db_id: Uuid) -> WriterCore {
         self.logs.reader(db_id).await.unwrap()
     }

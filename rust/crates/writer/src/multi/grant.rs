@@ -84,7 +84,11 @@ pub enum SeatGrant {
     Serving { retired_through: u64 },
     /// Erasure-only seat: admits only erases and no commits beyond erasure (used during the drain
     /// before `Suspending` and for transient erase-only seats while `Suspended`, Amendment 8).
-    ErasureOnly { retired_through: u64 },
+    ErasureOnly {
+        retired_through: u64,
+        scope: Option<ScopeRef>,
+        fence: Option<TerminalCut>,
+    },
 }
 
 impl Default for SeatGrant {
@@ -94,9 +98,34 @@ impl Default for SeatGrant {
 }
 
 impl SeatGrant {
+    pub const fn from_admission(admission: WriterAdmission) -> Self {
+        match admission {
+            WriterAdmission::Serving { retired_through } => Self::Serving { retired_through },
+            WriterAdmission::Suspended { scope, fence, retired_through } => Self::ErasureOnly {
+                retired_through,
+                scope: Some(scope),
+                fence,
+            },
+        }
+    }
+
+    pub const fn to_admission(self, database_id: Db, head_version: u64) -> WriterAdmission {
+        match self {
+            Self::Serving { retired_through } => WriterAdmission::Serving { retired_through },
+            Self::ErasureOnly { retired_through, scope, fence } => WriterAdmission::Suspended {
+                scope: match scope {
+                    Some(scope) => scope,
+                    None => ScopeRef { database_id, writer_epoch: head_version },
+                },
+                fence,
+                retired_through,
+            },
+        }
+    }
+
     pub const fn retired_through(self) -> u64 {
         match self {
-            Self::Serving { retired_through } | Self::ErasureOnly { retired_through } => retired_through,
+            Self::Serving { retired_through } | Self::ErasureOnly { retired_through, .. } => retired_through,
         }
     }
 
@@ -136,9 +165,14 @@ impl SeatGrant {
 
     /// Applies the sealed [`Narrowing`] transition in place.
     pub const fn narrow(self, narrowing: Narrowing) -> Self {
-        match narrowing {
-            Narrowing::ToErasureOnly => Self::ErasureOnly {
-                retired_through: self.retired_through(),
+        match (self, narrowing) {
+            (Self::ErasureOnly { retired_through, scope, fence }, Narrowing::ToErasureOnly) => {
+                Self::ErasureOnly { retired_through, scope, fence }
+            }
+            (Self::Serving { retired_through }, Narrowing::ToErasureOnly) => Self::ErasureOnly {
+                retired_through,
+                scope: None,
+                fence: None,
             },
         }
     }
@@ -185,5 +219,17 @@ mod tests {
         assert!(narrowed.allows_commit(true));
         assert_eq!(narrowed.retired_through(), 4);
         assert_eq!(narrowed.require_scope(6, 6).unwrap_err().code, SUSPENDED);
+    }
+
+    #[test]
+    fn seat_grant_preserves_suspended_scope_and_fence_across_admission_conversion() {
+        let db = Db(uuid::Uuid::from_u128(7));
+        let scope = ScopeRef { database_id: db, writer_epoch: 3 };
+        let fence = Some(TerminalCut { position: 42, time_micros: Some(99) });
+        let admission = WriterAdmission::Suspended { scope, fence, retired_through: 2 };
+        let grant = SeatGrant::from_admission(admission);
+        assert!(grant.is_erasure_only());
+        assert_eq!(grant.to_admission(db, 9), admission);
+        assert_eq!(grant.narrow(Narrowing::ToErasureOnly).to_admission(db, 9), admission);
     }
 }

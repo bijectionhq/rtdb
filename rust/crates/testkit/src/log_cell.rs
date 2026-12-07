@@ -229,13 +229,25 @@ macro_rules! log_cell_fixture {
                 self.writer_on(db_id, node, Arc::new(self.handle(node))).await
             }
 
+            pub async fn writer_with_grant(&self, db_id: Uuid, node: u8, grant: rtdb_writer::SeatGrant) -> Result<WriterHandle> {
+                self.writer_on_with_grant(db_id, node, Arc::new(self.handle(node)), Some(grant)).await
+            }
+
             /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
             pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterHandle>
             where
                 L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
             {
+                self.writer_on_with_grant(db_id, node, log, None).await
+            }
+
+            async fn writer_on_with_grant<L>(
+                &self, db_id: Uuid, node: u8, log: Arc<L>, grant: Option<rtdb_writer::SeatGrant>,
+            ) -> Result<WriterHandle>
+            where
+                L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+            {
                 let log = self.database_log(log, db_id);
-                self.storage.require_clear_quarantine(&log).await?;
                 let current = log.head().await.map_err(log_anomaly)?;
                 checked_head(&log, &current.value)?;
                 let won = match current.value.clone() {
@@ -257,7 +269,10 @@ macro_rules! log_cell_fixture {
                     Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
                 };
                 let database = self.storage.writer_database(db_id).await?;
-                database.open_writer(won).await?;
+                match grant {
+                    Some(grant) => database.open_writer_with_grant(won, grant).await?,
+                    None => database.open_writer(won).await?,
+                };
                 Ok(database)
             }
 

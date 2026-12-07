@@ -3427,6 +3427,17 @@ class ShellTests(unittest.TestCase):
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),
         )
+        self.check_rejected_replacements(
+            "suspension", "the new writer uses its sampled admission",
+            "database.open_writer_with_grant(won, SeatGrant::from_admission(admission)).await?;",
+            ("database.open_writer(won).await?;",),
+        )
+        self.check_forbidden_replacements(
+            "suspension", "seated writers expose no admit_writes mutator",
+            "pub const SUSPENSION_NON_ERASE_RECORD: &str = \"rtdb.multi/suspension-non-erase-record\";",
+            ("pub const SUSPENSION_NON_ERASE_RECORD: &str = \"rtdb.multi/suspension-non-erase-record\";\n"
+             "pub fn admit_writes() {}",),
+        )
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
         guard = "self.retries.begin(&id, &fingerprint, None, None).await?;"

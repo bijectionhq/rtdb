@@ -4,9 +4,8 @@ use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_fold_persisted::{HeadState, meta::HeldPin, catalog::Decision};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, JobRoot};
 use rtdb_writer::due::{Disposition, DueSet, ReportPosition};
-use crate::records::WriterAdmission;
 use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
-use rtdb_writer::{DomainStorage, Restored};
+use rtdb_writer::{DomainStorage, Drained, Narrowing, Restored};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -83,7 +82,7 @@ impl DatabaseMaintenance<'_> {
         Ok(())
     }
 
-    pub async fn admit_writes(&self, admission: WriterAdmission) -> Result<()> {
-        self.0.writes.admit_writes(admission).await
+    pub async fn restrict(&self, narrowing: Narrowing) -> Result<Drained> {
+        self.0.writes.restrict(narrowing).await
     }
 }

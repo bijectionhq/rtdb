@@ -14,7 +14,6 @@ use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, write
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_store::directory::registers::{fork_staging::WritingForkStaging, terminal::TerminalCut};
 use crate::due::{Disposition, DueSet, ReportPosition};
-use super::super::grant::WriterAdmission;
 use {
     rtdb_history::lineage::ForkFilter,
     rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
@@ -74,7 +73,6 @@ pub(super) enum WriterControl {
     ReclaimKeys(Reply<()>),
     ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
     ReleaseSegments { through: u64, reply: Reply<()> },
-    AdmitWrites { admission: WriterAdmission, reply: Reply<()> },
     SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
     SourceStart(Reply<Option<(SourceBinding, SourceStart)>>),
     WriterSourceStart(Reply<Option<(SourceBinding, SourceStart)>>),
@@ -339,10 +337,6 @@ impl WriterControl {
             }
             Self::ReleaseSegments { through, reply } => {
                 db.seat_lifecycle().release_segments(through);
-                finish(db, status, reply, Ok(()));
-            }
-            Self::AdmitWrites { admission, reply } => {
-                db.seat_lifecycle().admit_writes(admission);
                 finish(db, status, reply, Ok(()));
             }
             Self::SettledHead(reply) => {
@@ -729,10 +723,6 @@ impl WriterHandle {
 
     pub async fn release_segments(&self, through: u64) -> Result<()> {
         self.call_control(|reply| WriterControl::ReleaseSegments { through, reply }).await
-    }
-
-    pub async fn admit_writes(&self, admission: WriterAdmission) -> Result<()> {
-        self.call_control(|reply| WriterControl::AdmitWrites { admission, reply }).await
     }
 
     pub async fn settled_head(&self) -> Result<Option<(u64, [u8; 32], Option<WriterSeal>)>> {

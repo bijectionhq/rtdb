@@ -10,7 +10,7 @@ use crate::records::WriterAdmission;
 use rtdb_tx::ingest::SourceRuntime;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
-use rtdb_writer::{JobDispatcher, JobPacing};
+use rtdb_writer::{JobDispatcher, JobPacing, SeatGrant};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
 #[cfg(test)]
@@ -648,8 +648,7 @@ impl Residency {
         let database = self.databases.writer_database(db_id).await?;
         let keeper_time = rtdb_log::KeeperTime::new(&won.log);
         database.read_fresh(self.fresh.of(db)).await?;
-        database.admit_writes(admission).await?;
-        database.open_writer(won).await?;
+        database.open_writer_with_grant(won, SeatGrant::from_admission(admission)).await?;
         let access = self.tenant_access(db).await?;
         let residency = self.me.clone();
         let serving = Arc::new_cyclic(|attachment: &Weak<DatabaseHandle>| {

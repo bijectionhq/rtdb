@@ -254,21 +254,8 @@ impl SeatLifecycle<'_> {
     pub async fn open_writer_with_grant(&mut self, won: Won, grant: super::SeatGrant) -> Result<Version> {
         let head_version = won.version.0;
         self.database.seat.grant = grant;
-        self.database.seat.admission.suspension = match grant {
-            super::SeatGrant::Serving { retired_through, .. } => {
-                super::grant::WriterAdmission::Serving { retired_through }
-            }
-            super::SeatGrant::ErasureOnly { retired_through, .. } => {
-                super::grant::WriterAdmission::Suspended {
-                    scope: super::grant::ScopeRef {
-                        database_id: rtdb_store::directory::Db(self.database.options.database),
-                        writer_epoch: head_version,
-                    },
-                    fence: None,
-                    retired_through,
-                }
-            }
-        };
+        self.database.seat.admission.suspension =
+            grant.to_admission(rtdb_store::directory::Db(self.database.options.database), head_version);
         let opened = self.open_writer(won).await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
             let (mut position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
@@ -292,14 +279,8 @@ impl SeatLifecycle<'_> {
         let next = self.database.seat.grant.narrow(narrowing);
         self.database.seat.grant = next;
         let epoch = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
-        self.database.seat.admission.suspension = super::grant::WriterAdmission::Suspended {
-            scope: super::grant::ScopeRef {
-                database_id: rtdb_store::directory::Db(self.database.options.database),
-                writer_epoch: epoch,
-            },
-            fence: None,
-            retired_through: next.retired_through(),
-        };
+        self.database.seat.admission.suspension =
+            next.to_admission(rtdb_store::directory::Db(self.database.options.database), epoch);
         let through = self.database.state().head.0;
         Ok(super::Drained { through })
     }
