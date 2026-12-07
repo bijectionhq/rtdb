@@ -3503,6 +3503,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
+    def test_a_log_tier_refuses_a_writer_silence_other_than_the_keepers_non_zero_q(self):
+        law = "a log tier takes only the keepers' non-zero q as its writer silence"
+        for original, replacement in (
+            # Drop the equality: a writer silence other than the keepers' q is accepted.
+            ("if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {", "if quiet_ms == 0 {"),
+            # Drop the non-zero check: a zero q (and so a zero writer silence) is accepted.
+            ("if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {",
+             "if config.quiet.as_millis() != u128::from(quiet_ms) {"),
+        ):
+            self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
+
     def test_page_values_cannot_survive_in_children_or_stale_statistics(self):
         redacted = ("let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;\n"
                     "    EventBatch::new(batch.clone())?;")

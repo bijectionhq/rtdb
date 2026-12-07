@@ -53,6 +53,14 @@
       "require": {
         "head scope validation uses a fresh suspension register read": "let admission = registers\\.control_records\\(\\)\\.suspension_admission\\(cell, db\\)\\.await\\?;\\s*admission\\.require_scope\\(&pool\\.database\\(db\\.0\\)\\.db, observed\\.writer_epoch, asked_epoch\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/keeper/tier.rs"
+      ],
+      "require": {
+        "a log tier takes only the keepers' non-zero q as its writer silence": "pub fn new\\(\\s*[^{]*?quiet_ms: u64,[^{]*?config: LogConfig,[^{]*?\\) -> io::Result<Self> \\{\\s*let invalid = [^\\n]*\\n\\s*if config\\.quiet\\.as_millis\\(\\) != u128::from\\(quiet_ms\\) \\|\\| quiet_ms == 0 \\{\\s*return Err\\(invalid\\("
+      }
     }
   ]
 }
