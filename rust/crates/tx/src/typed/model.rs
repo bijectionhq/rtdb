@@ -195,7 +195,7 @@ pub struct ColumnDef {
     pub ty: ColumnType,
     pub nullable: bool,
     /// The value every version stored before a definition added this column reads.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub default: Option<Value>,
 }
 
@@ -433,5 +433,20 @@ pub fn held_table() -> TableDef {
         }],
         valid_time: false,
         expires: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_definition_round_trips_through_the_positional_encoding_with_and_without_column_defaults() {
+        let mut def = held_table();
+        def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, default: Some(Value::Int64(0)) });
+        def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, default: None });
+        let bytes = crate::transact::encoding::encode(&def).unwrap();
+        let decoded: TableDef = crate::transact::encoding::decode(&bytes).unwrap();
+        assert_eq!(decoded, def);
     }
 }
