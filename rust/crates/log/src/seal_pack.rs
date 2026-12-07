@@ -14,6 +14,29 @@ const INDEX_STRIDE: u32 = 256;
 pub const MAX_RECORDS: u64 = 1 << 20;
 pub const HEADER_BYTES: u64 = MAGIC.len() as u64 + 29;
 
+/// One opening byte slice in a seal pack, tagged by whether its slot holds the pack's genesis frame
+/// or a continuing frame so each variant enforces its own floor and decodes only its own header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpeningRange {
+    Genesis(Range<u64>),
+    Continuing(Range<u64>),
+}
+
+impl OpeningRange {
+    pub fn range(&self) -> Range<u64> {
+        match self {
+            Self::Genesis(range) | Self::Continuing(range) => range.clone(),
+        }
+    }
+
+    pub fn decode(&self, bytes: &[u8]) -> Result<FrameOpening> {
+        match self {
+            Self::Genesis(_) => FrameOpening::decode_genesis(bytes),
+            Self::Continuing(_) => FrameOpening::decode_continuing(bytes),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Header {
     pub first: u64,
@@ -43,8 +66,16 @@ impl Header {
         if header.first == 0 || header.last < header.first || header.count == 0
             || header.last - header.first >= MAX_RECORDS
             || u64::from(header.count) > header.last - header.first + 1
-            || u64::from(header.opening_bytes) < (header.last - header.first + 1) * 74
         {
+            return Err(malformed());
+        }
+        let frames = header.last - header.first + 1;
+        let min_openings = if header.birth {
+            FrameOpening::MIN_GENESIS_BYTES as u64 + (frames - 1) * FrameOpening::MIN_CONTINUING_BYTES as u64
+        } else {
+            frames * FrameOpening::MIN_CONTINUING_BYTES as u64
+        };
+        if u64::from(header.opening_bytes) < min_openings {
             return Err(malformed());
         }
         Ok(header)
@@ -69,15 +100,24 @@ impl Header {
         Ok(start + (first - self.first) * 4..start + (last - self.first + 2) * 4)
     }
 
-    pub fn opening_ranges(&self, offsets: &[u8]) -> Result<Vec<Range<u64>>> {
+    pub fn opening_ranges(&self, first: u64, last: u64, offsets: &[u8]) -> Result<Vec<OpeningRange>> {
+        if first < self.first || first > last || last > self.last { return Err(malformed()); }
         let (offsets, rem) = offsets.as_chunks::<4>();
-        if !rem.is_empty() || offsets.len() < 2 { return Err(malformed()); }
+        if !rem.is_empty() || offsets.len() as u64 != last - first + 2 { return Err(malformed()); }
         let base = self.offsets_end();
-        offsets.windows(2).map(|ends| {
+        offsets.windows(2).enumerate().map(|(index, ends)| {
             let start = u32::from_be_bytes(ends[0]);
             let end = u32::from_be_bytes(ends[1]);
-            if end > self.opening_bytes || start >= end { return Err(malformed()); }
-            Ok(base + u64::from(start)..base + u64::from(end))
+            let len = end.checked_sub(start).ok_or_else(malformed)?;
+            if end > self.opening_bytes { return Err(malformed()); }
+            let range = base + u64::from(start)..base + u64::from(end);
+            if self.birth && first + index as u64 == self.first {
+                if (len as usize) < FrameOpening::MIN_GENESIS_BYTES { return Err(malformed()); }
+                Ok(OpeningRange::Genesis(range))
+            } else {
+                if (len as usize) < FrameOpening::MIN_CONTINUING_BYTES { return Err(malformed()); }
+                Ok(OpeningRange::Continuing(range))
+            }
         }).collect()
     }
 
@@ -199,11 +239,59 @@ pub fn malformed() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use logkeeper_contract::{
+        CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PoolId, Predecessor,
+        Signer, Zone, plain_root,
+    };
+    use rtdb_history::lineage::Birth;
+    use rtdb_value::coord::{DatabaseId, WriterEpoch};
+
+    use crate::frame_header::{
+        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, hiding_digest, record_leaf,
+    };
+
     use super::*;
+
+    fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
+        let members = (1..=3)
+            .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() })
+            .collect();
+        SegmentGenesis {
+            format: LOG_FORMAT,
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
+            feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: signer.public_key(),
+            base,
+            predecessor: Predecessor::Empty,
+            members,
+            masking_base: Lsn(0),
+            nonce: 1,
+        }
+    }
+
+    fn header_bytes(first: u64, last: u64, count: u32, genesis_bytes: u32, opening_bytes: u32, birth: bool) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&first.to_be_bytes());
+        bytes.extend_from_slice(&last.to_be_bytes());
+        bytes.extend_from_slice(&count.to_be_bytes());
+        bytes.extend_from_slice(&genesis_bytes.to_be_bytes());
+        bytes.extend_from_slice(&opening_bytes.to_be_bytes());
+        bytes.push(u8::from(birth));
+        bytes
+    }
 
     #[test]
     fn the_batch_index_seeks_to_the_block_that_holds_the_cut() {
-        let header = Header { first: 1, last: 513, count: 513, genesis_bytes: 64, opening_bytes: 513 * 74, birth: false };
+        let header = Header {
+            first: 1,
+            last: 513,
+            count: 513,
+            genesis_bytes: 64,
+            opening_bytes: 513 * FrameOpening::MIN_CONTINUING_BYTES as u32,
+            birth: false,
+        };
         let index = [256u64, 512, 513].into_iter().flat_map(u64::to_be_bytes).collect::<Vec<_>>();
         let start = header.offsets_end() + u64::from(header.opening_bytes);
         let size = BATCH_SEAL_BYTES as u64;
@@ -213,13 +301,105 @@ mod tests {
     }
 
     #[test]
+    fn seal_pack_header_and_ranges_follow_the_genesis_continuing_split() {
+        let continuing_min = FrameOpening::MIN_CONTINUING_BYTES as u32;
+        let genesis_min = FrameOpening::MIN_GENESIS_BYTES as u32;
+
+        let continuing_only = Header::decode(&header_bytes(2, 4, 3, 64, 3 * continuing_min, false)).unwrap();
+        assert!(!continuing_only.birth);
+        assert_eq!(
+            Header::decode(&header_bytes(2, 4, 3, 64, 3 * continuing_min - 1, false)).unwrap_err().code,
+            "rtdb.adapter/cut-evidence",
+        );
+
+        let birth_pack = Header::decode(&header_bytes(1, 3, 3, 64, genesis_min + 2 * continuing_min, true)).unwrap();
+        assert!(birth_pack.birth);
+        assert_eq!(
+            Header::decode(&header_bytes(1, 3, 3, 64, genesis_min + 2 * continuing_min - 1, true)).unwrap_err().code,
+            "rtdb.adapter/cut-evidence",
+        );
+        assert_eq!(
+            Header::decode(&header_bytes(1, 3, 3, 64, 3 * continuing_min, true)).unwrap_err().code,
+            "rtdb.adapter/cut-evidence",
+        );
+
+        let offsets: Vec<u8> = [0u32, genesis_min, genesis_min + continuing_min, genesis_min + 2 * continuing_min]
+            .into_iter().flat_map(u32::to_be_bytes).collect();
+        let slots = birth_pack.opening_ranges(1, 3, &offsets).unwrap();
+        assert!(matches!(slots.as_slice(), [OpeningRange::Genesis(_), OpeningRange::Continuing(_), OpeningRange::Continuing(_)]));
+
+        let short_genesis: Vec<u8> = [0u32, continuing_min, 2 * continuing_min, genesis_min + 2 * continuing_min]
+            .into_iter().flat_map(u32::to_be_bytes).collect();
+        assert_eq!(birth_pack.opening_ranges(1, 3, &short_genesis).unwrap_err().code, "rtdb.adapter/cut-evidence");
+
+        let signer = Signer::generate();
+        let genesis = test_genesis(&signer, Lsn(1));
+        let birth_opening = FrameOpening {
+            header: FrameHeader::Genesis {
+                birth: Birth::Created {
+                    database: DatabaseId(crate::log_address::database(&genesis.db).into_bytes()),
+                    writer_epoch: WriterEpoch(1),
+                },
+                coordinates: FrameCoordinates::default(),
+                digest: hiding_digest(&[1; 32], b""),
+            },
+            record_leaf: record_leaf(&[1; 32], b""),
+        };
+        let untimed_opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(),
+                digest: hiding_digest(&[2; 32], b"beacon"),
+                restore_digest: None,
+            }),
+            record_leaf: record_leaf(&[2; 32], b"beacon"),
+        };
+        assert_eq!(birth_opening.encode().unwrap().len(), FrameOpening::MIN_GENESIS_BYTES);
+        assert_eq!(untimed_opening.encode().unwrap().len(), FrameOpening::MIN_CONTINUING_BYTES);
+
+        let first_commit = birth_opening.commitment().unwrap();
+        let first_seal = BatchSeal::sign_batch(
+            &signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32],
+            plain_root(Lsn(1), [first_commit].into_iter()).unwrap(), Lsn(1),
+        );
+        let second_commit = untimed_opening.commitment().unwrap();
+        let second_seal = BatchSeal::sign_batch(
+            &signer, genesis.id(), Lsn(2), Lsn(1), first_seal.chain, [9; 32],
+            plain_root(Lsn(2), [second_commit].into_iter()).unwrap(), Lsn(2),
+        );
+
+        let packed = encode(&genesis, &[first_seal, second_seal], &[birth_opening.clone(), untimed_opening.clone()]).unwrap();
+        let decoded_header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
+        assert!(decoded_header.birth);
+        let offsets_range = decoded_header.opening_offsets(1, 2).unwrap();
+        let slots = decoded_header.opening_ranges(1, 2, &packed[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
+        assert_eq!(slots.len(), 2);
+        let first_bytes = &packed[slots[0].range().start as usize..slots[0].range().end as usize];
+        let second_bytes = &packed[slots[1].range().start as usize..slots[1].range().end as usize];
+        assert_eq!(slots[0].decode(first_bytes).unwrap(), birth_opening);
+        assert_eq!(slots[1].decode(second_bytes).unwrap(), untimed_opening);
+        assert!(slots[0].decode(second_bytes).is_err());
+        assert!(slots[1].decode(first_bytes).is_err());
+
+        let continuing_pack = encode(&genesis, &[second_seal], &[untimed_opening.clone()]).unwrap();
+        let continuing_header = Header::decode(&continuing_pack[..HEADER_BYTES as usize]).unwrap();
+        assert!(!continuing_header.birth);
+        let offsets_range = continuing_header.opening_offsets(2, 2).unwrap();
+        let slots = continuing_header.opening_ranges(2, 2, &continuing_pack[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
+        assert!(matches!(slots.as_slice(), [OpeningRange::Continuing(_)]));
+        let bytes = &continuing_pack[slots[0].range().start as usize..slots[0].range().end as usize];
+        assert_eq!(slots[0].decode(bytes).unwrap(), untimed_opening);
+        assert!(slots[0].decode(first_bytes).is_err());
+    }
+
+    #[test]
     fn a_seal_pack_refuses_the_whole_segment_encoding() {
         let mut bytes = b"RTDB-SEALS\x03".to_vec();
         bytes.extend(1u64.to_be_bytes());
         bytes.extend(1u64.to_be_bytes());
         bytes.extend(1u32.to_be_bytes());
         bytes.extend(64u32.to_be_bytes());
-        bytes.extend(74u32.to_be_bytes());
+        bytes.extend((FrameOpening::MIN_CONTINUING_BYTES as u32).to_be_bytes());
         bytes.push(0);
         assert!(Header::decode(&bytes).is_err());
     }

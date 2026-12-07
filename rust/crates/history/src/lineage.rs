@@ -230,6 +230,9 @@ impl ForkedBirth {
 }
 
 impl Birth {
+    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database and small epoch).
+    pub const MIN_CANONICAL_BYTES: usize = 22;
+
     pub fn database(self) -> DatabaseId {
         match self {
             Self::Created { database, .. } => database,
@@ -437,8 +440,12 @@ mod tests {
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }).unwrap()),
         ];
         for birth in births {
-            assert_eq!(Birth::try_decode(&birth.encode().unwrap()).unwrap(), birth);
+            let encoded = birth.encode().unwrap();
+            assert!(encoded.len() >= Birth::MIN_CANONICAL_BYTES);
+            assert_eq!(Birth::try_decode(&encoded).unwrap(), birth);
         }
+        let shortest = Birth::Created { database: child, writer_epoch: WriterEpoch(1) };
+        assert_eq!(shortest.canonical_bytes().len(), Birth::MIN_CANONICAL_BYTES);
     }
 
     #[test]

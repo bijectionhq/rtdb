@@ -7,7 +7,7 @@ use crate::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag};
 use {
     rtdb_value::error::Result,
-    rtdb_log::{frame_header::FrameOpening, seal_pack, sealed_frame::{FrameProof, SealedFrames}, writer_seal::WriterSeal},
+    rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrames}, writer_seal::WriterSeal},
     rtdb_budget::kernel::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
@@ -286,17 +286,18 @@ impl<'a> Archive<'a> {
         let Some(first) = seals.first().map(bounds).transpose()?.map(|(first, _)| first) else { return Ok(Vec::new()); };
         let (_, last) = bounds(seals.last().ok_or_else(seal_pack::malformed)?)?;
         let offsets = self.read(key, header.opening_offsets(first, last)?).await?;
-        let ranges = header.opening_ranges(&offsets)?;
-        let start = ranges.first().ok_or_else(seal_pack::malformed)?.start;
-        let end = ranges.last().ok_or_else(seal_pack::malformed)?.end;
+        let ranges = header.opening_ranges(first, last, &offsets)?;
+        let start = ranges.first().ok_or_else(seal_pack::malformed)?.range().start;
+        let end = ranges.last().ok_or_else(seal_pack::malformed)?.range().end;
         let openings = self.read(key, start..end).await?;
         let mut ranges = ranges.into_iter();
         seals.into_iter().map(|seal| {
             let (first, last) = bounds(&seal)?;
-            let frames = ranges.by_ref().take((last - first + 1) as usize).map(|range| {
+            let frames = ranges.by_ref().take((last - first + 1) as usize).map(|slot| {
+                let range = slot.range();
                 let bytes = openings.get((range.start - start) as usize..(range.end - start) as usize)
                     .ok_or_else(seal_pack::malformed)?;
-                FrameOpening::decode(bytes)
+                slot.decode(bytes)
             }).collect::<Result<_>>()?;
             SealedFrames::open(seal, frames)
         }).collect()

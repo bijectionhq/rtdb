@@ -341,6 +341,11 @@ impl ContinuingHeader {
 }
 
 impl FrameHeader {
+    /// Shortest encoded `FrameHeader::Continuing` (version, variant, hiding digest, zero flags).
+    pub const MIN_CONTINUING_BYTES: usize = 1 + 1 + 32 + 1;
+    /// Shortest encoded `FrameHeader::Genesis` (fixed continuing prefix plus minimal canonical `Birth`).
+    pub const MIN_GENESIS_BYTES: usize = Self::MIN_CONTINUING_BYTES + Birth::MIN_CANONICAL_BYTES;
+
     pub fn birth(&self) -> Option<Birth> {
         match self {
             Self::Genesis { birth, .. } => Some(*birth),
@@ -482,6 +487,16 @@ impl FrameHeader {
         Ok(Self::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest }))
     }
 
+    pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
+        let header = Self::decode(bytes)?;
+        matches!(header, Self::Genesis { .. }).then_some(header).ok_or_else(malformed)
+    }
+
+    pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {
+        let header = Self::decode(bytes)?;
+        matches!(header, Self::Continuing(_)).then_some(header).ok_or_else(malformed)
+    }
+
     /// What the frame at `at` binds besides its database.
     pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
         self.coordinates().address(at)
@@ -501,6 +516,9 @@ pub struct FrameOpening {
 }
 
 impl FrameOpening {
+    pub const MIN_CONTINUING_BYTES: usize = 32 + FrameHeader::MIN_CONTINUING_BYTES;
+    pub const MIN_GENESIS_BYTES: usize = 32 + FrameHeader::MIN_GENESIS_BYTES;
+
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut bytes = self.record_leaf.to_vec();
         bytes.extend(self.header.encode()?);
@@ -510,6 +528,16 @@ impl FrameOpening {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
         Ok(Self { header: FrameHeader::decode(header)?, record_leaf: *record_leaf })
+    }
+
+    pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
+        let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
+        Ok(Self { header: FrameHeader::decode_genesis(header)?, record_leaf: *record_leaf })
+    }
+
+    pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {
+        let (record_leaf, header) = bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
+        Ok(Self { header: FrameHeader::decode_continuing(header)?, record_leaf: *record_leaf })
     }
 
     pub fn commitment(&self) -> Result<[u8; 32]> {
@@ -977,5 +1005,28 @@ mod tests {
         assert!(!ForkFilterOpening { filter: filter.clone(), salt: salt_r }.verifies(FilterDigest(v2_digest)).unwrap());
         assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(FilterDigest(v1_digest)).unwrap());
         assert!(!ForkFilterOpening { filter, salt: salt_f }.verifies(FilterDigest(v1_digest)).unwrap());
+    }
+
+    #[test]
+    fn frame_opening_decodes_each_header_variant_at_its_own_minimum_and_refuses_the_other() {
+        let genesis_opening = FrameOpening {
+            header: genesis(
+                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1) },
+                FrameCoordinates::default(),
+            ),
+            record_leaf: [4; 32],
+        };
+        let continuing_opening = FrameOpening {
+            header: continuing(ContinuingTime::Untimed, FrameCoordinates::default()),
+            record_leaf: [5; 32],
+        };
+        let genesis_bytes = genesis_opening.encode().unwrap();
+        let continuing_bytes = continuing_opening.encode().unwrap();
+        assert_eq!(genesis_bytes.len(), FrameOpening::MIN_GENESIS_BYTES);
+        assert_eq!(continuing_bytes.len(), FrameOpening::MIN_CONTINUING_BYTES);
+        assert_eq!(FrameOpening::decode_genesis(&genesis_bytes).unwrap(), genesis_opening);
+        assert_eq!(FrameOpening::decode_continuing(&continuing_bytes).unwrap(), continuing_opening);
+        assert_eq!(FrameOpening::decode_genesis(&continuing_bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameOpening::decode_continuing(&genesis_bytes).unwrap_err().code, "rtdb.adapter/frame-header");
     }
 }
