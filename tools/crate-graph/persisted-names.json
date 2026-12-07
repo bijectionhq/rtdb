@@ -476,11 +476,15 @@
    "rtdb.lang/unknown-scalar",
    "rtdb.lineage/key-derivation",
    "rtdb.log/fork-header",
+   "rtdb.log/invalid-keepers",
+   "rtdb.log/keeper-media",
+   "rtdb.log/keeper-open",
    "rtdb.log/mixed-entry",
    "rtdb.log/plain-commitment",
    "rtdb.log/record-key-lease",
    "rtdb.log/record-opening",
    "rtdb.log/record-payload",
+   "rtdb.log/unknown-keeper",
    "rtdb.logging/format",
    "rtdb.logging/installed",
    "rtdb.logging/json-template",
@@ -1435,8 +1439,8 @@
    "erase-progress/",
    "family/",
    "final-retirement/",
-   "grant-roots/",
    "intents/",
+   "keeper/",
    "keys/",
    "log-records/",
    "masking-mark/",
@@ -1449,7 +1453,6 @@
    "placed-reclaim/",
    "punctures/",
    "retired/",
-   "retry/",
    "roots/",
    "secrets/",
    "tables/",
@@ -5667,6 +5670,13 @@
     "prost.tag Tx#2=string,repeated"
    ],
    "reason": "Moved Record::Tx from legacy format::log_record::wire prost tag 1 to rtdb-fold-persisted owner section TxBatch in proto/rows.proto (Pass B \u00a73.3, TB-4)"
+  },
+  {
+   "names": [
+    "key.prefix grant-roots/",
+    "key.prefix retry/"
+   ],
+   "reason": "Pass C: move grant-roots/ and retry/ onto ControlFamily::{GrantRoots,LifecycleRetry}"
   }
  ]
 }

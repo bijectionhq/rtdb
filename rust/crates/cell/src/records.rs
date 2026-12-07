@@ -90,10 +90,14 @@ pub enum ControlFamily {
     Quarantine,
     /// Cell-scoped mutable suspension state (`Suspending | Suspended | Resuming | Resumed`).
     Suspension,
+    /// Pool-scoped grant trust roots snapshot.
+    GrantRoots,
+    /// Pool-scoped lifecycle request retry receipt.
+    LifecycleRetry,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 25] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -117,6 +121,8 @@ impl ControlFamily {
         Self::NameIndex,
         Self::Quarantine,
         Self::Suspension,
+        Self::GrantRoots,
+        Self::LifecycleRetry,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -161,6 +167,8 @@ impl ControlFamily {
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
             Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),
+            Self::GrantRoots => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "grant-roots", 4),
+            Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
         }
     }
 
@@ -321,10 +329,11 @@ impl RetryId {
     pub fn prefix(&self) -> u8 { Sha256::digest(self.id().as_bytes())[0] }
 
     pub fn record_key(&self, pool: &Pool) -> Result<String> {
-        rtdb_store::register::check_component(pool.as_str())?;
-        rtdb_store::register::check_component(&self.principal)?;
-        rtdb_store::register::check_component(&self.key)?;
-        Ok(format!("retry/{pool}/v4/{:02x}/{}/{}", self.prefix(), self.principal, self.key))
+        Ok(self.register_key(pool)?.into_string())
+    }
+
+    pub fn register_key(&self, pool: &Pool) -> Result<RegisterKey> {
+        ControlFamily::LifecycleRetry.key(pool.as_str(), &[&self.principal, &self.key])
     }
 
     pub fn fork_issued_at(&self) -> Result<rtdb_store::directory::Millis> {

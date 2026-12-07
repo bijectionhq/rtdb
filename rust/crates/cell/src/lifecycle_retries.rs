@@ -1,6 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_store::directory::{Db, Millis, Pool, Tagged, registers::{cas_at, read_at}};
+use rtdb_store::directory::{Db, Millis, Pool, Tagged};
+use crate::records::ControlFamily;
 use crate::registers::{Registers, due::{DueKind, DueMarker}};
 use rtdb_store::{PutOutcome, Tag};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use crate::lifecycle::millis;
 use crate::lifecycle_directory::serve::RecordedOutcome;
 use crate::wire::Act;
 
-const RETRY_FORMAT: u32 = 5;
+const RETRY_FORMAT: u32 = ControlFamily::LifecycleRetry.declaration().format();
 
 /// One lifecycle request under its retry key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,14 +66,18 @@ impl RetryTimer {
 
 /// Reads one lifecycle request's retry record.
 pub async fn retry_record(registers: &Registers, pool: &Pool, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
-    read_at(registers.shared().objects(), &id.record_key(pool)?, RETRY_FORMAT).await
+    let records = registers.control_records();
+    let reg = records.store().family::<RetryRecord>(ControlFamily::LifecycleRetry.declaration());
+    Ok(reg.read(&id.register_key(pool)?).await?.map(|tagged| Tagged { value: tagged.value, tag: tagged.tag }))
 }
 
 /// Conditional CAS on a lifecycle retry record.
 pub async fn put_retry_record(
     registers: &Registers, pool: &Pool, id: &RetryId, observed: Option<&Tag>, record: &RetryRecord,
 ) -> Result<PutOutcome> {
-    cas_at(registers.shared().objects(), &id.record_key(pool)?, observed, record, RETRY_FORMAT).await
+    let records = registers.control_records();
+    let reg = records.store().family::<RetryRecord>(ControlFamily::LifecycleRetry.declaration());
+    reg.cas(&id.register_key(pool)?, observed, record).await
 }
 
 /// Checks whether a fork retry key's `issued_at` is at or below the pool's unified receipt watermark
@@ -99,7 +104,9 @@ pub async fn expire_retry_record(
         if observed.value.fork.is_some() {
             retire_forks_through(registers, &timer.pool, timer.id.fork_issued_at()?).await?;
         }
-        return registers.shared().objects().delete_tagged(&timer.id.record_key(&timer.pool)?, &observed.tag).await;
+        let records = registers.control_records();
+        let reg = records.store().family::<RetryRecord>(ControlFamily::LifecycleRetry.declaration());
+        return reg.delete_tagged(&timer.id.register_key(&timer.pool)?, &observed.tag).await;
     }
     Ok(true)
 }
@@ -316,7 +323,7 @@ mod tests {
         assert!(!expire_retry_record(&registers, &timer, observed).await.unwrap());
         assert_eq!(retry_record(&registers, &pool, &id).await.unwrap().unwrap().value, next);
         let old = RetryId::new("alice", &[9; 16]);
-        registers.shared().objects().put_if(&old.record_key(&pool).unwrap(), rtdb_store::directory::registers::encode_at(4, &record).unwrap(), Condition::Absent).await.unwrap();
+        registers.shared().objects().put_if(&old.record_key(&pool).unwrap(), rtdb_store::register::encode_envelope(RETRY_FORMAT - 1, &record).unwrap(), Condition::Absent).await.unwrap();
         assert_eq!(retry_record(&registers, &pool, &old).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 

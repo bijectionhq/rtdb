@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use rtdb_store::{ObjectStore, directory::{Db, Registers as SharedRegisters, Tagged}};
-use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode_at, list_all, read, read_at};
+use rtdb_store::directory::registers::{cas_at, component, decode_at, encode_at, read_at};
 use sha2::{Digest, Sha256};
 
 pub mod due;

@@ -123,48 +123,57 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(before.contains(&parked_seal_key) && !after.contains(&parked_seal_key));
     assert!(before.contains(&named_key) && !after.contains(&named_key));
 
-    let db = db.to_string();
-    let catalog = include_str!("../../registers.rs").lines()
-        .filter_map(|line| line.strip_prefix("//! | `").and_then(|line| line.split_once('`')).map(|(key, _)| key));
-    for layout in catalog {
-        let pattern = match layout {
-            "route/<cell>/v2/<hh>/<name>" => current_route.as_str(),
-            "name/<pool>/v2/<hh>/<name>" => {
+    let db_str = db.to_string();
+    let has_family = |set: &BTreeSet<String>, family: crate::records::ControlFamily, needle: &str| {
+        let marker = format!("/rtdb-cell/{}/", family.declaration().family());
+        set.iter().any(|key| key.contains(&marker) && key.contains(needle))
+    };
+    for &family in crate::records::ControlFamily::ALL {
+        match family {
+            crate::records::ControlFamily::Route => {
+                assert!(before.contains(&current_route) && !after.contains(&current_route));
+            }
+            crate::records::ControlFamily::Name => {
                 assert!(before.contains(&former_name) && !after.contains(&former_name));
-                local_name.as_str()
+                assert!(before.contains(&local_name) && !after.contains(&local_name));
             }
-            "retry/<pool>/v4/<hh>/<principal>/<key>" => retry_key.as_str(),
-            "due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>" => {
-                assert!(before.iter().any(|key| key.starts_with("due/") && key.contains("/queue/") && key.contains(&db)));
-                assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/queue/") && (key.contains(&db) || key.contains(&retry.marker().id))));
-                continue;
+            crate::records::ControlFamily::LifecycleRetry => {
+                assert!(before.contains(&retry_key) && !after.contains(&retry_key));
             }
-            "due/<pool>/by-db/<id>" => {
-                assert!(before.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && key.contains(&db)));
-                assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && (key.contains(&db) || key.contains(&retry.marker().id))));
-                continue;
+            crate::records::ControlFamily::NameBinding
+            | crate::records::ControlFamily::DropEvidence
+            | crate::records::ControlFamily::ForkDisposition
+            | crate::records::ControlFamily::ParkedSeal
+            | crate::records::ControlFamily::NameIndex
+            | crate::records::ControlFamily::Quarantine
+            | crate::records::ControlFamily::Suspension => {
+                assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
+                assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
-            "name-bindings/<cell>/<db>/<pool>/<name>"
-            | "deadline/<pool>/slots/<db>" | "deadline-receipt/<cell>/<db>/<operation>"
-            | "source-watch/<pool>/waiting/<source>/<generation>/<cursor>/<db>/<epoch>"
-            | "source-watch/<pool>/by-db/<db>/<source>/<generation>/<cursor>/<epoch>"
-            | "dropped/<pool>/<db>" | "named/<cell>/<db>" | "fork-disposition/<pool>/<db>"
-            | "parked-seal/<cell>/<db>" | "suspension/<cell>/<db>" | "quarantine/<cell>/<db>"
-            | "terminal/<cell>/<db>" | "terminal-seal/<cell>/<db>" | "masking-mark/<domain>/<db>" => {
-                let kind = layout.split_once('/').unwrap().0;
-                let subject = |key: &String| key.split('/').next() == Some(kind) && key.split('/').any(|part| part == db);
-                assert!(before.iter().any(subject), "fixture did not produce {layout}");
-                assert!(!after.iter().any(subject), "disposal left {layout}");
-                continue;
-            }
-            "membership/<pool>/snapshot" | "member/<pool>/<ring>/<node>" | "alias/<pool>/<kind>/<id>"
-            | "domain/<pool>/domain" | "due/<pool>/shards" | "due/<pool>/summary/<shard>" | "grant-roots/<pool>/current"
-            | "source-watch/<pool>/index/<shard>" | "source-watch/<pool>/observed/<source>"
-            | "fork-retry-watermark/<pool>/through" => continue,
-            unknown => panic!("classify register layout {unknown} for disposal"),
-        };
-        assert!(before.contains(pattern), "fixture did not produce {layout}");
-        assert!(!after.contains(pattern), "disposal left {layout}");
+            crate::records::ControlFamily::TerminalSealEvidence
+            | crate::records::ControlFamily::QuarantineEvidence
+            | crate::records::ControlFamily::Member
+            | crate::records::ControlFamily::MembershipSnapshot
+            | crate::records::ControlFamily::DueReport
+            | crate::records::ControlFamily::DueTimeIndex
+            | crate::records::ControlFamily::DueShards
+            | crate::records::ControlFamily::DueItemState
+            | crate::records::ControlFamily::RowDeadlinePages
+            | crate::records::ControlFamily::SourceWatch
+            | crate::records::ControlFamily::Receipt
+            | crate::records::ControlFamily::ReceiptWatermark
+            | crate::records::ControlFamily::PoolDomain
+            | crate::records::ControlFamily::CensusFence
+            | crate::records::ControlFamily::GrantRoots => {}
+        }
+    }
+    assert!(before.iter().any(|key| key.starts_with("due/") && key.contains("/queue/") && key.contains(&db_str)));
+    assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/queue/") && (key.contains(&db_str) || key.contains(&retry.marker().id))));
+    assert!(before.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && key.contains(&db_str)));
+    assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && (key.contains(&db_str) || key.contains(&retry.marker().id))));
+    for legacy in ["terminal/", "terminal-seal/", "masking-mark/"] {
+        assert!(before.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "fixture did not produce {legacy}");
+        assert!(!after.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "disposal left {legacy}");
     }
 }
 

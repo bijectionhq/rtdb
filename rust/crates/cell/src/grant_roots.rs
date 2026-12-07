@@ -3,11 +3,10 @@ use std::sync::Arc;
 use rtdb_effects::WallClock;
 use rtdb_store::{
     Condition as StoreCondition, ObjectStore, PutOutcome,
-    directory::{
-        Cell, Pool, RegisterObjects, Registers, Tagged,
-        registers::{component, encode_at, read_at},
-    },
+    directory::{Cell, Pool, RegisterObjects, Registers, Tagged},
+    register::{decode_envelope, encode_envelope},
 };
+use crate::records::ControlFamily;
 use rtdb_trust::{
     admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
     capability::{RootRegisterRead, RootRotationFeed, RootSet, RootTransition, SignerCustody},
@@ -20,7 +19,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const GRANT_ROOTS_FORMAT: u32 = 4;
+const GRANT_ROOTS_FORMAT: u32 = ControlFamily::GrantRoots.declaration().format();
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,22 +38,21 @@ impl<'a> GrantRootRegisters<'a> {
     }
 
     pub fn key(pool: &Pool) -> Result<String> {
-        component("pool", pool.as_str())?;
-        Ok(format!("grant-roots/{pool}/current"))
+        Ok(ControlFamily::GrantRoots.key(pool.as_str(), &["current"])?.into_string())
     }
 
     pub fn encode(roots: &RootSet) -> Result<Vec<u8>> {
         if roots.version() == 0 || !roots.valid() {
             return Err(invalid_roots());
         }
-        encode_at(GRANT_ROOTS_FORMAT, &Snapshot { write_id: Uuid::new_v4(), roots: roots.clone() })
+        encode_envelope(GRANT_ROOTS_FORMAT, &Snapshot { write_id: Uuid::new_v4(), roots: roots.clone() })
     }
 
     pub async fn current(&self, pool: &Pool) -> Result<Option<Tagged<RootSet>>> {
-        let held = read_at::<Snapshot>(self.store, &Self::key(pool)?, GRANT_ROOTS_FORMAT).await?;
-        let Some(Tagged { value: Snapshot { write_id, roots }, tag }) = held else {
+        let Some((bytes, tag)) = self.store.get_tagged(&Self::key(pool)?).await? else {
             return Ok(None);
         };
+        let Snapshot { write_id, roots } = decode_envelope::<Snapshot>(GRANT_ROOTS_FORMAT, &bytes)?;
         if write_id.is_nil() || roots.version() == 0 || !roots.valid() {
             return Err(invalid_roots());
         }
@@ -319,7 +317,7 @@ mod tests {
         store
             .put_if(
                 &GrantRootRegisters::key(&pool).unwrap(),
-                encode_at(3, &legacy).unwrap(),
+                encode_envelope(3, &legacy).unwrap(),
                 rtdb_store::Condition::Absent,
             )
             .await
