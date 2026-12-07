@@ -1,6 +1,8 @@
 //! Provider-neutral byte-storage contract, disjoint spaces, tag-CAS registers and I/O admission (Pass L).
 
+pub mod contract;
 pub mod error;
+pub mod faulty;
 pub mod io_lane;
 pub mod io_region;
 pub mod key;

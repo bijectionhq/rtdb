@@ -256,7 +256,7 @@ fn typed_wrap_context<S: KeySource>(name: KeyName, binding: &Binding) -> Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_key_service::LocalKeyService;
+    use crate::memory::LocalKeyService;
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
         TraceOutcome,

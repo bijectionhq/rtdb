@@ -1,0 +1,166 @@
+//! Passive deterministic fault decorator over any [`BlobStore`], constructible only from
+//! [`Consultation`] (Pass O §3.2, N10(b)).
+
+use std::ops::Range;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
+
+use crate::{
+    error::{Error, Result},
+    key::ObjectKey,
+    namespace::NamespaceId,
+    object::{
+        BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, Tag,
+        UploadToken,
+    },
+    store::BlobStore,
+};
+
+/// Passive [`BlobStore`] decorator consulting [`Consultation`] on every port call.
+pub struct Faulty<B> {
+    inner: B,
+    consultation: Consultation,
+    process: ProcessIdentity,
+}
+
+impl<B> Faulty<B> {
+    pub fn new(inner: B, consultation: Consultation, process: ProcessIdentity) -> Self {
+        Self {
+            inner,
+            consultation,
+            process,
+        }
+    }
+
+    async fn before(&self, operation: &'static str, detail: String) -> Result<bool> {
+        let site = CallSite::new("blob", operation, detail.clone());
+        self.consultation
+            .consult_call_async(&self.process, &site)
+            .await
+            .map_err(|anomaly| Error::Remote {
+                key: detail,
+                message: format!("{}: {}", anomaly.code, anomaly.message.unwrap_or_default()),
+            })
+    }
+
+    fn lost_ack(operation: &'static str, detail: String) -> Error {
+        Error::Remote {
+            key: detail,
+            message: format!("rtdb.blob/ack-lost: deterministic fault lost {operation} reply"),
+        }
+    }
+}
+
+#[async_trait]
+impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
+    fn namespace(&self) -> &NamespaceId {
+        self.inner.namespace()
+    }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let lose_ack = self.before("create", key.to_string()).await?;
+        let out = self.inner.create(key, bytes).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("create", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        let lose_ack = self.before("replace", key.to_string()).await?;
+        let out = self.inner.replace(key, tag, bytes).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("replace", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        let lose_ack = self.before("delete_tagged", key.to_string()).await?;
+        let out = self.inner.delete_tagged(key, tag).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("delete_tagged", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        let lose_ack = self.before("read", key.to_string()).await?;
+        let out = self.inner.read(key, range).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("read", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+        let lose_ack = self.before("head", key.to_string()).await?;
+        let out = self.inner.head(key).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("head", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        let lose_ack = self.before("get_tagged", key.to_string()).await?;
+        let out = self.inner.get_tagged(key).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("get_tagged", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn list_page(
+        &self,
+        prefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage> {
+        let detail = prefix.map_or_else(|| "/".into(), ToString::to_string);
+        let lose_ack = self.before("list_page", detail.clone()).await?;
+        let out = self.inner.list_page(prefix, continuation, limit).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("list_page", detail));
+        }
+        Ok(out)
+    }
+
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        let lose_ack = self.before("stage", key.to_string()).await?;
+        let out = self.inner.stage(key, payload).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("stage", key.to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
+        let lose_ack = self.before("complete", token.key().to_string()).await?;
+        let out = self.inner.complete(token).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("complete", token.key().to_string()));
+        }
+        Ok(out)
+    }
+
+    async fn abort(&self, token: &UploadToken) -> Result<()> {
+        let lose_ack = self.before("abort", token.key().to_string()).await?;
+        self.inner.abort(token).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("abort", token.key().to_string()));
+        }
+        Ok(())
+    }
+
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        let lose_ack = self.before("completed", token.key().to_string()).await?;
+        let out = self.inner.completed(token).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("completed", token.key().to_string()));
+        }
+        Ok(out)
+    }
+}

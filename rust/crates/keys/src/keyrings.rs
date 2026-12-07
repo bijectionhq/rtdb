@@ -624,7 +624,22 @@ mod tests {
     use bytes::Bytes;
     use futures::future::BoxFuture;
     use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms, Precondition, Tag, Versioning};
-    use crate::test_keyrings::{ManualClock, memory_keyrings};
+    use crate::memory::memory_keyrings;
+
+    #[derive(Default)]
+    struct ManualClock(parking_lot::Mutex<std::time::Duration>);
+
+    impl ManualClock {
+        fn advance(&self, by: std::time::Duration) {
+            *self.0.lock() += by;
+        }
+    }
+
+    impl LeaseClock for ManualClock {
+        fn now(&self) -> std::time::Duration {
+            *self.0.lock()
+        }
+    }
     use tokio::sync::Notify;
 
     use super::*;

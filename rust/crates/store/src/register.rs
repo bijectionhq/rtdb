@@ -581,7 +581,7 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::directory::test_store::MemoryStore;
+    use crate::memory::MemoryStore;
 
     const TEST_FAMILY: RegisterFamily = RegisterFamily::new(
         ScopeKind::Pool,

@@ -1,0 +1,134 @@
+//! Reusable behavioural contract suite for [`BlobStore`] implementations and decorators
+//! (Pass O §3.2, N10(b), N23).
+
+use bytes::Bytes;
+
+use crate::{
+    error::Error,
+    key::ObjectKey,
+    object::{CreateOutcome, ReplaceOutcome, StagePayload},
+    store::{BlobStore, list_all},
+};
+
+/// Exercises create/occupied, replace/conflict, read/range, head, get_tagged, list_page,
+/// staged upload + complete/abort, and tagged delete over any [`BlobStore`].
+pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
+    let k1 = ObjectKey::new(format!("{prefix}/alpha")).unwrap();
+    let k2 = ObjectKey::new(format!("{prefix}/beta")).unwrap();
+    let missing = ObjectKey::new(format!("{prefix}/missing")).unwrap();
+
+    assert!(matches!(store.read(&missing, None).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.head(&missing).await, Err(Error::MissingObject(_))));
+    assert_eq!(store.get_tagged(&missing).await.unwrap(), None);
+
+    let CreateOutcome::Created(t1) = store.create(&k1, Bytes::from_static(b"hello world")).await.unwrap() else {
+        panic!("expected Created");
+    };
+    assert_eq!(
+        store.create(&k1, Bytes::from_static(b"dup")).await.unwrap(),
+        CreateOutcome::Occupied
+    );
+
+    assert_eq!(store.read(&k1, None).await.unwrap(), Bytes::from_static(b"hello world"));
+    assert_eq!(store.read(&k1, Some(6..11)).await.unwrap(), Bytes::from_static(b"world"));
+    assert_eq!(store.head(&k1).await.unwrap().size, 11);
+    let (body, observed_tag) = store.get_tagged(&k1).await.unwrap().unwrap();
+    assert_eq!(body, Bytes::from_static(b"hello world"));
+    assert_eq!(observed_tag, t1);
+
+    let ReplaceOutcome::Replaced(t2) = store.replace(&k1, &t1, Bytes::from_static(b"updated")).await.unwrap() else {
+        panic!("expected Replaced");
+    };
+    assert_eq!(
+        store.replace(&k1, &t1, Bytes::from_static(b"stale")).await.unwrap(),
+        ReplaceOutcome::Conflict
+    );
+
+    // Staged upload: invisible until complete; aborted stage cannot complete.
+    let aborted = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
+    assert!(matches!(store.read(&k2, None).await, Err(Error::MissingObject(_))));
+    store.abort(&aborted).await.unwrap();
+    assert!(store.complete(&aborted).await.is_err());
+
+    let staged = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();
+    assert!(matches!(store.complete(&staged).await.unwrap(), CreateOutcome::Created(_)));
+    assert!(store.completed(&staged).await.unwrap().is_some());
+
+    let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1).await.unwrap();
+    assert_eq!(listed.len(), 2);
+
+    assert!(!store.delete_tagged(&k1, &t1).await.unwrap());
+    assert!(store.delete_tagged(&k1, &t2).await.unwrap());
+    assert!(matches!(store.read(&k1, None).await, Err(Error::MissingObject(_))));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_effects::deterministic::{
+        CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
+        TraceOutcome,
+    };
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
+
+    use super::*;
+    use crate::{faulty::Faulty, memory::MemoryBlobStore};
+
+    #[test]
+    fn memory_blob_store_and_undecorated_faulty_pass_contract_suite() {
+        let det = DeterministicEffects::new(Seed(10), FaultPlan::empty()).unwrap();
+        let consultation = det.consultation();
+        det.block_on(async move {
+            let mem = MemoryBlobStore::new("contract-ns");
+            exercise(mem.as_ref(), "plain").await;
+
+            let faulty = Faulty::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
+            exercise(&faulty, "decorated").await;
+        });
+        assert!(!det.trace().is_empty());
+    }
+
+    #[test]
+    fn faulty_blob_store_injects_refuse_and_lose_ack_with_trace() {
+        let plan = FaultPlan::empty()
+            .with_call_rule(CallRule {
+                process: Some(ProcessIdentity::new("n1")),
+                domain: "blob".into(),
+                operation: Some("create".into()),
+                occurrence: Occurrence::At(0),
+                fault: CallFault::LoseAck,
+            })
+            .with_call_rule(CallRule {
+                process: Some(ProcessIdentity::new("n1")),
+                domain: "blob".into(),
+                operation: Some("head".into()),
+                occurrence: Occurrence::At(0),
+                fault: CallFault::Refuse(Anomaly::new(
+                    AnomalyCategory::Unavailable,
+                    "rtdb.test/blob-head-outage",
+                    "injected head failure",
+                )),
+            });
+        let det = DeterministicEffects::new(Seed(11), plan).unwrap();
+        let consultation = det.consultation();
+
+        det.block_on(async move {
+            let mem = MemoryBlobStore::new("fault-ns");
+            let faulty = Faulty::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
+            let key = ObjectKey::new("k/1").unwrap();
+            // LoseAck: error returned to caller, yet object landed on inner store.
+            assert!(faulty.create(&key, Bytes::from_static(b"val")).await.is_err());
+            assert_eq!(mem.read(&key, None).await.unwrap(), Bytes::from_static(b"val"));
+            // Refuse: head fails before hitting store.
+            assert!(faulty.head(&key).await.is_err());
+        });
+
+        let trace = det.trace();
+        assert!(trace.iter().any(|e| e.operation == "create" && e.outcome == TraceOutcome::LoseAck));
+        assert!(trace.iter().any(|e| {
+            e.operation == "head"
+                && e.outcome == TraceOutcome::Refuse("rtdb.test/blob-head-outage".into())
+        }));
+    }
+}

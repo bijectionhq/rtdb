@@ -9,11 +9,13 @@ pub mod aead;
 pub mod bucket;
 pub mod claim_reads;
 pub mod claims;
+pub mod contract;
 pub mod database_keys;
 pub mod envelope;
 pub mod key_state;
 pub mod keyrings;
 pub mod lineage;
+pub mod memory;
 pub mod pool_lineage;
 pub mod secret_vault;
 pub mod service;
@@ -34,16 +36,6 @@ pub use service::{
     ErasureRequirement, FaultyKeyService, GenerationState, KeyFailure, KeyRetirement, KeyService,
     Qualification, qualify_key_service, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
 };
-
-#[cfg(test)]
-mod local_key_service {
-    rtdb_testkit::local_key_service_fixture!();
-}
-
-#[cfg(test)]
-mod test_keyrings {
-    rtdb_testkit::keyring_fixtures!(crate::keyrings);
-}
 
 #[cfg(test)]
 mod crypt_tests;

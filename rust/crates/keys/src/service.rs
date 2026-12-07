@@ -306,7 +306,7 @@ pub fn unwrap_wrapped_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_key_service::LocalKeyService;
+    use crate::memory::LocalKeyService;
 
     #[test]
     fn erasure_qualification_cannot_waive_database_key_durability() {

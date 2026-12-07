@@ -20,3 +20,18 @@ pub trait IdentityPort: Send + Sync {
     /// regional root.
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified>;
 }
+
+#[async_trait]
+impl<P: IdentityPort + ?Sized> IdentityPort for std::sync::Arc<P> {
+    async fn obtain(&self, key: &NodeKey) -> Result<Certificate> {
+        (**self).obtain(key).await
+    }
+
+    async fn renew(&self, key: &NodeKey) -> Result<Certificate> {
+        (**self).renew(key).await
+    }
+
+    fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified> {
+        (**self).verify(chain, now)
+    }
+}

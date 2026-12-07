@@ -63,6 +63,62 @@ pub trait BlobStore: Send + Sync {
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>>;
 }
 
+#[async_trait]
+impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
+    fn namespace(&self) -> &NamespaceId {
+        (**self).namespace()
+    }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        (**self).create(key, bytes).await
+    }
+
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        (**self).replace(key, tag, bytes).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        (**self).delete_tagged(key, tag).await
+    }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        (**self).read(key, range).await
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+        (**self).head(key).await
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        (**self).get_tagged(key).await
+    }
+
+    async fn list_page(
+        &self,
+        prefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage> {
+        (**self).list_page(prefix, continuation, limit).await
+    }
+
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        (**self).stage(key, payload).await
+    }
+
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
+        (**self).complete(token).await
+    }
+
+    async fn abort(&self, token: &UploadToken) -> Result<()> {
+        (**self).abort(token).await
+    }
+
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        (**self).completed(token).await
+    }
+}
+
 /// Passive retirement port implemented by provider leaves and moved ONLY into [`crate::spaces::RetirementHandle`].
 /// Writers never hold this port (Pass L invariant 9).
 #[async_trait]

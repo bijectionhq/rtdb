@@ -9,8 +9,6 @@ pub mod registers;
 pub mod log_ended;
 pub mod obligations;
 pub mod objects;
-#[cfg(test)]
-mod test_store;
 
 pub use registers::{Db, Registers, Tagged};
 pub use objects::RegisterObjects;

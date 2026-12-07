@@ -1,0 +1,110 @@
+//! Reusable behavioural contract suite for [`IdentityPort`] implementations and decorators
+//! (Pass O §3.2, N10(b), N23).
+
+use std::time::SystemTime;
+
+use crate::{IdentityPort, NodeKey, NodeSubject};
+
+/// Exercises initial certificate issuance, verification against `now`, and renewal over the same
+/// key over any [`IdentityPort`].
+pub async fn exercise(port: &dyn IdentityPort, expected: &NodeSubject, now: SystemTime) {
+    let key = NodeKey::generate().expect("generate node key");
+    let first = port.obtain(&key).await.expect("obtain certificate");
+    let verified = port.verify(first.chain(), now).expect("verify obtained chain");
+    assert_eq!(&verified.subject, expected);
+
+    let renewed = port.renew(&key).await.expect("renew certificate");
+    let verified_renewed = port
+        .verify(renewed.chain(), now)
+        .expect("verify renewed chain");
+    assert_eq!(&verified_renewed.subject, expected);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::Arc, time::Duration};
+
+    use rtdb_effects::deterministic::{
+        CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
+        TraceOutcome,
+    };
+    use rtdb_value::{
+        error::{Anomaly, AnomalyCategory},
+        names::NodeId,
+    };
+
+    use super::*;
+    use crate::{NodePool, UrnSubjectCodec, faulty::Faulty, local::LocalAuthority};
+
+    fn test_subject() -> NodeSubject {
+        NodeSubject {
+            node: NodeId::try_from(uuid::Uuid::from_bytes([7; 16])).unwrap(),
+            cell: "cell-a".into(),
+            pool: NodePool::Serving("pool-a".into()),
+        }
+    }
+
+    #[test]
+    fn local_authority_and_undecorated_faulty_pass_contract_suite() {
+        let det = DeterministicEffects::new(Seed(40), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let consultation = det.consultation();
+        let subject = test_subject();
+        det.block_on(async move {
+            let ca = LocalAuthority::new(
+                Arc::clone(effects.wall()),
+                Duration::from_secs(3600),
+                UrnSubjectCodec,
+            )
+            .unwrap();
+            let now = effects.wall().now().to_system_time().unwrap();
+            let port = ca.caller(subject.clone());
+            exercise(&port, &subject, now).await;
+
+            let faulty = Faulty::new(port, consultation, ProcessIdentity::new("n1"));
+            exercise(&faulty, &subject, now).await;
+        });
+        assert!(!det.trace().is_empty());
+    }
+
+    #[test]
+    fn faulty_identity_port_injects_ca_outage_and_records_trace() {
+        let plan = FaultPlan::empty().with_call_rule(CallRule {
+            process: Some(ProcessIdentity::new("n1")),
+            domain: "identity".into(),
+            operation: Some("renew".into()),
+            occurrence: Occurrence::At(0),
+            fault: CallFault::Refuse(Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb.identity/ca-unreachable",
+                "injected CA outage",
+            )),
+        });
+        let det = DeterministicEffects::new(Seed(41), plan).unwrap();
+        let effects = det.effects();
+        let consultation = det.consultation();
+        let subject = test_subject();
+        det.block_on(async move {
+            let ca = LocalAuthority::new(
+                Arc::clone(effects.wall()),
+                Duration::from_secs(3600),
+                UrnSubjectCodec,
+            )
+            .unwrap();
+            let faulty = Faulty::new(
+                ca.caller(subject),
+                consultation,
+                ProcessIdentity::new("n1"),
+            );
+            let key = NodeKey::generate().unwrap();
+            let _ = faulty.obtain(&key).await.unwrap();
+            let err = faulty.renew(&key).await.unwrap_err();
+            assert_eq!(err.code, "rtdb.identity/ca-unreachable");
+        });
+        assert!(det.trace().iter().any(|e| {
+            e.domain == "identity"
+                && e.operation == "renew"
+                && e.outcome == TraceOutcome::Refuse("rtdb.identity/ca-unreachable".into())
+        }));
+    }
+}

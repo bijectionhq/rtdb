@@ -123,7 +123,7 @@ impl Registers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::directory::test_store::MemoryStore;
+    use crate::memory::MemoryStore;
 
     pub(super) fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
 

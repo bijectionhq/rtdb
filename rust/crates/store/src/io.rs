@@ -90,6 +90,29 @@ pub trait ObjectStore: Send + Sync {
     }
 }
 
+#[async_trait]
+impl<S: ObjectStore + ?Sized> ObjectStore for std::sync::Arc<S> {
+    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { (**self).head(key).await }
+    async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> { (**self).head_fresh(key).await }
+    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> { (**self).observe_head(key).await }
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> { (**self).read_object(key, read).await }
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> { (**self).observe_object(key, read).await }
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> { (**self).get_tail(key, length).await }
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> { (**self).get_tagged(key).await }
+    async fn read_tagged(&self, key: &ObjectKey, known: &Tag) -> Result<TaggedRead> { (**self).read_tagged(key, known).await }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, staging: UploadStaging<'_>) -> Result<PutOutcome> { (**self).put_if(key, bytes, condition, staging).await }
+    async fn settle_fork_upload(&self, upload: &crate::fork_upload::ForkUpload) -> Result<crate::fork_upload::UploadOutcome> { (**self).settle_fork_upload(upload).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { (**self).delete_tagged(key, tag).await }
+    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { (**self).put(key, bytes).await }
+    async fn put_staged(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>) -> Result<()> { (**self).put_staged(key, bytes, staging).await }
+    async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> { (**self).put_file(key, source, staging).await }
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> { (**self).put_file_with_publication(key, source, staging).await }
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { (**self).list(directory).await }
+    async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> { (**self).list_page(directory, after, limit).await }
+    async fn delete(&self, key: &ObjectKey) -> Result<()> { (**self).delete(key).await }
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { (**self).copy(source, destination).await }
+}
+
 /// [`ObjectRead::Expecting`] for a store whose tiers check no digest: a whole read, checked here.
 pub async fn read_expecting<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
     let bytes = store.read_object(key, ObjectRead::Whole).await?;

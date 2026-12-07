@@ -16,8 +16,11 @@
 //! - Process keys implement the signing port in `rtdb-crypto`.
 
 mod certificate;
+pub mod contract;
+pub mod faulty;
 pub mod issuance;
 mod key;
+pub mod local;
 mod node;
 mod port;
 mod renewal;
