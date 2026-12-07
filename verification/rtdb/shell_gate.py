@@ -1292,6 +1292,26 @@ class ShellTests(unittest.TestCase):
             guard, ("rooted", "released(store, db_id).await?"),
         )
 
+    def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):
+        shell = "funded-clock-range"
+        fresh = "driver.query().open(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?"
+        for law, original, replacement in (
+            ("the attachment seals its recorded reads at the original linearizable cut",
+             "let batch = batch_at(database, view, now, options)?;",
+             f"let batch = batch_at(database, {fresh}, now, options)?;"),
+            ("an across batch's base is home's part re-cut at the read's version",
+             "let base = part_at(home, shards.cut)?;", "let base = home.clone();"),
+            ("part_at re-cuts a part only at or above its own cut, in its own database",
+             " || cut.basis.position() < part.cut.basis.position()", ""),
+            ("materialization looks an entity up in the base and every other part holding its table, keeping the first found",
+             "peers(shards.as_ref(), &table)", "peers(None, &table)"),
+            ("a write is anchored at its first place, at home when home owns it",
+             "let anchor = if shard == ShardId::HOME { Place::Home } else { place };", "let anchor = Place::Home;"),
+            ("the anchor chooses only the request's place and the claim is sealed from the evidence alone",
+             ".map_or(Place::Home, |route| route.anchor)", ".map_or(Place::Home, |_| Place::Home)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_funded_terms_cannot_take_the_append_time(self):
         terms = "None => decide(sample, sample, scope, Some(receipt.reading())),"
         self.check_rejected_replacements(

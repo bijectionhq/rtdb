@@ -31,6 +31,7 @@ import RTDB.Multi.Activation
 import RTDB.Multi.ShardRestore
 import RTDB.Multi.GlobalStamp
 import RTDB.Multi.AlignedSwitch
+import RTDB.Multi.JoinedRead
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
 import RTDB.Serve.Lease
