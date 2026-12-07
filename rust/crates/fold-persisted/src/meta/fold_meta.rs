@@ -1471,4 +1471,30 @@ mod tests {
         assert_eq!(restored.definitions().changed_catalog(), Some(cut(9).basis));
         Ok(())
     }
+
+    /// SHARD-v1 V6, §8: every shard records home's restore among its lineage's restores, one idle since before the cap
+    /// too, at home's positions: a version in the undone interval `(position, at)` reads as undone there as on home, and
+    /// the next restore must name it as its predecessor.
+    #[test]
+    fn an_idle_shard_records_home_s_restore_in_its_lineage() -> Result<()> {
+        let restore = |at, previous_marker| RestoreRecord {
+            position: 4, cap: Timestamp(4), at, through: at, root: [9; 32], kept: None, scope_change: None, previous_marker,
+        };
+        let shard = FoldMeta::new([1; 16]).advance(cut(2))?;
+        assert!(shard.check_not_undone(6).is_ok(), "nothing is undone before the restore");
+        let restored = shard.restored_global_replica(restore(9, None));
+        assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
+        assert_eq!(restored.last_restore_marker(), Some(9));
+        for position in [1, 2, 4, 9, 10] {
+            assert!(restored.check_not_undone(position).is_ok(), "{position} is not undone");
+        }
+        for position in [5, 6, 8] {
+            assert_eq!(restored.check_not_undone(position).unwrap_err().code, rtdb_value::error::CUT_UNDONE, "{position} is undone");
+        }
+        // The shard's next restore, in place once it wrote after the cap, chains to home's as home's does.
+        let wrote = restored.advance(cut(10))?;
+        assert_eq!(wrote.restored(restore(12, None)).unwrap_err().code, "rtdb/restore-chain");
+        assert_eq!(wrote.restored(restore(12, Some(9)))?.last_restore_marker(), Some(12));
+        Ok(())
+    }
 }

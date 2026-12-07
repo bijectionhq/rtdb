@@ -162,9 +162,11 @@ impl FoldMeta {
     /// and everything else stays. It is the restore of a shard whose own head is at or below the cap: the shard has no
     /// row or file to undo, yet it applied home's global records after the cap, each stamped at home's version and time
     /// ([`FoldMeta::apply_global`]), so the cut is home's, `(restore.position, restore.cap)`, and a catalog it changes
-    /// is changed at the restore's own version.
+    /// is changed at the restore's own version. The restore is recorded among the lineage's restores, as every shard and
+    /// home record it: a version in its undone interval `(position, at)` reads as undone here as on home
+    /// ([`FoldMeta::check_not_undone`]), and the shard's next restore names it as its predecessor.
     pub fn restored_global_replica(&self, restore: RestoreRecord) -> Self {
-        let Restore { position, cap, at, .. } = restore;
+        let Restore { position, cap, at, through, root, kept, scope_change, previous_marker } = restore;
         let mut restored = self.clone();
         let definitions = definitions_set_by(&self.definitions.tables, cap);
         if definitions != self.definitions.tables {
@@ -172,6 +174,19 @@ impl FoldMeta {
             restored.definitions = Definitions { tables: definitions, changed: Some(changed) };
         }
         restored.custody.groups = custody_restored_at(&self.custody.groups, position, cap);
+        let lineage = &mut restored.lineage;
+        let child = kept.as_ref().map(|kept| kept.child);
+        lineage.restores.push(Restore { position, cap, at, through, root, kept: child, scope_change, previous_marker });
+        if lineage.restores.len() > MAX_RESTORES {
+            let evicted = lineage.restores.remove(0);
+            lineage.evicted_restore = Some(evicted.mark());
+            if let Some(kept) = evicted.kept {
+                lineage.kept_names.remove(&kept);
+            }
+        }
+        if let Some(KeptFork { child, name }) = kept {
+            lineage.kept_names.insert(child, name);
+        }
         restored.read_masks = super::ReadMaskMemo::default();
         restored
     }
