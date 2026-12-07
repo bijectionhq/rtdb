@@ -4152,6 +4152,25 @@ class ShellTests(unittest.TestCase):
             ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?)"),
         )
 
+    def test_pass_d_kernel_a_loss_without_a_successor_constructs_no_ending(self):
+        # Pass D kernel obligation 8 (RTDB.Reclaim.Kernel `a_loss_without_a_successor_constructs_no_ending`).
+        law = "a declared loss without a successor constructs no CheckedEnding"
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            law,
+            "let successor = successor?;",
+            (
+                "let successor = successor.unwrap_or(database);",
+                "let successor = successor.unwrap_or_default();",
+            ),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            law,
+            "pub fn lost(database: Uuid, end_position: u64, successor: Option<Uuid>) -> Option<Self> {",
+            ("pub fn lost(database: Uuid, end_position: u64, successor: Uuid) -> Option<Self> {",),
+        )
+
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "matched no files"):

@@ -1,0 +1,923 @@
+import Std
+
+set_option linter.unusedSimpArgs false
+set_option linter.unusedVariables false
+
+/-!
+Pass D reclaim decision kernel (`rust/crates/reclaim`, d2aee7a227, d32114ef7d, 16e14987a5): the sequence laws.
+
+The kernel's per-call contracts are owed in Verus on its pure functions (PROOF-TASKS.md, "Pass D reclaim decision
+kernel"). This module states the laws whose meaning is a sequence of steps: certified coverage across a sequence of
+cert-compactions, a dropped database's terminal retention hold lapsing over keeper-witnessed time across disposer
+passes, and the loss-path disposal order. It models the kernel functions those laws run through, clause for clause.
+
+Production correspondence (each clause is pinned by the named thin-shell rule):
+- `reclaim/src/evidence.rs`:
+  - `CertifiedGenerations::project` is `project` (`shells/reverse-birth.json`, "uncertified generation ranges project
+    to Unknown"). `certified_frames.range((after + 1)..=through).count()` is `countIn`; a `BTreeSet` holds each
+    generation once, so its range count is the filtered length of `List.range' (after + 1) (through - after)`.
+  - `CertifiedGenerations::compact` is `compact` (`shells/disposal-tombstone.json`, "cert-compact pins certified
+    generations at any active RH hold floor"); `split_off(&(through + 1))` keeps the frames at or above `through + 1`.
+  - `EndingKind`, `CheckedEnding::{lost, unsealed_fork}` are `EndingKind`, `Ending.lost`, `Ending.unsealedFork`
+    (`shells/disposal-tombstone.json`, "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end
+    == inherited cut", "a declared loss without a successor constructs no CheckedEnding").
+- `reclaim/src/removal.rs`: `decide_object_removal`'s guards in order are `decideRemoval`
+  (`shells/reverse-birth.json`, "decide_object_removal deletes only when no kept root reaches the object and aborts on
+  missing evidence"). Its reachability answer (`reach(..)?`), its retirement guard (`roots.holds_before`) and its claim
+  guards are inputs here; their own contracts are the Verus half of the task.
+- `reclaim/src/disposal.rs`: `retention_hold_active` is `retentionHoldActive`, `ending_skips_coverage` is
+  `endingSkipsCoverage`, and `disposal_verdict` is `verdict` (`shells/disposal-tombstone.json`, "disposal_verdict
+  enforces drop retention holds strictly on keeper-witnessed lower bounds", "an absent drop returns before creating a
+  record", "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage",
+  "disposal_verdict yields Gone only with complete swept evidence and no active holds", "disposal_verdict never reads a
+  local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; `CondemnedSeries::from_gone` is
+  called only in `verdict`'s two `gone` arms ("CondemnedSeries is constructed only by disposal_verdict").
+- `reclaim/src/due.rs`: `due_items` is `dueItems` (`shells/disposal-tombstone.json`, "RH hold never defers erasure and
+  attaches hold deadlines only to Dropped endings"); its per-issuer earliest erase list, which reads only
+  `owed_erases`, is the input `erases`.
+- `erasure/src/passes/collector.rs`: the `Retire` arm writes the final retirement record and then the tombstone
+  (`shells/disposal-tombstone.json`, "the disposal writes the retirement record before its tombstone"), which is
+  `Run.written`: a pass sees a tombstone only if one was there before or the previous pass retired.
+
+Databases are naturals, times integers, positions and generations naturals.
+-/
+
+namespace RTDB.Reclaim.Kernel
+
+abbrev Db := Nat
+abbrev Time := Int
+
+/-! ## Evidence values -/
+
+/-- `Coverage`. -/
+inductive Coverage where
+  | known
+  | unknown
+  deriving DecidableEq
+
+def coverageKnown : Coverage → Bool
+  | .known => true
+  | .unknown => false
+
+/-- `CertifiedGenerations`: generations at or below `certifiedPrefix` were folded by cert-compact; `frames` holds the
+generations certified one by one. -/
+structure Certified where
+  certifiedPrefix : Nat
+  frames : Nat → Bool
+
+/-- `certified_frames.range((after + 1)..=through).count()`. -/
+def countIn (frames : Nat → Bool) (after through : Nat) : Nat :=
+  ((List.range' (after + 1) (through - after)).filter frames).length
+
+/-- `CertifiedGenerations::project(after, through)`. -/
+def project (c : Certified) (after through : Nat) : Coverage :=
+  if after < c.certifiedPrefix ∨ through < after then .unknown
+  else if after = through then .known
+  else if countIn c.frames after through = through - after then .known
+  else .unknown
+
+def compactFloor (retainedFrom : Nat) (pin : Option Nat) : Nat :=
+  match pin with
+  | some p => min retainedFrom p
+  | none => retainedFrom
+
+/-- `floor.saturating_sub(1).min(punctured_through).min(settled_through)`. -/
+def compactThrough (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) : Nat :=
+  min (min (compactFloor retainedFrom pin - 1) puncturedThrough) settledThrough
+
+/-- `CertifiedGenerations::compact(retained_from, punctured_through, settled_through, rh_hold_pin)`. -/
+def compact (c : Certified) (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) : Certified :=
+  if compactThrough retainedFrom puncturedThrough settledThrough pin ≤ c.certifiedPrefix then c
+  else
+    { certifiedPrefix := compactThrough retainedFrom puncturedThrough settledThrough pin
+      frames := fun g => c.frames g && decide (compactThrough retainedFrom puncturedThrough settledThrough pin + 1 ≤ g) }
+
+/-- `Witness`: a keeper-witnessed lower and upper bound. -/
+structure Witness where
+  lower : Time
+  upper : Time
+  deriving DecidableEq
+
+/-- `witness.is_some_and(|w| w.lower >= until)`. -/
+def lapsed (w : Option Witness) (deadline : Time) : Bool :=
+  match w with
+  | some w => decide (deadline ≤ w.lower)
+  | none => false
+
+/-- `EndingKind`. -/
+inductive EndingKind where
+  | dropped (retainUntil : Option Time)
+  | lost (successor : Db)
+  | unborn
+  | unsealedFork (inheritedCut : Nat)
+  deriving DecidableEq
+
+/-- `CheckedEnding`. -/
+structure Ending where
+  database : Db
+  endPosition : Nat
+  kind : EndingKind
+  deriving DecidableEq
+
+/-- `CheckedEnding::lost`: `let successor = successor?;`. -/
+def Ending.lost (database : Db) (endPosition : Nat) (successor : Option Db) : Option Ending :=
+  match successor with
+  | some s => some ⟨database, endPosition, .lost s⟩
+  | none => none
+
+/-- `CheckedEnding::unsealed_fork`. -/
+def Ending.unsealedFork (database : Db) (endPosition inheritedCut : Nat) : Option Ending :=
+  if endPosition = inheritedCut then some ⟨database, endPosition, .unsealedFork inheritedCut⟩ else none
+
+def isDropped : EndingKind → Bool
+  | .dropped _ => true
+  | _ => false
+
+def isLost : EndingKind → Bool
+  | .lost _ => true
+  | _ => false
+
+/-! ## Removal -/
+
+/-- The `KeepReason`s `decide_object_removal` returns. -/
+inductive KeepReason where
+  | unknownCoverage
+  | unsettledRetirement
+  | reachableBy (reader : Db)
+  | liveClaim
+  deriving DecidableEq
+
+/-- `RemovalDecision`. -/
+inductive Removal where
+  | keep (reason : KeepReason)
+  | delete
+  deriving DecidableEq
+
+/-- `decide_object_removal`'s guards in order. `unsettled` is `retirement_at` with `roots.holds_before`, `reached` is
+`reach(..)` (an error is `MissingEvidence`), `unrootedTail` is `claims.unrooted_tail.contains(key)` and `liveClaim` is
+some claim on the object that `claim_collectable` does not release. -/
+def decideRemoval {Missing : Type} (coverage : Coverage) (unsettled : Bool) (reached : Except Missing (Option Db))
+    (unrootedTail liveClaim : Bool) : Except Missing Removal :=
+  match coverage with
+  | .unknown => .ok (.keep .unknownCoverage)
+  | .known =>
+    if unsettled then .ok (.keep .unsettledRetirement)
+    else
+      match reached with
+      | .error m => .error m
+      | .ok (some reader) => .ok (.keep (.reachableBy reader))
+      | .ok none => if unrootedTail || liveClaim then .ok (.keep .liveClaim) else .ok .delete
+
+/-! ## Disposal -/
+
+/-- `AwaitReason`, the variants `disposal_verdict` returns. -/
+inductive AwaitReason where
+  | predicateResolutionPending
+  | uncertifiedCoverage
+  | successorUnrooted (successor : Db)
+  | retentionHeld (deadline : Time)
+  | forkStagingActive
+  | lineageHoldsRemain
+  deriving DecidableEq
+
+/-- `FinalRetirementPlan`. -/
+structure Plan where
+  database : Db
+  includeRootObjects : Bool
+  parentForTombstone : Option (Option Db)
+  deriving DecidableEq
+
+/-- `DisposalVerdict`; `gone d` carries the database of its `CondemnedSeries`. -/
+inductive Verdict where
+  | await (reason : AwaitReason)
+  | retire (plan : Plan)
+  | sweep
+  | gone (database : Db)
+  deriving DecidableEq
+
+/-- `DisposalEvidence`, with `lineage.parent` as `parent` and `lineage.has_lineage_holds()` as `lineageHolds`. -/
+structure Evidence where
+  ending : Ending
+  witness : Option Witness
+  lineageDestroyed : Bool
+  successorRootedOrEnded : Bool
+  predicatesResolved : Bool
+  coverage : Coverage
+  hasRootObjects : Bool
+  hasRootRegister : Bool
+  hasFinalRetirement : Bool
+  tombstone : Bool
+  hasForkStagingWriters : Bool
+  parent : Option Db
+  lineageHolds : Bool
+  remainingObjects : Bool
+  progressSwept : Bool
+  ledgerSwept : Bool
+  deriving DecidableEq
+
+/-- `retention_hold_active`. -/
+def retentionHoldActive (ending : Ending) (tombstonePresent lineageDestroyed : Bool) (witness : Option Witness) :
+    Option Time :=
+  match ending.kind with
+  | .dropped (some deadline) =>
+    if tombstonePresent || lineageDestroyed || lapsed witness deadline then none else some deadline
+  | _ => none
+
+/-- `ending_skips_coverage`. -/
+def endingSkipsCoverage (ending : Ending) : Bool :=
+  match ending.kind with
+  | .unborn => true
+  | .unsealedFork inheritedCut => decide (ending.endPosition = inheritedCut)
+  | .dropped _ => false
+  | .lost _ => false
+
+/-- The absent-drop guard of `disposal_verdict`. -/
+def absentDrop (e : Evidence) : Bool :=
+  isDropped e.ending.kind && !e.tombstone && e.predicatesResolved && coverageKnown e.coverage
+    && !e.hasForkStagingWriters && !e.hasRootObjects && !e.hasFinalRetirement && !e.hasRootRegister
+    && !e.remainingObjects && e.progressSwept && e.ledgerSwept && !e.lineageHolds
+
+/-- The `swept` conjunction of `disposal_verdict`. -/
+def swept (e : Evidence) : Bool :=
+  e.tombstone && e.predicatesResolved && (coverageKnown e.coverage || endingSkipsCoverage e.ending)
+    && !e.hasRootObjects && !e.hasRootRegister && !e.remainingObjects && !e.lineageHolds
+    && e.progressSwept && e.ledgerSwept
+
+/-- `if let EndingKind::Lost { successor } = kind && !successor_rooted_or_ended`. -/
+def successorWait (e : Evidence) : Option Db :=
+  match e.ending.kind with
+  | .lost s => if e.successorRootedOrEnded then none else some s
+  | _ => none
+
+/-- The `Retire` arm of `disposal_verdict`, taken while neither a tombstone nor a final retirement exists. -/
+def retireStep (e : Evidence) : Verdict :=
+  match successorWait e with
+  | some s => .await (.successorUnrooted s)
+  | none =>
+    if !e.predicatesResolved then .await .predicateResolutionPending
+    else if !endingSkipsCoverage e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
+    else
+      .retire
+        { database := e.ending.database
+          includeRootObjects := isLost e.ending.kind
+          parentForTombstone := if isLost e.ending.kind && e.lineageHolds then none else some e.parent }
+
+/-- `disposal_verdict` over a hold judgement; production's is `retentionHoldActive` on the keeper witness. -/
+def verdictWith (hold : Evidence → Option Time) (e : Evidence) : Verdict :=
+  match hold e with
+  | some deadline => .await (.retentionHeld deadline)
+  | none =>
+    if absentDrop e then .gone e.ending.database
+    else if !e.tombstone && !e.hasFinalRetirement then retireStep e
+    else if e.hasForkStagingWriters then .await .forkStagingActive
+    else if !e.tombstone && e.lineageHolds then .await .lineageHoldsRemain
+    else if swept e then .gone e.ending.database
+    else .sweep
+
+def witnessedHold (e : Evidence) : Option Time :=
+  retentionHoldActive e.ending e.tombstone e.lineageDestroyed e.witness
+
+/-- `disposal_verdict`. -/
+def verdict (e : Evidence) : Verdict := verdictWith witnessedHold e
+
+/-! ## Due items -/
+
+/-- `DueItem`. -/
+inductive DueItem where
+  | erase (issuer : Db) (due : Time)
+  | collect (database : Db)
+  | dispose (database : Db) (due : Option Time)
+  deriving DecidableEq
+
+/-- The `Dispose` item's due time. -/
+def disposeDue : EndingKind → Option Time
+  | .dropped retainUntil => retainUntil
+  | _ => none
+
+/-- `due_items`; `erases` is its per-issuer earliest erase list, computed from `owed_erases` alone. -/
+def dueItems (database : Db) (erases : List DueItem) (collectionPending : Bool) (ending : Option Ending)
+    (disposalRemaining : Bool) : List DueItem :=
+  erases ++ (if collectionPending then [.collect database] else [])
+    ++ (match ending with
+        | some e => if disposalRemaining then [.dispose database (disposeDue e.kind)] else []
+        | none => [])
+
+/-! ## Obligation 4: Unknown is Keep -/
+
+theorem filter_length_eq_length_iff {f : Nat → Bool} (l : List Nat) :
+    (l.filter f).length = l.length ↔ ∀ g, g ∈ l → f g = true := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    have hlen : (l.filter f).length ≤ l.length := List.length_filter_le ..
+    cases hf : f a with
+    | true =>
+      simp [List.filter_cons, hf, ih]
+    | false =>
+      constructor
+      · intro h
+        simp [List.filter_cons, hf] at h <;> omega
+      · intro h
+        have ha := h a (by simp)
+        rw [hf] at ha
+        cases ha
+
+/-- A range projects to `Known` exactly when it starts at or above the certified prefix, is not inverted, and every
+generation in `(after, through]` is certified. -/
+theorem project_known_iff (c : Certified) (after through : Nat) :
+    project c after through = .known ↔
+      c.certifiedPrefix ≤ after ∧ after ≤ through ∧ ∀ g, after < g → g ≤ through → c.frames g = true := by
+  unfold project
+  by_cases hb : after < c.certifiedPrefix ∨ through < after
+  · rw [if_pos hb]
+    constructor
+    · intro h
+      cases h
+    · intro ⟨h1, h2, _⟩
+      exfalso
+      omega
+  · rw [if_neg hb]
+    by_cases he : after = through
+    · rw [if_pos he]
+      subst he
+      constructor
+      · intro _
+        refine ⟨by omega, Nat.le_refl _, ?_⟩
+        intro g h1 h2
+        exfalso
+        omega
+      · intro _
+        rfl
+    · rw [if_neg he]
+      have hc := filter_length_eq_length_iff (f := c.frames) (List.range' (after + 1) (through - after))
+      rw [List.length_range'] at hc
+      unfold countIn
+      by_cases hk : ((List.range' (after + 1) (through - after)).filter c.frames).length = through - after
+      · rw [if_pos hk]
+        have hall := hc.mp hk
+        constructor
+        · intro _
+          refine ⟨by omega, by omega, ?_⟩
+          intro g h1 h2
+          apply hall
+          rw [List.mem_range'_1]
+          omega
+        · intro _
+          rfl
+      · rw [if_neg hk]
+        constructor
+        · intro h
+          cases h
+        · intro ⟨_, _, hf⟩
+          exfalso
+          apply hk
+          apply hc.mpr
+          intro g hg
+          rw [List.mem_range'_1] at hg
+          exact hf g (by omega) (by omega)
+
+theorem a_gap_projects_unknown {c : Certified} {after through g : Nat}
+    (h1 : after < g) (h2 : g ≤ through) (gap : c.frames g = false) : project c after through = .unknown := by
+  cases hp : project c after through with
+  | unknown => rfl
+  | known =>
+    have hk := ((project_known_iff c after through).mp hp).2.2 g h1 h2
+    rw [gap] at hk
+    cases hk
+
+theorem a_range_below_the_certified_prefix_projects_unknown {c : Certified} {after through : Nat}
+    (h : after < c.certifiedPrefix) : project c after through = .unknown := by
+  unfold project
+  rw [if_pos (Or.inl h)]
+
+theorem an_inverted_range_projects_unknown {c : Certified} {after through : Nat}
+    (h : through < after) : project c after through = .unknown := by
+  unfold project
+  rw [if_pos (Or.inr h)]
+
+/-- `Coverage::Unknown => Keep(UnknownCoverage)`, whatever the rest of the evidence says, including evidence that is
+missing. -/
+theorem unknown_coverage_is_kept {Missing : Type} (unsettled : Bool) (reached : Except Missing (Option Db))
+    (unrootedTail liveClaim : Bool) :
+    decideRemoval .unknown unsettled reached unrootedTail liveClaim = .ok (.keep .unknownCoverage) := rfl
+
+/-- A deleted object's range was certified in full: every generation of `(after, through]` is certified, and the range
+neither starts below the certified prefix nor is inverted. -/
+theorem a_deleted_object_had_every_generation_certified {Missing : Type} {c : Certified} {after through : Nat}
+    {unsettled : Bool} {reached : Except Missing (Option Db)} {unrootedTail liveClaim : Bool}
+    (h : decideRemoval (project c after through) unsettled reached unrootedTail liveClaim = .ok .delete) :
+    c.certifiedPrefix ≤ after ∧ after ≤ through ∧ ∀ g, after < g → g ≤ through → c.frames g = true := by
+  cases hp : project c after through with
+  | known => exact (project_known_iff c after through).mp hp
+  | unknown =>
+    rw [hp] at h
+    simp [decideRemoval] at h
+
+/-- With known coverage, `Delete` only when the retirement is settled, reachability evidence was complete and found no
+reader, and no claim protects the object. -/
+theorem a_deletion_is_settled_unreached_and_unclaimed {Missing : Type} {coverage : Coverage} {unsettled : Bool}
+    {reached : Except Missing (Option Db)} {unrootedTail liveClaim : Bool}
+    (h : decideRemoval coverage unsettled reached unrootedTail liveClaim = .ok .delete) :
+    coverage = .known ∧ unsettled = false ∧ reached = .ok none ∧ unrootedTail = false ∧ liveClaim = false := by
+  cases coverage with
+  | unknown => simp [decideRemoval] at h
+  | known =>
+    cases hu : unsettled with
+    | true =>
+      simp [decideRemoval, hu] at h
+    | false =>
+      cases reached with
+      | error m =>
+        simp [decideRemoval, hu] at h
+      | ok r =>
+        cases r with
+        | some reader =>
+          simp [decideRemoval, hu] at h
+        | none =>
+          cases ht : unrootedTail <;> cases hl : liveClaim <;> simp [decideRemoval, hu, ht, hl] at h ⊢
+
+/-! ## Obligation 6: cert-compact keeps a held floor certified, across every compaction -/
+
+theorem compact_through_below_pin (retainedFrom puncturedThrough settledThrough p : Nat) :
+    compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ p - 1 := by
+  simp only [compactThrough, compactFloor]
+  omega
+
+/-- While an RH hold pins cert-compact at `p`, a compaction keeps `(p, through]` `Known` if it was. -/
+theorem a_held_floor_stays_known_through_compaction {c : Certified} {p through : Nat}
+    (retainedFrom puncturedThrough settledThrough : Nat) (h : project c p through = .known) :
+    project (compact c retainedFrom puncturedThrough settledThrough (some p)) p through = .known := by
+  rw [project_known_iff] at h ⊢
+  obtain ⟨h1, h2, h3⟩ := h
+  have hb := compact_through_below_pin retainedFrom puncturedThrough settledThrough p
+  unfold compact
+  by_cases hle : compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ c.certifiedPrefix
+  · rw [if_pos hle]
+    exact ⟨h1, h2, h3⟩
+  · rw [if_neg hle]
+    refine ⟨?_, h2, ?_⟩
+    · show compactThrough retainedFrom puncturedThrough settledThrough (some p) ≤ p
+      omega
+    intro g hg1 hg2
+    show (c.frames g && decide (compactThrough retainedFrom puncturedThrough settledThrough (some p) + 1 ≤ g)) = true
+    rw [h3 g hg1 hg2, Bool.true_and, decide_eq_true_eq]
+    omega
+
+/-- A sequence of cert-compactions, each `(retained_from, punctured_through, settled_through, rh_hold_pin)`. -/
+def compactAll (c : Certified) : List (Nat × Nat × Nat × Option Nat) → Certified
+  | [] => c
+  | (r, pu, st, pin) :: rest => compactAll (compact c r pu st pin) rest
+
+/-- However many compactions run while the hold pins `p`, `(p, through]` stays `Known`. -/
+theorem a_held_floor_stays_known_through_every_compaction {p through : Nat} :
+    ∀ (steps : List (Nat × Nat × Nat × Option Nat)) (c : Certified),
+      (∀ step, step ∈ steps → step.2.2.2 = some p) → project c p through = .known →
+        project (compactAll c steps) p through = .known := by
+  intro steps
+  induction steps with
+  | nil =>
+    intro c _ h
+    exact h
+  | cons step rest ih =>
+    intro c pins h
+    obtain ⟨r, pu, st, pin⟩ := step
+    have hpin : pin = some p := pins (r, pu, st, pin) (by simp)
+    subst hpin
+    exact ih (compact c r pu st (some p)) (fun s hs => pins s (by simp [hs]))
+      (a_held_floor_stays_known_through_compaction r pu st h)
+
+/-! ## Obligation 6: the RH hold -/
+
+/-- An active hold belongs to a dropped database with a retention deadline, no tombstone, no destroyed lineage and no
+keeper witness whose lower bound has reached the deadline. -/
+theorem a_hold_is_dropped_only_and_unlapsed {ending : Ending} {tombstonePresent lineageDestroyed : Bool}
+    {witness : Option Witness} {deadline : Time}
+    (h : retentionHoldActive ending tombstonePresent lineageDestroyed witness = some deadline) :
+    ending.kind = .dropped (some deadline) ∧ tombstonePresent = false ∧ lineageDestroyed = false ∧
+      lapsed witness deadline = false := by
+  cases hk : ending.kind with
+  | lost s => simp [retentionHoldActive, hk] at h
+  | unborn => simp [retentionHoldActive, hk] at h
+  | unsealedFork cut => simp [retentionHoldActive, hk] at h
+  | dropped r =>
+    cases r with
+    | none => simp [retentionHoldActive, hk] at h
+    | some u =>
+      have hu : u = deadline := by
+        cases ht : tombstonePresent <;> cases hd : lineageDestroyed <;> cases hl : lapsed witness u <;>
+          simp [retentionHoldActive, hk, ht, hd, hl] at h
+        exact h
+      subst deadline
+      cases ht : tombstonePresent <;> cases hd : lineageDestroyed <;> cases hl : lapsed witness u <;>
+        simp [retentionHoldActive, hk, ht, hd, hl] at h ⊢
+
+/-- Only the keeper witness's lower bound lapses a hold; an upper bound past the deadline does not. -/
+theorem an_upper_bound_never_lapses_a_hold (deadline lower upper : Time) (below : lower < deadline) :
+    lapsed (some ⟨lower, upper⟩) deadline = false := by
+  show decide (deadline ≤ lower) = false
+  exact decide_eq_false (by omega)
+
+/-- Whole-database destroy releases the hold early. -/
+theorem a_destroyed_lineage_releases_the_hold (ending : Ending) (tombstonePresent : Bool)
+    (witness : Option Witness) : retentionHoldActive ending tombstonePresent true witness = none := by
+  cases hk : ending.kind with
+  | dropped r =>
+    cases r with
+    | none => simp [retentionHoldActive, hk]
+    | some u => simp [retentionHoldActive, hk]
+  | lost s => simp [retentionHoldActive, hk]
+  | unborn => simp [retentionHoldActive, hk]
+  | unsealedFork cut => simp [retentionHoldActive, hk]
+
+theorem a_held_database_awaits {e : Evidence} {deadline : Time} (h : witnessedHold e = some deadline) :
+    verdict e = .await (.retentionHeld deadline) := by
+  simp only [verdict, verdictWith, h]
+
+/-- The hold never defers erasure: the erase items lead the due list for every ending. -/
+theorem the_hold_never_defers_erasure (database : Db) (erases : List DueItem) (collectionPending : Bool)
+    (ending : Option Ending) (disposalRemaining : Bool) :
+    erases <+: dueItems database erases collectionPending ending disposalRemaining := by
+  unfold dueItems
+  exact ⟨_, (List.append_assoc _ _ _).symm⟩
+
+/-- Only a dropped ending gives its `Dispose` item a hold deadline. -/
+theorem only_a_drop_dispose_carries_a_deadline {kind : EndingKind} {t : Time} (h : disposeDue kind = some t) :
+    kind = .dropped (some t) := by
+  cases kind with
+  | dropped r =>
+    simp [disposeDue] at h
+    rw [h]
+  | lost s => simp [disposeDue] at h
+  | unborn => simp [disposeDue] at h
+  | unsealedFork cut => simp [disposeDue] at h
+
+/-! ## Obligations 3 and 5: what `Gone` and `Retire` need -/
+
+theorem retireStep_ne_gone (e : Evidence) (d : Db) : retireStep e ≠ .gone d := by
+  intro h
+  unfold retireStep at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+
+theorem gone_cases {e : Evidence} {d : Db} (h : verdict e = .gone d) :
+    d = e.ending.database ∧ witnessedHold e = none ∧
+      (absentDrop e = true ∨ (e.hasForkStagingWriters = false ∧ swept e = true)) := by
+  simp only [verdict, verdictWith] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+      simp_all
+    · split at h
+      · exact absurd h (retireStep_ne_gone e d)
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · split at h
+            · cases h
+              simp_all
+            · cases h
+
+theorem swept_tombstone {e : Evidence} (h : swept e = true) : e.tombstone = true := by
+  cases ht : e.tombstone with
+  | true => rfl
+  | false => simp [swept, ht] at h
+
+/-- `Gone` (and with it the only `CondemnedSeries`) needs no active hold, resolved predicates, certified or skipped
+coverage, no fork staging writer, no root object, register, remaining object or lineage hold, and swept progress and
+ledger. -/
+theorem gone_only_with_complete_evidence {e : Evidence} {d : Db} (h : verdict e = .gone d) :
+    d = e.ending.database ∧ witnessedHold e = none ∧ e.predicatesResolved = true ∧
+      (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
+      e.hasForkStagingWriters = false ∧ e.hasRootObjects = false ∧ e.hasRootRegister = false ∧
+      e.remainingObjects = false ∧ e.lineageHolds = false ∧ e.progressSwept = true ∧ e.ledgerSwept = true := by
+  obtain ⟨hd, hold, arms⟩ := gone_cases h
+  refine ⟨hd, hold, ?_⟩
+  cases arms with
+  | inl hab =>
+    cases hk : coverageKnown e.coverage <;> simp_all [absentDrop]
+  | inr hs =>
+    obtain ⟨hst, hsw⟩ := hs
+    cases hk : coverageKnown e.coverage <;> cases hsk : endingSkipsCoverage e.ending <;> simp_all [swept]
+
+theorem retire_cases {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
+    witnessedHold e = none ∧ e.tombstone = false ∧ e.hasFinalRetirement = false ∧ retireStep e = .retire p := by
+  simp only [verdict, verdictWith] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · simp_all
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · split at h
+            · cases h
+            · cases h
+
+theorem successorWait_none {e : Evidence} (h : successorWait e = none) :
+    ∀ s, e.ending.kind = .lost s → e.successorRootedOrEnded = true := by
+  intro s hs
+  cases hr : e.successorRootedOrEnded with
+  | true => rfl
+  | false => simp [successorWait, hs, hr] at h
+
+theorem retireStep_retire {e : Evidence} {p : Plan} (h : retireStep e = .retire p) :
+    e.predicatesResolved = true ∧ (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
+      (∀ s, e.ending.kind = .lost s → e.successorRootedOrEnded = true) ∧
+      p = { database := e.ending.database
+            includeRootObjects := isLost e.ending.kind
+            parentForTombstone := if isLost e.ending.kind && e.lineageHolds then none else some e.parent } := by
+  unfold retireStep at h
+  split at h
+  · cases h
+  · rename_i hw
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        refine ⟨?_, ?_, successorWait_none hw, rfl⟩
+        · simp_all
+        · cases hk : coverageKnown e.coverage <;> cases hs : endingSkipsCoverage e.ending <;> simp_all
+
+/-- Obligation 5: every ending resolves its predicates before `Retire`, and only `Unborn` and an `UnsealedFork` ended at
+its inherited cut retire on uncertified coverage. -/
+theorem retire_resolves_predicates_and_certifies_coverage {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
+    e.predicatesResolved = true ∧ (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) :=
+  let ⟨_, _, _, hr⟩ := retire_cases h
+  let ⟨hp, hc, _, _⟩ := retireStep_retire hr
+  ⟨hp, hc⟩
+
+theorem ending_skips_coverage_iff (ending : Ending) :
+    endingSkipsCoverage ending = true ↔
+      ending.kind = .unborn ∨ ∃ cut, ending.kind = .unsealedFork cut ∧ ending.endPosition = cut := by
+  cases hk : ending.kind with
+  | unborn => simp [endingSkipsCoverage, hk]
+  | unsealedFork cut => simp [endingSkipsCoverage, hk]
+  | dropped r => simp [endingSkipsCoverage, hk]
+  | lost s => simp [endingSkipsCoverage, hk]
+
+theorem an_unsealed_fork_ends_at_its_inherited_cut {database : Db} {endPosition inheritedCut : Nat} {e : Ending}
+    (h : Ending.unsealedFork database endPosition inheritedCut = some e) :
+    e.kind = .unsealedFork inheritedCut ∧ e.endPosition = inheritedCut := by
+  unfold Ending.unsealedFork at h
+  by_cases he : endPosition = inheritedCut
+  · rw [if_pos he] at h
+    cases h
+    exact ⟨rfl, he⟩
+  · rw [if_neg he] at h
+    cases h
+
+/-! ## Disposer runs
+
+A run is the sequence of disposer passes over one database, each on fresh evidence. A pass sees a tombstone only if
+one was there before or the previous pass retired (`erasure/src/passes/collector.rs`: `Retire` writes the final
+retirement record and then the tombstone). -/
+
+structure Run (passes : Nat → Evidence) : Prop where
+  start : (passes 0).tombstone = false
+  written : ∀ i, (passes (i + 1)).tombstone = true →
+    (passes i).tombstone = true ∨ ∃ p, verdict (passes i) = .retire p
+
+theorem a_tombstone_was_written_by_a_retire {passes : Nat → Evidence} (hrun : Run passes) :
+    ∀ k, (passes k).tombstone = true →
+      ∃ j, j < k ∧ (passes j).tombstone = false ∧ ∃ p, verdict (passes j) = .retire p := by
+  intro k
+  induction k with
+  | zero =>
+    intro h
+    rw [hrun.start] at h
+    cases h
+  | succ k ih =>
+    intro h
+    cases hrun.written k h with
+    | inl hk =>
+      obtain ⟨j, hj, rest⟩ := ih hk
+      exact ⟨j, by omega, rest⟩
+    | inr hr =>
+      cases ht : (passes k).tombstone with
+      | true =>
+        obtain ⟨j, hj, rest⟩ := ih ht
+        exact ⟨j, by omega, rest⟩
+      | false => exact ⟨k, by omega, ht, hr⟩
+
+theorem a_released_hold_was_destroyed_or_lapsed {e : Evidence} {deadline : Time}
+    (hk : e.ending.kind = .dropped (some deadline)) (ht : e.tombstone = false) (h : witnessedHold e = none) :
+    e.lineageDestroyed = true ∨ lapsed e.witness deadline = true := by
+  cases hd : e.lineageDestroyed with
+  | true => exact Or.inl rfl
+  | false =>
+    cases hl : lapsed e.witness deadline with
+    | true => exact Or.inr rfl
+    | false =>
+      exfalso
+      simp [witnessedHold, retentionHoldActive, hk, ht, hd, hl] at h
+
+/-- Obligations 3 and 6 over a run: a held drop's keys are destroyed (`Gone`) only after some pass, at or before it,
+saw its whole lineage destroyed or a keeper witness whose lower bound reached the deadline. A tombstone written later
+releases the hold, so the lapse is found at the pass that retired. -/
+theorem keys_are_destroyed_only_after_the_hold_lapses_on_witnessed_time {passes : Nat → Evidence} {deadline : Time}
+    (hrun : Run passes) (held : ∀ i, (passes i).ending.kind = .dropped (some deadline)) :
+    ∀ k d, verdict (passes k) = .gone d →
+      ∃ j, j ≤ k ∧ ((passes j).lineageDestroyed = true ∨ lapsed (passes j).witness deadline = true) := by
+  intro k d h
+  obtain ⟨_, hold, _⟩ := gone_cases h
+  cases ht : (passes k).tombstone with
+  | false => exact ⟨k, Nat.le_refl k, a_released_hold_was_destroyed_or_lapsed (held k) ht hold⟩
+  | true =>
+    obtain ⟨j, hj, htj, p, hr⟩ := a_tombstone_was_written_by_a_retire hrun k ht
+    exact ⟨j, by omega,
+      a_released_hold_was_destroyed_or_lapsed (held j) htj (retire_cases hr).1⟩
+
+/-! ## Obligation 8: a loss without a successor constructs no ending, and the loss-path disposal order -/
+
+theorem a_loss_without_a_successor_constructs_no_ending (database : Db) (endPosition : Nat) :
+    Ending.lost database endPosition none = none := rfl
+
+theorem a_lost_ending_names_its_successor {database : Db} {endPosition : Nat} {successor : Option Db} {e : Ending}
+    (h : Ending.lost database endPosition successor = some e) :
+    ∃ s, successor = some s ∧ e = ⟨database, endPosition, .lost s⟩ := by
+  cases successor with
+  | none => cases h
+  | some s =>
+    cases h
+    exact ⟨s, rfl, rfl⟩
+
+/-- A loss retires only once its successor has a root or has ended, and its retirement takes its root objects. -/
+theorem a_loss_retires_after_its_successor_roots {e : Evidence} {p : Plan} {s : Db}
+    (hk : e.ending.kind = .lost s) (h : verdict e = .retire p) :
+    e.successorRootedOrEnded = true ∧ p.includeRootObjects = true ∧
+      (e.lineageHolds = true → p.parentForTombstone = none) := by
+  obtain ⟨_, _, _, hr⟩ := retire_cases h
+  obtain ⟨_, _, hw, hp⟩ := retireStep_retire hr
+  refine ⟨hw s hk, ?_, ?_⟩
+  · rw [hp]
+    simp [isLost, hk]
+  · intro hl
+    rw [hp]
+    simp [isLost, hk, hl]
+
+theorem a_lost_ending_is_gone_only_when_swept {e : Evidence} {d : Db} {s : Db}
+    (hk : e.ending.kind = .lost s) (h : verdict e = .gone d) : e.tombstone = true := by
+  obtain ⟨_, _, arms⟩ := gone_cases h
+  cases arms with
+  | inl hab => simp [absentDrop, isDropped, hk] at hab
+  | inr hs => exact swept_tombstone hs.2
+
+/-- The loss-path disposal order over a run: a lost database is `Gone` only after an earlier pass retired it, with
+its successor rooted or ended, taking its root objects. -/
+theorem a_loss_is_gone_only_after_its_successor_roots_and_it_retires {passes : Nat → Evidence} {s : Db}
+    (hrun : Run passes) (hlost : ∀ i, (passes i).ending.kind = .lost s) :
+    ∀ k d, verdict (passes k) = .gone d →
+      ∃ j p, j < k ∧ verdict (passes j) = .retire p ∧ (passes j).successorRootedOrEnded = true ∧
+        p.includeRootObjects = true := by
+  intro k d h
+  have ht := a_lost_ending_is_gone_only_when_swept (hlost k) h
+  obtain ⟨j, hj, _, p, hr⟩ := a_tombstone_was_written_by_a_retire hrun k ht
+  obtain ⟨hw, hi, _⟩ := a_loss_retires_after_its_successor_roots (hlost j) hr
+  exact ⟨j, p, hj, hr, hw, hi⟩
+
+/-! ## Controls
+
+Each control is one rule with its guard ablated; the theorem exhibits the law it breaks. -/
+
+namespace Controls
+
+/-- A held, absent drop: every sweep is done, its hold runs to 100, and no keeper has witnessed time. -/
+def heldAbsentDrop (witness : Option Witness) : Evidence :=
+  { ending := ⟨1, 5, .dropped (some 100)⟩
+    witness := witness
+    lineageDestroyed := false
+    successorRootedOrEnded := true
+    predicatesResolved := true
+    coverage := .known
+    hasRootObjects := false
+    hasRootRegister := false
+    hasFinalRetirement := false
+    tombstone := false
+    hasForkStagingWriters := false
+    parent := none
+    lineageHolds := false
+    remainingObjects := false
+    progressSwept := true
+    ledgerSwept := true }
+
+/-- Mutation (obligation 3): the hold is judged on the local clock `now`. -/
+def localHold (now : Time) (e : Evidence) : Option Time :=
+  match e.ending.kind with
+  | .dropped (some deadline) =>
+    if e.tombstone || e.lineageDestroyed || decide (deadline ≤ now) then none else some deadline
+  | _ => none
+
+/-- Gone with a lapsed hold judged on local time: a local clock at 150 destroys the keys of a drop held to 100 that no
+keeper witness has lapsed, while the production verdict holds it. -/
+theorem gone_with_a_hold_lapsed_on_local_time :
+    verdictWith (localHold 150) (heldAbsentDrop none) = .gone 1 ∧
+      lapsed (heldAbsentDrop none).witness 100 = false ∧ (heldAbsentDrop none).lineageDestroyed = false ∧
+      verdict (heldAbsentDrop none) = .await (.retentionHeld 100) := by
+  decide
+
+/-- Mutation (obligation 6): the hold lapses on the witness's upper bound. -/
+def upperHold (e : Evidence) : Option Time :=
+  match e.ending.kind with
+  | .dropped (some deadline) =>
+    if e.tombstone || e.lineageDestroyed ||
+        (match e.witness with | some w => decide (deadline ≤ w.upper) | none => false) then none
+    else some deadline
+  | _ => none
+
+theorem gone_with_a_hold_lapsed_on_the_upper_bound :
+    verdictWith upperHold (heldAbsentDrop (some ⟨99, 150⟩)) = .gone 1 ∧
+      verdict (heldAbsentDrop (some ⟨99, 150⟩)) = .await (.retentionHeld 100) := by
+  decide
+
+/-- Mutation (obligation 6): cert-compact ignores the RH hold pin. -/
+def compactIgnoringPin (c : Certified) (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) :
+    Certified :=
+  compact c retainedFrom puncturedThrough settledThrough none
+
+/-- Generations 1..10 certified one by one. -/
+def tenFrames : Certified := { certifiedPrefix := 0, frames := fun g => decide (1 ≤ g ∧ g ≤ 10) }
+
+theorem compaction_ignoring_the_pin_loses_the_held_floor :
+    project (compactIgnoringPin tenFrames 9 10 10 (some 5)) 5 10 = .unknown ∧
+      project (compact tenFrames 9 10 10 (some 5)) 5 10 = .known := by
+  decide
+
+/-- Mutation (obligation 4): `project` drops its count, so a gapped range projects to `Known`. -/
+def projectIgnoringGaps (c : Certified) (after through : Nat) : Coverage :=
+  if after < c.certifiedPrefix ∨ through < after then .unknown else .known
+
+/-- Generations 1 and 3 certified; generation 2 is a gap. -/
+def gapped : Certified := { certifiedPrefix := 0, frames := fun g => g == 1 || g == 3 }
+
+/-- Unknown projected to Known: the mutant deletes an unreached object whose range has an uncertified generation;
+`project` keeps it. -/
+theorem unknown_projected_to_known_deletes_across_a_gap :
+    decideRemoval (Missing := Unit) (projectIgnoringGaps gapped 0 3) false (.ok none) false false = .ok .delete ∧
+      decideRemoval (Missing := Unit) (project gapped 0 3) false (.ok none) false false =
+        .ok (.keep .unknownCoverage) :=
+  ⟨rfl, rfl⟩
+
+/-- Mutation (obligation 4): `decide_object_removal` reads `Unknown` as `Known`. -/
+def decideIgnoringCoverage {Missing : Type} (coverage : Coverage) (unsettled : Bool)
+    (reached : Except Missing (Option Db)) (unrootedTail liveClaim : Bool) : Except Missing Removal :=
+  decideRemoval .known unsettled reached unrootedTail liveClaim
+
+theorem unknown_read_as_known_deletes :
+    decideIgnoringCoverage (Missing := Unit) .unknown false (.ok none) false false = .ok .delete ∧
+      decideRemoval (Missing := Unit) .unknown false (.ok none) false false = .ok (.keep .unknownCoverage) :=
+  ⟨rfl, rfl⟩
+
+/-- Mutation (obligation 5): a dropped ending skips coverage. -/
+def skipsCoverageOnDrop (ending : Ending) : Bool :=
+  match ending.kind with
+  | .dropped _ => true
+  | _ => endingSkipsCoverage ending
+
+def retireSkippingOnDrop (e : Evidence) : Verdict :=
+  match successorWait e with
+  | some s => .await (.successorUnrooted s)
+  | none =>
+    if !e.predicatesResolved then .await .predicateResolutionPending
+    else if !skipsCoverageOnDrop e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
+    else .retire { database := e.ending.database, includeRootObjects := false, parentForTombstone := some e.parent }
+
+/-- An undisposed drop on uncertified coverage, its hold released. -/
+def uncertifiedDrop : Evidence :=
+  { heldAbsentDrop none with
+    ending := ⟨1, 5, .dropped none⟩, coverage := .unknown, hasRootObjects := true, hasRootRegister := true,
+    remainingObjects := true, progressSwept := false, ledgerSwept := false }
+
+theorem a_drop_skipping_coverage_retires_uncertified :
+    retireSkippingOnDrop uncertifiedDrop = .retire ⟨1, false, some none⟩ ∧
+      verdict uncertifiedDrop = .await .uncertifiedCoverage := by
+  decide
+
+/-- Mutation (obligation 8): a loss with no successor names itself, the pre-fix `successor.unwrap_or(database)`. -/
+def lostNamingItself (database : Db) (endPosition : Nat) (successor : Option Db) : Option Ending :=
+  some ⟨database, endPosition, .lost (successor.getD database)⟩
+
+/-- An undisposed loss whose ending names the database itself: having ended, it counts as its own ended successor. -/
+def selfSuccessorLoss : Evidence :=
+  { heldAbsentDrop none with
+    ending := ⟨1, 5, .lost 1⟩, hasRootObjects := true, hasRootRegister := true, remainingObjects := true,
+    progressSwept := false, ledgerSwept := false }
+
+theorem a_loss_without_a_successor_retires_its_roots :
+    lostNamingItself 1 5 none = some ⟨1, 5, .lost 1⟩ ∧ Ending.lost 1 5 none = none ∧
+      verdict selfSuccessorLoss = .retire ⟨1, true, some none⟩ := by
+  decide
+
+end Controls
+
+end RTDB.Reclaim.Kernel
