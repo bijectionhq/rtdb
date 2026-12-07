@@ -327,7 +327,7 @@ rule RepairUnreadableSearchFile {
 --      When a trie records several formats for the same definition version, ordinary and held reads prefer the newest Arrow format.
 --      A ranked phrase scan can use an existing format 13 sidecar when all selected format 14 sources also have that sidecar.
 --      Exact reads of formats 14 and 15 use authenticated pages for the queried terms and retain the event pages needed for row answers and temporal cuts.
---      Public reads need document pages only for the relevant scoring windows, and an exact held corpus visits every covered document page because nonmatching runs contribute to its statistics.
+--      Public reads need document pages only for the relevant scoring windows, using row-local (`Statistics::Unit`) or caller-supplied (`Statistics::Supplied`) scores.
 --   3. A selected trie with no such record, or whose file cannot be read, is read through a search file the node builds from its data file and keeps, under the same rule.
 --      A data file never changes, so a kept one serves every later query of the trie.
 --      Queries that need the same file at once share one build; one that fails or is cancelled leaves the next to build it.
@@ -587,7 +587,7 @@ contract SealedDerivedSearchSegments {
     @invariant RebuildOnlyStructuresReportBuilding
         -- A term directory and an approximate vector generation cannot retract one entity's contribution.
         -- After an erase that affects them they serve nothing until rebuilt from the replacement runs, and a reader that needs them receives a building outcome, never an earlier generation.
-        -- Exact ranking never needs them: its scores come from the held corpus or from explicit statistics.
+        -- Exact ranking never needs them: its scores come from row-local unit statistics or from explicit caller-supplied statistics.
         -- A term directory records the digest of the exact runs it covers; a reader whose active runs differ reports it for rebuild and ranks without its bounds.
 
     @invariant ScopedVisibilityNoninterference
