@@ -18,10 +18,7 @@ use sha2::{Digest, Sha256};
 mod disposal;
 pub mod due;
 pub mod retry;
-pub mod route;
 pub(crate) mod timer_notices;
-
-fn routing_hash(name: &str) -> u8 { Sha256::digest(name.as_bytes())[0] }
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
 /// position of their rank id, a database at the position of its id, a timer prefix at its own.
@@ -65,10 +62,6 @@ impl Registers {
             self.timer_notices.topology().notify_one();
         }
         Ok(())
-    }
-
-    pub fn routes(&self) -> route::RouteRegisters<'_> {
-        route::RouteRegisters { store: self.shared.objects() }
     }
 }
 

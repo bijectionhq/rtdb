@@ -18,14 +18,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use crate::records::NameRecord;
+use crate::records::{HistoryPolicy, NameRecord};
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Tagged};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::parked_seal::ParkedSeal;
-use crate::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
@@ -127,6 +126,7 @@ pub struct Options {
     /// This node's writer key digest: what a `Hot` head names it by.
     pub me: KeyDigest,
     pub timing: Timing,
+    pub history_policy: HistoryPolicy,
 }
 
 struct Held {
@@ -383,7 +383,7 @@ impl CellLifecycle {
 
     /// Create-only bind of `name` to `db`, from absent, `Dropped` or `Moved`. `name-taken` when another database holds
     /// it, or another create won the put.
-    async fn bind(&self, name: &str, db: Db, tier: Option<crate::registers::route::Tier>) -> Result<()> {
+    async fn bind(&self, name: &str, db: Db, claim_route: bool) -> Result<()> {
         let pool = self.pool();
         let observed = self.registers.control_records().name(pool, name).await?;
         if observed.as_ref().is_some_and(|observed| matches!(observed.value, NameRecord::Retiring { .. })
@@ -392,16 +392,16 @@ impl CellLifecycle {
             return Err(name_taken(name));
         }
         self.registers.index_name(self.cell(), db, pool, name).await?;
-        if let Some(tier) = tier {
-            self.registers.routes().claim(self.cell(), name, pool, tier, Some(db), observed.is_none()).await?;
+        if claim_route {
+            self.registers.control_records().claim_route_for(self.cell(), name, pool, Some(db), observed.is_none()).await?;
         }
         if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
             && self.registers.control_records().put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == PutOutcome::Conflict
         {
             return Err(name_taken(name));
         }
-        if let Some(tier) = tier {
-            self.registers.routes().claim(self.cell(), name, pool, tier, Some(db), false).await?;
+        if claim_route {
+            self.registers.control_records().claim_route_for(self.cell(), name, pool, Some(db), false).await?;
         }
         Ok(())
     }
@@ -748,7 +748,7 @@ impl CellLifecycle {
     /// node re-reads the route rather than trust the control process's check. Widening applies only going forward;
     /// history the old window already let go stays gone.
     pub async fn set_history_window(&self, name: &str, window: Duration) -> Result<Outcome> {
-        check_window(self.tier(name).await?, window)?;
+        check_window(self.history_policy(), window)?;
         let writer = match self.on_writer(name).await? {
             Ok(writer) => writer,
             Err(outcome) => return Ok(outcome),
@@ -790,11 +790,9 @@ impl CellLifecycle {
         Ok(Outcome::Done)
     }
 
-    /// The tier `name`'s route names, read from the register (not a cache: a downgrade must bind the next window). A
-    /// name with no route reads as `Standard`: the control process routes every name before its create or fork, and
-    /// routes are inert (T9), so this only bounds what an operator may ask.
-    pub async fn tier(&self, name: &str) -> Result<Tier> {
-        Ok(self.registers.routes().route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
+    /// This pool's history window cap and default (Pass C §3.1, T6).
+    pub fn history_policy(&self) -> HistoryPolicy {
+        self.options.history_policy
     }
 
     /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range

@@ -11,7 +11,7 @@ use bytes::Bytes;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_store::directory::{Db, Pool};
 use crate::registers::due::DueKind;
-use crate::registers::route::Tier;
+use crate::records::HistoryPolicy;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{
     Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
@@ -525,28 +525,16 @@ pub fn check_history_window(window: Duration) -> Result<()> {
     Ok(())
 }
 
-/// A history window within `tier`'s cap (O7): 1 day for `Free`, 35 days for `Standard`. Refused
-/// `rtdb.multi/history-window`, by the control process and again by the node that applies it.
-pub fn check_window(tier: Tier, window: Duration) -> Result<()> {
+/// A history window within `policy`'s cap (Pass C §3.1, T6). Refused `rtdb.multi/history-window`
+/// at admission and again by the node that applies it.
+pub fn check_window(policy: HistoryPolicy, window: Duration) -> Result<()> {
     check_history_window(window)?;
-    let cap = tier.max_history_window();
-    if window > cap {
-        return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
-            "A {tier} database keeps at most {} s of history; {} s was asked", cap.as_secs(), window.as_secs(),
-        )));
-    }
-    Ok(())
+    policy.check(window)
 }
 
-/// The window a new database is born with: `asked` (checked against `tier`), else the tier's default.
-pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Duration> {
-    match asked {
-        Some(window) => {
-            check_window(tier, window)?;
-            Ok(window)
-        }
-        None => Ok(tier.default_history_window()),
-    }
+/// The window a new database is born with: `asked` (checked against `policy`), else the policy's default.
+pub fn create_window(policy: HistoryPolicy, asked: Option<Duration>) -> Result<Duration> {
+    policy.resolve(asked)
 }
 
 #[cfg(test)]

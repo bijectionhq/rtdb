@@ -78,24 +78,23 @@ impl Registers {
     }
 
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
-        let names = self.control_records();
-        let routes = self.routes();
+        let records = self.control_records();
         loop {
-            let route = routes.entry(cell, name).await?.filter(|route| route.value.route.pool == *pool);
-            let Some(observed) = names.name(pool, name).await? else {
+            let route = records.read_route(cell, name).await?.filter(|route| route.value.pool == *pool);
+            let Some(observed) = records.name(pool, name).await? else {
                 if let Some(route) = route.filter(|route| route.value.claimant == Some(db)) {
-                    routes.forget(cell, name, route.value.generation).await?;
+                    records.forget_route(cell, name, route.value.generation).await?;
                 }
                 return Ok(());
             };
             if observed.value.database() != db { return Ok(()); }
             if let NameRecord::Retiring { route, .. } = &observed.value {
-                if let Some(generation) = route { routes.forget(cell, name, *generation).await?; }
-                if names.forget_name(pool, name, &observed).await? { return Ok(()); }
+                if let Some(generation) = route { records.forget_route(cell, name, *generation).await?; }
+                if records.forget_name(pool, name, &observed).await? { return Ok(()); }
                 continue;
             }
             let retiring = NameRecord::Retiring { db, route: route.map(|route| route.value.generation) };
-            names.put_name(pool, name, Some(&observed), &retiring).await?;
+            records.put_name(pool, name, Some(&observed), &retiring).await?;
         }
     }
 }
@@ -103,7 +102,6 @@ impl Registers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registers::route::Tier;
     use rtdb_store::directory::registers::named::NamedRecord;
     use rtdb_testkit::memory_store::MemoryStore;
     use std::sync::Arc;
@@ -123,11 +121,10 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let next = Db(uuid::Uuid::from_u128(2));
         let name = "orders";
-        let routes = node.routes();
-        let names = node.control_records();
+        let records = node.control_records();
         node.index_name(&cell, db, &pool, name).await.unwrap();
-        routes.claim(&cell, name, &pool, Tier::Standard, Some(db), true).await.unwrap();
-        names.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
+        records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         node.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         let timers = node.timers();
@@ -142,14 +139,14 @@ mod tests {
         node.shared().drops().record_drop(&pool, db, &drop).await.unwrap();
         assert!(node.fire_register_disposal(&cell, &pool, &disposal.key()).await.is_err());
         assert!(node.fire_register_disposal(&cell, &Pool::new("other"), &disposal.key()).await.is_err());
-        assert!(names.name(&pool, name).await.unwrap().is_some());
+        assert!(records.name(&pool, name).await.unwrap().is_some());
         node.shared().drops().forget_drop(&pool, db).await.unwrap();
-        let generation = routes.entry(&cell, name).await.unwrap().unwrap().value.generation;
-        let observed = names.name(&pool, name).await.unwrap().unwrap();
-        names.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(generation) }).await.unwrap();
-        routes.forget(&cell, name, generation).await.unwrap();
-        routes.claim(&cell, name, &pool, Tier::Standard, Some(next), true).await.unwrap();
-        let replacement = routes.entry(&cell, name).await.unwrap().unwrap().tag;
+        let generation = records.read_route(&cell, name).await.unwrap().unwrap().value.generation;
+        let observed = records.name(&pool, name).await.unwrap().unwrap();
+        records.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(generation) }).await.unwrap();
+        records.forget_route(&cell, name, generation).await.unwrap();
+        records.claim_route_for(&cell, name, &pool, Some(next), true).await.unwrap();
+        let replacement = records.read_route(&cell, name).await.unwrap().unwrap().tag;
 
         let control = Registers::new(store);
         control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
@@ -157,8 +154,8 @@ mod tests {
         assert!(timers.armed(&disposal).await.unwrap());
         timers.clear(&disposal).await.unwrap();
         assert!(timers.armed(&other).await.unwrap());
-        assert_eq!(routes.entry(&cell, name).await.unwrap().unwrap().tag, replacement);
-        assert!(names.name(&pool, name).await.unwrap().is_none());
+        assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().tag, replacement);
+        assert!(records.name(&pool, name).await.unwrap().is_none());
         assert!(node.shared().named_records().named(&cell, db).await.unwrap().is_none());
     }
 }

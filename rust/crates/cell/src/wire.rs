@@ -9,7 +9,6 @@ use std::time::Duration;
 use rtdb_store::directory::registers::suspension::{HeldSuspension, Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_store::directory::{Cell, Db, Millis, Pool};
-use crate::registers::route::Tier;
 use rtdb_store::directory::registers::{dropped::DropOrigin, named::{ForkDiscard, SurvivingCut}};
 use logkeeper_contract::KeyDigest;
 use rtdb_value::error::{Anomaly, Result};
@@ -24,11 +23,9 @@ use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, SourceDeclara
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "act", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Act {
-    /// Create (born `Cold{empty}`) and bind `name`, keeping `window_secs` of history, or the route's tier's default.
+    /// Create (born `Cold{empty}`) and bind `name`, keeping `window_secs` of history, or the pool's `HistoryPolicy` default.
     Create {
         name: String,
-        #[serde(default)]
-        tier: Tier,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
         /// The new database's id, when the caller planned it ([`CellLifecycle::create_as`]).
@@ -45,7 +42,6 @@ pub enum Act {
         name: String,
         db: Db,
         census: rtdb_format::census::CensusRegister,
-        tier: Tier,
         window_secs: Option<u64>,
         source: Option<SourceDeclaration>,
         claimed: bool,
@@ -56,7 +52,6 @@ pub enum Act {
         child: Db,
         cut: TerminalCut,
         evidence: Vec<u8>,
-        tier: Tier,
         expires_at: Millis,
     },
     PrepareFilteredFork {
@@ -64,11 +59,10 @@ pub enum Act {
         child: Db,
         cut: TerminalCut,
         evidence: Vec<u8>,
-        tier: Tier,
         expires_at: Millis,
         filter: rtdb_value::lineage::ForkFilter,
     },
-    AttachFork { name: String, db: Db, tier: Tier },
+    AttachFork { name: String, db: Db },
     ReadForkBirth { child: Db },
     DiscardFork { child: Db, order: ForkDiscard },
     ReadForkTime,
@@ -79,12 +73,10 @@ pub enum Act {
     DropQuarantined { name: String, db: Db },
     AcceptQuarantine { name: String, db: Db, seal: Vec<u8> },
     /// Fork `parent → child`, as of `as_of_micros` or at the head. The child is born keeping `window_secs` of history,
-    /// or the parent's window, at most the child's tier's cap.
+    /// or the parent's window, at most the pool's `HistoryPolicy::max_window`.
     Fork {
         parent: String,
         child: String,
-        #[serde(default)]
-        tier: Option<Tier>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         as_of_micros: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -391,15 +383,15 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None, undone: None,
     };
     let mut acted = match act {
-        Act::Create { name, tier, window_secs, db, source, claimed } => {
+        Act::Create { name, window_secs, db, source, claimed } => {
             let planned = match (db, claimed) {
                 (Some(db), true) => Some(Planned::Claimed(db)),
                 (Some(db), false) => Some(Planned::Recorded(db)),
                 (None, false) => None,
                 (None, true) => return Err(Anomaly::incorrect("rtdb.multi/create-claim", "A create claims only an id it names")),
             };
-            let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
-            let outcome = lifecycle.create_routed_as(&name, window, planned, source, Some(tier), rtdb_format::census::CensusRegister::ungrouped()).await?;
+            let window = super::decide::create_window(lifecycle.history_policy(), window_secs.map(Duration::from_secs))?;
+            let outcome = lifecycle.create_routed_as(&name, window, planned, source, true, rtdb_format::census::CensusRegister::ungrouped()).await?;
             let sealed = if let Outcome::Created { db } = outcome {
                 Some(lifecycle.confirm_birth(db).await?.ok_or_else(|| Anomaly::new(
                     rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/create-birth-pending", "The created database has not sealed its birth",
@@ -407,10 +399,10 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             } else { None };
             Acted { sealed, ..plain(outcome) }
         }
-        Act::CreateReserved { name, db, census, tier, window_secs, source, claimed } => {
-            let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
+        Act::CreateReserved { name, db, census, window_secs, source, claimed } => {
+            let window = super::decide::create_window(lifecycle.history_policy(), window_secs.map(Duration::from_secs))?;
             let planned = if claimed { Planned::Claimed(db) } else { Planned::Recorded(db) };
-            let outcome = lifecycle.create_routed_as(&name, window, Some(planned), source, Some(tier), census).await?;
+            let outcome = lifecycle.create_routed_as(&name, window, Some(planned), source, true, census).await?;
             let sealed = if matches!(outcome, Outcome::Created { db: created } if created == db) {
                 Some(lifecycle.confirm_birth(db).await?.ok_or_else(|| Anomaly::new(
                     rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/create-birth-pending", "The created database has not sealed its birth",
@@ -422,8 +414,8 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             lifecycle.check_unclaimed(&name, db).await?;
             plain(Outcome::Done)
         }
-        Act::PrepareFork { parent, child, cut, evidence, tier, expires_at } => {
-            let window = ChildWindow { asked: None, cap: tier.max_history_window() };
+        Act::PrepareFork { parent, child, cut, evidence, expires_at } => {
+            let window = ChildWindow { asked: None, cap: lifecycle.history_policy().max_window };
             match lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await {
                 Ok(outcome) => {
                     let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
@@ -439,8 +431,8 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
                 },
             }
         }
-        Act::PrepareFilteredFork { parent, child, cut, evidence, tier, expires_at, filter } => {
-            let window = ChildWindow { asked: None, cap: tier.max_history_window() };
+        Act::PrepareFilteredFork { parent, child, cut, evidence, expires_at, filter } => {
+            let window = ChildWindow { asked: None, cap: lifecycle.history_policy().max_window };
             match lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await {
                 Ok(outcome) => {
                     let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
@@ -456,8 +448,8 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
                 },
             }
         }
-        Act::AttachFork { name, db, tier } => {
-            let outcome = lifecycle.attach_fork(&name, db, tier).await?;
+        Act::AttachFork { name, db } => {
+            let outcome = lifecycle.attach_fork(&name, db).await?;
             let sealed = if matches!(outcome, Outcome::Created { db: attached } if attached == db) {
                 Some(lifecycle.read_fork_birth(db).await?.ok_or_else(|| Anomaly::new(
                     rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
@@ -483,16 +475,13 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::DropBound { name, db, origin } => plain(lifecycle.drop_bound(&name, db, &origin).await?),
         Act::DropQuarantined { name, db } => plain(lifecycle.drop_quarantined(&name, db).await?),
         Act::AcceptQuarantine { name, db, seal } => plain(lifecycle.accept_quarantine(&name, db, &seal).await?),
-        Act::Fork { parent, child, tier, as_of_micros, window_secs, at_position, db } => {
+        Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
             let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
             let window = window_secs.map(Duration::from_secs);
-            let forked = if let Some(tier) = tier {
-                if let Some(window) = window { super::decide::check_window(tier, window)?; }
-                let window = ChildWindow { asked: window, cap: tier.max_history_window() };
-                lifecycle.fork_routed_as(&parent, &child, from, window, db, Some(tier)).await
-            } else {
-                lifecycle.fork_windowed_as(&parent, &child, from, window, db).await
-            };
+            let policy = lifecycle.history_policy();
+            if let Some(window) = window { super::decide::check_window(policy, window)?; }
+            let window = ChildWindow { asked: window, cap: policy.max_window };
+            let forked = lifecycle.fork_routed_as(&parent, &child, from, window, db, true).await;
             match forked {
                 Ok(outcome) => {
                     let (cut_time_micros, sealed) = match (&outcome, at_position) {
@@ -620,10 +609,10 @@ mod tests {
     #[test]
     fn a_create_or_fork_without_a_window_keeps_its_old_wire_shape() {
         let act: Act = serde_json::from_str(r#"{"act":"create","name":"n"}"#).unwrap();
-        assert_eq!(act, Act::Create { name: "n".into(), tier: Tier::Standard, window_secs: None, db: None, source: None, claimed: false });
+        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None, source: None, claimed: false });
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
-        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), tier: None, as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
+        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
     }
 
     #[test]

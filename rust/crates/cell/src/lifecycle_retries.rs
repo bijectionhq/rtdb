@@ -4,7 +4,6 @@ use rtdb_store::directory::{Db, Pool, Tagged};
 use crate::registers::{Registers, due::DueMarker};
 use rtdb_store::PutOutcome;
 use crate::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
-use crate::registers::route::Tier;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
 
 use crate::control::{Acts, RETRY_FOR, RETRY_KEY_REUSED};
@@ -65,7 +64,7 @@ impl LifecycleRetries {
 
     /// The retry record of `id`: the recorded outcome, an unfinished record to re-drive, or a new one, stored
     /// create-only after its expiry timer. Another request under the key refuses [`RETRY_KEY_REUSED`].
-    pub async fn begin(&self, id: &RetryId, request: &str, planned: Option<Db>, fork_pool: Option<(Pool, Tier)>) -> Result<Begun> {
+    pub async fn begin(&self, id: &RetryId, request: &str, planned: Option<Db>, fork_pool: Option<Pool>) -> Result<Begun> {
         for _ in 0..4 {
             match self.registers().retries().retry(&self.retry_pool, id).await? {
                 Some(record) if record.value.request != request => {
@@ -78,7 +77,7 @@ impl LifecycleRetries {
                 }),
                 None => {
                     let expires_at = match &fork_pool {
-                        Some((pool, _)) => {
+                        Some(pool) => {
                             let issued = id.fork_issued_at()?;
                             if self.registers().retries().fork_retired(&self.retry_pool, id).await? {
                                 return Ok(Begun::Expired);
@@ -98,7 +97,7 @@ impl LifecycleRetries {
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };
                     self.registers().timers().arm(&timer.marker(), &self.armed_by).await?;
-                    let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier });
+                    let fork = fork_pool.clone().map(|pool| ForkRetry { pool });
                     let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, fork };
                     match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
                         PutOutcome::Applied(tag) => {

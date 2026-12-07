@@ -312,7 +312,7 @@ mod tests {
             registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(),
+                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, &TestHostClock,
         ).unwrap();
         let (source, destination) = (lifecycle(&from), lifecycle(&to));
@@ -513,7 +513,7 @@ mod tests {
             registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(),
+                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, &TestHostClock,
         ).unwrap();
         let runner = lifecycle.due_timers(8);
@@ -696,7 +696,7 @@ mod tests {
             registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(),
+                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, &TestHostClock,
         ).unwrap();
         let runner = lifecycle.due_timers(8);

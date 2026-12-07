@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use super::{
     BirthReservation, Caller, Cell, CellLifecycle, Db, DeadlineCommand, DeadlineEdit, DropOrigin,
     ForkPlacement, LifecycleRefusal, Pool, ReservedBirth, RetryId, RetryRecord, ScopeRef,
-    SuspensionState, TerminalCut, TerminalDecision, Tier,
+    SuspensionState, TerminalCut, TerminalDecision,
 };
 use crate::control::RETRY_KEY_REUSED;
 use crate::decide::{CLAIMED_ID_TAKEN, PLANNED_ENDED, check_window};
@@ -246,7 +246,7 @@ impl CellLifecycle {
         let is_fork = matches!(mutation, Mutation::Fork(_));
         let fork_pool = if let Mutation::Fork(fork) = mutation {
             match self.retries.fork_retry(id).await? {
-                ForkReceipt::Recorded(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
+                ForkReceipt::Recorded(recorded) => recorded.value.fork.map(|fork| fork.pool),
                 ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
                 ForkReceipt::Missing => Some(self.fork_parent_pool(caller, fork.parent).await?),
             }
@@ -351,23 +351,23 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, name: &str, birth: &Birth<'_>, source: Option<SourceDeclaration>,
         window_micros: Option<u64>, planned: Option<Planned>, fingerprint: &str,
     ) -> ServingResult<Outcome> {
-        let (pool, tier) = self.placement(caller).ok_or(LifecycleRefusal::Unsupported("create.pool"))?;
+        let pool = self.placement(caller).ok_or(LifecycleRefusal::Unsupported("create.pool"))?;
         crate::DatabaseName::parse(name)?;
         let window_secs = window_secs(window_micros)?;
-        if let Some(secs) = window_secs { check_window(tier, Duration::from_secs(secs))?; }
+        if let Some(secs) = window_secs { check_window(self.options.history_policy, Duration::from_secs(secs))?; }
         let planned = planned.ok_or_else(unplanned)?;
         let db = planned.db();
         let claimed = matches!(planned, Planned::Claimed(_));
         let (expected_feed_key, act) = match birth {
             Birth::Deployment(_) => {
                 if claimed && self.is_provisioned(db).await? { return Err(LifecycleRefusal::Forbidden); }
-                (rtdb_log::feed_key::at_birth(&[], db.0), Act::Create { name: name.to_owned(), tier, window_secs, db: Some(db), source, claimed })
+                (rtdb_log::feed_key::at_birth(&[], db.0), Act::Create { name: name.to_owned(), window_secs, db: Some(db), source, claimed })
             }
             Birth::Reserved { feed_key, grants, census, .. } => {
-                let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone(), tier };
+                let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone() };
                 self.reserve_birth(birth, ReservedBirth::Named { name, grants }).await?;
                 (rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
-                    name: name.to_owned(), db, census: census.clone(), tier, window_secs, source, claimed: false,
+                    name: name.to_owned(), db, census: census.clone(), window_secs, source, claimed: false,
                 })
             }
         };
@@ -474,9 +474,9 @@ impl CellLifecycle {
         }
     }
 
-    async fn fork_parent_pool(&self, caller: &Caller, parent: Db) -> ServingResult<(Pool, Tier)> {
+    async fn fork_parent_pool(&self, caller: &Caller, parent: Db) -> ServingResult<Pool> {
         let gone = match self.resolve(caller, parent).await? {
-            Ok(parent) => return Ok((parent.pool, parent.tier)),
+            Ok(parent) => return Ok(parent.pool),
             Err(refusal @ (LifecycleRefusal::Gone(_) | LifecycleRefusal::Forbidden)) => refusal,
             Err(refusal) => return Err(refusal),
         };
@@ -486,14 +486,7 @@ impl CellLifecycle {
         else { return Err(gone); };
         let pool = kept.value.pool;
         if !caller.admits(&pool) { return Err(LifecycleRefusal::Forbidden); }
-        let reservation = shared.named_records().named(&self.cell, parent).await?
-            .and_then(|named| named.value.provisioned).filter(|reservation| reservation.pool == pool);
-        let tier = match reservation {
-            Some(reservation) => reservation.tier,
-            None => self.registers.routes().route(&self.cell, &kept.value.name).await?
-                .filter(|route| route.value.pool == pool).map_or(Tier::Free, |route| route.value.tier),
-        };
-        Ok((pool, tier))
+        Ok(pool)
     }
 
     async fn prepare_fork(
@@ -503,8 +496,7 @@ impl CellLifecycle {
         let child = planned.ok_or_else(unplanned)?.db();
         let retry = record.fork.as_ref().ok_or_else(unplanned)?;
         let pool = &retry.pool;
-        let tier = retry.tier;
-        let birth = BirthReservation { database: child, feed_key, owner: id, request: &record.request, pool: pool.clone(), tier };
+        let birth = BirthReservation { database: child, feed_key, owner: id, request: &record.request, pool: pool.clone() };
         self.reserve_birth(birth, ReservedBirth::Fork(ForkSource { parent: *parent, cut: proof.cut })).await?;
         if self.registers.shared().named_records().fork_disposition(pool, child).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
@@ -514,8 +506,8 @@ impl CellLifecycle {
         let ParentCut { cut, evidence } = proof;
         let expires_at = record.expires_at;
         let act = match filter {
-            None => Act::PrepareFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at },
-            Some(filter) => Act::PrepareFilteredFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at, filter: filter.clone() },
+            None => Act::PrepareFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), expires_at },
+            Some(filter) => Act::PrepareFilteredFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), expires_at, filter: filter.clone() },
         };
         let acted = self.act(pool, Some(*parent), &act).await.map_err(|error| LifecycleRefusal::at_cut(*parent, *cut, error))?;
         if let Some(mark) = acted.undone {
@@ -549,7 +541,7 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
     ) -> ServingResult<Outcome> {
         crate::DatabaseName::parse(name)?;
-        let ForkPlacement { pool, tier, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
+        let ForkPlacement { pool, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
             |outcome| format.admits_fork(outcome, child)).await??;
         if let Some(writer_epoch) = attached_epoch {
             let scope = ServingScope { r#ref: ScopeRef { database_id: child, writer_epoch }, pool: pool.clone(), cell: self.cell.clone() };
@@ -557,7 +549,7 @@ impl CellLifecycle {
             let birth = self.attached_birth(child, &acted)?;
             return Ok(Outcome::Created { scope, birth: Box::new(birth) });
         }
-        let act = Act::AttachFork { name: name.to_owned(), db: child, tier };
+        let act = Act::AttachFork { name: name.to_owned(), db: child };
         let acted = self.act(&pool, Some(child), &act).await?;
         if self.answer(&pool, name, None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
         let mut scope = acted.require_scope(child)?.clone();
@@ -584,7 +576,7 @@ impl CellLifecycle {
         if records.named(&self.cell, child).await?.is_none() {
             let parent = self.resolve(caller, fork.parent).await??;
             self.reserve_birth(BirthReservation { database: child, feed_key: fork.feed_key, owner: id,
-                request: fingerprint, pool: parent.pool, tier: parent.tier },
+                request: fingerprint, pool: parent.pool },
                 ReservedBirth::Fork(ForkSource { parent: fork.parent, cut: fork.proof.cut })).await?;
         }
         let named = records.named(&self.cell, child).await?.ok_or(LifecycleRefusal::Unavailable)?.value;

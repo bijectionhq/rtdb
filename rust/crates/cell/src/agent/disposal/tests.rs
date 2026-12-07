@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::records::NameRecord;
-use crate::registers::{due::DueMarker, retry::{RetryId, RetryRecord, RetryTimer}, route::{RouteRegisters, Tier}};
+use crate::registers::{due::DueMarker, retry::{RetryId, RetryRecord, RetryTimer}};
 
 struct TestDatabases(DomainStorage);
 
@@ -48,7 +48,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let name = "orders";
     let operation = Uuid::from_u128(4);
     let retry = RetryTimer { pool: pool.clone(), at: 20, id: RetryId::new("user", &[1]) };
-    let current_route = RouteRegisters::route_key(&cell, name).unwrap();
+    let current_route = registers.control_records().route_key_str(&cell, name).unwrap().into_string();
     let former_name = registers.control_records().name_key(&former, name).unwrap().into_string();
     let local_name = registers.control_records().name_key(&pool, name).unwrap().into_string();
     let retry_key = retry.id.record_key(&pool).unwrap();
@@ -60,7 +60,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
 
     cell_fixture.create(db.0).await;
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
-    registers.routes().claim(&cell, name, &pool, Tier::Standard, Some(db), true).await.unwrap();
+    registers.control_records().claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
     shared.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     shared.masking_marks().advance_masking_mark(&domain, db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
     shared.parked_seals().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
@@ -113,6 +113,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));
     assert!(before.contains(&former_name) && !after.contains(&former_name));
     assert!(before.contains(&local_name) && !after.contains(&local_name));
+    assert!(before.contains(&current_route) && !after.contains(&current_route));
 
     let db = db.to_string();
     let catalog = include_str!("../../registers.rs").lines()

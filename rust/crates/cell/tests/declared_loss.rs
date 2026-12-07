@@ -26,7 +26,7 @@ fn loss_lifecycle(shared: &SharedLog) -> (Arc<CellLifecycle>, PoolLog) {
     let mut operator = shared.as_writer(key(2)).pool_log(&pool, &storage);
     operator.limits = rtdb_log::CellLimits::from_quiet_ms(QUIET_MS, 4096, 1024);
     let options = Options {
-        cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(),
+        cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(), history_policy: rtdb_cell::records::HistoryPolicy::default(),
     };
     let lifecycle = CellLifecycle::new(
         registers(), LifecycleLogs { pools: Arc::new(OnePool(operator)), head_feed: None, parent_roots: None }, storage.lifecycle_ports(),

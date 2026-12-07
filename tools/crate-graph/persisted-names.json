@@ -1,5 +1,5 @@
 {
- "format_version": 255,
+ "format_version": 256,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -410,7 +410,6 @@
    "rtdb.multi/handoff-successor",
    "rtdb.multi/head-moved",
    "rtdb.multi/history-window",
-   "rtdb.multi/history-window-unread",
    "rtdb.multi/index-catalog-row",
    "rtdb.multi/invalid-request",
    "rtdb.multi/keeper-hints",
@@ -1412,7 +1411,6 @@
    "retired/",
    "retry/",
    "roots/",
-   "route/",
    "secrets/",
    "suspension/",
    "tables/",
@@ -4179,7 +4177,6 @@
    "Term=snake_case",
    "TerminalAnswer=snake_case",
    "TerminalPolicy=snake_case",
-   "Tier=snake_case",
    "TopologyModel=snake_case",
    "TransportSecurity=snake_case",
    "UnavailableKind=kebab-case",
@@ -5324,7 +5321,6 @@
    "Request::rotate_grant_root",
    "Request::route",
    "Request::set_history_window",
-   "Request::set_tier",
    "Resolved::Aggregate",
    "Resolved::Scalar",
    "Resolved::Table",
@@ -5763,8 +5759,6 @@
    "TerminalRefusal::NotForkedAt",
    "Tier::Snapshot",
    "Tier::Stream",
-   "Tier::free",
-   "Tier::standard",
    "TimeRefusalV1::ClockExhausted",
    "TimeRefusalV1::OutsideEarly",
    "TimeRefusalV1::OutsideLate",

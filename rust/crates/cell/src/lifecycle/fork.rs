@@ -31,12 +31,12 @@ impl CellLifecycle {
     /// [`CellLifecycle::create_as`]: a repeat finds the child its earlier attempt made and binds it, rather than fork
     /// again.
     pub async fn fork_as(&self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>) -> Result<Outcome> {
-        self.fork_routed_as(parent, child, from, window, planned, None).await
+        self.fork_routed_as(parent, child, from, window, planned, false).await
     }
 
     pub(crate) async fn fork_routed_as(
         &self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>,
-        tier: Option<crate::registers::route::Tier>,
+        claim_route: bool,
     ) -> Result<Outcome> {
         crate::DatabaseName::parse(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
@@ -46,7 +46,7 @@ impl CellLifecycle {
         };
         let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
         if planned.is_some() && let Some(done) = self.planned_done(child, db).await? {
-            self.bind(child, db, tier).await?;
+            self.bind(child, db, claim_route).await?;
             return Ok(done);
         }
         // Step 1: an abandoned fork ends by this timer, and its edge closes by the second.
@@ -58,7 +58,7 @@ impl CellLifecycle {
         // by the `fork_edge` timer that attempt armed.
         if planned.is_some() && let Some(existing) = self.head(db).await? {
             let existing = unended(child, existing)?;
-            self.bind(child, db, tier).await?;
+            self.bind(child, db, claim_route).await?;
             if decide::ended_before_bind(self.head(db).await?.as_ref(), existing.version) {
                 self.unbind(child, db).await?;
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
@@ -85,7 +85,7 @@ impl CellLifecycle {
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
-        let settled = self.settle_child(child, db, point, tier).await;
+        let settled = self.settle_child(child, db, point, claim_route).await;
         match self.storage.forks.close_fork_edge(parent_db, db).await {
             Ok(()) => self.clear(&edge).await,
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
@@ -296,11 +296,11 @@ impl CellLifecycle {
         self.read_fork_birth(child).await
     }
 
-    pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: crate::registers::route::Tier) -> Result<Outcome> {
+    pub(crate) async fn attach_fork(&self, name: &str, db: Db) -> Result<Outcome> {
         let _turn = self.hold_turn(db).await;
         let current = self.head(db).await?.ok_or_else(|| unknown(name))?;
         let current = unended(name, current)?;
-        self.bind(name, db, Some(tier)).await?;
+        self.bind(name, db, true).await?;
         if decide::ended_before_bind(self.head(db).await?.as_ref(), current.version) {
             self.unbind(name, db).await?;
             return Ok(Outcome::Gone);
@@ -310,9 +310,9 @@ impl CellLifecycle {
 
     /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
     /// the adopt's head re-check.
-    async fn settle_child(&self, child: &str, db: Db, point: ForkPoint, tier: Option<crate::registers::route::Tier>) -> Result<()> {
+    async fn settle_child(&self, child: &str, db: Db, point: ForkPoint, claim_route: bool) -> Result<()> {
         let created = self.adopt_child(db, point).await?;
-        self.bind(child, db, tier).await?;
+        self.bind(child, db, claim_route).await?;
         if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
             self.unbind(child, db).await?;
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
@@ -344,9 +344,9 @@ impl CellLifecycle {
 
     /// [`CellLifecycle::fork_windowed`] to the child database `planned` ([`CellLifecycle::fork_as`]).
     pub async fn fork_windowed_as(&self, parent: &str, child: &str, from: ForkAt, window: Option<Duration>, planned: Option<Db>) -> Result<Outcome> {
-        let tier = self.tier(child).await?;
-        if let Some(window) = window { check_window(tier, window)?; }
-        self.fork_as(parent, child, from, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
+        let policy = self.history_policy();
+        if let Some(window) = window { check_window(policy, window)?; }
+        self.fork_as(parent, child, from, ChildWindow { asked: window, cap: policy.max_window }, planned).await
     }
 
     /// The exact seal of the batch holding `parent`'s cut at `position`, with its segment genesis: as the keepers hold it

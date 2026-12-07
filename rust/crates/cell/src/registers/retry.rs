@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::due::{DueKind, DueMarker, due_prefix};
-use super::route::Tier;
 use super::{Db, Tagged, cas_at, component, read_at};
 use rtdb_store::directory::{Millis, Pool};
 use rtdb_store::directory::RegisterObjects;
@@ -42,7 +41,6 @@ pub struct RetryRecord {
 #[serde(deny_unknown_fields)]
 pub struct ForkRetry {
     pub pool: Pool,
-    pub tier: Tier,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,7 +182,7 @@ mod tests {
         let timer = RetryTimer { pool: pool.clone(), at: 50, id: id.clone() };
         let record = RetryRecord {
             request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50,
-            fork: Some(ForkRetry { pool: Pool::new("p"), tier: Tier::Standard }),
+            fork: Some(ForkRetry { pool: Pool::new("p") }),
         };
         let tag = registers.retries().put_retry(&pool, &id, None, &record).await.unwrap().applied().unwrap();
         let observed = registers.retries().retry(&pool, &id).await.unwrap();

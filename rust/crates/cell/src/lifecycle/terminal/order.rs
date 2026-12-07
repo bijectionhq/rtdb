@@ -544,7 +544,7 @@ mod tests {
     async fn a_split_at_a_fence_only_cut_replays_the_verified_fence_and_requires_a_later_drop_for_disposal() {
         use rtdb_log::restorable_floor::RestorableFloor;
         use rtdb_store::directory::{Pool, registers::{named::{NamedRecord, Provisioned}}};
-        use crate::registers::{retry::RetryId, route::Tier};
+        use crate::registers::retry::RetryId;
         use rtdb_store::directory::registers::named::TenantAccess;
 
         let (x, parked) = fence_only_park().await;
@@ -565,7 +565,7 @@ mod tests {
         let named = NamedRecord {
             provisioned: Some(Provisioned {
                 owner: RetryId::new("tenant", &[2; 16]), request: "fork".into(),
-                pool: Pool::new("pool"), tier: Tier::Standard, access: TenantAccess::Hidden, is_fork: true,
+                pool: Pool::new("pool"), access: TenantAccess::Hidden, is_fork: true,
             }),
             ..NamedRecord::new(child.to_string())
         };

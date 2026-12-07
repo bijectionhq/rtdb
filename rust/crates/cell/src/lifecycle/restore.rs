@@ -104,9 +104,8 @@ impl CellLifecycle {
             let check = self.storage.restore.check_restore(log.clone(), current, to).await?;
             if let Some(keep_as) = keep_as.filter(|_| kept.is_none()) {
                 drop(guard);
-                let tier = self.tier(name).await?;
-                let window = ChildWindow { asked: None, cap: tier.max_history_window() };
-                match self.fork_routed_as(name, keep_as, ForkAt::Head, window, planned, Some(tier)).await? {
+                let window = ChildWindow { asked: None, cap: self.history_policy().max_window };
+                match self.fork_routed_as(name, keep_as, ForkAt::Head, window, planned, true).await? {
                     Outcome::Created { db } => kept = Some(db),
                     other => return Ok((other, None, None)),
                 }

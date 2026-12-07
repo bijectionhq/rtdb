@@ -35,12 +35,11 @@ use rtdb_store::directory::{Cell, Db, Domain, Pool};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord};
-use crate::records::NameRecord;
-use crate::registers::route::Tier;
+use crate::records::{HistoryPolicy, NameRecord};
 use rtdb_identity::Certified;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::routing::{CellRouter, PoolSide, RouteControl, WindowSide, writer_key_hex};
+use crate::routing::{CellRouter, PoolSide, RouteControl, writer_key_hex};
 use crate::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, check_window};
 use crate::seam::Fut;
 use crate::admin::{Reply, Request};
@@ -152,12 +151,11 @@ impl ControlPlane {
                 self.push_grant_roots(&pool, rotation.version).await;
                 Ok(Reply::Done)
             }
-            Request::Create { name, pool, tier, window_secs } => {
+            Request::Create { name, pool, window_secs } => {
                 peer::data_pool(pool.as_str())?;
                 crate::DatabaseName::parse(&name)?;
-                let tier = tier.unwrap_or_default();
-                asked_window(tier, window_secs)?;
-                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), tier, window_secs, db: None, source: None, claimed: false }).await?)?;
+                asked_window(HistoryPolicy::default(), window_secs)?;
+                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None, source: None, claimed: false }).await?)?;
                 self.name_born(&pool, &reply).await;
                 Ok(reply)
             }
@@ -177,14 +175,13 @@ impl ControlPlane {
                     other => Err(unexpected(&other)),
                 }
             }
-            Request::Fork { parent, child, as_of_micros, tier, window_secs } => {
+            Request::Fork { parent, child, as_of_micros, window_secs } => {
                 crate::DatabaseName::parse(&child)?;
                 let route = self.control.route_record(&parent).await?.value;
-                let tier = tier.unwrap_or(route.tier);
-                asked_window(tier, window_secs)?;
+                asked_window(HistoryPolicy::default(), window_secs)?;
                 let pool = route.pool;
                 let db = self.bound(&pool, &parent).await?;
-                let act = Act::Fork { parent, child: child.clone(), tier: Some(tier), as_of_micros, window_secs, at_position: None, db: None };
+                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, at_position: None, db: None };
                 let reply = self.created(&child, self.act(&pool, db, &act).await?)?;
                 self.name_born(&pool, &reply).await;
                 Ok(reply)
@@ -243,7 +240,7 @@ impl ControlPlane {
             }
             Request::SetHistoryWindow { name, window_secs } => {
                 let route = self.control.route_record(&name).await?.value;
-                check_window(route.tier, Duration::from_secs(window_secs))?;
+                check_window(HistoryPolicy::default(), Duration::from_secs(window_secs))?;
                 let pool = route.pool;
                 let db = self.bound(&pool, &name).await?;
                 match self.act(&pool, db, &Act::SetHistoryWindow { name, window_secs }).await?.outcome.outcome()? {
@@ -261,19 +258,9 @@ impl ControlPlane {
                     other => Err(unexpected(&other)),
                 }
             }
-            Request::SetTier { name, tier } => {
-                let pool = self.control.route_record(&name).await?.value.pool;
-                let outcome = self.control.set_tier(&name, tier, &Remote { plane: self, pool }).await;
-                self.edge.forget(&name);
-                match outcome? {
-                    Outcome::Done => Ok(Reply::Done),
-                    Outcome::Gone => Ok(Reply::Gone),
-                    other => Err(unexpected(&other)),
-                }
-            }
             Request::Resolve { name } => {
                 crate::DatabaseName::parse(&name)?;
-                let route = self.registers().routes().route(&self.control.cell, &name).await?;
+                let route = self.registers().control_records().read_route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,
                     None => None,
@@ -435,10 +422,10 @@ impl Acts for ControlPlane {
     }
 }
 
-/// Refuses a create's or fork's window past `tier`'s cap, before any route is written.
-fn asked_window(tier: Tier, window_secs: Option<u64>) -> Result<()> {
+/// Refuses a create's or fork's window past `policy`'s cap, before any route is written.
+fn asked_window(policy: HistoryPolicy, window_secs: Option<u64>) -> Result<()> {
     match window_secs {
-        Some(secs) => check_window(tier, Duration::from_secs(secs)),
+        Some(secs) => check_window(policy, Duration::from_secs(secs)),
         None => Ok(()),
     }
 }
@@ -457,24 +444,6 @@ impl Remote<'_> {
     async fn step(&self, name: &str, act: Act) -> Result<Outcome> {
         let db = self.plane.bound(&self.pool, name).await?;
         self.plane.act(&self.pool, db, &act).await?.outcome.outcome()
-    }
-}
-
-impl WindowSide for Remote<'_> {
-    fn history_window<'a>(&'a self, name: &'a str) -> Fut<'a, Option<Duration>> {
-        Box::pin(async move {
-            let db = self.plane.bound(&self.pool, name).await?;
-            let acted = self.plane.act(&self.pool, db, &Act::RestorePoints { name: name.to_owned() }).await?;
-            match (acted.outcome.outcome()?, acted.points) {
-                (Outcome::Done, Some(points)) => Ok(Some(Duration::from_secs(points.readable_floor.history_window_secs))),
-                (Outcome::Gone | Outcome::Elsewhere { .. }, _) => Ok(None),
-                (other, _) => Err(unexpected(&other)),
-            }
-        })
-    }
-
-    fn set_history_window<'a>(&'a self, name: &'a str, window: Duration) -> Fut<'a, Outcome> {
-        Box::pin(self.step(name, Act::SetHistoryWindow { name: name.to_owned(), window_secs: window.as_secs() }))
     }
 }
 
@@ -702,31 +671,35 @@ mod tests {
     }
 
     #[test]
-    fn the_tier_caps_match_storage() {
-        assert_eq!(Tier::Standard.max_history_window(), rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW);
-        assert_eq!(Tier::Standard.default_history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
-        assert!(Tier::Free.max_history_window() < rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW);
+    fn default_history_policy_matches_storage() {
+        let policy = HistoryPolicy::default();
+        assert_eq!(policy.max_window, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW);
+        assert_eq!(policy.default_window, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
     }
 
     #[test]
-    fn a_free_create_defaults_to_one_day() {
+    fn history_policy_defaults_and_caps_windows() {
         use crate::decide::create_window;
         let day = Duration::from_secs(86_400);
-        assert_eq!(create_window(Tier::Free, None).unwrap(), day, "a free database is born at 1 d");
-        assert_eq!(create_window(Tier::Standard, None).unwrap(), 7 * day, "a standard one at 7 d");
-        assert_eq!(create_window(Tier::Standard, Some(35 * day)).unwrap(), 35 * day);
-        assert_eq!(create_window(Tier::Free, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        let one_day = HistoryPolicy::new(day, day).unwrap();
+        let standard = HistoryPolicy::default();
+        assert_eq!(create_window(one_day, None).unwrap(), day);
+        assert_eq!(create_window(standard, None).unwrap(), 7 * day);
+        assert_eq!(create_window(standard, Some(35 * day)).unwrap(), 35 * day);
+        assert_eq!(create_window(one_day, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
     }
 
     #[test]
-    fn a_free_window_past_one_day_is_refused_at_control() {
+    fn window_past_policy_cap_is_refused_at_control() {
         let day = 86_400;
-        assert!(asked_window(Tier::Free, None).is_ok());
-        assert!(asked_window(Tier::Free, Some(day)).is_ok());
-        assert_eq!(asked_window(Tier::Free, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
-        assert!(asked_window(Tier::Standard, Some(35 * day)).is_ok());
-        assert_eq!(check_window(Tier::Free, Duration::from_secs(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
-        assert!(check_window(Tier::Standard, Duration::from_secs(35 * day)).is_ok(), "an upgrade allows 35 d");
+        let one_day = HistoryPolicy::new(Duration::from_secs(day), Duration::from_secs(day)).unwrap();
+        let standard = HistoryPolicy::default();
+        assert!(asked_window(one_day, None).is_ok());
+        assert!(asked_window(one_day, Some(day)).is_ok());
+        assert_eq!(asked_window(one_day, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert!(asked_window(standard, Some(35 * day)).is_ok());
+        assert_eq!(check_window(one_day, Duration::from_secs(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert!(check_window(standard, Duration::from_secs(35 * day)).is_ok());
     }
 
     #[test]

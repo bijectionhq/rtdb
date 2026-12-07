@@ -272,7 +272,7 @@ impl HeadAccess {
     }
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {
-        let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(None) };
+        let Some(route) = self.registers.control_records().read_route(&self.cell, name).await? else { return Ok(None) };
         let observed = self.registers.control_records().name(&route.value.pool, name).await?;
         Ok(observed.and_then(|held| held.value.serving()).map(|db| db.0))
     }

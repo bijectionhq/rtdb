@@ -20,7 +20,6 @@ pub mod quarantine;
 pub mod dropped;
 pub mod parked_seal;
 pub mod retry;
-pub mod route;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;

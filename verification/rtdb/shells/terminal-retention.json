@@ -63,7 +63,7 @@
         "rust/crates/cell/src/lifecycle/terminal.rs"
       ],
       "require": {
-        "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.tier\\(name\\)\\.await\\?\\.max_history_window\\(\\)\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
+        "the serving tier caps a hold before ordering the end": "if\\s+!matches!\\(current\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+if\\s+decision\\.retain_for\\s+>\\s+0\\s+\\{\\s+let\\s+cap\\s+=\\s+self\\.history_policy\\(\\)\\.max_window\\.as_secs\\(\\);\\s+if\\s+decision\\.retain_for\\s+>\\s+cap\\s+\\{"
       }
     }
   ]

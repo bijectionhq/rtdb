@@ -20,7 +20,7 @@ use rtdb_store::directory::registers::named::SurvivingCut;
 #[cfg(test)]
 use rtdb_cell::records::NameRecord;
 #[cfg(test)]
-use rtdb_cell::registers::route::Tier;
+use rtdb_cell::records::HistoryPolicy;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, FenceCertificate,
@@ -1269,13 +1269,20 @@ pub fn node_with_head_feed(
     registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest,
     head_feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>,
 ) -> Node {
+    node_with_history_policy(registers, storage, logs, name, me, head_feed, HistoryPolicy::default())
+}
+
+pub fn node_with_history_policy(
+    registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, TestLog)>, name: &str, me: KeyDigest,
+    head_feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>, history_policy: HistoryPolicy,
+) -> Node {
     let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs.into_iter()
         .map(|(pool, log)| { let bound = log.bind(&pool, &storage.roots); (pool, bound) }).collect();
     let pool = logs[0].0.clone();
     let (log, handle) = logs[0].1.clone();
     storage.heads.lock().get_or_insert_with(|| log.clone());
     let options = Options {
-        cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(),
+        cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(), history_policy,
     };
     let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect() };
     let logs = LifecycleLogs { pools: Arc::new(pools), head_feed, parent_roots: None };

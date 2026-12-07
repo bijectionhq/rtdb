@@ -168,11 +168,13 @@ fn a_loss_needs_two_named_members_confirmed_terminated() {
 }
 
 #[test]
-fn a_window_is_within_the_tier_cap() {
+fn a_window_is_within_the_history_policy_cap() {
+    let restricted = HistoryPolicy::new(Duration::from_secs(86_400), Duration::from_secs(86_400)).unwrap();
+    let default_policy = HistoryPolicy::default();
     assert!(check_history_window(Duration::ZERO).is_err());
-    assert!(check_window(Tier::Free, Duration::from_secs(2 * 86_400)).is_err());
-    assert!(check_window(Tier::Standard, Duration::from_secs(2 * 86_400)).is_ok());
-    assert_eq!(create_window(Tier::Free, None).expect("default"), Tier::Free.default_history_window());
+    assert!(check_window(restricted, Duration::from_secs(2 * 86_400)).is_err());
+    assert!(check_window(default_policy, Duration::from_secs(2 * 86_400)).is_ok());
+    assert_eq!(create_window(restricted, None).expect("default"), restricted.default_window);
 }
 
 #[test]

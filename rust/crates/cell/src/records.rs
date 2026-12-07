@@ -218,6 +218,12 @@ pub struct RouteRecord {
     pub claimant: Option<Db>,
 }
 
+impl RouteRecord {
+    pub fn new(pool: Pool) -> Self {
+        Self { pool, generation: Uuid::new_v4(), claimant: None }
+    }
+}
+
 /// Pool-scoped name state (`ControlFamily::Name`): what a name is in that pool.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -662,8 +668,102 @@ impl ControlRecords {
     pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
-        let hash = format!("{:02x}", Sha256::digest(name.as_str().as_bytes())[0]);
-        ControlFamily::Route.key(cell.as_str(), &[&hash, name.as_str()])
+        self.route_key_str(cell, name.as_str())
+    }
+
+    pub fn route_key_str(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {
+        let hash = format!("{:02x}", Sha256::digest(name.as_bytes())[0]);
+        ControlFamily::Route.key(cell.as_str(), &[&hash, name])
+    }
+
+    pub async fn read_route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
+        let key = self.route_key_str(cell, name)?;
+        self.routes().read(&key).await
+    }
+
+    /// Claims a new route or reuses the same pool for a retry or an in-pool rebind.
+    pub async fn claim_route(&self, cell: &Cell, name: &str, pool: &Pool) -> Result<()> {
+        self.claim_route_for(cell, name, pool, None, false).await
+    }
+
+    pub async fn claim_route_for(
+        &self,
+        cell: &Cell,
+        name: &str,
+        pool: &Pool,
+        claimant: Option<Db>,
+        vacant: bool,
+    ) -> Result<()> {
+        let key = self.route_key_str(cell, name)?;
+        let reg = self.routes();
+        let mut observed = reg.read(&key).await?;
+        if observed.is_none() {
+            rtdb_store::register::check_component(pool.as_str())?;
+            let entry = RouteRecord { pool: pool.clone(), generation: Uuid::new_v4(), claimant };
+            if let PutOutcome::Applied(_) = reg.create(&key, &entry).await? {
+                return Ok(());
+            }
+            observed = reg.read(&key).await?;
+        }
+        match observed {
+            Some(route)
+                if route.value.pool == *pool
+                    && (!vacant || route.value.claimant.is_none_or(|owner| Some(owner) == claimant)) =>
+            {
+                Ok(())
+            }
+            Some(route) => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb/name-taken",
+                format!("{name} routes to {}", route.value.pool),
+            )
+            .with_context("name", name.to_owned().into())),
+            None => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/lifecycle-conflict",
+                format!("{name}'s route changed; retry"),
+            )),
+        }
+    }
+
+    /// An operator creates a route or replaces its exact observed version.
+    pub async fn put_route(
+        &self,
+        cell: &Cell,
+        name: &str,
+        observed: Option<&Tag>,
+        pool: &Pool,
+    ) -> Result<PutOutcome> {
+        rtdb_store::register::check_component(pool.as_str())?;
+        let key = self.route_key_str(cell, name)?;
+        let reg = self.routes();
+        let entry = if let Some(expected) = observed {
+            let Some(current) = reg.read(&key).await?.filter(|current| &current.tag == expected) else {
+                return Ok(PutOutcome::Conflict);
+            };
+            if current.value.pool == *pool {
+                current.value
+            } else {
+                RouteRecord { pool: pool.clone(), generation: Uuid::new_v4(), claimant: None }
+            }
+        } else {
+            RouteRecord { pool: pool.clone(), generation: Uuid::new_v4(), claimant: None }
+        };
+        reg.cas(&key, observed, &entry).await
+    }
+
+    pub async fn forget_route(&self, cell: &Cell, name: &str, generation: Uuid) -> Result<()> {
+        let key = self.route_key_str(cell, name)?;
+        let reg = self.routes();
+        while let Some(entry) = reg.read(&key).await? {
+            if entry.value.generation != generation {
+                break;
+            }
+            if reg.delete_tagged(&key, &entry.tag).await? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub fn name_key(&self, pool: &Pool, name: &str) -> Result<RegisterKey> {
@@ -1320,5 +1420,33 @@ mod tests {
         assert_eq!(rtdb_writer::CensusFenceReader::read(&records, &cell, db).await.unwrap(), Some(900));
         records.forget_census_fence(&cell, db).await.unwrap();
         assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn control_routes_claim_move_forget_and_refuse_wrong_format() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("c");
+        let pool_a = Pool::new("a");
+        let pool_b = Pool::new("b");
+        let db1 = Db(Uuid::from_u128(1));
+
+        records.claim_route_for(&cell, "orders", &pool_a, Some(db1), true).await.unwrap();
+        assert_eq!(records.claim_route(&cell, "orders", &pool_b).await.unwrap_err().code, "rtdb/name-taken");
+        let route = records.read_route(&cell, "orders").await.unwrap().unwrap();
+        assert_eq!(route.value.pool, pool_a);
+        assert_eq!(route.value.claimant, Some(db1));
+
+        records.put_route(&cell, "orders", Some(&route.tag), &pool_b).await.unwrap().applied().unwrap();
+        let moved = records.read_route(&cell, "orders").await.unwrap().unwrap();
+        assert_eq!(moved.value.pool, pool_b);
+        assert_ne!(moved.value.generation, route.value.generation);
+
+        records.forget_route(&cell, "orders", moved.value.generation).await.unwrap();
+        assert!(records.read_route(&cell, "orders").await.unwrap().is_none());
+
+        let old_key = records.route_key_str(&cell, "legacy").unwrap();
+        let old_bytes = br#"{"format":99,"value":{"pool":"a","tier":"standard"}}"#;
+        records.store().put_if(old_key.as_str(), old_bytes.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        assert_eq!(records.read_route(&cell, "legacy").await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 }

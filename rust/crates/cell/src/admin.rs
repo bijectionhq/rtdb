@@ -2,7 +2,6 @@
 //! operator writes them and the peer protocol carries them.
 
 use rtdb_store::directory::{Db, Pool};
-use crate::registers::route::Tier;
 use serde::{Deserialize, Serialize};
 
 use crate::seam::RestorePoints;
@@ -12,27 +11,23 @@ use crate::seam::RestorePoints;
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     RotateGrantRoot { pool: Pool, rotation: rtdb_trust::rotation::Rotation },
-    /// A new, empty database named `name` in `pool`, of `tier` (default `standard`), keeping `window_secs` of history
-    /// (default: the tier's, 1 day for `free`, 7 days for `standard`; at most the tier's cap).
+    /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
+    /// (default and cap governed by the pool's `HistoryPolicy`).
     Create {
         name: String,
         pool: Pool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tier: Option<Tier>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
     },
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
-    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool. `tier`
-    /// defaults to the parent's; `window_secs` to the parent's window, capped by the child's tier.
+    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool.
+    /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
     Fork {
         parent: String,
         child: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         as_of_micros: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tier: Option<Tier>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
     },
@@ -52,15 +47,11 @@ pub enum Request {
     DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left.
     Route { name: String, pool: Pool },
-    /// O7: keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the route's
-    /// tier's cap (1 day `free`, 35 days `standard`). Widening applies only going forward: history the old window
-    /// already let go stays gone.
+    /// Keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the pool's
+    /// `HistoryPolicy::max_window`. Widening applies only going forward: history the old window already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
     EditCensusRegister { name: String, declaration: rtdb_format::census::CensusRegister },
-    /// O7: set `name`'s tier on its route. A downgrade narrows a window wider than the new cap to the cap, after the
-    /// route is rewritten; an upgrade changes only the route (the window widens only when set).
-    SetTier { name: String, tier: Tier },
-    /// O7: `name`'s readable floor and restorable range. A parked database wakes to answer.
+    /// `name`'s readable floor and restorable range. A parked database wakes to answer.
     RestorePoints { name: String },
     /// Read the current database bound by a name without waking it.
     Resolve { name: String },
@@ -119,12 +110,11 @@ mod tests {
         assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
         let request: Request = serde_json::from_str(r#"{"operation":"restore_points","name":"orders"}"#).unwrap();
         assert_eq!(request, Request::RestorePoints { name: "orders".into() });
-        let request: Request = serde_json::from_str(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).unwrap();
-        assert_eq!(request, Request::SetTier { name: "orders".into(), tier: Tier::Free });
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).is_err());
         let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
-        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), tier: None, window_secs: None });
-        let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","tier":"standard","window_secs":60}"#).unwrap();
-        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, tier: Some(Tier::Standard), window_secs: Some(60) });
+        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), window_secs: None });
+        let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
+        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
     }
 
     #[test]

@@ -50,11 +50,11 @@ impl CellLifecycle {
     /// it, a head, a birth root or a tombstone of it refuses, and so does a head another claim creates first, so of two
     /// claims of one id exactly one is born.
     pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
-        self.create_routed_as(name, window, planned, source, None, CensusRegister::ungrouped()).await
+        self.create_routed_as(name, window, planned, source, false, CensusRegister::ungrouped()).await
     }
 
     pub(crate) async fn create_routed_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>,
-        tier: Option<crate::registers::route::Tier>, census: CensusRegister,
+        claim_route: bool, census: CensusRegister,
     ) -> Result<Outcome> {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
@@ -65,7 +65,7 @@ impl CellLifecycle {
         // A decided create answers before anything reads where its head is: wherever a retry finds the head awake, the
         // name that binds the planned database is the decision.
         if planned.is_some() && let Some(done) = self.planned_done(name, db).await? {
-            self.bind(name, db, tier).await?;
+            self.bind(name, db, claim_route).await?;
             return Ok(done);
         }
         if claimed { self.unclaimed(name, db).await?; }
@@ -101,7 +101,7 @@ impl CellLifecycle {
         };
         if let Some(source) = source { self.bind_born_source(db, source).await?; }
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
-        self.bind(name, db, tier).await?;
+        self.bind(name, db, claim_route).await?;
         // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database. A head
         // that moved on without ending is live: once the name binds, any node may wake it.
         if decide::ended_by_bind(self.head(db).await?.as_ref()) {
@@ -216,7 +216,7 @@ impl CellLifecycle {
 
     /// [`CellLifecycle::create_windowed`] of the database `planned`, bound to `source` ([`CellLifecycle::create_as`]).
     pub async fn create_windowed_as(&self, name: &str, window: Option<Duration>, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
-        let window = create_window(self.tier(name).await?, window)?;
+        let window = create_window(self.history_policy(), window)?;
         self.create_as(name, window, planned, source).await
     }
 }

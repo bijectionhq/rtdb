@@ -222,7 +222,7 @@ pub(crate) async fn binding_for(
     if !may_read(&named.name) {
         return Ok(Err(BindingRefusal::Unauthorized));
     }
-    let Some(route) = registers.routes().route(cell, &named.name).await? else {
+    let Some(route) = registers.control_records().read_route(cell, &named.name).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Dropped)));
     };
     let pool = route.value.pool;

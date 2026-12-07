@@ -64,6 +64,8 @@ pub struct AgentOptions {
     pub quiet_visit_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
+    /// Per-pool history window cap and default (Pass C §3.1, T6).
+    pub history_policy: crate::records::HistoryPolicy,
     /// The member record's `cache` and `peer_cache` (`process::start_node` fills both).
     pub cache: Option<String>,
     pub peer_cache: Option<String>,
@@ -84,6 +86,7 @@ impl Default for AgentOptions {
             witness_beacon_every: Duration::from_secs(1),
             quiet_visit_every: Duration::from_secs(60),
             timing: Timing::default(),
+            history_policy: crate::records::HistoryPolicy::default(),
             cache: None,
             peer_cache: None,
         }
@@ -148,6 +151,7 @@ impl Agent {
             };
             let cell = CellLifecycle::with_pool_log(registers.clone(), logs, ports, CellOptions {
                 cell: cell_id, pool, node: presence.node().clone(), me: writer_key, timing: options.timing,
+                history_policy: options.history_policy,
             }, clock, log);
             Residency::new(
                 me.clone(), clock, cell, presence.clone(), standing, databases.clone(),

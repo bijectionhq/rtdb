@@ -21,11 +21,8 @@ use crate::membership::Membership;
 use crate::membership::pool::{MemberStatus, PoolMembership};
 use crate::name::DatabaseName;
 use crate::rank::{Candidate, K};
-use crate::records::{ControlRecords, MemberRecord, NameRecord};
-use crate::registers::{
-    Registers,
-    route::{RouteRecord as LegacyRouteRecord, Tier},
-};
+use crate::records::{ControlRecords, MemberRecord, NameRecord, RouteRecord};
+use crate::registers::Registers;
 use crate::seam::Fut;
 
 /// Canonical lowercase hex formatting of a 32-byte writer key digest (I05-29: one helper).
@@ -154,7 +151,7 @@ impl CellRouter {
         if let Some(pool) = self.fresh(self.routes.lock().get_mut(name), now) {
             return Ok(pool);
         }
-        let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
+        let Some(route) = self.registers.control_records().read_route(&self.cell, name).await? else {
             return Err(Anomaly::new(
                 AnomalyCategory::NotFound,
                 "rtdb.multi/unknown-name",
@@ -310,34 +307,6 @@ impl<T: PoolSide + ?Sized> PoolSide for Arc<T> {
     }
 }
 
-/// The history window of a name, as the control process reaches it through its pool.
-pub trait WindowSide: Send + Sync {
-    fn history_window<'a>(&'a self, name: &'a str) -> Fut<'a, Option<Duration>>;
-    fn set_history_window<'a>(&'a self, name: &'a str, window: Duration) -> Fut<'a, Outcome>;
-}
-
-impl WindowSide for CellLifecycle {
-    fn history_window<'a>(&'a self, name: &'a str) -> Fut<'a, Option<Duration>> {
-        Box::pin(async move {
-            match CellLifecycle::restore_points(self, name).await? {
-                (Outcome::Done, Some(points)) => {
-                    Ok(Some(Duration::from_secs(points.readable_floor.history_window_secs)))
-                }
-                (Outcome::Gone | Outcome::Elsewhere { .. }, _) => Ok(None),
-                (other, _) => Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    "rtdb.multi/history-window-unread",
-                    format!("{name}'s window was not read here ({other:?}); retry"),
-                )),
-            }
-        })
-    }
-
-    fn set_history_window<'a>(&'a self, name: &'a str, window: Duration) -> Fut<'a, Outcome> {
-        Box::pin(CellLifecycle::set_history_window(self, name, window))
-    }
-}
-
 /// Conditional route operations and cross-pool coordination.
 pub struct RouteControl {
     pub registers: Registers,
@@ -346,10 +315,9 @@ pub struct RouteControl {
 
 impl RouteControl {
     pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<()> {
-        let observed = self.registers.routes().route(&self.cell, name).await?;
-        if self
-            .registers
-            .control_records()
+        let records = self.registers.control_records();
+        let observed = records.read_route(&self.cell, name).await?;
+        if records
             .name(pool, name)
             .await?
             .and_then(|observed| observed.value.serving())
@@ -364,16 +332,8 @@ impl RouteControl {
         if observed.as_ref().is_some_and(|route| route.value.pool == *pool) {
             return Ok(());
         }
-        let tier = observed.as_ref().map_or_else(Tier::default, |route| route.value.tier);
-        match self
-            .registers
-            .routes()
-            .put_route(
-                &self.cell,
-                name,
-                observed.as_ref().map(|route| &route.tag),
-                &LegacyRouteRecord::new(pool.clone(), tier),
-            )
+        match records
+            .put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), pool)
             .await?
         {
             PutOutcome::Applied(_) => Ok(()),
@@ -386,16 +346,15 @@ impl RouteControl {
     }
 
     async fn move_route(&self, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
+        let records = self.registers.control_records();
+        let Some(route) = records.read_route(&self.cell, name).await? else {
             return Err(Anomaly::new(
                 AnomalyCategory::NotFound,
                 "rtdb.multi/unknown-name",
                 format!("{name} has no route"),
             ));
         };
-        if self
-            .registers
-            .control_records()
+        if records
             .name(to, name)
             .await?
             .and_then(|observed| observed.value.serving())
@@ -417,17 +376,7 @@ impl RouteControl {
                 format!("{name} routes to {}, not {from}", route.value.pool),
             ));
         }
-        match self
-            .registers
-            .routes()
-            .put_route(
-                &self.cell,
-                name,
-                Some(&route.tag),
-                &LegacyRouteRecord::new(to.clone(), route.value.tier),
-            )
-            .await?
-        {
+        match records.put_route(&self.cell, name, Some(&route.tag), to).await? {
             PutOutcome::Applied(_) => Ok(()),
             PutOutcome::Conflict => Err(Anomaly::new(
                 AnomalyCategory::Conflict,
@@ -437,54 +386,14 @@ impl RouteControl {
         }
     }
 
-    pub async fn route_record(&self, name: &str) -> Result<Tagged<LegacyRouteRecord>> {
-        self.registers.routes().route(&self.cell, name).await?.ok_or_else(|| {
+    pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
+        self.registers.control_records().read_route(&self.cell, name).await?.ok_or_else(|| {
             Anomaly::new(
                 AnomalyCategory::NotFound,
                 "rtdb.multi/unknown-name",
                 format!("{name} has no route"),
             )
         })
-    }
-
-    pub async fn set_tier(
-        &self,
-        name: &str,
-        tier: Tier,
-        side: &(impl WindowSide + ?Sized),
-    ) -> Result<Outcome> {
-        let route = self.route_record(name).await?;
-        if route.value.tier != tier {
-            match self
-                .registers
-                .routes()
-                .put_route(
-                    &self.cell,
-                    name,
-                    Some(&route.tag),
-                    &LegacyRouteRecord::new(route.value.pool.clone(), tier),
-                )
-                .await?
-            {
-                PutOutcome::Applied(_) => {}
-                PutOutcome::Conflict => {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        "rtdb.multi/lifecycle-conflict",
-                        format!("{name}'s route changed; retry"),
-                    ));
-                }
-            }
-        }
-        let cap = tier.max_history_window();
-        if cap >= rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW {
-            return Ok(Outcome::Done);
-        }
-        match side.history_window(name).await? {
-            None => Ok(Outcome::Gone),
-            Some(window) if window > cap => side.set_history_window(name, cap).await,
-            Some(_) => Ok(Outcome::Done),
-        }
     }
 
     pub async fn pool_move(

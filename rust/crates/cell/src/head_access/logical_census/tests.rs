@@ -463,7 +463,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
             storage, Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
-                me: [1; 32], timing: Timing::default(),
+                me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, &TestHostClock,
         ).unwrap()
     };

@@ -123,7 +123,7 @@ impl CellLifecycle {
                 Err(error) => return Err(write_error(error)),
             }
         }
-        self.bind(name, db, None).await?;
+        self.bind(name, db, false).await?;
         Ok(Outcome::Done)
     }
 

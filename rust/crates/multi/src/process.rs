@@ -174,7 +174,7 @@ pub struct NodeSettings {
     /// The source kinds the node's writers ingest from, by binding kind.
     pub sources: SourceFactories,
     pub agent: AgentOptions,
-    pub lifecycle_tier: rtdb_cell::registers::route::Tier,
+    pub history_policy: rtdb_cell::records::HistoryPolicy,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
@@ -286,7 +286,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let cell_lifecycle = Arc::new(CellLifecycle::new(
         settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
         lifecycle_acts.clone(),
-        LifecycleOptions { pool: Some(pool.clone()), tier: settings.lifecycle_tier,
+        LifecycleOptions { pool: Some(pool.clone()), history_policy: settings.history_policy,
             armed_by: settings.identity.node().to_string(), ..LifecycleOptions::default() },
         settings.runtime_clock,
     ));

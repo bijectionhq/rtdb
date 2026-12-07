@@ -33,7 +33,7 @@ Usage: rtdb-multi --build-info\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--node-buckets N] [--witness-reuse-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--peer-cache-port PORT] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
+                  [--peer-cache-port PORT] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
        rtdb-multi ingress --cell CELL --trust FILE --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
@@ -55,14 +55,14 @@ reuses keeper-witnessed time (default 1000).\n\
 --quota-bytes and --max-record-bytes bound per-database retained bytes and record size.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
-route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
+route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve or restore_points; see `admin::Request`.\n\
 source-credential stores the file's credential in the key home of the configuration's storage domain as NAME, the name a\n\
 source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
 write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the next grant-root set version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
-A node serves adapter lifecycle requests for its own pool and creates at --lifecycle-tier (free or standard, default standard).\n\
+A node serves adapter lifecycle requests for its own pool under its HistoryPolicy.\n\
 A node terminates client TLS on --client-port (default 6432, on the IP of --peer) with the cell's client certificate\n\
 (--tls-certificate, --tls-private-key: a SAN per pool hostname or a wildcard for the cell). The edge (`ingress`) holds\n\
 no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to a node's --client-port\n\
@@ -116,11 +116,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         let logs = Arc::clone(&logs);
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
     }
-    let lifecycle_tier = match arguments.optional("lifecycle-tier") {
-        None | Some("standard") => rtdb_cell::registers::route::Tier::Standard,
-        Some("free") => rtdb_cell::registers::route::Tier::Free,
-        Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
-    };
+    let history_policy = rtdb_cell::records::HistoryPolicy::default();
     let head_feed = logs.head_feed();
     let heads = rtdb_adapter_server::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(),
@@ -170,7 +166,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
         sources,
-        agent, lifecycle_tier,
+        agent, history_policy,
     }).await?;
     Ok(StartedNode { running, registers, _renewal: renewal })
 }
@@ -351,7 +347,7 @@ impl Arguments {
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
                 "zones", "node-buckets", "witness-reuse-ms",
-                "tls-certificate", "tls-private-key", "client-port", "lifecycle-tier", "local", "ready-file", "parent-stdin",
+                "tls-certificate", "tls-private-key", "client-port", "local", "ready-file", "parent-stdin",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port", "local"],
             "ingress" => &[

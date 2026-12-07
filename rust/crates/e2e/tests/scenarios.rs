@@ -224,7 +224,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
         other => panic!("the fork answered {other:?}"),
     };
     let by_position = Act::Fork {
-        parent: "parent".into(), child: "child-at".into(), tier: None, as_of_micros: None, window_secs: None, at_position: Some(before), db: None,
+        parent: "parent".into(), child: "child-at".into(), as_of_micros: None, window_secs: None, at_position: Some(before), db: None,
     };
     let acted = wire::run(node.lifecycle(), by_position).await.unwrap();
     assert_eq!(acted.cut_time_micros, Some(before_micros), "a fork at a position answers the parent's recorded time there");
@@ -2011,7 +2011,7 @@ async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_st
 }
 
 async fn fork_at(node: &Node, parent: &str, child: &str, position: u64) -> rtdb_cell::wire::Acted {
-    let fork = Act::Fork { parent: parent.into(), child: child.into(), tier: None, as_of_micros: None, window_secs: None, at_position: Some(position), db: None };
+    let fork = Act::Fork { parent: parent.into(), child: child.into(), as_of_micros: None, window_secs: None, at_position: Some(position), db: None };
     wire::run(node.lifecycle(), fork).await.unwrap()
 }
 
@@ -2038,7 +2038,6 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_store::directory::registers::{terminal::TerminalCut};
-    use rtdb_cell::registers::{route::Tier};
     use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth, rtdb_value::lineage::ForkFilter};
 
     let cell = Cell::new();
@@ -2060,7 +2059,6 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         parent, child, filter: filter.clone(),
         cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
         evidence: parent_seal.bytes().unwrap(),
-        tier: Tier::Standard,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: child });
@@ -2096,7 +2094,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     assert_eq!(frame, birth.frame);
     frame.verify(&witness, witness.genesis.base).unwrap();
 
-    let attached = wire::run(node.lifecycle(), Act::AttachFork { name: "child".into(), db: child, tier: Tier::Standard }).await.unwrap();
+    let attached = wire::run(node.lifecycle(), Act::AttachFork { name: "child".into(), db: child }).await.unwrap();
     assert_eq!(attached.outcome.outcome().unwrap(), Outcome::Created { db: child });
     let session = node.session(child).await.unwrap();
     session.execute(
@@ -2239,7 +2237,7 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
-    use rtdb_cell::{registers::route::Tier, wire::TerminalAnswer};
+    use rtdb_cell::wire::TerminalAnswer;
     use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
     use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
     use rtdb_value::{error::{CUT_RETIRED, CUT_UNSEALABLE}, lineage::ForkFilter};
@@ -2277,7 +2275,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
     let filter = ForkFilter::prefix(&[1]);
     let prepare = |child, cut, evidence| wire::run(lifecycle, Act::PrepareFilteredFork {
-        parent, child, cut, evidence, tier: Tier::Standard, filter: filter.clone(), expires_at: now_micros().div_euclid(1_000) + 60_000,
+        parent, child, cut, evidence, filter: filter.clone(), expires_at: now_micros().div_euclid(1_000) + 60_000,
     });
     let cut = TerminalCut { position, time_micros: Some(time) };
     let older_cut = TerminalCut { position: older, time_micros: Some(older_time) };
@@ -2299,13 +2297,13 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let opening = node.storage().open_fork_filter(&lifecycle.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
-    let attached = wire::run(lifecycle, Act::AttachFork { name: "filtered".into(), db: child, tier: Tier::Standard }).await.unwrap();
+    let attached = wire::run(lifecycle, Act::AttachFork { name: "filtered".into(), db: child }).await.unwrap();
     assert_eq!(attached.outcome.outcome().unwrap(), Outcome::Created { db: child });
     assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
 
     let end_child = Db(uuid::Uuid::new_v4());
     let acted = wire::run(lifecycle, Act::PrepareFork {
-        parent, child: end_child, cut: expected, evidence: end_evidence, tier: Tier::Standard,
+        parent, child: end_child, cut: expected, evidence: end_evidence,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: end_child });
@@ -2321,7 +2319,6 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
-    use rtdb_cell::registers::route::Tier;
     use rtdb_store::directory::registers::terminal::TerminalCut;
 
     let cell = Cell::new();
@@ -2335,7 +2332,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 
     let acted = wire::run(lifecycle, Act::PrepareFork {
         parent, child: Db(uuid::Uuid::new_v4()), cut: TerminalCut { position, time_micros: Some(time) }, evidence,
-        tier: Tier::Standard, expires_at: now_micros().div_euclid(1_000) + 60_000,
+        expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Gone);
     node.kill().await;
