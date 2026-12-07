@@ -45,7 +45,7 @@ fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
     }
     let expected = owned_event_batch(&reference, Some(batch.put_types().clone()), true, &memory).unwrap();
     let ipc = |batch: &RecordBatch| rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
-    assert_eq!(ipc(batch.arrow()), ipc(expected.batch()));
+    assert_eq!(ipc(batch.arrow()), ipc(expected.as_record_batch()));
 }
 
 #[test]

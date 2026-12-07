@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
-use rtdb_columnar::{BatchBuilder, OwnedBatch, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
+use rtdb_columnar::{FundedBatch, FundedBufferBuilder, FundedColumn, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
@@ -362,9 +362,9 @@ impl LiveTable {
             arrow_schema::Schema::new(fields)
         } else { schema };
         let sources: Option<Vec<_>> = (!recency && self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == &schema))
-            .then(|| self.relation.iter().map(|(_, batch)| batch.owned()).collect());
+            .then(|| self.relation.iter().map(|(_, batch)| batch.funded()).collect());
         let (schema, _schema_reservation) = match sources.as_ref().and_then(|batches| batches.first()) {
-            Some(batch) => (batch.batch().schema(), None),
+            Some(batch) => (Arc::clone(batch.schema()), None),
             None => (Arc::new(schema), Some(schema_reservation)),
         };
         Ok(BlockPages { table: self, sources, schema, include_origins, memory: Arc::clone(memory), _reservation, _schema_reservation })
@@ -423,7 +423,7 @@ impl IidReader for AppendIids<'_> {
 
 pub struct BlockPages<'a> {
     table: &'a LiveTable,
-    sources: Option<Vec<&'a OwnedBatch>>,
+    sources: Option<Vec<&'a FundedBatch>>,
     schema: SchemaRef,
     include_origins: bool,
     memory: Arc<MemoryBudget>,
@@ -437,7 +437,7 @@ impl BlockPages<'_> {
     pub fn schema(&self) -> &SchemaRef { &self.schema }
 
     /// Writes a leaf's distinct, ordered rows using the captured table layout.
-    pub fn copy(&self, rows: &[u32]) -> Result<OwnedBatch> {
+    pub fn copy(&self, rows: &[u32]) -> Result<FundedBatch> {
         if let Some(sources) = &self.sources {
             let bytes = rows.len().checked_mul(32).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(|| invalid("Invalid block row selection size"))?;
             let result = self.memory.reserve(bytes).and_then(|_scratch| {
@@ -446,7 +446,7 @@ impl BlockPages<'_> {
                         .ok_or_else(|| invalid("Live table row has no owning batch"))?;
                     Ok((index, offset as usize))
                 }).collect::<Result<Vec<_>>>()?;
-                OwnedBatch::interleave_distinct_rows(sources, &positions, &self.memory)
+                FundedBatch::interleave_distinct_rows(sources, &positions, &self.memory)
             });
             match result {
                 Ok(batch) => return Ok(batch),
@@ -474,13 +474,13 @@ impl BlockPages<'_> {
             batch.view().event_ref(offset as usize, batch.put_field_types())
         }).collect::<Result<Vec<_>>>()?;
         let batch = owned_event_batch(&events, Some(self.table.column_types.as_ref().clone()), true, &self.memory)?;
-        if self.include_origins && batch.batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+        if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
             return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory);
         }
         Ok(batch)
     }
 
-    fn copy_relayout(&self, rows: &[u32]) -> Result<Option<OwnedBatch>> {
+    fn copy_relayout(&self, rows: &[u32]) -> Result<Option<FundedBatch>> {
         if rows.is_empty() { return Ok(None); }
         let bound = rows.len().checked_mul(96).and_then(|bytes| bytes.checked_add(4096))
             .ok_or_else(|| invalid("Invalid block row selection size"))?;
@@ -502,52 +502,51 @@ impl BlockPages<'_> {
             aligned.push(columns);
         }
         let positions = positions.into_iter().map(|(chunk, row)| Some((slots[&chunk], row))).collect::<Vec<_>>();
-        let mut builder = BatchBuilder::new(bound, &self.memory)?;
         let mut columns = Vec::with_capacity(self.schema.fields().len());
         for (index, field) in self.schema.fields().iter().enumerate() {
             let arrays = aligned.iter().map(|columns| columns[index].as_ref()).collect::<Vec<_>>();
             let column = if field.name() == "op" {
-                self.copy_operations(field, &arrays, &positions, &mut builder)?
+                self.copy_operations(field, &arrays, &positions)?
             } else {
-                copy_block_column(field, &arrays, &positions, &mut builder)?
+                copy_block_column(field, &arrays, &positions, &self.memory)?
             };
             columns.push(column);
         }
-        let batch = RecordBatch::try_new(Arc::clone(&self.schema), columns).map_err(invalid)?;
-        builder.finish(batch).map(Some)
+        FundedBatch::from_columns(Arc::clone(&self.schema), columns, rows.len()).map(Some)
     }
 
     fn copy_operations(
-        &self, field: &Field, arrays: &[&dyn Array], positions: &[Option<(usize, usize)>], builder: &mut BatchBuilder,
-    ) -> Result<ArrayRef> {
+        &self, field: &Field, arrays: &[&dyn Array], positions: &[Option<(usize, usize)>],
+    ) -> Result<FundedColumn> {
         let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return Err(invalid("Live operations must be a union")); };
         let ops = arrays.iter().map(|array| array.as_any().downcast_ref::<UnionArray>()
             .ok_or_else(|| invalid("Live operations must be a union"))).collect::<Result<Vec<_>>>()?;
+        let credit = Credit::with_chunk(&self.memory, 0);
         let mut picks = vec![Vec::new(); legs.len()];
-        let mut tags = Vec::with_capacity(positions.len());
-        let mut offsets = Vec::with_capacity(positions.len());
+        let mut tags = FundedBufferBuilder::<i8>::with_capacity(&credit, positions.len())?;
+        let mut offsets = FundedBufferBuilder::<i32>::with_capacity(&credit, positions.len())?;
         for &(source, row) in positions.iter().flatten() {
             let tag = ops[source].type_id(row);
             let index = legs.iter().position(|(candidate, _)| candidate == tag)
                 .ok_or_else(|| invalid("Live operations have an unknown leg"))?;
-            tags.push(tag);
-            offsets.push(i32::try_from(picks[index].len()).map_err(invalid)?);
+            tags.append(tag)?;
+            offsets.append(i32::try_from(picks[index].len()).map_err(invalid)?)?;
             picks[index].push(Some((source, ops[source].value_offset(row))));
         }
         let children = legs.iter().zip(picks).map(|((tag, field), picks)| {
             if field.data_type() == &DataType::Null {
-                return Ok(Arc::new(NullArray::new(picks.len())) as ArrayRef);
+                return FundedColumn::bufferless(Arc::new(NullArray::new(picks.len())));
             }
             let DataType::Struct(fields) = field.data_type() else { return Err(invalid("Live put must be a struct")); };
             let puts = ops.iter().map(|op| op.child(tag).as_any().downcast_ref::<StructArray>()
                 .ok_or_else(|| invalid("Live put must be a struct"))).collect::<Result<Vec<_>>>()?;
             let columns = fields.iter().enumerate().map(|(index, field)| {
                 let arrays = puts.iter().map(|put| put.column(index).as_ref()).collect::<Vec<_>>();
-                copy_block_column(field, &arrays, &picks, builder)
+                copy_block_column(field, &arrays, &picks, &self.memory)
             }).collect::<Result<Vec<_>>>()?;
-            rtdb_columnar::build_struct_array(fields.clone(), &columns, picks.len(), None)
+            FundedColumn::from_struct(fields.clone(), columns, None, picks.len())
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Arc::new(UnionArray::try_new(legs.clone(), tags.into(), Some(offsets.into()), children).map_err(invalid)?))
+        FundedColumn::from_union(legs.clone(), tags.finish_scalar(), Some(offsets.finish_scalar()), children)
     }
 
     fn align_chunk(
@@ -630,13 +629,18 @@ impl BlockPages<'_> {
 }
 
 fn copy_block_column(
-    field: &Field, arrays: &[&dyn Array], positions: &[Option<(usize, usize)>], builder: &mut BatchBuilder,
-) -> Result<ArrayRef> {
+    field: &Field, arrays: &[&dyn Array], positions: &[Option<(usize, usize)>], memory: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
     let bound = positions.iter().flatten().try_fold(4096usize, |bytes, &(source, row)| {
         estimate_event_copy_cell_bytes(field, arrays[source], row)?.checked_mul(4)
             .and_then(|size| bytes.checked_add(size)).ok_or_else(|| invalid("Page row allocation overflow"))
     })?;
-    builder.column(bound, || copy_event_cells(arrays, positions))
+    let mut charge = memory.reserve(bound)?;
+    let built = copy_event_cells(arrays, positions)?;
+    let retained = built.get_array_memory_size();
+    let grant = Arc::get_mut(&mut charge).expect("block column owns its reservation");
+    if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+    FundedColumn::admit_transport(built, charge, None)
 }
 
 fn has_run_end(data_type: &DataType) -> bool {
@@ -848,8 +852,8 @@ impl StagedWrite {
                     .ok_or_else(|| invalid("Prepared event has another original order or exhausted its ordinal"))?;
                 Ok(EventPosition { transaction: rtdb_value::position::TxId(transaction), ordinal })
             }).collect::<Result<Vec<_>>>()?;
-            let rebound = rtdb_format::batch::append_event_positions(batch.owned(), positions, memory)?;
-            write.batch = Some(IndexBatch::from_owned(rebound)?);
+            let rebound = rtdb_format::batch::append_event_positions(batch.funded(), positions, memory)?;
+            write.batch = Some(IndexBatch::from_funded(rebound, memory)?);
         }
         Ok(())
     }
@@ -866,8 +870,8 @@ impl StagedWrite {
             let last = first.checked_add(batch.len() as u64).ok_or_else(|| invalid("Event ordinal overflow"))?;
             if !batch.view().has_origin_column() {
                 let origins = (first..last).map(|ordinal| Some(rtdb_value::time::EventOrigin::at(commit, ordinal, block)));
-                let resolved = rtdb_format::batch::append_origins(batch.owned(), origins, memory)?;
-                let resolved = IndexBatch::from_owned_rows_of(resolved, std::iter::once(batch.as_ref()))?;
+                let resolved = rtdb_format::batch::append_origins(batch.funded(), origins, memory)?;
+                let resolved = IndexBatch::from_funded_rows_of(resolved, std::iter::once(batch.as_ref()), memory)?;
                 table.batch = Some(resolved);
             }
             first = last;
@@ -1173,12 +1177,12 @@ mod tests {
                 let selected = vec![second[1].clone(), first[0].clone(), second[0].clone()];
                 let expected = IndexBatch::copy_events_with_put_schema(&selected, live.column_types(), &memory).unwrap();
                 assert_eq!(&pages.schema, expected.arrow().schema_ref());
-                assert_eq!(actual.batch(), expected.arrow());
+                assert_eq!(actual.as_record_batch(), expected.arrow());
                 if layout_changes {
                     assert!(pages.copy_relayout(&[3, 0, 2]).unwrap().is_some());
                 }
                 let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
-                assert_eq!(bytes(actual.batch()), bytes(expected.arrow()));
+                assert_eq!(bytes(actual.as_record_batch()), bytes(expected.arrow()));
             }
         }
     }
@@ -1219,7 +1223,7 @@ mod tests {
         let expected: Vec<_> = order.into_iter().map(|row| events[row as usize].clone()).collect();
         let expected = IndexBatch::copy_events_with_put_schema(&expected, table.column_types(), &memory).unwrap();
         let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
-        assert_eq!(bytes(output.batch()), bytes(expected.arrow()));
+        assert_eq!(bytes(output.as_record_batch()), bytes(expected.arrow()));
     }
 
 
@@ -1251,7 +1255,7 @@ mod tests {
         let pages = live.block_pages(&output).unwrap();
         assert!(pages.sources.is_none());
         let result = pages.copy(&[1, 0]).unwrap();
-        assert_eq!(result.batch(), expected.arrow());
+        assert_eq!(result.as_record_batch(), expected.arrow());
         drop(result);
         drop(pages);
         assert_eq!(output.used_bytes(), 0);

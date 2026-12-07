@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
 use rtdb_fold_persisted::catalog::CatalogTrie;
@@ -141,7 +141,8 @@ impl PointPages {
 
     pub fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
         let Some(held) = self.pages.lock().remove(&(trie.clone(), page)) else { return Ok(None); };
-        IndexBatch::from_owned(OwnedBatch::with_reservation(held.batch.arrow().clone(), held.charge)?).map(Some)
+        let budget = Arc::clone(held.charge.budget());
+        IndexBatch::from_funded(FundedBatch::admit_transport(held.batch.arrow().clone(), held.charge, None)?, &budget).map(Some)
     }
 
     pub fn clear(&self) { self.pages.lock().clear(); }

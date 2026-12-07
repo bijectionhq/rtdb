@@ -1,12 +1,12 @@
 use std::{borrow::Cow, collections::HashMap, ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, MapArray, NullArray, TimestampMicrosecondArray, UnionArray,
-    builder::{BinaryBuilder, BooleanBuilder, FixedSizeBinaryBuilder, PrimitiveBuilder, StringBuilder},
     cast::AsArray, make_array, types::{ArrowPrimitiveType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type}};
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, ColumnPresence, EXTENSION_NAME_KEY, copy_event_cells, copy_nullable_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
+use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_nullable_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::event::{EncodedEvent, PutColumn, event_size};
@@ -48,11 +48,11 @@ fn read_size_ceiling(field: &Field) -> Option<usize> {
 }
 
 pub(super) fn column<E: EncodedEvent>(
-    events: &[&E], target: &Field, logical: &LogicalType, mut builder: Option<&mut BatchBuilder>,
+    events: &[&E], target: &Field, logical: &LogicalType, memory: Option<&Arc<MemoryBudget>>,
     preflight_scalar_read: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ArrayRef>> {
     if events.is_empty() { return Ok(None); }
-    let reserved = builder.is_some();
+    let reserved = memory.is_some();
     let mut defer_read_size = reserved;
     let mut previous = None;
     let limit = usize::MAX / events.len();
@@ -66,8 +66,8 @@ pub(super) fn column<E: EncodedEvent>(
         }
     }
     if reserved && !defer_read_size { preflight_scalar_read()?; }
-    if let Some(builder) = builder.as_deref_mut()
-        && let Some(array) = plain_primitive_column(events, target, builder)?
+    if let Some(memory) = memory
+        && let Some(array) = plain_primitive_column(events, target, memory)?
     {
         return Ok(Some(array));
     }
@@ -81,9 +81,9 @@ pub(super) fn column<E: EncodedEvent>(
     };
     // Without room for the gather plan the caller takes its per-cell path, so a refusal yields `None`.
     enum Plan { Funded(Option<Arc<rtdb_budget::memory::MemoryReservation>>), Unfunded }
-    let reserve_plan = |bytes| match builder.as_deref() {
+    let reserve_plan = |bytes| match memory {
         None => Plan::Funded(None),
-        Some(builder) => builder.try_reserve_scratch(bytes).map_or(Plan::Unfunded, |charge| Plan::Funded(Some(charge))),
+        Some(memory) => memory.try_reserve(bytes).map_or(Plan::Unfunded, |charge| Plan::Funded(Some(charge))),
     };
     let plan_size = events.len().checked_mul(std::mem::size_of::<Cell<'_>>()).ok_or_else(event_size)?;
     let Plan::Funded(_plan) = reserve_plan(plan_size) else { return Ok(None); };
@@ -146,7 +146,7 @@ pub(super) fn column<E: EncodedEvent>(
         if !fits { return Err(mismatch(row)); }
     }
     let runs = matches!(target.data_type(), DataType::RunEndEncoded(..)).then(|| run_positions(&cells));
-    let bound = builder.as_ref().map(|_| {
+    let bound = memory.map(|_| {
         let selected = runs.as_ref().map_or(cells.as_slice(), |(_, selected)| selected);
         let padding = estimate_event_null_cell_bytes(target)?;
         selected.iter().try_fold(target.size().checked_mul(8)
@@ -163,18 +163,20 @@ pub(super) fn column<E: EncodedEvent>(
         Some((ends, values)) => gather_runs(target, ends, &values),
         None => gather(target, &cells),
     };
-    if let Some((builder, bound)) = builder.zip(bound) {
-        match builder.try_funded_column(bound, build)? {
-            ColumnBuildOutcome::Built(column) => Ok(column),
-            ColumnBuildOutcome::Unfunded => Ok(None),
-        }
+    if let Some((memory, bound)) = memory.zip(bound) {
+        let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None); };
+        let Some(built) = build()? else { return Ok(None); };
+        let retained = built.get_array_memory_size();
+        let grant = Arc::get_mut(&mut charge).expect("selected column owns its reservation");
+        if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+        Ok(Some(Arc::clone(FundedColumn::admit_transport(built, charge, None)?.array())))
     } else {
         build()
     }
 }
 
 fn plain_primitive_column<E: EncodedEvent>(
-    events: &[&E], target: &Field, builder: &mut BatchBuilder,
+    events: &[&E], target: &Field, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ArrayRef>> {
     let ty = target.data_type();
     if !target.metadata().is_empty() || !(ty.is_integer() || ty.is_floating() || ty.is_temporal()) {
@@ -189,32 +191,34 @@ fn plain_primitive_column<E: EncodedEvent>(
     }) {
         return Ok(None);
     }
-    let width = ty.primitive_width().expect("Plain primitive width");
-    let bound = events.len().checked_mul(width + 1)
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;
+    let credit = Credit::with_chunk(memory, 0);
     macro_rules! primitive {
-        ($array_type:ty) => { build_primitive::<$array_type, E>(events, target) };
+        ($array_type:ty) => { build_primitive::<$array_type, E>(events, target, &credit) };
     }
-    match builder.try_funded_column(bound, || {
-        let array = arrow_array::downcast_primitive!(ty => (primitive), _ => unreachable!("Plain primitive"));
-        Ok(Some(array))
-    })? {
-        ColumnBuildOutcome::Built(array) => Ok(array),
-        ColumnBuildOutcome::Unfunded => Ok(None),
+    match arrow_array::downcast_primitive!(ty => (primitive), _ => unreachable!("Plain primitive")) {
+        Ok(col) => Ok(Some(Arc::clone(col.array()))),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
-fn build_primitive<T: ArrowPrimitiveType, E: EncodedEvent>(events: &[&E], target: &Field) -> ArrayRef {
-    let mut output = PrimitiveBuilder::<T>::with_capacity(events.len()).with_data_type(target.data_type().clone());
+fn build_primitive<T: ArrowPrimitiveType, E: EncodedEvent>(
+    events: &[&E], target: &Field, credit: &Credit,
+) -> Result<FundedColumn>
+where
+    T::Native: Send + Sync + std::panic::RefUnwindSafe + 'static,
+{
+    let mut output = FundedPrimitiveBuilder::<T>::with_capacity(credit, events.len())?
+        .with_data_type(target.data_type().clone());
     for event in events {
         match event.put_column(target.name()) {
             Some(PutColumn::Stored(_, array, row)) if array.is_valid(row) => {
-                output.append_value(array.as_primitive::<T>().value(row));
+                output.append_value(array.as_primitive::<T>().value(row))?;
             }
-            _ => output.append_null(),
+            _ => output.append_null()?,
         }
     }
-    Arc::new(output.finish())
+    output.finish()
 }
 
 fn plain_cells<'a, E: EncodedEvent, T: 'a>(
@@ -242,7 +246,7 @@ fn plain_cells<'a, E: EncodedEvent, T: 'a>(
 }
 
 pub(super) fn plain_leaf_column<E: EncodedEvent>(
-    events: &[&E], target: &Field, logical: &LogicalType, builder: &mut BatchBuilder,
+    events: &[&E], target: &Field, logical: &LogicalType, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ArrayRef>> {
     let ty = target.data_type();
     if !target.metadata().is_empty() || !matches!(ty, DataType::Boolean | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(1..))
@@ -251,8 +255,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
         return Ok(None);
     }
     let rows = events.len();
-    let bound = |width, payload| rows.checked_mul(width).and_then(|bytes| bytes.checked_add(payload))
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size);
+    let credit = Credit::with_chunk(memory, 0);
     macro_rules! variable_width {
         ($builder:ty, $stored:expr, $scalar:expr) => {{
             let cells = || plain_cells(events, target, logical, $stored, $scalar);
@@ -260,20 +263,26 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
                 bytes.checked_add(cell?.map_or(0, |value| value.len()))
             }) else { return Ok(None); };
             if i32::try_from(payload).is_err() { return Ok(None); }
-            builder.try_funded_column(bound(5, payload)?, || {
-                let mut output = <$builder>::with_capacity(rows, payload);
-                for cell in cells() {
-                    output.append_option(cell.expect("Admitted plain byte cell"));
+            let mut output = match <$builder>::with_capacity(&credit, rows, payload) {
+                Ok(output) => output,
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            for cell in cells() {
+                match output.append_option(cell.expect("Admitted plain byte cell")) {
+                    Ok(()) => (),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) => return Err(error),
                 }
-                Ok(Some(Arc::new(output.finish())))
-            })?
+            }
+            output.finish()
         }};
     }
-    let column = match ty {
-        DataType::Utf8 => variable_width!(StringBuilder, |array, row| array.as_string::<i32>().value(row), |value| {
+    let built = match ty {
+        DataType::Utf8 => variable_width!(FundedStringBuilder, |array, row| array.as_string::<i32>().value(row), |value| {
             if let Value::Utf8(text) = value { Some(text.as_str()) } else { None }
         }),
-        DataType::Binary => variable_width!(BinaryBuilder, |array, row| array.as_binary::<i32>().value(row), |value| {
+        DataType::Binary => variable_width!(FundedBinaryBuilder, |array, row| array.as_binary::<i32>().value(row), |value| {
             if let Value::Binary(bytes) = value { Some(bytes.as_slice()) } else { None }
         }),
         DataType::Boolean => {
@@ -281,11 +290,19 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
                 if let Value::Bool(value) = value { Some(*value) } else { None }
             });
             if !cells().all(|cell| cell.is_some()) { return Ok(None); }
-            builder.try_funded_column(bound(2, 0)?, || {
-                let mut output = BooleanBuilder::with_capacity(rows);
-                for cell in cells() { output.append_option(cell.expect("Admitted plain Boolean cell")); }
-                Ok(Some(Arc::new(output.finish())))
-            })?
+            let mut output = match FundedBooleanBuilder::with_capacity(&credit, rows) {
+                Ok(output) => output,
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            for cell in cells() {
+                match output.append_option(cell.expect("Admitted plain Boolean cell")) {
+                    Ok(()) => (),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) => return Err(error),
+                }
+            }
+            output.finish()
         }
         DataType::FixedSizeBinary(width) => {
             let cells = || plain_cells(events, target, logical, |array, row| array.as_fixed_size_binary().value(row), |value| {
@@ -294,22 +311,30 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
                 } else { None }
             });
             if !cells().all(|cell| cell.is_some()) { return Ok(None); }
-            builder.try_funded_column(bound(*width as usize + 1, 0)?, || {
-                let mut output = FixedSizeBinaryBuilder::with_capacity(rows, *width);
-                for cell in cells() {
-                    match cell.expect("Admitted plain fixed-width byte cell") {
-                        Some(value) => output.append_value(value).map_err(rtdb_columnar::arrow_error)?,
-                        None => output.append_null(),
-                    }
+            let mut output = match FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width) {
+                Ok(output) => output,
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            for cell in cells() {
+                let res = match cell.expect("Admitted plain fixed-width byte cell") {
+                    Some(value) => output.append_value(value),
+                    None => output.append_null(),
+                };
+                match res {
+                    Ok(()) => (),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) => return Err(error),
                 }
-                Ok(Some(Arc::new(output.finish())))
-            })?
+            }
+            output.finish()
         }
         _ => unreachable!("Admitted plain leaf type"),
     };
-    match column {
-        ColumnBuildOutcome::Built(column) => Ok(column),
-        ColumnBuildOutcome::Unfunded => Ok(None),
+    match built {
+        Ok(col) => Ok(Some(Arc::clone(col.array()))),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -869,7 +894,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let actual = copy_compaction_batch(events, Some(fields), None, false, false, &memory).unwrap();
         assert_eq!(write_stream(&expected.schema(), &[expected.clone()]).unwrap(),
-            write_stream(&actual.batch().schema(), &[actual.batch().clone()]).unwrap());
+            write_stream(&actual.as_record_batch().schema(), &[actual.as_record_batch().clone()]).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -963,17 +988,17 @@ mod tests {
         let docs = rtdb_columnar::build_struct_array(vec![field].into(), &[values], 1, None).unwrap();
         let memory = MemoryBudget::new(8 << 20);
         let input = crate::batch::owned_put_batch(docs, &[ArrowOnly(PutColumn::Absent).header()], None, &memory).unwrap();
-        let input = crate::batch::EventBatch::new(input.batch().clone()).unwrap();
+        let input = crate::batch::EventBatch::new(input.as_record_batch().clone()).unwrap();
         let fields = Some(StructFields::from([("v".into(), ty)]));
         let row = input.borrow_event(0).unwrap();
         let events = [ArrowOnly(row.put_column("v").unwrap()), ArrowOnly(row.put_column("v").unwrap())];
         let expected = copy_event_batch_with_recency(&[input.read_event(0).unwrap(), input.read_event(0).unwrap()], fields.clone(), None, false).unwrap();
         let actual = copy_compaction_batch(&events, fields, None, false, false, &memory).unwrap();
-        let operation = actual.batch().column_by_name("op").unwrap().as_union();
+        let operation = actual.as_record_batch().column_by_name("op").unwrap().as_union();
         let list = operation.child(operation.type_id(0)).as_struct().column(0).as_list::<i32>();
         assert_eq!(list.values().as_union().type_ids().as_ref(), &[0, 1, 0, 1]);
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap());
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
     }
 
     #[test]
@@ -1115,7 +1140,7 @@ mod tests {
         let expected = copy_event_batch_with_recency(&stored(vec![value; events.len()]), fields.clone(), None, false).unwrap();
         let actual = copy_compaction_batch(&events, fields, None, false, false, &memory).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap());
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1143,7 +1168,7 @@ mod tests {
         let actual = copy_compaction_batch(&events, fields.clone(), None, false, false, &memory).unwrap();
         let expected = copy_event_batch_with_recency(&stored(values), fields, None, false).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap());
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1190,13 +1215,13 @@ mod tests {
                 )
             } else {
                 (
-                    super::super::owned_event_batch(&expected, Some(fields.clone()), true, &reference_memory).unwrap().batch().clone(),
+                    super::super::owned_event_batch(&expected, Some(fields.clone()), true, &reference_memory).unwrap().as_record_batch().clone(),
                     super::super::owned_event_batch(&events, Some(fields.clone()), true, &memory).unwrap(),
                 )
             };
             assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-                write_stream(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap());
-            let held = actual.batch().clone();
+                write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+            let held = actual.as_record_batch().clone();
             drop(actual);
             assert!(memory.used_bytes() > 0);
             drop(held);
@@ -1236,16 +1261,15 @@ mod tests {
 
             let actual = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap();
             assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-                write_stream(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap());
-            let retained = actual.batch().clone();
+                write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+            let retained = actual.as_record_batch().clone();
             drop(actual);
             assert!(memory.used_bytes() > 0);
             drop(retained);
             assert_eq!(memory.used_bytes(), 0);
 
             let small = MemoryBudget::new(4095);
-            let mut builder = BatchBuilder::new(0, &small).unwrap();
-            assert!(plain_leaf_column(&refs, &field, &ty, &mut builder).unwrap().is_none());
+            assert!(plain_leaf_column(&refs, &field, &ty, &small).unwrap().is_none());
             assert_eq!(small.used_bytes(), 0);
         }
     }
@@ -1282,9 +1306,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let actual = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap());
-        let mut builder = BatchBuilder::new(0, &memory).unwrap();
-        assert!(plain_leaf_column(&[&pick(), &Mixed(&Value::I64(2), None)], &field, &ty, &mut builder).unwrap().is_none());
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+        assert!(plain_leaf_column(&[&pick(), &Mixed(&Value::I64(2), None)], &field, &ty, &memory).unwrap().is_none());
     }
 
     #[test]
@@ -1294,8 +1317,7 @@ mod tests {
         let values = copy_array(&ty, &[Value::list(vec![Value::I64(1)])]).unwrap();
         let event = ArrowOnly(PutColumn::Stored(&field, values.as_ref(), 0));
         let memory = MemoryBudget::new(1 << 20);
-        let mut builder = BatchBuilder::new(0, &memory).unwrap();
-        let output = column(&[&event], &field, &ty, Some(&mut builder), || panic!("Scalar sizing is for fallback"));
+        let output = column(&[&event], &field, &ty, Some(&memory), || panic!("Scalar sizing is for fallback"));
         assert!(output.unwrap().is_some());
     }
 

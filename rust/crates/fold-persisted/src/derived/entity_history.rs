@@ -2,7 +2,7 @@ use std::{io::Write, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
@@ -24,13 +24,13 @@ impl EntityHistoryBuilder {
         &self,
         sink: W,
         owner: [u8; 32],
-        pages: impl IntoIterator<Item = Result<(u32, OwnedBatch)>>,
+        pages: impl IntoIterator<Item = Result<(u32, FundedBatch)>>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(W, HistoryRoot)> {
         let mut writer = HistoryWriter::new(sink, owner, memory)?;
         for page in pages {
             let (page, batch) = page?;
-            writer.append(page, &EventBatch::new(batch.batch().clone())?)?;
+            writer.append(page, &EventBatch::new(batch.as_record_batch().clone())?)?;
         }
         writer.finish()
     }
@@ -52,7 +52,7 @@ impl DerivedBuilder for EntityHistoryBuilder {
             if cancellation.is_cancelled() {
                 return Err(rtdb_value::error::Anomaly::interrupted("rtdb.derived/cancelled", "Entity history build cancelled"));
             }
-            writer.append(*page, &EventBatch::new(batch.batch().clone())?)?;
+            writer.append(*page, &EventBatch::new(batch.as_record_batch().clone())?)?;
         }
         let (bytes, root) = writer.finish()?;
         let object = stager.stage_bytes(&bytes)?;

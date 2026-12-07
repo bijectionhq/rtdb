@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use arrow_schema::{DataType, SchemaRef};
 use bytes::Bytes;
 use rtdb_value::calendar::CivilDate;
-use rtdb_columnar::{OwnedBatch, from_field};
+use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::{EncodedEvent, PageEvent}, batch::{EventBatch, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
 use rtdb_columnar::object_keys::TrieKey;
@@ -106,7 +106,7 @@ enum MergePages {
 
 #[derive(Default)]
 struct RetainedPages {
-    batches: Vec<OwnedBatch>,
+    batches: Vec<FundedBatch>,
     bytes: usize,
 }
 
@@ -143,9 +143,9 @@ impl OutputSchema {
         })
     }
 
-    fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency, false, memory)?;
-        if self.include_origins && batch.batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+        if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
             return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
         }
         Ok(batch)
@@ -642,8 +642,8 @@ impl SegmentCompactor {
             for page in &task.pages {
                 let input = &mut inputs[page.segment];
                 let batch = read_page(&mut input.data.reader, page.page, &self.memory)?;
-                let _decoded = self.memory.reserve(decoded_bound(batch.batch())?)?;
-                let mut events = EventBatch::new(batch.batch().clone())?.page_events()?;
+                let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
+                let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
                 // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
                 // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
                 // capped event.
@@ -780,7 +780,7 @@ impl MergeOutput {
             let batch = self.schema.batch(events, &page_memory)?;
             let bytes = page_memory.used_bytes();
             if bytes <= RETAINED_MERGE_BYTES - retained.bytes
-                && batch.batch().schema() == self.schema.schema()?
+                && batch.as_record_batch().schema() == self.schema.schema()?
             {
                 retained.bytes += bytes;
                 retained.batches.push(batch);
@@ -796,11 +796,11 @@ impl MergeOutput {
         Ok(())
     }
 
-    fn spill_page(&mut self, batch: &OwnedBatch, memory: &Arc<MemoryBudget>,
+    fn spill_page(&mut self, batch: &FundedBatch, memory: &Arc<MemoryBudget>,
         cancellation: &CancellationToken) -> Result<()> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let MergePages::Writing(writer) = &mut self.pages else { return Err(crate::invalid("Merge file already ended")); };
-        writer.write_event_page(batch.batch(), memory)
+        writer.write_event_page(batch.as_record_batch(), memory)
     }
 
     fn record_leaf(&mut self, path: Vec<u8>, events: &[PageEvent]) {
@@ -915,7 +915,7 @@ mod tests {
             let [current] = output.as_slice() else { panic!("expected one current output") };
             let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
             let [page] = pages.batches.as_slice() else { panic!("expected one page") };
-            let events = EventBatch::new(page.batch().clone())?;
+            let events = EventBatch::new(page.as_record_batch().clone())?;
             assert_eq!(current.recency, None);
             assert_eq!(events.len(), 2);
             assert_eq!(events.read_event(0)?, rows[0]);
@@ -960,7 +960,7 @@ mod tests {
         let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
         let mut events = Vec::new();
         for page in &pages.batches {
-            let batch = EventBatch::new(page.batch().clone())?;
+            let batch = EventBatch::new(page.as_record_batch().clone())?;
             for index in 0..batch.len() {
                 events.push(batch.read_event(index)?);
             }
@@ -1222,15 +1222,15 @@ mod tests {
 
         let batch = read_page(&mut first.reader, 0, &memory)?;
         let spilled = read_page(&mut second.reader, 0, &memory)?;
-        assert_eq!(batch.batch(), spilled.batch());
-        let events = EventBatch::new(batch.batch().clone())?.page_events()?;
+        assert_eq!(batch.as_record_batch(), spilled.as_record_batch());
+        let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
         let output = copy_compaction_batch(&events, Some(fields), None, false, false, &memory)?;
         drop((first, second, batch, spilled));
         assert!(spill.check_capacity(size as u64).is_ok());
         assert_eq!(retained.used_bytes(), size);
         drop(events);
         assert_eq!(retained.used_bytes(), 0);
-        assert_eq!(EventBatch::new(output.batch().clone())?.header(0)?.system_from, Timestamp(10));
+        assert_eq!(EventBatch::new(output.as_record_batch().clone())?.header(0)?.system_from, Timestamp(10));
         drop(output);
         assert_eq!(memory.used_bytes(), 0);
         Ok(())
@@ -1260,7 +1260,7 @@ mod tests {
             }
             assert!(spill.check_capacity(1).is_err());
             assert_eq!(retained.used_bytes(), 0);
-            let header = EventBatch::new(batch.batch().clone())?.header(0)?;
+            let header = EventBatch::new(batch.as_record_batch().clone())?.header(0)?;
             assert_eq!(header.op, EventOp::Delete);
             assert_eq!(header.system_from, Timestamp(10));
             Ok(())
@@ -1302,7 +1302,7 @@ mod tests {
                 let mapped_bytes = if retain { input.reader.encoded_page_size(0)? } else { 0 };
                 Ok((batch, bound, mapped_bytes))
             })?;
-            assert_eq!(batch.batch(), &page);
+            assert_eq!(batch.as_record_batch(), &page);
             assert_eq!(memory.used_bytes(), bound + mapped_bytes);
             assert_eq!(retained.used_bytes(), mapped_bytes);
             assert_eq!(retained.peak_bytes(), mapped_bytes);
@@ -1363,10 +1363,10 @@ mod tests {
             };
             let expected_retained = earlier_pages_retained + last_page_retained + occupied_bytes;
             assert_eq!(retained.used_bytes(), expected_retained);
-            assert_eq!(first_read.batch(), &first);
-            assert_eq!(second_read.batch(), &second);
-            assert_eq!(crossing_read.batch(), &crossing);
-            assert_eq!(last_read.batch(), &last);
+            assert_eq!(first_read.as_record_batch(), &first);
+            assert_eq!(second_read.as_record_batch(), &second);
+            assert_eq!(crossing_read.as_record_batch(), &crossing);
+            assert_eq!(last_read.as_record_batch(), &last);
             drop(first_read);
             assert_eq!(retained.used_bytes(), expected_retained);
             drop(second_read);
@@ -1414,7 +1414,7 @@ mod tests {
             }).await.map_err(crate::invalid)??
         };
         let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
-        assert_eq!(batch.batch(), &expected.read_page(0)?);
+        assert_eq!(batch.as_record_batch(), &expected.read_page(0)?);
         drop(batch);
         assert_eq!(memory.used_bytes(), 0);
 
@@ -1504,7 +1504,7 @@ mod tests {
             let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
             assert_eq!(tasks.len(), 1);
             assert_eq!(tasks[0].pages[0].page, 0);
-            assert_eq!(batch.batch(), &page);
+            assert_eq!(batch.as_record_batch(), &page);
             assert_eq!(data_budget.used_bytes(), data.0.len());
             drop((batch, primary, metadata));
             assert_eq!(memory.used_bytes(), 0);
@@ -1886,8 +1886,8 @@ mod tests {
         let expected = rtdb_format::batch::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
         let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
         let decoded = read_page(&mut reader, 0, &memory).unwrap();
-        assert_ne!(decoded.batch().schema(), expected.schema());
-        let restored = rtdb_format::ipc::restore_spill_page_schema(decoded.batch(), expected.schema_ref()).unwrap().unwrap();
+        assert_ne!(decoded.as_record_batch().schema(), expected.schema());
+        let restored = rtdb_format::ipc::restore_spill_page_schema(decoded.as_record_batch(), expected.schema_ref()).unwrap().unwrap();
         let components = |batch: &arrow_array::RecordBatch| {
             use arrow_array::cast::AsArray;
             let op = batch.column_by_name("op").unwrap().as_union();
@@ -1895,7 +1895,7 @@ mod tests {
             let values = put.column(0).as_fixed_size_list().values().as_union();
             values.child(values.type_id(0)).to_data().buffers()[0].as_ptr()
         };
-        assert_eq!(components(decoded.batch()), components(&restored));
+        assert_eq!(components(decoded.as_record_batch()), components(&restored));
         let reference = directory.path().join("rebuilt.arrow");
         let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), expected.schema_ref()).unwrap();
         writer.write_event_page(&expected, &memory).unwrap();
@@ -1957,7 +1957,7 @@ mod tests {
             let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
             let pages = (0..spill.leaves.len()).map(|page| {
                 let decoded = read_page(&mut reader, page, &memory).unwrap();
-                EventBatch::new(decoded.batch().clone()).unwrap()
+                EventBatch::new(decoded.as_record_batch().clone()).unwrap()
             }).collect::<Vec<_>>();
             let ranges = if name == "split" { vec![(&pages[0], 2..4)] } else { vec![(&pages[0], 0..2), (&pages[1], 0..2)] };
             assert!(rtdb_format::batch::copy_spill_event_ranges(&ranges, &memory).unwrap().is_some());

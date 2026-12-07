@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_value::{error::{AnomalyKind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
@@ -53,7 +53,7 @@ impl FinalWriter<'_> {
     fn leaf<E: rtdb_format::event::EncodedEvent>(&mut self, events: &[E]) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         let batch = self.schema.batch(events, self.memory)?;
-        self.page(batch.batch())
+        self.page(batch.as_record_batch())
     }
 
     fn page(&mut self, batch: &arrow_array::RecordBatch) -> Result<usize> {
@@ -67,7 +67,7 @@ impl FinalWriter<'_> {
     fn write_ranges(&mut self, sources: &[(&EventBatch, Range<usize>)]) -> Result<usize> {
         if sources.iter().all(|(page, _)| page.arrow().schema_ref() == &self.arrow_schema) {
             match rtdb_format::batch::copy_spill_event_ranges(sources, self.memory) {
-                Ok(Some(batch)) => return self.page(batch.batch()),
+                Ok(Some(batch)) => return self.page(batch.as_record_batch()),
                 Ok(None) => {}
                 Err(error) if error.is(AnomalyKind::ResourceExhausted) => {}
                 Err(error) => return Err(error),
@@ -97,21 +97,21 @@ impl FinalWriter<'_> {
         self.metadata.write_iid_branch(children)
     }
 
-    fn tree(&mut self, read: &mut impl FnMut(usize) -> Result<OwnedBatch>, leaves: &[Leaf], depth: usize, page_size: usize) -> Result<usize> {
+    fn tree(&mut self, read: &mut impl FnMut(usize) -> Result<FundedBatch>, leaves: &[Leaf], depth: usize, page_size: usize) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         if leaves.is_empty() { return self.metadata.write_nil(); }
         let total = leaves.iter().try_fold(0usize, |total, leaf| total.checked_add(leaf.rows).ok_or_else(|| crate::invalid("Page tree row count overflow")))?;
         if let [leaf] = leaves && leaf.rows > 0 && leaf.rows <= page_size {
             let page = read(leaf.page)?;
-            if page.batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
-            if page.batch().schema() == self.arrow_schema { return self.page(page.batch()); }
+            if page.as_record_batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
+            if page.as_record_batch().schema() == self.arrow_schema { return self.page(page.as_record_batch()); }
             let _descriptors = self.memory.reserve(rtdb_format::ipc::schema_translation_bound(&self.arrow_schema)?)?;
-            if let Some(restored) = rtdb_format::ipc::restore_spill_page_schema(page.batch(), &self.arrow_schema)? {
+            if let Some(restored) = rtdb_format::ipc::restore_spill_page_schema(page.as_record_batch(), &self.arrow_schema)? {
                 return self.page(&restored);
             }
             drop(_descriptors);
-            let _charge = self.memory.reserve(super::decoded_bound(page.batch())?)?;
-            let page = EventBatch::new(page.batch().clone())?;
+            let _charge = self.memory.reserve(super::decoded_bound(page.as_record_batch())?)?;
+            let page = EventBatch::new(page.as_record_batch().clone())?;
             return self.write_ranges(&[(&page, 0..leaf.rows)]);
         }
         if (leaves.len() == 1 && leaves[0].path.len() == depth) || total <= page_size {
@@ -119,14 +119,14 @@ impl FinalWriter<'_> {
             let mut charges = Vec::with_capacity(leaves.len());
             for leaf in leaves {
                 let page = read(leaf.page)?;
-                if page.batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
-                charges.push(self.memory.reserve(super::decoded_bound(page.batch())?)?);
-                let restored = if page.batch().schema_ref() == &self.arrow_schema {
+                if page.as_record_batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
+                charges.push(self.memory.reserve(super::decoded_bound(page.as_record_batch())?)?);
+                let restored = if page.as_record_batch().schema_ref() == &self.arrow_schema {
                     None
                 } else {
-                    rtdb_format::ipc::restore_spill_page_schema(page.batch(), &self.arrow_schema)?
+                    rtdb_format::ipc::restore_spill_page_schema(page.as_record_batch(), &self.arrow_schema)?
                 };
-                pages.push(EventBatch::new(restored.unwrap_or_else(|| page.batch().clone()))?);
+                pages.push(EventBatch::new(restored.unwrap_or_else(|| page.as_record_batch().clone()))?);
             }
             if total == 0 { return self.metadata.write_nil(); }
             if let [page] = pages.as_slice() {
@@ -145,9 +145,9 @@ impl FinalWriter<'_> {
     }
 }
 
-fn page_events(batch: &OwnedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Arc<MemoryReservation>)> {
-    let charge = memory.reserve(super::decoded_bound(batch.batch())?)?;
-    let events = EventBatch::new(batch.batch().clone())?.page_events()?;
+fn page_events(batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Arc<MemoryReservation>)> {
+    let charge = memory.reserve(super::decoded_bound(batch.as_record_batch())?)?;
+    let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
     if events.len() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
     Ok((events, charge))
 }
@@ -317,7 +317,7 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
 }
 
 fn normalize_pages(
-    output: &mut FinalWriter<'_>, mut read: impl FnMut(usize) -> Result<OwnedBatch>, input: &MergeOutput, page_size: usize,
+    output: &mut FinalWriter<'_>, mut read: impl FnMut(usize) -> Result<FundedBatch>, input: &MergeOutput, page_size: usize,
 ) -> Result<()> {
     if !input.schema.recency {
         output.tree(&mut read, &input.leaves, 0, page_size)?;

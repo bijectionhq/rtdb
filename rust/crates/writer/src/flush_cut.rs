@@ -367,9 +367,9 @@ fn write_node<'a>(
             TrieNode::Leaf(leaf) => {
                 let rows = leaf.sorted_rows(pages.live_table())?;
                 let batch = pages.copy(&rows)?;
-                write(batch.batch())?;
+                write(batch.as_record_batch())?;
                 let (index, charge, summary) =
-                    metadata.write_leaf_with_summary_reserved(batch.batch(), memory)?;
+                    metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
                 retained.push(charge);
                 tokio::task::yield_now().await;
                 Ok((index, summary))

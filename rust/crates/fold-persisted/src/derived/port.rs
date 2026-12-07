@@ -2,7 +2,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::{kernel::Digest, memory::MemoryBudget};
-use rtdb_columnar::{OwnedBatch, object_keys::ArtefactOwner};
+use rtdb_columnar::{FundedBatch, object_keys::ArtefactOwner};
 use rtdb_format::derived::{IndexDeclaration, ReadPattern};
 use rtdb_value::{error::Result, id::TableRef};
 use tokio_util::sync::CancellationToken;
@@ -27,7 +27,7 @@ pub struct OwnerEvents {
     pub table: TableRef,
     pub owner: ArtefactOwner,
     pub owner_digest: [u8; 32],
-    pub pages: Vec<(u32, OwnedBatch)>,
+    pub pages: Vec<(u32, FundedBatch)>,
     pub memory: Arc<MemoryBudget>,
 }
 

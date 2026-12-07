@@ -145,7 +145,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
 
     let expected = copy_event_batch_with_recency(&[right_rows[0].clone(), absent[0].clone(), left_rows[1].clone()],
         Some(output), None, true).unwrap();
-    assert_eq!(write_file(actual.batch().schema().as_ref(), &[actual.batch().clone()]).unwrap(),
+    assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), &[actual.as_record_batch().clone()]).unwrap(),
         write_file(expected.schema().as_ref(), &[expected]).unwrap());
     assert!(memory.peak_bytes() < width as usize);
     assert!(memory.used_bytes() > 0);
@@ -199,7 +199,7 @@ fn compaction_preserves_ipc_bytes_of_unions_below_null_parents() {
     let actual = copy_compaction_batch(&selection, Some(fields.clone()), None, false, false, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&[events[2].clone(), events[1].clone(), events[0].clone()], Some(fields), None, false).unwrap();
 
-    assert_eq!(write_file(actual.batch().schema().as_ref(), std::slice::from_ref(actual.batch())).unwrap(),
+    assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
         write_file(expected.schema().as_ref(), &[expected]).unwrap());
 }
 
@@ -229,7 +229,7 @@ fn compaction_preserves_bottom_fields_when_widening_a_visible_struct_to_a_union(
     let actual = copy_compaction_batch(&selection, Some(target.clone()), None, false, false, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&events, Some(target), None, false).unwrap();
 
-    assert_eq!(write_file(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap(),
+    assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
         write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap());
 }
 
@@ -297,7 +297,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
             Some(target.clone()), None, false).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let actual = copy_compaction_batch(&selected, Some(target), None, false, false, &memory).unwrap();
-        assert_eq!(write_file(actual.batch().schema_ref(), std::slice::from_ref(actual.batch())).unwrap(),
+        assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
             write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);

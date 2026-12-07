@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{OwnedBatch, object_keys::ArtefactOwner};
+use rtdb_columnar::{FundedBatch, object_keys::ArtefactOwner};
 use rtdb_fold_persisted::{
     PartitionValue,
     artefact::ArtefactDatabase,
@@ -166,7 +166,7 @@ impl ArtefactBuilder<PartitionValue> for OrderedSectionBuilder {
             .cloned()
             .collect();
         reader.project_event_payload(&payload_columns);
-        let mut pages: Vec<(u32, OwnedBatch)> = Vec::with_capacity(reader.page_count());
+        let mut pages: Vec<(u32, FundedBatch)> = Vec::with_capacity(reader.page_count());
         for page in 0..reader.page_count() {
             if cancellation.is_cancelled() {
                 return Err(Anomaly::interrupted(

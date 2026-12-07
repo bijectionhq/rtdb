@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
 use arrow_buffer::Buffer;
 use bytes::Bytes;
-use rtdb_columnar::{OwnedBatch, estimate_builder_bytes, from_field};
+use rtdb_columnar::{FundedAllocation, FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
 use rtdb_columnar::object_keys::TableSlug;
@@ -251,7 +251,7 @@ impl PageReader {
         if wire.is_none() && let Some(projection) = reader.narrow_put_projection(&selected)
             && let Some((batch, charged)) = self.project_scan_ranges(page, projection, memory).await?
         {
-            return Ok((IndexBatch::from_owned(OwnedBatch::with_reservation(batch, charged)?)?, None));
+            return Ok((IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?, None));
         }
         let wire = match wire {
             Some(wire) => {
@@ -276,7 +276,7 @@ impl PageReader {
             let charged = memory.reserve(bound)?;
             (reader.decode_page(page, page_buffer(wire))?, charged)
         };
-        Ok((IndexBatch::from_owned(OwnedBatch::with_reservation(batch, charged)?)?, None))
+        Ok((IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?, None))
     }
 
     pub async fn project_scan_ranges(
@@ -317,10 +317,11 @@ impl PageReader {
                 plan.copy_range(index, buffer, &mut body)?;
             }
         }
-        let body = rtdb_columnar::retain_buffer(&Buffer::from_vec(body), &body_charge);
+        let (body, _body_owner) = FundedAllocation::adopt_buffer(&Buffer::from_vec(body), body_charge, None);
         let Some((batch, charge)) = plan.decode(body, memory)? else { return Ok(None); };
-        let arrays = batch.columns().iter().map(|array| rtdb_columnar::retain_array(Arc::clone(array), &charge))
-            .collect::<Result<Vec<_>>>()?;
+        let arrays = batch.columns().iter().map(|array| {
+            Ok(Arc::clone(FundedColumn::admit_transport(Arc::clone(array), Arc::clone(&charge), None)?.array()))
+        }).collect::<Result<Vec<_>>>()?;
         let batch = arrow_array::RecordBatch::try_new(batch.schema(), arrays).map_err(|error| invalid("page-size", error))?;
         Ok(Some((batch, charge)))
     }
@@ -351,7 +352,7 @@ impl PageReader {
         let Some(headers) = self.storage.admit(IndexBatch::header_bytes(rows)?) else { return Ok(Err(wire)) };
         let Ok(charged) = memory.reserve(bound) else { return Ok(Err(wire)) };
         let batch = reader.decode_page(page, page_buffer(wire))?;
-        let batch = IndexBatch::from_owned_with_headers(OwnedBatch::with_reservation(batch, reservation)?, headers)?;
+        let batch = IndexBatch::from_funded_with_headers(FundedBatch::admit_transport(batch, reservation, None)?, headers)?;
         Ok(Ok((batch, charged)))
     }
 
@@ -447,8 +448,9 @@ fn decode_projected_page(
     })? else { return Ok(None); };
     if matches!(projection, PageProjection::PutColumns(_)) && batch.get_array_memory_size() > charge.bytes() {
         // Arrow reports the wire owner's full capacity on each slice, even though the lease already funds it.
-        let columns = batch.columns().iter().map(|array| rtdb_columnar::retain_array(Arc::clone(array), &charge))
-            .collect::<Result<Vec<_>>>()?;
+        let columns = batch.columns().iter().map(|array| {
+            Ok(Arc::clone(FundedColumn::admit_transport(Arc::clone(array), Arc::clone(&charge), None)?.array()))
+        }).collect::<Result<Vec<_>>>()?;
         batch = arrow_array::RecordBatch::try_new(batch.schema(), columns).map_err(|error| invalid("page-size", error))?;
     }
     Ok(Some((batch, charge)))
@@ -970,7 +972,12 @@ impl CachedLayout {
     #[doc(hidden)]
     pub fn add_builder_bound(&self, bound: usize) -> Result<usize> {
         self.decoder.schema().fields().iter().try_fold(bound, |bound, field| {
-            bound.checked_add(estimate_builder_bytes(&from_field(field)?, &[])?)
+            let schema_bytes = from_field(field)?
+                .retained_bytes()?
+                .checked_mul(4)
+                .and_then(|bytes| bytes.checked_add(4096))
+                .ok_or_else(|| invalid("page-size", "Arrow schema allocation bound overflow"))?;
+            bound.checked_add(schema_bytes)
                 .ok_or_else(|| invalid("page-size", "Arrow schema allocation bound overflow"))
         })
     }

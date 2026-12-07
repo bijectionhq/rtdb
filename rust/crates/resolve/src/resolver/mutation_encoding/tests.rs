@@ -38,7 +38,7 @@ fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -
         .expect("scalar argument pages can be buffered");
     assert_eq!(input.used_bytes(), 0);
 
-    let events = rtdb_format::batch::EventBatch::new(put.batch().clone())?;
+    let events = rtdb_format::batch::EventBatch::new(put.as_record_batch().clone())?;
     for (row, (id, from)) in [(2, 20), (1, 30)].into_iter().enumerate() {
         let header = events.header(row)?;
         assert_eq!(header.iid, iids.of(&EntityId::Integer(id)));
@@ -131,10 +131,10 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
 
     let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
 
-    assert_eq!(put.batch(), expected.arrow());
+    assert_eq!(put.as_record_batch(), expected.arrow());
     let encode = |batch: &RecordBatch| rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap();
-    assert_eq!(encode(put.batch()).as_slice(), encode(copied.batch()).as_slice());
-    let content = put.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    assert_eq!(encode(put.as_record_batch()).as_slice(), encode(copied.as_record_batch()).as_slice());
+    let content = put.as_record_batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     assert_eq!(content.column(0).as_primitive::<Int64Type>().values().as_ptr(), ids.values().as_ptr());
     assert_eq!(content.column(1).as_primitive::<Int64Type>().value(1), 0);
     assert_eq!(content.column(3).as_string::<i32>().value_data().as_ptr(), strings.value_data().as_ptr());
@@ -193,7 +193,7 @@ fn mutation_runs_gather_sparse_union_offsets_with_nullable_vectors() {
         valid_time: Interval::ALL, op: EventOp::Put,
     });
     let owned = mutation_run_batch(&input, source, 0..2, read_header, &memory).unwrap().unwrap();
-    let put = owned.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    let put = owned.as_record_batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     assert_eq!(put.len(), 2);
     assert_eq!(put.fields(), source.fields());
     let vector = put.column(0).as_fixed_size_list();
@@ -233,7 +233,7 @@ fn mutation_run_gathers_alternating_legs_of_the_same_struct_layout() {
         commit_position: 0, iid: Iid([row as u8; 16]), system_from: Timestamp(10),
         valid_time: Interval::ALL, op: EventOp::Put,
     }), &memory).unwrap().unwrap();
-    let put = batch.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    let put = batch.as_record_batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     let values = put.column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float64Type>();
     assert_eq!(values.iter().map(|value| value.map(f64::to_bits)).collect::<Vec<_>>(), [
         Some(7.0_f64.to_bits()), None, Some((-0.0_f64).to_bits()), None,
@@ -274,9 +274,9 @@ fn alternating_mutation_run_admits_distinct_sources_and_selected_payload() {
     let (source, _) = mutation_document(&input, 0).unwrap();
     assert!(source.get_array_memory_size() <= 4096);
     let gathered = mutation_run_batch(&input, source, 0..rows, read_header, &memory).unwrap().unwrap();
-    let put = gathered.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    let put = gathered.as_record_batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     let strings = put.column(0).as_string::<i32>();
-    let events = rtdb_format::batch::EventBatch::new(gathered.batch().clone()).unwrap();
+    let events = rtdb_format::batch::EventBatch::new(gathered.as_record_batch().clone()).unwrap();
     for row in 0..rows {
         assert_eq!(strings.value(row), if row % 2 == 0 { "b" } else { "a" });
         assert_eq!(events.header(row).unwrap().iid, read_header(row).unwrap().iid);
@@ -408,7 +408,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let mut combined = TransactionBuffer::new(base, key, Arc::clone(&memory)).unwrap();
     let (batch, declarations) = mutation_layout_batch(&input, header, &memory).unwrap().unwrap();
     assert_eq!(declarations.get("marker"), Some(&LogicalType::Scalar(ScalarType::I64)));
-    let put = batch.batch().column_by_name("op").unwrap().as_union().child(2).as_struct().slice(0, 1);
+    let put = batch.as_record_batch().column_by_name("op").unwrap().as_union().child(2).as_struct().slice(0, 1);
     let mut columns = put.columns().to_vec();
     let tag = put.fields().iter().position(|field| field.name() == "tag").unwrap();
     columns[tag] = Arc::new(Float64Array::new(vec![123.0].into(), Some(NullBuffer::from(vec![false]))));
@@ -456,7 +456,7 @@ fn heterogeneous_mutation_layout_reads_any_cell_and_reports_its_own_errors() {
         Arc::new(a.clone()), Arc::new(b.clone()),
     ]).unwrap();
     let (batch, _) = mutation_layout_batch(&input, |row| Ok(header(row)), &memory).unwrap().expect("differing layouts batch together");
-    assert_eq!(batch.batch().num_rows(), 2);
+    assert_eq!(batch.as_record_batch().num_rows(), 2);
     let refused = |row| if row == 1 { Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "test")) } else { Ok(header(row)) };
     let error = mutation_layout_batch(&input, refused, &memory).unwrap_err();
     assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
@@ -500,7 +500,7 @@ fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
     let output = mutation_put_batch(&batch, system_time, &memory).unwrap().expect("Expected Arrow mutation payload");
     drop(batch);
     assert_eq!(query_memory.used_bytes(), 0);
-    assert_eq!(output.batch(), expected.arrow());
+    assert_eq!(output.as_record_batch(), expected.arrow());
     assert_eq!(events[0].valid_time, Interval::from_micros(12, 20).unwrap());
     assert_eq!(events[1].valid_time, Interval::from_micros(50, 75).unwrap());
 }

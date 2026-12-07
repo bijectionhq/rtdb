@@ -1,7 +1,7 @@
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{ArrowFile, inspect_file_reserved};
 use rtdb_value::error::Result;
@@ -16,8 +16,8 @@ pub fn open_input(
     Ok((reader, reservation))
 }
 
-pub fn read_page(reader: &mut ArrowFile, index: usize, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+pub fn read_page(reader: &mut ArrowFile, index: usize, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let bound = reader.page_allocation_bound(index)?;
     let reservation = memory.reserve(bound)?;
-    OwnedBatch::with_reservation(reader.read_page(index)?, reservation)
+    FundedBatch::admit_transport(reader.read_page(index)?, reservation, None)
 }

@@ -481,12 +481,12 @@ mod reply_tests {
         let hits = winners();
         let schema = reply_schema()?;
         let rows = legacy_rows(&hits[..3]);
+        let probe = MemoryBudget::new(1 << 20);
         let mut page_bytes = 4096;
         for (column, field) in schema.fields().iter().enumerate() {
-            page_bytes += rtdb_columnar::estimate_builder_bytes_refs(
-                &field.data_type,
-                rows.iter().map(|row| &row[column]),
-            )?;
+            let values: Vec<_> = rows.iter().map(|row| &row[column]).collect();
+            let funded = rtdb_columnar::copy_funded_column_refs(&field.data_type, &values, &probe)?;
+            page_bytes += funded.retained_bytes();
         }
         for (available, cancelled) in [(page_bytes - 1, false), (page_bytes, false), (0, true)] {
             let ctx = context()?;

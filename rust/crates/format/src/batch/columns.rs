@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, EXTENSION_NAME_KEY, copy_event_cells, copy_selected_cells, estimate_copy_cell_bytes,
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_selected_cells, estimate_copy_cell_bytes,
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
@@ -17,7 +18,7 @@ struct Source<'a> {
 }
 
 pub(super) fn gather_column<E: EncodedEvent>(
-    documents: &[&E], target: &Field, logical: &LogicalType, mut builder: Option<&mut BatchBuilder>,
+    documents: &[&E], target: &Field, logical: &LogicalType, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Option<ArrayRef>> {
     if documents.first().is_none_or(|doc| doc.put_column(target.name()).is_none()) {
         return Ok(None);
@@ -27,9 +28,9 @@ pub(super) fn gather_column<E: EncodedEvent>(
     if target_type != *logical { return Ok(None); }
     let schema_bytes = schema_bound(target)?;
     let base = documents.len().checked_mul(256).and_then(|bytes| bytes.checked_add(schema_bytes)).ok_or_else(event_size)?;
-    let _plan = match builder.as_deref() {
-        Some(builder) => {
-            let Some(plan) = builder.try_reserve_scratch(base) else { return Ok(None); };
+    let _plan = match memory {
+        Some(memory) => {
+            let Some(plan) = memory.try_reserve(base) else { return Ok(None); };
             Some(plan)
         }
         None => None,
@@ -45,9 +46,9 @@ pub(super) fn gather_column<E: EncodedEvent>(
                 let slot = if let Some(&slot) = slots.get(&key) {
                     slot
                 } else {
-                    let _schema = match builder.as_deref() {
-                        Some(builder) => {
-                            let Some(schema) = builder.try_reserve_scratch(schema_bound(field)?) else { return Ok(None); };
+                    let _schema = match memory {
+                        Some(memory) => {
+                            let Some(schema) = memory.try_reserve(schema_bound(field)?) else { return Ok(None); };
                             Some(schema)
                         }
                         None => None,
@@ -89,19 +90,19 @@ pub(super) fn gather_column<E: EncodedEvent>(
             aligned.push(None);
             continue;
         }
-        if let Some(builder) = builder.as_deref() {
+        if let Some(memory) = memory {
             let bound = source.picks.iter().try_fold(schema_bound(source.field)?, |bytes, &(_, row)| {
                 add_copy_bound(bytes, estimate_copy_cell_bytes(source.field, source.array, row)?)
             })?;
-            let Some(charge) = builder.try_reserve_scratch(bound) else { return Ok(None); };
+            let Some(charge) = memory.try_reserve(bound) else { return Ok(None); };
             scratch.push(charge);
         }
         let Ok(selection) = copy_selected_cells(&[source.array], &source.picks) else {
             return Ok(None);
         };
-        if let Some(builder) = builder.as_deref() {
+        if let Some(memory) = memory {
             let bound = event_relayout_bound(selection.as_ref(), source.field, target)?;
-            let Some(charge) = builder.try_reserve_scratch(bound) else { return Ok(None); };
+            let Some(charge) = memory.try_reserve(bound) else { return Ok(None); };
             scratch.push(charge);
         }
         let Ok((field, array)) = relayout_event_column(selection, source.field, target) else {
@@ -128,7 +129,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
         }
         copy_event_cells(&arrays, &cells)
     };
-    let array = if let Some(builder) = builder.as_mut() {
+    let array = if let Some(memory) = memory {
         let bound = cells.iter().try_fold(schema_bound(target)?, |bytes, cell| {
             let cell_size = match *cell {
                 Some((source, row)) => estimate_event_copy_cell_bytes(target, arrays[source], row)?,
@@ -136,11 +137,12 @@ pub(super) fn gather_column<E: EncodedEvent>(
             };
             add_copy_bound(bytes, cell_size)
         })?;
-        match builder.try_funded_column(bound, || build().map(Some))? {
-            ColumnBuildOutcome::Built(Some(array)) => array,
-            ColumnBuildOutcome::Built(None) => unreachable!("An admitted event gather builds a column"),
-            ColumnBuildOutcome::Unfunded => return Ok(None),
-        }
+        let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None); };
+        let built = build()?;
+        let retained = built.get_array_memory_size();
+        let grant = Arc::get_mut(&mut charge).expect("gathered column owns its reservation");
+        if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+        Arc::clone(FundedColumn::admit_transport(built, charge, None)?.array())
     } else {
         build()?
     };

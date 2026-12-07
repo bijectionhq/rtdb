@@ -361,7 +361,7 @@ mod tests {
         BinaryArray, FixedSizeListArray, Int64Array, ListArray, NullArray, RecordBatch, UnionArray,
         types::{Float32Type, UInt64Type},
     };
-    use rtdb_columnar::OwnedBatch;
+    use rtdb_columnar::FundedBatch;
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::UnionFields;
 
@@ -560,10 +560,11 @@ mod tests {
             b"no".as_slice(), b"yes".as_slice(), b"no".as_slice(), b"no".as_slice(), b"no".as_slice(),
         ])) as ArrayRef;
         let batch = RecordBatch::try_from_iter([("vector", vector), ("filter", filter)]).unwrap();
-        let source = OwnedBatch::new(batch, &memory).unwrap();
-        let charge = Arc::downgrade(source.reservation());
-        let vector = source.batch().column(0).as_any().downcast_ref::<Float32Array>().unwrap();
-        let filter = source.batch().column(1).as_any().downcast_ref::<BinaryArray>().unwrap();
+        let source = FundedBatch::admit_raw(batch, &memory).unwrap();
+        let source_bytes = source.retained_bytes();
+        assert!(source_bytes > 0);
+        let vector = source.as_record_batch().column(0).as_any().downcast_ref::<Float32Array>().unwrap();
+        let filter = source.as_record_batch().column(1).as_any().downcast_ref::<BinaryArray>().unwrap();
         let mut overlay = HeldVectorOverlay::new(&memory).unwrap();
         let initial_bytes = overlay._retained.bytes();
         let invalid = &vector.values()[3..5];
@@ -577,7 +578,7 @@ mod tests {
         }
         drop(source);
 
-        assert!(charge.upgrade().is_none());
+        assert_eq!(memory.used_bytes(), overlay._retained.bytes());
         assert_eq!(overlay._retained.bytes() - initial_bytes, 4 * (size_of::<Value>() + 256));
         assert_eq!(overlay.rows[0].2.unwrap(), Some(0.0));
         assert!(overlay.contains_shadow(0, &EntityId::Integer(2)));

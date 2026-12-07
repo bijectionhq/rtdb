@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::cow_tree::{self, Edit, PackedPageStore, ResidencyPageReader, Summary};
 use rtdb_format::{
     batch::EventBatch,
@@ -305,7 +305,7 @@ pub async fn build_packed_search_tree(
     columns: &[String],
     spec_bytes: &[u8],
     analyzer: Analyzer,
-    pages: &[(u32, OwnedBatch)],
+    pages: &[(u32, FundedBatch)],
     memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<(Vec<u8>, SearchReceipt)> {
@@ -317,7 +317,7 @@ pub async fn build_packed_search_tree(
                 "Search build cancelled",
             ));
         }
-        let events = EventBatch::new(owned.batch().clone())?;
+        let events = EventBatch::new(owned.as_record_batch().clone())?;
         for row_idx in 0..events.len() {
             if row_idx % 256 == 0 && cancellation.is_cancelled() {
                 return Err(Anomaly::interrupted(
@@ -465,7 +465,7 @@ mod tests {
         value::Value,
     };
 
-    fn make_batch(docs: &[(u8, &str)]) -> OwnedBatch {
+    fn make_batch(docs: &[(u8, &str)]) -> FundedBatch {
         let mut events = Vec::with_capacity(docs.len());
         for (idx, &(iid_byte, body)) in docs.iter().enumerate() {
             let header = EventHeader {
@@ -485,7 +485,7 @@ mod tests {
             ));
         }
         let batch = EventBatch::from_events(&events).unwrap();
-        OwnedBatch::unfunded(batch.into_record_batch())
+        FundedBatch::admit_raw(batch.into_record_batch(), &MemoryBudget::new(16 << 20)).unwrap()
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_read_tiers::cache::Cached;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_columnar::{IidView, OwnedBatch};
+use rtdb_columnar::{FundedBatch, IidView};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
 use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages, view_page};
@@ -161,7 +161,7 @@ impl ScanSource for IndexScanSource {
                     return Ok(Arc::clone(&cached.batch));
                 }
                 let (batch, lease) = opened_file.decode_opened_event_page(page, memory, DataProjection::PutColumns(put_columns), true).await?;
-                IndexBatch::from_owned(OwnedBatch::with_reservation(batch, lease)?)
+                IndexBatch::from_funded(FundedBatch::admit_transport(batch, lease, None)?, memory)
             }), |page, batch| {
                 check_cancelled()?;
                 loaded.push(((trie.key.clone(), page as u32), batch));
@@ -185,7 +185,7 @@ impl ScanSource for IndexScanSource {
                 }
                 None => {
                     let (batch, lease) = file.decode_event_page(page as usize, memory, DataProjection::PutColumns(put_columns), true).await?;
-                    IndexBatch::from_owned(OwnedBatch::with_reservation(batch, lease)?)?
+                    IndexBatch::from_funded(FundedBatch::admit_transport(batch, lease, None)?, memory)?
                 }
             };
             loaded.push(((trie.key.clone(), page), batch));

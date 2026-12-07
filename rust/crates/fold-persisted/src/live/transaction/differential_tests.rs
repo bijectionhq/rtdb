@@ -100,7 +100,7 @@ fn verify(table: &LiveTable, expected: &ExpectedTable, memory: &Arc<MemoryBudget
         let actual = pages.copy(&order).unwrap();
         let selected = order.iter().map(|&row| expected.event(row)).collect::<Vec<_>>();
         let flushed = IndexBatch::copy_events_with_put_schema(&selected, table.column_types(), memory).unwrap();
-        assert_eq!(actual.batch(), flushed.arrow());
+        assert_eq!(actual.as_record_batch(), flushed.arrow());
     }
 }
 

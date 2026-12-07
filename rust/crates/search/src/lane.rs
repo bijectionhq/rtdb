@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{EntityIdRef, OwnedBatch, object_keys::ArtefactOwner};
+use rtdb_columnar::{EntityIdRef, FundedBatch, object_keys::ArtefactOwner};
 use rtdb_fold_persisted::{
     PartitionValue,
     derived::{
@@ -178,7 +178,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         let (mut reader, _opening) =
             rtdb_fold_persisted::io::open_input(input_file, &self.memory)?;
         reader.project_event_payload(&search_def.columns);
-        let mut pages: Vec<(u32, OwnedBatch)> = Vec::with_capacity(reader.page_count());
+        let mut pages: Vec<(u32, FundedBatch)> = Vec::with_capacity(reader.page_count());
         for page in 0..reader.page_count() {
             if cancellation.is_cancelled() {
                 return Err(Anomaly::interrupted(

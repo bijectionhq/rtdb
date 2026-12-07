@@ -8,7 +8,7 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
-    BatchBuilder, EntityIdRef, OwnedBatch, copy_event_cells,
+    EntityIdRef, FundedBatch, copy_event_cells,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -127,14 +127,14 @@ impl PendingTable {
             if next_event != upto {
                 let rows = &self.events[next_event..upto];
                 let batch = owned_event_batch(rows, has_put.then(|| fields.clone()), true, budget)?;
-                EventBatch::new(batch.batch().clone())?.extend_page_events(&mut ordered)?;
+                EventBatch::new(batch.as_record_batch().clone())?.extend_page_events(&mut ordered)?;
             }
             if let Some(batch) = batch {
                 batch.view().extend_page_events(&mut ordered)?;
             }
             next_event = upto;
         }
-        IndexBatch::from_owned(owned_event_batch(&ordered, has_put.then_some(fields), true, budget)?)
+        IndexBatch::from_funded(owned_event_batch(&ordered, has_put.then_some(fields), true, budget)?, budget)
     }
 }
 
@@ -346,13 +346,13 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
 
 
-    pub fn append_batch(&mut self, table: &TableRef, batch: OwnedBatch) -> Result<()> {
+    pub fn append_batch(&mut self, table: &TableRef, batch: FundedBatch) -> Result<()> {
         self.append_unpositioned_batch(table, batch, None)
     }
 
     /// Stages puts assembled from differing schemas, retaining their original declarations.
     pub fn append_assembled_put_batch(
-        &mut self, table: &TableRef, batch: OwnedBatch, declarations: &StructFields<LogicalType>,
+        &mut self, table: &TableRef, batch: FundedBatch, declarations: &StructFields<LogicalType>,
     ) -> Result<()> {
         self.append_unpositioned_batch(table, batch, Some(declarations))
     }
@@ -365,11 +365,11 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
 
     fn append_unpositioned_batch(
-        &mut self, table: &TableRef, batch: OwnedBatch, assembled_declarations: Option<&StructFields<LogicalType>>,
+        &mut self, table: &TableRef, batch: FundedBatch, assembled_declarations: Option<&StructFields<LogicalType>>,
     ) -> Result<()> {
-        let rows = batch.batch().num_rows();
+        let rows = batch.num_rows();
         if rows == 0 { return Ok(()); }
-        if batch.batch().schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok() {
+        if batch.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok() {
             return Err(invalid("The transaction buffer assigns Arrow event positions"));
         }
         let ordinals = self.next_ordinals(rows)?;
@@ -377,14 +377,14 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let transaction = self.tx_key.tx_id;
         let positions = ordinals.map(|ordinal| EventPosition { transaction, ordinal });
         let positioned = rtdb_format::batch::append_event_positions(&batch, positions, &self.budget)?;
-        self.push_batch(table, IndexBatch::from_owned(positioned)?, assembled_declarations, end)
+        self.push_batch(table, IndexBatch::from_funded(positioned, &self.budget)?, assembled_declarations, end)
     }
 
     /// Writes puts with `write` from `headers` once their event positions are assigned, so the staged rows are encoded
     /// from the very headers the batch keeps.
     fn append_written_puts(
         &mut self, table: &TableRef, mut headers: Vec<EventHeader>,
-        write: impl FnOnce(&[EventHeader], &Arc<MemoryBudget>) -> Result<OwnedBatch>,
+        write: impl FnOnce(&[EventHeader], &Arc<MemoryBudget>) -> Result<FundedBatch>,
     ) -> Result<()> {
         if headers.iter().any(|header| header.position.is_some()) {
             return Err(invalid("The transaction buffer assigns Arrow event positions"));
@@ -397,7 +397,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
         let batch = write(&headers, &self.budget)?;
         if headers.is_empty() { return Ok(()); }
-        self.push_batch(table, IndexBatch::from_written_headers(batch, headers)?, None, end)
+        self.push_batch(table, IndexBatch::from_written_headers(batch, headers, &self.budget)?, None, end)
     }
 
     fn next_ordinals(&self, rows: usize) -> Result<std::ops::Range<u64>> {
@@ -703,7 +703,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&budget)).unwrap();
 
-    assert_eq!(transaction.append_batch(&table, batch.owned().clone()).unwrap_err().code, "rtdb/memory-budget-exceeded");
+    assert_eq!(transaction.append_batch(&table, batch.funded().clone()).unwrap_err().code, "rtdb/memory-budget-exceeded");
     assert!(transaction.tables.is_empty());
     assert_eq!(budget.used_bytes(), 0);
     transaction.append_to(&table, event).unwrap();
@@ -869,7 +869,7 @@ fn foreign_id_aliases_cannot_attest_canonical_iids() {
         commit_position: 0, iid: iids.of(&id), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,
     });
     let batch = rtdb_format::batch::owned_put_batch(docs, &headers, None, &memory).unwrap();
-    let batch = IndexBatch::from_owned(batch).unwrap();
+    let batch = IndexBatch::from_funded(batch, &memory).unwrap();
     assert_eq!(batch.has_canonical_iids(&iids), None);
 }
 
@@ -909,7 +909,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
 
     let other = IndexBatch::copy_events(&[event(6, true), event(7, true)], &StructFields::new(), &memory).unwrap();
     assert_ne!(other.arrow().schema_ref(), first.arrow().schema_ref());
-    let mismatched = IndexBatch::from_owned_rows_of(first.owned().clone(), std::iter::once(other.as_ref())).unwrap();
+    let mismatched = IndexBatch::from_funded_rows_of(first.funded().clone(), std::iter::once(other.as_ref()), &memory).unwrap();
     same_as_fresh(mismatched.as_ref());
 
     let table = TableRef::new("public", "docs");
@@ -959,7 +959,7 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
             valid_time: Interval::ALL, op: EventOp::Put,
         };
         let batch = rtdb_format::batch::owned_put_batch(Arc::new(docs), &[header], None, &memory).unwrap();
-        PendingBatch { preceding_events: 0, batch: IndexBatch::from_owned(batch).unwrap(), can_concat: true }
+        PendingBatch { preceding_events: 0, batch: IndexBatch::from_funded(batch, &memory).unwrap(), can_concat: true }
     });
     let [first, second] = runs.each_ref().map(|run| run.batch.as_ref());
     let expected = [first.view().read_event(0).unwrap(), second.view().read_event(0).unwrap()];
@@ -967,15 +967,14 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
     let packed = IndexBatch::try_join_live_run(&[first, second]).unwrap();
     for batch in [merged, packed] {
         assert_eq!(batch.len(), expected.len());
-        let legacy_bytes = batch.arrow_reservation().bytes() + batch.header_charge();
-        assert!(batch.retained_bytes() > legacy_bytes as u64);
+        assert!(batch.retained_bytes() > batch.header_charge() as u64);
         for (row, event) in expected.iter().enumerate() {
             assert_eq!(&batch.view().read_event(row).unwrap(), event);
         }
     }
 
-    let reversed = OwnedBatch::interleave_distinct_rows(&[first.owned(), second.owned()], &[(1, 0), (0, 0)], &memory).unwrap();
-    let reversed = IndexBatch::from_owned(reversed).unwrap();
+    let reversed = FundedBatch::interleave_distinct_rows(&[first.funded(), second.funded()], &[(1, 0), (0, 0)], &memory).unwrap();
+    let reversed = IndexBatch::from_funded(reversed, &memory).unwrap();
     assert_eq!(reversed.len(), expected.len());
     assert_eq!(reversed.view().read_event(0).unwrap(), expected[1]);
     assert_eq!(reversed.view().read_event(1).unwrap(), expected[0]);

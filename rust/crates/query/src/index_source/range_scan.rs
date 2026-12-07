@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::ipc::PageProjection;
 use rtdb_fold_persisted::live::IndexBatch;
@@ -102,7 +102,7 @@ impl RangeFile for PrimaryRangeFile {
                     && let Some((batch, charged)) = self.0.project_scan_ranges(page, PageProjection::PutColumns(&inputs), memory).await?
                 {
                     self.0.storage().record_batch_requested();
-                    let rows = IndexBatch::from_owned(OwnedBatch::with_reservation(batch, charged)?)?;
+                    let rows = IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)?;
                     return Ok(DecodedRangePage { rows, reservation: None, deferred: true });
                 }
             }

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, event::PageEvent};
 use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
 use rtdb_store::ObjectStore as _;
@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 const DOCUMENTS: usize = 2_000;
 const VOCABULARY: usize = 2_000;
 
-fn batch(seed: u64) -> OwnedBatch {
+fn batch(seed: u64) -> FundedBatch {
     let mut state = seed;
     let mut next = || {
         state = state
@@ -52,7 +52,7 @@ fn batch(seed: u64) -> OwnedBatch {
             PageEvent::put(header, EntityId::Integer(document as i64), fields)
         })
         .collect();
-    OwnedBatch::unfunded(EventBatch::from_events(&events).unwrap().into_record_batch())
+    FundedBatch::admit_raw(EventBatch::from_events(&events).unwrap().into_record_batch(), &MemoryBudget::new(64 << 20)).unwrap()
 }
 
 async fn time_queries(

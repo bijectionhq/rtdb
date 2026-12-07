@@ -7,16 +7,18 @@ use std::sync::Arc;
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray,
-    TimestampMicrosecondArray, UInt32Array, UInt64Array, UnionArray,
+    TimestampMicrosecondArray, UInt32Array, UnionArray,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder},
     cast::AsArray,
 };
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{
-    BatchBuilder, IidView, OwnedBatch, build_array_refs, build_iids, build_struct_array, copy_array_refs,
-    estimate_builder_bytes_refs, iid_data_type, retain_array, retain_buffer, struct_field_cell, to_field,
+    FundedBatch, FundedBufferBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder,
+    FundedUInt64Builder, IidView, build_array_refs, build_funded_column_refs, build_iids,
+    build_struct_array, copy_array_refs, copy_funded_column_refs, iid_data_type, struct_field_cell,
+    to_field,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -674,12 +676,12 @@ impl EventLayout {
     }
 }
 
-/// Builds an owned index batch with scratch for one document column at a time, laid out as a live page.
+/// Builds a funded index batch with scratch for one document column at a time, laid out as a live page.
 /// `copy` selects the stored-cell writer, which preserves existing decimal coefficients.
-pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-    let (mut builder, metadata) = event_builder(events.len(), put_fields.as_ref(), memory)?;
-    let batch = event_batch(events, put_fields, None, copy, Some(&mut builder), EventLayout::LIVE)?;
-    builder.finish_with_metadata(batch, metadata)
+pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let (header_charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
+    let batch = event_batch(events, put_fields, None, copy, Some(memory), EventLayout::LIVE)?;
+    finish_event_batch(batch, header_charge, metadata, memory)
 }
 
 /// Builds a live page with its admitted ordinals in the same row order as the events.
@@ -689,22 +691,53 @@ pub fn owned_ordinal_event_batch<E: EncodedEvent>(
     put_fields: Option<StructFields<LogicalType>>,
     copy: bool,
     memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     if events.len() != ordinals.len() {
         return Err(invalid("Each event row requires one assigned ordinal"));
     }
-    let (mut builder, metadata) = event_builder(events.len(), put_fields.as_ref(), memory)?;
+    let (header_charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
     let layout = EventLayout { order: EventOrder::Ordinal, ..EventLayout::LIVE };
-    let batch = event_batch(events, put_fields, None, copy, Some(&mut builder), layout)?;
-    let batch = builder.finish_with_metadata(batch, metadata)?;
+    let batch = event_batch(events, put_fields, None, copy, Some(memory), layout)?;
+    let batch = finish_event_batch(batch, header_charge, metadata, memory)?;
     append_event_ordinals(&batch, ordinals, memory)
 }
 
-fn event_builder(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(BatchBuilder, usize)> {
+fn event_charges(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, usize)> {
     let metadata = event_schema_bytes(put_fields)?;
     let headers = rows.checked_mul(256).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(event_size)?;
-    let builder = BatchBuilder::new(metadata.checked_add(headers).ok_or_else(event_size)?, memory)?;
-    Ok((builder, metadata))
+    let charge = memory.reserve(metadata.checked_add(headers).ok_or_else(event_size)?)?;
+    Ok((charge, metadata))
+}
+
+fn finish_event_batch(
+    batch: RecordBatch,
+    mut charge: Arc<MemoryReservation>,
+    metadata: usize,
+    _memory: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
+    let schema = batch.schema();
+    let op_index = schema.index_of("op").ok();
+    let mut non_put_bytes = metadata;
+    for (index, column) in batch.columns().iter().enumerate() {
+        if Some(index) == op_index {
+            let union = column.as_union();
+            non_put_bytes = non_put_bytes
+                .checked_add(union.type_ids().inner().capacity())
+                .and_then(|b| b.checked_add(union.offsets().map_or(0, |o| o.inner().capacity())))
+                .ok_or_else(event_size)?;
+        } else {
+            non_put_bytes = non_put_bytes
+                .checked_add(column.get_array_memory_size())
+                .ok_or_else(event_size)?;
+        }
+    }
+    let lease = Arc::get_mut(&mut charge).expect("event batch construction owns its reservation");
+    if non_put_bytes <= lease.bytes() {
+        lease.shrink_to(non_put_bytes)?;
+    } else {
+        lease.grow_to(non_put_bytes)?;
+    }
+    FundedBatch::admit_transport(batch, charge, None)
 }
 
 fn event_schema_bytes(put_fields: Option<&StructFields<LogicalType>>) -> Result<usize> {
@@ -728,7 +761,7 @@ pub fn owned_live_event_schema(
 pub fn owned_tombstone_batch(
     iids: &FixedSizeBinaryArray, system_time: Timestamp,
     delete_intervals: Option<impl ExactSizeIterator<Item = Result<Interval>>>, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     let rows = iids.len();
     if iids.value_length() != 16 || iids.null_count() != 0
         || delete_intervals.as_ref().is_some_and(|intervals| intervals.len() != rows)
@@ -743,7 +776,7 @@ pub fn owned_tombstone_batch(
 pub fn owned_delete_batch(
     iids: impl ExactSizeIterator<Item = Result<Iid>>, system_time: Timestamp, valid_time: Interval,
     memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     let rows = iids.len();
     build_tombstone_batch(rows, || {
         let mut column = FixedSizeBinaryBuilder::with_capacity(rows, 16);
@@ -757,8 +790,8 @@ pub fn owned_delete_batch(
 fn build_tombstone_batch(
     rows: usize, build_iids: impl FnOnce() -> Result<FixedSizeBinaryArray>, system_time: Timestamp,
     delete_intervals: Option<impl ExactSizeIterator<Item = Result<Interval>>>, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
-    let (builder, metadata) = event_builder(rows, None, memory)?;
+) -> Result<FundedBatch> {
+    let (charge, metadata) = event_charges(rows, None, memory)?;
     let (tag, deletes, erases, from, to) = if let Some(intervals) = delete_intervals {
         let mut from = Vec::with_capacity(rows);
         let mut to = Vec::with_capacity(rows);
@@ -781,17 +814,17 @@ fn build_tombstone_batch(
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), vec![
         Arc::new(build_iids()?), times(vec![system_time.0; rows]), times(from), times(to), Arc::new(op),
     ]).map_err(invalid)?;
-    builder.finish_with_metadata(batch, metadata)
+    finish_event_batch(batch, charge, metadata, memory)
 }
 
 /// `source_bytes` is the shared source allocation held by the document buffers.
-pub fn owned_put_batch(documents: ArrayRef, headers: &[EventHeader], source_bytes: Option<usize>, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+pub fn owned_put_batch(documents: ArrayRef, headers: &[EventHeader], source_bytes: Option<usize>, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     put_batch(documents, headers, None, source_bytes, false, memory)
 }
 
 /// Stages puts whose document buffers already carry their allocation grants.
 /// A compacted document and the event columns receive their own grants.
-pub fn funded_put_batch(documents: ArrayRef, headers: &[EventHeader], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+pub fn funded_put_batch(documents: ArrayRef, headers: &[EventHeader], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     put_batch(documents, headers, None, None, true, memory)
 }
 
@@ -799,7 +832,7 @@ pub fn funded_put_batch(documents: ArrayRef, headers: &[EventHeader], memory: &A
 fn put_batch(
     documents: ArrayRef, headers: &[EventHeader], keys: Option<BinaryArray>, source_bytes: Option<usize>,
     funded: bool, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     if documents.len() != headers.len() || documents.null_count() != 0
         || !matches!(documents.data_type(), DataType::Struct(_))
         || headers.iter().any(|header| header.op != EventOp::Put || (keys.is_none() && header.commit_position != 0)) {
@@ -864,22 +897,42 @@ fn put_batch(
     let retained = batch.get_array_memory_size().checked_sub(shared_bytes)
         .and_then(|bytes| bytes.checked_add(layout_bytes)).ok_or_else(event_size)?;
     Arc::get_mut(&mut reservation).expect("put construction owns its reservation").shrink_to(retained)?;
-    if !shared { return OwnedBatch::with_reservation(batch, reservation); }
+    if !shared { return FundedBatch::admit_transport(batch, reservation, None); }
 
+    let credit = Credit::with_chunk(memory, 0);
     let op_index = batch.schema_ref().index_of("op").map_err(invalid)?;
-    let columns = batch.columns().iter().enumerate().map(|(index, column)| {
-        if index != op_index { return retain_array(Arc::clone(column), &reservation); }
-        let (fields, types, offsets, children) = column.as_union().clone().into_parts();
-        let types = ScalarBuffer::from(retain_buffer(types.inner(), &reservation));
-        let offsets = offsets.map(|values| ScalarBuffer::from(retain_buffer(values.inner(), &reservation)));
-        Ok(Arc::new(UnionArray::try_new(fields, types, offsets, children).map_err(invalid)?) as ArrayRef)
-    }).collect::<Result<Vec<_>>>()?;
-    let batch = RecordBatch::try_new(batch.schema(), columns).map_err(invalid)?;
-    Ok(OwnedBatch::with_funded_columns(batch, reservation))
+    let schema = batch.schema();
+    let mut columns = Vec::with_capacity(batch.num_columns());
+    for (index, column) in batch.columns().iter().enumerate() {
+        if index != op_index {
+            let col_res = memory.reserve(column.get_array_memory_size())?;
+            columns.push(FundedColumn::admit_transport(Arc::clone(column), col_res, None)?);
+        } else {
+            let (fields, types, offsets, children) = column.as_union().clone().into_parts();
+            let mut type_builder = FundedBufferBuilder::<i8>::with_capacity(&credit, types.len())?;
+            type_builder.append_slice(types.as_ref())?;
+            let funded_types = type_builder.finish_scalar();
+            let funded_offsets = match offsets {
+                Some(values) => {
+                    let mut off_builder = FundedBufferBuilder::<i32>::with_capacity(&credit, values.len())?;
+                    off_builder.append_slice(values.as_ref())?;
+                    Some(off_builder.finish_scalar())
+                }
+                None => None,
+            };
+            let funded_children = children
+                .into_iter()
+                .map(|child| FundedColumn::admit_transport(child, memory.reserve(0)?, None))
+                .collect::<Result<Vec<_>>>()?;
+            columns.push(FundedColumn::from_union(fields, funded_types, funded_offsets, funded_children)?);
+        }
+    }
+    drop(reservation);
+    FundedBatch::from_columns(schema, columns, headers.len())
 }
 
 /// A batch has a `put` leg when it holds a put or declares document columns, as the reference's relation gains one.
-fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, mut builder: Option<&mut BatchBuilder>, layout: EventLayout) -> Result<RecordBatch> {
+fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, layout: EventLayout) -> Result<RecordBatch> {
     let mut puts = Vec::new();
     let mut deletes = 0usize;
     let mut erases = 0usize;
@@ -921,7 +974,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     }
     let mut children: Vec<ArrayRef> = vec![Arc::new(NullArray::new(deletes)), Arc::new(NullArray::new(erases))];
     let put_type = if let Some(fields) = put_fields {
-        let documents = put_columns(&puts, fields, copy, builder.as_deref_mut())?;
+        let documents = put_columns(&puts, fields, copy, memory)?;
         let data_type = documents.data_type().clone();
         let index = usize::try_from(put_id).map_err(invalid)?;
         children.insert(index, documents);
@@ -953,7 +1006,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
                 bytes.checked_add(key.len()).ok_or_else(event_size)
             })?;
             i32::try_from(bytes).map_err(invalid)?;
-            let _charge = builder.as_deref().map(|builder| builder.reserve_scratch(bytes)).transpose()?;
+            let _charge = memory.map(|memory| memory.reserve(bytes)).transpose()?;
             let mut keys = BinaryBuilder::with_capacity(events.len(), bytes);
             for event in events {
                 keys.append_value(event.entity_key().ok_or_else(|| invalid("A governed page is missing an entity key"))?);
@@ -998,36 +1051,43 @@ fn with_event_origins<E: EncodedEvent>(batch: RecordBatch, events: &[E]) -> Resu
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
 }
 
-pub fn append_origins(batch: &OwnedBatch, origins: impl IntoIterator<Item = Option<EventOrigin>>, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-    let bound = batch.batch().num_rows().checked_mul(64).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
-    let mut lease = memory.reserve(bound)?;
-    let column = origin_array(origins)?;
-    Arc::get_mut(&mut lease).expect("unpublished origin column owns its reservation").shrink_to(column.get_array_memory_size())?;
-    let index = batch.batch().schema().index_of(EVENT_POSITION_FIELD).unwrap_or(batch.batch().num_columns());
-    batch.with_inserted_column(index, event_origin_field(), Arc::new(column), lease)
+pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Option<EventOrigin>>, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let credit = Credit::with_chunk(memory, 0);
+    let origins = origins.into_iter();
+    let mut writer = FundedFixedSizeBinaryBuilder::with_capacity(&credit, origins.size_hint().0, EventOrigin::WIDTH)?;
+    for origin in origins {
+        match origin {
+            Some(origin) => writer.append_value(&origin.0)?,
+            None => writer.append_null()?,
+        }
+    }
+    let column = writer.finish()?;
+    let index = batch.schema().index_of(EVENT_POSITION_FIELD).unwrap_or(batch.num_columns());
+    batch.with_inserted_column(index, event_origin_field(), column)
 }
 
 /// Stores the assigned ordinal for each row in the same order as the event batch.
-pub fn append_event_ordinals(batch: &OwnedBatch, ordinals: &[u64], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+pub fn append_event_ordinals(batch: &FundedBatch, ordinals: &[u64], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     append_ordinals(batch, ordinals.iter().copied(), memory)
 }
 
-fn append_ordinals(batch: &OwnedBatch, ordinals: impl ExactSizeIterator<Item = u64>, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-    let rows = batch.batch().num_rows();
+fn append_ordinals(batch: &FundedBatch, ordinals: impl ExactSizeIterator<Item = u64>, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let rows = batch.num_rows();
     if ordinals.len() != rows {
         return Err(invalid("Each event row requires one assigned ordinal"));
     }
-    if batch.batch().schema_ref().index_of(EVENT_ORDINAL_FIELD).is_ok() {
+    if batch.schema().index_of(EVENT_ORDINAL_FIELD).is_ok() {
         return Err(invalid("Event page already has an ordinal column"));
     }
 
-    let bound = rows.checked_mul(std::mem::size_of::<u64>())
-        .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
-    let mut lease = memory.reserve(bound)?;
-    let column = UInt64Array::from_iter_values(ordinals);
-    Arc::get_mut(&mut lease).expect("unpublished ordinal column owns its reservation").shrink_to(column.get_array_memory_size())?;
-    let output = batch.with_appended_column(event_ordinal_field(), Arc::new(column), lease)?;
-    EventCoordinates::new(output.batch())?;
+    let credit = Credit::with_chunk(memory, 0);
+    let mut builder = FundedUInt64Builder::with_capacity(&credit, rows)?;
+    for ordinal in ordinals {
+        builder.append_value(ordinal)?;
+    }
+    let column = builder.finish()?;
+    let output = batch.with_appended_column(event_ordinal_field(), column)?;
+    EventCoordinates::new(output.as_record_batch())?;
     Ok(output)
 }
 
@@ -1055,18 +1115,19 @@ fn with_event_positions(
 }
 
 pub fn append_event_positions(
-    batch: &OwnedBatch, positions: impl IntoIterator<Item = EventPosition>, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
-    let bound = batch.batch().num_rows().checked_mul(32)
-        .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
-    let mut lease = memory.reserve(bound)?;
-    let column = positions_array(positions)?;
-    Arc::get_mut(&mut lease).expect("unpublished event positions own their reservation")
-        .shrink_to(column.get_array_memory_size())?;
+    batch: &FundedBatch, positions: impl IntoIterator<Item = EventPosition>, memory: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
+    let credit = Credit::with_chunk(memory, 0);
+    let positions = positions.into_iter();
+    let mut writer = FundedFixedSizeBinaryBuilder::with_capacity(&credit, positions.size_hint().0, EventPosition::WIDTH)?;
+    for position in positions {
+        writer.append_value(&position.to_bytes())?;
+    }
+    let column = writer.finish()?;
     let field = event_position_field();
-    match batch.batch().schema().index_of(EVENT_POSITION_FIELD) {
-        Ok(index) => batch.with_replaced_column(index, Arc::new(column), lease),
-        Err(_) => batch.with_appended_column(field, Arc::new(column), lease),
+    match batch.schema().index_of(EVENT_POSITION_FIELD) {
+        Ok(index) => batch.with_replaced_column(index, column),
+        Err(_) => batch.with_appended_column(field, column),
     }
 }
 
@@ -1132,7 +1193,7 @@ fn put_columns<E: EncodedEvent>(
     documents: &[&E],
     fields: StructFields<LogicalType>,
     copy: bool,
-    mut builder: Option<&mut BatchBuilder>,
+    memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<ArrayRef> {
     if documents.iter().any(|doc| !doc.put_within(&fields)) {
         return Err(Anomaly::incorrect("rtdb/column-type-mismatch", "Document has a field outside its declared layout"));
@@ -1141,7 +1202,7 @@ fn put_columns<E: EncodedEvent>(
     let mut columns = Vec::with_capacity(fields.len());
     for (name, ty) in fields {
         let field = put_column_field(&name, &ty)?;
-        if copy && let Some(column) = columns::gather_column(documents, &field, &ty, builder.as_deref_mut())? {
+        if copy && let Some(column) = columns::gather_column(documents, &field, &ty, memory)? {
             schema.push(field);
             columns.push(column);
             continue;
@@ -1157,7 +1218,7 @@ fn put_columns<E: EncodedEvent>(
             })
         };
         let mut read_bytes = None;
-        if copy && let Some(column) = selected::column(documents, &field, &ty, builder.as_deref_mut(), || {
+        if copy && let Some(column) = selected::column(documents, &field, &ty, memory, || {
             read_bytes = Some(read_size()?);
             Ok(())
         })? {
@@ -1165,25 +1226,29 @@ fn put_columns<E: EncodedEvent>(
             columns.push(column);
             continue;
         }
-        if copy && let Some(builder) = builder.as_deref_mut()
-            && let Some(column) = selected::plain_leaf_column(documents, &field, &ty, builder)?
+        if copy && let Some(memory) = memory
+            && let Some(column) = selected::plain_leaf_column(documents, &field, &ty, memory)?
         {
             schema.push(field);
             columns.push(column);
             continue;
         }
-        let _scratch = builder.as_deref().map(|builder| {
+        let _scratch = memory.map(|memory| {
             let bytes = read_bytes.map_or_else(read_size, Ok)?;
-            builder.reserve_scratch(bytes)
+            memory.reserve(bytes)
         }).transpose()?;
         let cells = documents.iter().map(|doc| doc.put_cell(&name, &ty)).collect::<Result<Vec<_>>>()?;
-        let build = || {
-            let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
-            if copy { copy_array_refs(&ty, &values) } else { build_array_refs(&ty, &values) }
-        };
-        let column = match builder.as_deref_mut() {
-            Some(builder) => builder.column(estimate_builder_bytes_refs(&ty, cells.iter().map(|cell| cell.as_ref()))?, build)?,
-            None => build()?,
+        let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
+        let column = match memory {
+            Some(memory) => {
+                let funded = if copy {
+                    copy_funded_column_refs(&ty, &values, memory)?
+                } else {
+                    build_funded_column_refs(&ty, &values, memory)?
+                };
+                Arc::clone(funded.array())
+            }
+            None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
         };
         schema.push(field);
         columns.push(column);
@@ -1217,7 +1282,7 @@ pub fn compacted_event_schema(
 pub fn copy_compaction_batch<E: EncodedEvent>(
     events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool,
     redacted_leg: bool, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     copy_compaction_batch_in_layout(events, put_fields, iid_encoding, recency,
         EventLayout::compaction(redacted_leg), memory)
 }
@@ -1225,17 +1290,17 @@ pub fn copy_compaction_batch<E: EncodedEvent>(
 fn copy_compaction_batch_in_layout<E: EncodedEvent>(
     events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool,
     layout: EventLayout, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
-    let (mut builder, metadata) = event_builder(events.len(), put_fields.as_ref(), memory)?;
-    let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(&mut builder), layout)?;
-    builder.finish_with_metadata(batch, metadata)
+) -> Result<FundedBatch> {
+    let (charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
+    let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), layout)?;
+    finish_event_batch(batch, charge, metadata, memory)
 }
 
 /// Copies a strictly ordered page into a compaction layout, preserving every persisted ordinal.
 pub fn copy_canonical_compaction_batch(
     events: &[CanonicalPageEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>,
     recency: bool, redacted_leg: bool, memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
+) -> Result<FundedBatch> {
     if events.windows(2).any(|pair| pair[0].piece_key() >= pair[1].piece_key()) {
         return Err(invalid("Canonical compaction pieces must be in strict key order"));
     }
@@ -1252,7 +1317,7 @@ pub fn copy_canonical_compaction_batch(
 /// Compacts already aligned spill pages into one event batch in range order.
 pub fn copy_spill_event_ranges(
     sources: &[(&EventBatch, std::ops::Range<usize>)], memory: &Arc<MemoryBudget>,
-) -> Result<Option<OwnedBatch>> {
+) -> Result<Option<FundedBatch>> {
     let Some((first, _)) = sources.first() else { return Ok(None); };
     let schema = first.arrow().schema_ref();
     if matches!(schema.field(first.iid).data_type(), DataType::RunEndEncoded(..)) {
@@ -1280,26 +1345,32 @@ pub fn copy_spill_event_ranges(
         count.checked_add(rows.len()).ok_or_else(event_size)
     })?;
     let metadata = crate::ipc::schema_translation_bound(schema)?;
-    let base = count.checked_mul(32).and_then(|bytes| bytes.checked_add(metadata)).ok_or_else(event_size)?;
-    let mut builder = BatchBuilder::new(base, memory)?;
+    let schema_charge = memory.reserve(metadata)?;
+    let picks_bytes = count.checked_mul(32).ok_or_else(event_size)?;
+    let _picks_charge = memory.reserve(picks_bytes)?;
     let picks = sources.iter().enumerate().flat_map(|(source, (_, rows))| {
         rows.clone().map(move |row| Some((source, row)))
     }).collect::<Vec<_>>();
-    let arrays = schema.fields().iter().enumerate().map(|(column, field)| {
+    let mut columns = Vec::with_capacity(schema.fields().len());
+    for (column, field) in schema.fields().iter().enumerate() {
         let values = sources.iter().map(|(page, _)| page.arrow().column(column).as_ref()).collect::<Vec<_>>();
         let bound = picks.iter().flatten().try_fold(metadata, |bound, &(source, row)| {
             rtdb_columnar::estimate_event_copy_cell_bytes(field, values[source], row)?
                 .checked_mul(4).and_then(|bytes| bound.checked_add(bytes)).ok_or_else(event_size)
         })?;
-        builder.column(bound, || rtdb_columnar::copy_event_cells(&values, &picks))
-    }).collect::<Result<Vec<_>>>()?;
-    let batch = RecordBatch::try_new(Arc::clone(schema), arrays).map_err(invalid)?;
-    builder.finish_with_metadata(batch, metadata).map(Some)
+        let mut charge = memory.reserve(bound)?;
+        let built = rtdb_columnar::copy_event_cells(&values, &picks)?;
+        let retained = built.get_array_memory_size();
+        let grant = Arc::get_mut(&mut charge).expect("spill column owns its reservation");
+        if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+        columns.push(FundedColumn::admit_transport(built, charge, None)?);
+    }
+    Ok(Some(FundedBatch::from_columns(Arc::clone(schema), columns, count)?.with_schema_reservation(schema_charge)))
 }
 
-fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, builder: Option<&mut BatchBuilder>, layout: EventLayout) -> Result<RecordBatch> {
+fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, memory: Option<&Arc<MemoryBudget>>, layout: EventLayout) -> Result<RecordBatch> {
     if events.iter().any(|event| event.recency().is_some() != recency) { return Err(invalid("Event recency does not match the declared schema")); }
-    let batch = event_batch(events, put_fields, iid_encoding, copy, builder, layout)?;
+    let batch = event_batch(events, put_fields, iid_encoding, copy, memory, layout)?;
     if recency && events.is_empty() {
         let mut fields = batch.schema().fields().to_vec();
         fields.push(Arc::new(recency_field()));
@@ -1334,7 +1405,7 @@ mod tests {
         let system_time = Arc::new(TimestampMicrosecondArray::from(vec![6, 6]).with_timezone("UTC"));
         let schema = Arc::new(Schema::new(vec![Field::new("_system_from", event_time_type(), false)]));
         let source = RecordBatch::try_new(schema, vec![system_time]).map_err(invalid)?;
-        let source = OwnedBatch::new(source, &MemoryBudget::new(1 << 20))?;
+        let source = FundedBatch::admit_raw(source, &MemoryBudget::new(1 << 20))?;
         let memory = MemoryBudget::new(4096);
         assert!(append_event_ordinals(&source, &[0], &memory).is_err());
         assert!(append_event_ordinals(&source, &[0, 1, 2], &memory).is_err());
@@ -1343,7 +1414,7 @@ mod tests {
         let output = append_event_ordinals(&source, &[u64::MAX, 1], &memory)?;
         assert!(memory.used_bytes() > 0);
         assert!(append_event_ordinals(&output, &[0, 1], &memory).is_err());
-        let coordinates = EventCoordinates::new(output.batch())?;
+        let coordinates = EventCoordinates::new(output.as_record_batch())?;
         let first = coordinates.piece_key(0, Iid::MIN, Timestamp(20))?;
         let second = coordinates.piece_key(1, Iid::MIN, Timestamp(10))?;
         assert!(first < second);
@@ -1363,13 +1434,13 @@ mod tests {
             operation: StoredOperation::Delete, recency: Some(Timestamp(9)),
         });
         let source = copy_compaction_batch(&fragments, None, None, true, false, &memory)?;
-        assert!(EventBatch::new(source.batch().clone())?.canonical_page_events().is_err());
+        assert!(EventBatch::new(source.as_record_batch().clone())?.canonical_page_events().is_err());
         let source = append_event_ordinals(&source, &[u64::MAX, u64::MAX, 1], &memory)?;
-        let source = EventBatch::new(source.batch().clone())?;
+        let source = EventBatch::new(source.as_record_batch().clone())?;
         let events = source.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
 
         let output = copy_canonical_compaction_batch(&events, None, Some(RunEndWidth::I32), true, false, &memory)?;
-        let view = EventBatch::new(output.batch().clone())?;
+        let view = EventBatch::new(output.as_record_batch().clone())?;
         let decoded = view.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
         assert_eq!(decoded.iter().map(CanonicalPageEvent::piece_key).collect::<Vec<_>>(),
             events.iter().map(CanonicalPageEvent::piece_key).collect::<Vec<_>>());
@@ -1397,7 +1468,7 @@ mod tests {
         }];
         assert!(owned_ordinal_event_batch(&events, &[], Some(fields.clone()), false, &memory).is_err());
         let batch = owned_ordinal_event_batch(&events, &[u64::MAX], Some(fields.clone()), false, &memory)?;
-        let batch = EventBatch::new(batch.batch().clone())?;
+        let batch = EventBatch::new(batch.as_record_batch().clone())?;
         assert_eq!(batch.entity_key(0)?, Some(entity));
         assert!(!batch.has_commit_positions());
         assert!(!batch.has_position_column());
@@ -1449,7 +1520,7 @@ mod tests {
         let events = source.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
 
         let output = copy_canonical_compaction_batch(&events, None, Some(RunEndWidth::I32), false, true, &memory)?;
-        let view = EventBatch::new(output.batch().clone())?;
+        let view = EventBatch::new(output.as_record_batch().clone())?;
         assert!(!view.has_commit_positions());
         assert!(!view.has_position_column());
         assert_eq!(view.entity_key(0)?, Some(entity));
@@ -1637,7 +1708,7 @@ mod tests {
         assert!(selected.get_array_memory_size() > memory.limit_bytes());
 
         let batch = owned_put_batch(selected, &[header], None, &memory).unwrap();
-        let event = EventBatch::new(batch.batch().clone()).unwrap().read_event(0).unwrap();
+        let event = EventBatch::new(batch.as_record_batch().clone()).unwrap().read_event(0).unwrap();
 
         assert_eq!(event.operation, StoredOperation::Put(StructFields::from([("v".into(), Value::Utf8("selected".into()))])));
         assert!(memory.used_bytes() < 4096);
@@ -1654,15 +1725,15 @@ mod tests {
         let other = "x".repeat(1 << 20);
         let source = RecordBatch::try_new(schema, vec![Arc::new(content), Arc::new(StringArray::from(vec![other.as_str()]))]).unwrap();
         let source_memory = MemoryBudget::new(1 << 22);
-        let source = OwnedBatch::new(source, &source_memory).unwrap();
+        let source = FundedBatch::admit_raw(source, &source_memory).unwrap();
         let memory = MemoryBudget::new(1 << 17);
         let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
-        let batch = owned_put_batch(Arc::clone(source.batch().column(0)), &[header], Some(source.reservation().bytes()), &memory).unwrap();
+        let batch = owned_put_batch(Arc::clone(source.as_record_batch().column(0)), &[header], Some(source.retained_bytes()), &memory).unwrap();
         drop(source);
 
         assert_eq!(source_memory.used_bytes(), 0);
-        let event = EventBatch::new(batch.batch().clone()).unwrap().read_event(0).unwrap();
+        let event = EventBatch::new(batch.as_record_batch().clone()).unwrap().read_event(0).unwrap();
         assert_eq!(event.operation, StoredOperation::Put(StructFields::from([("v".into(), Value::Utf8("kept".into()))])));
     }
 
@@ -1694,8 +1765,7 @@ mod tests {
         let ty = LogicalType::Scalar(ScalarType::I64);
         let field = to_field("v", &ty).unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        let mut builder = BatchBuilder::new(4096, &memory).unwrap();
-        let selected = columns::gather_column(&events.iter().collect::<Vec<_>>(), &field, &ty, Some(&mut builder)).unwrap().unwrap();
+        let selected = columns::gather_column(&events.iter().collect::<Vec<_>>(), &field, &ty, Some(&memory)).unwrap().unwrap();
         let values = selected.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
         assert_eq!(values.values().as_ref(), &[1, 2]);
     }

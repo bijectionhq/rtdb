@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
-use rtdb_columnar::{ArrowCell, OwnedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
+use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
@@ -13,8 +13,7 @@ use {
 
 #[derive(Debug)]
 pub struct IndexBatch {
-    owned: OwnedBatch,
-    funded_buffer_bytes: usize,
+    funded: FundedBatch,
     events: EventBatch,
     put_types: StructFields<LogicalType>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
@@ -36,34 +35,34 @@ const PACK_FAN_IN: usize = 8;
 
 impl IndexBatch {
     pub fn new(batch: RecordBatch, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::from_owned(OwnedBatch::new(batch, budget)?)
+        Self::from_funded(FundedBatch::admit_raw(batch, budget)?, budget)
     }
-    pub fn from_owned(owned: OwnedBatch) -> Result<Arc<Self>> {
-        let headers = owned.reservation().budget().reserve(Self::header_bytes(owned.batch().num_rows())?)?;
-        Self::from_owned_with_headers(owned, headers)
+    pub fn from_funded(funded: FundedBatch, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let headers = budget.reserve(Self::header_bytes(funded.num_rows())?)?;
+        Self::from_funded_with_headers(funded, headers)
     }
-    /// The bytes `from_owned` charges for the decoded headers of a batch of `rows` events.
+    /// The bytes `from_funded` charges for the decoded headers of a batch of `rows` events.
     pub fn header_bytes(rows: usize) -> Result<usize> {
         rows.checked_mul(std::mem::size_of::<EventHeader>()).ok_or_else(|| invalid("Event headers exceed addressable memory"))
     }
-    /// As `from_owned`, with the headers charged to a reservation the caller already holds for `header_bytes`.
-    pub fn from_owned_with_headers(owned: OwnedBatch, header_reservation: Arc<MemoryReservation>) -> Result<Arc<Self>> {
-        let events = EventBatch::new(owned.batch().clone())?;
+    /// As `from_funded`, with the headers charged to a reservation the caller already holds for `header_bytes`.
+    pub fn from_funded_with_headers(funded: FundedBatch, header_reservation: Arc<MemoryReservation>) -> Result<Arc<Self>> {
+        let events = EventBatch::new(funded.as_record_batch().clone())?;
         let headers = (0..events.len()).map(|row| events.header(row)).collect::<Result<Vec<_>>>()?;
-        Self::with_decoded_headers(owned, events, headers, header_reservation)
+        Self::with_decoded_headers(funded, events, headers, header_reservation)
     }
-    /// As `from_owned`, for `owned` written from events whose headers are `headers`, in row order: the writer stores each
+    /// As `from_funded`, for `funded` written from events whose headers are `headers`, in row order: the writer stores each
     /// header's fields as they are, so decoding them again gives the same headers.
-    pub fn from_written_headers(owned: OwnedBatch, headers: Vec<EventHeader>) -> Result<Arc<Self>> {
-        let header_reservation = owned.reservation().budget().reserve(Self::header_bytes(headers.len())?)?;
-        let events = EventBatch::new(owned.batch().clone())?;
-        Self::with_decoded_headers(owned, events, headers, header_reservation)
+    pub fn from_written_headers(funded: FundedBatch, headers: Vec<EventHeader>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
+        let events = EventBatch::new(funded.as_record_batch().clone())?;
+        Self::with_decoded_headers(funded, events, headers, header_reservation)
     }
     fn with_decoded_headers(
-        owned: OwnedBatch, events: EventBatch, headers: Vec<EventHeader>, header_reservation: Arc<MemoryReservation>,
+        funded: FundedBatch, events: EventBatch, headers: Vec<EventHeader>, header_reservation: Arc<MemoryReservation>,
     ) -> Result<Arc<Self>> {
         if headers.len() != events.len() { return Err(invalid("Event headers and rows disagree")); }
-        let schema = owned.batch().schema();
+        let schema = funded.schema();
         let index = schema.index_of("op").map_err(invalid)?;
         let ty = from_field(schema.field(index))?;
         let put_types = ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default();
@@ -76,16 +75,16 @@ impl IndexBatch {
         };
         let system_times = headers.iter().map(|header| header.system_from)
             .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
-        Ok(Arc::new(Self { owned, funded_buffer_bytes: 0, events, put_types, put_field_types, system_times, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
+        Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
     }
-    /// As `from_owned`, for `owned` holding the rows of `parts` in order with their event columns unchanged, such as their
+    /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
     /// An operation layout or row count that differs from the parts' is derived afresh.
-    pub fn from_owned_rows_of<'a>(owned: OwnedBatch, parts: impl Iterator<Item = &'a IndexBatch> + Clone) -> Result<Arc<Self>> {
-        let rows = owned.batch().num_rows();
+    pub fn from_funded_rows_of<'a>(funded: FundedBatch, parts: impl Iterator<Item = &'a IndexBatch> + Clone, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let rows = funded.num_rows();
         let same_rows = parts.clone().try_fold(0usize, |count, part| count.checked_add(part.len())) == Some(rows);
         let same_layout = {
-            let schema = owned.batch().schema_ref();
+            let schema = funded.schema();
             schema.index_of("op").is_ok_and(|index| {
                 let op = schema.field(index);
                 parts.clone().all(|part| {
@@ -94,9 +93,9 @@ impl IndexBatch {
                 })
             })
         };
-        let Some(first) = parts.clone().next().filter(|_| same_rows && same_layout) else { return Self::from_owned(owned); };
-        let header_reservation = owned.reservation().budget().reserve(Self::header_bytes(rows)?)?;
-        let events = EventBatch::new(owned.batch().clone())?;
+        let Some(first) = parts.clone().next().filter(|_| same_rows && same_layout) else { return Self::from_funded(funded, budget); };
+        let header_reservation = budget.reserve(Self::header_bytes(rows)?)?;
+        let events = EventBatch::new(funded.as_record_batch().clone())?;
         let mut system_times: Option<(Timestamp, Timestamp)> = None;
         let mut headers = Vec::with_capacity(rows);
         for part in parts {
@@ -106,7 +105,7 @@ impl IndexBatch {
             }
         }
         Ok(Arc::new(Self {
-            owned, funded_buffer_bytes: 0, events, put_types: first.put_types.clone(), put_field_types: first.put_field_types.clone(), system_times,
+            funded, events, put_types: first.put_types.clone(), put_field_types: first.put_field_types.clone(), system_times,
             canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
@@ -149,8 +148,8 @@ impl IndexBatch {
         let has_put = captured || rows.is_some() || !declared.is_empty();
         let fields = match rows { Some(rows) => declare_column_types(&rows, declared), None => declared.clone() };
         let copy = !matches!(mode, EventBuild::Write);
-        let owned = owned_event_batch(events, has_put.then_some(fields), copy, budget)?;
-        Self::from_written_headers(owned, events.iter().map(StoredEvent::header).collect())
+        let funded = owned_event_batch(events, has_put.then_some(fields), copy, budget)?;
+        Self::from_written_headers(funded, events.iter().map(StoredEvent::header).collect(), budget)
     }
     pub fn has_system_time(&self, system_time: Timestamp) -> bool {
         self.system_times.is_none_or(|times| times == (system_time, system_time))
@@ -209,8 +208,7 @@ impl IndexBatch {
         self.headers.0.get(row).copied().ok_or_else(|| Anomaly::incorrect("rtdb.index/event-row", "Event row exceeds batch length"))
     }
     pub fn retained_bytes(&self) -> u64 {
-        (self.owned.reservation().bytes() as u64).saturating_add(self.headers.1.bytes() as u64)
-            .saturating_add(self.funded_buffer_bytes as u64)
+        (self.funded.retained_bytes() as u64).saturating_add(self.headers.1.bytes() as u64)
     }
 
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
@@ -242,28 +240,16 @@ impl IndexBatch {
     ) -> Result<Arc<Self>> {
         let first = parts.clone().next().ok_or_else(|| invalid("Live batch concatenation requires an input"))?;
         let schema = first.arrow().schema_ref();
-        let descriptors = schema.fields().iter().try_fold(std::mem::size_of::<RecordBatch>(), |bytes, field| {
-            bytes.checked_add(field.size()).ok_or_else(|| invalid("Live batch descriptor size overflow"))
-        })?;
-        let descriptors = first.arrow().columns().iter().try_fold(descriptors, |bytes, array| {
-            let array_descriptor_bytes = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
-            bytes.checked_add(array_descriptor_bytes).ok_or_else(|| invalid("Live batch descriptor size overflow"))
-        })?;
-        let reservation = budget.reserve(descriptors)?;
-        let inputs = parts.clone().map(IndexBatch::arrow).collect::<Vec<_>>();
-        let funded = rtdb_columnar::kernel::concat_from_batches(schema, &inputs, budget)?;
-        let funded_buffer_bytes = funded.retained_bytes();
-        let owned = OwnedBatch::with_funded_columns(funded.as_record_batch().clone(), reservation);
-        let mut packed = Self::from_owned_rows_of(owned, parts)?;
-        Arc::get_mut(&mut packed).expect("concatenated batch has a single owner").funded_buffer_bytes = funded_buffer_bytes;
-        Ok(packed)
+        let inputs = parts.clone().map(IndexBatch::funded).collect::<Vec<_>>();
+        let funded = rtdb_columnar::kernel::concat_batches(schema, &inputs, budget)?;
+        Self::from_funded_rows_of(funded, parts, budget)
     }
 
-    pub fn owned(&self) -> &OwnedBatch { &self.owned }
+    pub fn funded(&self) -> &FundedBatch { &self.funded }
 
-    pub fn arrow(&self) -> &RecordBatch { self.owned.batch() }
-    /// The batch's legacy reservation, which may cover descriptors alone when the columns own their memory.
-    pub fn arrow_reservation(&self) -> &Arc<MemoryReservation> { self.owned.reservation() }
+    pub fn arrow(&self) -> &RecordBatch { self.funded.as_record_batch() }
+    /// The batch's header reservation, which carries the owning memory budget.
+    pub fn arrow_reservation(&self) -> &Arc<MemoryReservation> { &self.headers.1 }
     pub fn len(&self) -> usize { self.events.len() }
     pub fn is_empty(&self) -> bool { self.events.is_empty() }
     pub fn put_types(&self) -> &StructFields<LogicalType> { &self.put_types }

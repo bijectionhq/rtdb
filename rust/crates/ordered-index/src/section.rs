@@ -10,7 +10,7 @@ use std::{ops::Range, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{EntityIdRef, OwnedBatch};
+use rtdb_columnar::{EntityIdRef, FundedBatch};
 use rtdb_fold_persisted::cow_tree::{self, Edit, NoSummary, PackedPageStore, ResidencyPageReader};
 use rtdb_format::{
     batch::EventBatch,
@@ -144,7 +144,7 @@ pub async fn build_packed_ordered_section(
     table: &TableRef,
     columns: &[String],
     spec: &[u8],
-    pages: &[(u32, OwnedBatch)],
+    pages: &[(u32, FundedBatch)],
     memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<(Vec<u8>, OrderedReceipt)> {
@@ -156,7 +156,7 @@ pub async fn build_packed_ordered_section(
                 "Ordered index build cancelled",
             ));
         }
-        let events = EventBatch::new(owned.batch().clone())?;
+        let events = EventBatch::new(owned.as_record_batch().clone())?;
         for row_idx in 0..events.len() {
             if row_idx % 256 == 0 && cancellation.is_cancelled() {
                 return Err(Anomaly::interrupted(
@@ -266,7 +266,7 @@ mod tests {
         value::Value,
     };
 
-    fn make_batch(rows: &[(u8, i64, &str)]) -> OwnedBatch {
+    fn make_batch(rows: &[(u8, i64, &str)]) -> FundedBatch {
         let events: Vec<_> = rows
             .iter()
             .enumerate()
@@ -285,7 +285,7 @@ mod tests {
                 PageEvent::put(header, EntityId::Integer(idx as i64), fields)
             })
             .collect();
-        OwnedBatch::unfunded(EventBatch::from_events(&events).unwrap().into_record_batch())
+        FundedBatch::admit_raw(EventBatch::from_events(&events).unwrap().into_record_batch(), &MemoryBudget::new(16 << 20)).unwrap()
     }
 
     #[tokio::test]

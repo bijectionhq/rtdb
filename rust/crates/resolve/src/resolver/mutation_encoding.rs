@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Schema};
-use rtdb_columnar::OwnedBatch;
+use rtdb_columnar::{FundedBatch, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -51,7 +51,7 @@ fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch
 pub(in crate::resolver) fn encode_argument_put(
     first: OwnedBatch, rest: Vec<OwnedBatch>, iids: &RowIids,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
-) -> Result<Option<OwnedBatch>> {
+) -> Result<Option<FundedBatch>> {
     let (first, _first_iids) = {
         let derived = with_put_iids(&first, iids, memory)?;
         drop(first);
@@ -113,7 +113,7 @@ fn stage_put_with_iids(
     Ok(())
 }
 
-fn mutation_put_batch(page: &OwnedBatch, system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<OwnedBatch>> {
+fn mutation_put_batch(page: &OwnedBatch, system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
     assemble_mutation_put_batch(PutPages::Funded(page), system_time, memory)
 }
 
@@ -141,7 +141,7 @@ enum PutPages<'a> {
 
 fn assemble_mutation_put_batch(
     pages: PutPages<'_>, system_time: Timestamp, memory: &Arc<MemoryBudget>,
-) -> Result<Option<OwnedBatch>> {
+) -> Result<Option<FundedBatch>> {
     let (batch, rest) = match &pages {
         PutPages::Funded(page) => (page.batch(), &[][..]),
         PutPages::Buffered { first, rest } => (*first, *rest),
@@ -270,7 +270,7 @@ impl rtdb_format::event::EncodedEvent for MutationPut<'_> {
 
 fn mutation_layout_batch(
     input: &dyn Array, read_header: impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
-) -> Result<Option<(OwnedBatch, StructFields<LogicalType>)>> {
+) -> Result<Option<(FundedBatch, StructFields<LogicalType>)>> {
     let Some((first, _)) = mutation_document(input, 0) else { return Ok(None); };
     if (1..input.len()).all(|row| mutation_document(input, row).is_some_and(|(source, _)| source.fields() == first.fields())) {
         return Ok(None);
@@ -312,7 +312,7 @@ fn mutation_layout_batch(
 fn mutation_run_batch(
     input: &dyn Array, document: &arrow_array::StructArray, rows: std::ops::Range<usize>,
     read_header: impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
-) -> Result<Option<OwnedBatch>> {
+) -> Result<Option<FundedBatch>> {
     let _headers = memory.reserve(rtdb_fold_persisted::live::IndexBatch::header_bytes(rows.len())?)?;
     let mut headers = Vec::with_capacity(rows.len());
     for row in rows.clone() {
@@ -446,7 +446,7 @@ pub(super) fn stage_tombstones(
 
 fn tombstone_batch(
     batch: &RecordBatch, kind: Tombstone, system_time: Timestamp, memory: &Arc<MemoryBudget>,
-) -> Result<Option<OwnedBatch>> {
+) -> Result<Option<FundedBatch>> {
     if batch.num_rows() == 0 { return Ok(None); }
     let ColumnLayout::Iids(iids) = mutation_column(batch, "_iid")?.0 else { return Ok(None); };
     let times = tombstone_times(batch, kind)?;
