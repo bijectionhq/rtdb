@@ -73,11 +73,14 @@ async fn walk_through(
                 // The segments below the one this walk stops at are covered by the root but still in the head
                 // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
                 // joins the tail, so this writer's drop sweep deletes its K_S under the next covering checkpoint.
+                // Both `Punctured` (K_S tombstone) and `NotFound` (keepers dropped the segment or K_S is absent)
+                // mean the verified predecessor is already dropped; transient errors such as `Unreachable` keep it
+                // in the tail so the next sweep still retries the drop.
                 let mut above = segment.clone();
                 while let Predecessor::Segment { .. } = &above.genesis.predecessor
                     && let Ok(Some(older)) = reads.predecessor(&above).await
                     && above.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_ok()
-                    && !matches!(reads.read(&older, older.genesis.base, 1).await, Err(Refusal::Punctured))
+                    && !matches!(reads.read(&older, older.genesis.base, 1).await, Err(Refusal::Punctured | Refusal::NotFound))
                 {
                     tail.push(older.clone());
                     above = older;

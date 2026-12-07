@@ -999,6 +999,8 @@ class ShellTests(unittest.TestCase):
         quarantine = "next.genesis.continuation_of(&segment.genesis, Some(&held), Some(self.own.verifier.as_ref())).is_ok()"
         for law, original, replacement in (
             ("recovery checks a certified direct predecessor before walking the tail above a root", tail, "true"),
+            ("recovery checks a certified direct predecessor before walking the tail above a root",
+             "Err(Refusal::Punctured | Refusal::NotFound)", "Err(_)"),
             ("recovery requires the shared check before following a predecessor without a root", recovery, "Ok(())"),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
             ("quarantine requires a direct roll continuing the exact held batch", quarantine, quarantine.replace("Some(&held)", "None")),
