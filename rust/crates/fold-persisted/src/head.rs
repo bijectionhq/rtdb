@@ -401,7 +401,16 @@ impl HeadState {
         }
         let own = self.make_resident(&tables).await?;
         let given = giver.make_resident(&tables).await?;
-        let mut catalog = own.catalog.as_ref().clone();
+        let mut catalog = own.with_staged_allocations()?;
+        let mut snapshot = own.snapshot.clone();
+        let missing: Vec<TableRef> = tables.iter()
+            .filter(|table| catalog.table_catalog().entry(table).is_none())
+            .cloned().collect();
+        if !missing.is_empty() {
+            let schema = Arc::new(snapshot.table_catalog().with_entries_for(missing)?);
+            snapshot = snapshot.with_table_catalog(Arc::clone(&schema));
+            catalog = catalog.with_allocations_of(&schema)?;
+        }
         for table in &tables {
             catalog = match catalog.readmit(at, table, &given.catalog) {
                 Ok(next) => next,
@@ -417,7 +426,7 @@ impl HeadState {
                 view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?, own.meta.head().system_time)?;
             }
         }
-        let snapshot = own.snapshot.clone().with_trie_catalog(Arc::new(view));
+        let snapshot = snapshot.with_trie_catalog(Arc::new(view));
         let meta = own.meta.as_ref().clone().with_census_fold(census);
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) })
     }
@@ -958,5 +967,43 @@ mod tests {
         assert_eq!(meta.sketches_dropped, Some(crate::table_catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
+    }
+
+    #[tokio::test]
+    async fn readmitted_with_census_registers_staged_and_giver_tables_without_unregistered_refusal() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 24);
+        let mut receiver = empty(&store);
+        let batch = IndexBatch::copy_events(&[event(&docs(), 1)], &StructFields::new(), &memory).unwrap();
+        let staged = StagedWrite::new(
+            TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) },
+            None,
+            BTreeMap::from([(docs(), TableWrite::new(StructFields::new(), Some(batch)))]),
+        ).unwrap();
+        receiver.snapshot = receiver.snapshot.with_applied(&staged).unwrap();
+        let staged_oid = receiver.snapshot.table_catalog().entry(&docs()).unwrap().oid;
+        assert!(receiver.catalog.table_catalog().entry(&docs()).is_none());
+
+        let (taints, _) = crate::pages::Taint::erased(Version(2), Timestamp(2), vec![(docs(), event(&docs(), 1).iid, 0)]);
+        let giver_tainted = receiver.step(Version(2), &taints[0]).unwrap();
+        let mut expected_census = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
+        expected_census.advance(Timestamp(35_000)).unwrap();
+
+        let after_taint = receiver.readmitted_with_census(Version(5), &giver_tainted, expected_census.clone()).await.unwrap();
+        assert_eq!(after_taint.catalog.table_catalog().entry(&docs()).unwrap().oid, staged_oid);
+        assert_eq!(after_taint.meta.census_fold().moment_time(), Timestamp(35_000));
+
+        let (_, giver_flushed) = flushed_head(&store);
+        let giver = HeadState {
+            catalog: Arc::new(giver_flushed.catalog.with_catalog_id(DatabaseId([4; 32]))),
+            ..giver_flushed
+        };
+        let after_flush = receiver.readmitted_with_census(Version(6), &giver, expected_census).await.unwrap();
+        assert_eq!(after_flush.catalog.table_catalog().entry(&docs()).unwrap().oid, staged_oid);
+        assert!(after_flush.catalog.table_catalog().entry(&other()).is_some());
+        assert!(after_flush.snapshot.table_catalog().entry(&other()).is_some());
+        assert_eq!(after_flush.snapshot.trie_entries(&docs()).len(), 1);
+        assert_eq!(after_flush.snapshot.trie_entries(&other()).len(), 1);
+        assert!(after_flush.with_staged_allocations().is_ok());
     }
 }

@@ -198,6 +198,12 @@ impl Snapshot {
         self
     }
 
+    /// The same snapshot over an updated table catalog registry.
+    pub(crate) fn with_table_catalog(mut self, table_catalog: Arc<TableCatalog>) -> Self {
+        self.visible = Arc::new(VisibleState { table_catalog, ..(*self.visible).clone() });
+        self
+    }
+
     pub fn with_primary_base(mut self, base: &Self) -> Self {
         self.visible = Arc::new(VisibleState {
             trie_catalog: Arc::clone(&base.visible.trie_catalog),
