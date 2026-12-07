@@ -388,7 +388,7 @@ pub async fn fail_over_own(
 /// The giver frames `frames` as stage 2's copied adopted tail ([`rtdb_tx::log_entry::copied_frame`]): a giver's own
 /// log is not the receiver's, so the receiver's `Adopted` carries them rather than referencing them.
 pub fn copied(frames: &[CommittedFrame]) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
-    frames.iter().map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record)).collect::<Result<Vec<_>>>()
+    frames.iter().map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections)).collect::<Result<Vec<_>>>()
         .map(rtdb_format::log_record::shard::AdoptedTail::Copied)
 }
 

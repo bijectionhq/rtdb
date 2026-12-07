@@ -145,3 +145,7 @@ This shell adds two laws and drops none. When `d3b8d044b9` was restored, `sharde
 | --- | --- | --- | --- | --- |
 | `shard-clock.json` | `writer/src/multi/shard/**/*.rs` | `no shard decision reads a wall clock` | forbid `wall.now(` / `options.wall` | reintroduces `self.options.wall.now()` |
 | `shard-clock.json` | `writer/src/multi/shard/sharded.rs` | `a shard grant is refused once the keepers' witnessed upper bound reaches its expiry` | require | wall clock, witnessed `lower()`, strict `>` |
+
+## 4. `own-wake.json`: a copied frame never drops a record (SHARD design ruling, 2026-12-08)
+
+The rule `a copied frame never drops a record` binds `copied_frame` in `rust/crates/tx/src/log_entry.rs`: a frame that carries both a record other than a `Beacon` and sections is refused with `rtdb.shard/copied-frame-ambiguous`. Before this rule, `copied_frame` encoded the sections and silently dropped the record. The `shell_gate.py` test `test_a_copied_frame_never_drops_a_record` kills the mutants that delete the refusal or disable its condition. This adds a law; no law is dropped.

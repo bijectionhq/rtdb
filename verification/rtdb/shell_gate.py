@@ -1354,6 +1354,16 @@ class ShellTests(unittest.TestCase):
              "if self.keeper_time().await?.upper() > expiry {"),
         )
 
+    def test_a_copied_frame_never_drops_a_record(self):
+        refusal = ("        if *record != Record::Beacon {\n"
+                   "            return Err(Anomaly::incorrect(SHARD_COPIED_FRAME_AMBIGUOUS,\n"
+                   "                \"A copied adopted frame carries both a record and sections; its copy would drop the record\"));\n"
+                   "        }\n")
+        self.check_rejected_replacements(
+            "own-wake", "a copied frame never drops a record", refusal,
+            ("", refusal.replace("*record != Record::Beacon", "false")),
+        )
+
     def test_a_lost_own_log_append_is_resolved_definitely(self):
         shell = "lost-own"
         for law, original, replacement in (

@@ -54,6 +54,14 @@
       "require": {
         "the trim point is the lowest replay start, at most the tail": "pub\\s+fn\\s+trim_point\\(&self\\)\\s*->\\s*Lsn\\s*\\{\\s*self\\.roots\\.keys\\(\\)\\.map\\(\\|&shard\\|\\s*self\\.replay_start\\(shard\\)\\)\\.min\\(\\)\\.unwrap_or\\(self\\.tail\\)\\.min\\(self\\.tail\\)\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a copied frame never drops a record": "pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*if\\s+!sections\\.is_empty\\(\\)\\s*\\{\\s*if\\s+\\*record\\s*!=\\s*Record::Beacon\\s*\\{\\s*return\\s+Err\\(Anomaly::incorrect\\(SHARD_COPIED_FRAME_AMBIGUOUS,"
+      }
     }
   ]
 }

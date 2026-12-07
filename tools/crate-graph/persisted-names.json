@@ -899,6 +899,7 @@
    "rtdb.session/root-collected",
    "rtdb.session/serialization-failure",
    "rtdb.session/writer-closing",
+   "rtdb.shard/copied-frame-ambiguous",
    "rtdb.shard/cross-shard",
    "rtdb.shard/exact-root-missing",
    "rtdb.shard/fork-unflushed",

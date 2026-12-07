@@ -468,6 +468,7 @@ impl ShardWriter {
     }
 
     async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry) -> Result<()> {
+        debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         if self.uncertain {
             self.catch_up().await?;
         }

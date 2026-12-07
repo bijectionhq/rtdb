@@ -311,13 +311,22 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
 /// The code of the refusal of a cross-shard share that is not one resolved transaction.
 pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
+/// The code of the refusal to copy a frame that carries both a record other than a `Beacon` and sections: its body
+/// encodes one or the other, so copying it would drop the record.
+pub const SHARD_COPIED_FRAME_AMBIGUOUS: &str = "rtdb.shard/copied-frame-ambiguous";
+
 /// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
 /// `version`, as its version in eight big-endian bytes and then its body's encoding (sections when non-empty, else
 /// legacy record). A stage-2 giver's frames lie in its own log, which the receiver's log cannot reference, so the
-/// receiver copies them, at most `U` bytes.
+/// receiver copies them, at most `U` bytes. A copied frame never drops a record: a frame that carries both sections and
+/// a record other than a `Beacon` is refused [`SHARD_COPIED_FRAME_AMBIGUOUS`].
 pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     let mut bytes = version.0.to_be_bytes().to_vec();
     if !sections.is_empty() {
+        if *record != Record::Beacon {
+            return Err(Anomaly::incorrect(SHARD_COPIED_FRAME_AMBIGUOUS,
+                "A copied adopted frame carries both a record and sections; its copy would drop the record"));
+        }
         bytes.extend(sections.encode()?);
     } else {
         bytes.extend(record.encode()?);
@@ -471,6 +480,15 @@ mod tests {
             assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));
         }
         assert!(decode_copied(&[0; 7]).is_err(), "a copied frame shorter than its version is refused");
+
+        // A frame carrying both a record other than a `Beacon` and sections is refused, never copied without its record.
+        let window = entry(rtdb_format::schema::Framed::encode(
+            &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
+        ).unwrap().into_untyped());
+        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1 });
+        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, SHARD_COPIED_FRAME_AMBIGUOUS);
+        let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
+        assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
     }
 
     #[test]

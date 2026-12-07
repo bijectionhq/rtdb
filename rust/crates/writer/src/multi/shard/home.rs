@@ -460,6 +460,7 @@ impl Home {
     /// class (`gate`) gates every other shard's grants until it commits, and any other, such as a `VersionLease`, gates
     /// none.
     fn begin_record(self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool) -> Result<PendingGlobal> {
+        debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         let mut state = self.lock();
         let epoch = state.sequencer.home_epoch();
         let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
