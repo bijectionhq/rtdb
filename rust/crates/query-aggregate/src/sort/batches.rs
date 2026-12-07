@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
-use crate::sort::{legacy_sort, select_prefix, sort_size_error, timsort};
-use {rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value}, crate::object_sort::ObjectSort};
+use crate::sort::{select_prefix, sort_size_error, timsort};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey, ordered_keys::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
@@ -487,7 +487,6 @@ impl Block {
         projected: bool,
     ) -> Result<MemoryRun> {
         let context = plan.work.as_ref();
-        let algorithm = context.options().algorithm;
         let len = self.positions.len();
         let row_at = |index: usize| {
             let (source, row) = self.positions[index];
@@ -495,9 +494,7 @@ impl Block {
         };
         let limit = usize::try_from(plan.limit).unwrap_or(usize::MAX);
         // Under a total order, selecting the first rows yields exactly the stable sort's prefix.
-        // The legacy merge sort is kept for its comparison schedule, so it always sorts in full.
-        let selects = self.native && algorithm == ObjectSort::TimSort
-            && native.is_some_and(NativeOrder::is_total) && limit < len / 8;
+        let selects = self.native && native.is_some_and(NativeOrder::is_total) && limit < len / 8;
         let prefixed = native.filter(|order| selects && order.has_leading_bytes());
         let mut comparisons = 0usize;
         let order = if let Some(order) = prefixed {
@@ -528,10 +525,7 @@ impl Block {
                 order.compare_leading((left, left_row, a), (right, right_row, b), &plan.order)
             })?
         } else {
-            let bytes = match algorithm {
-                ObjectSort::TimSort => timsort::scratch_bytes(len)?,
-                ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
-            };
+            let bytes = timsort::scratch_bytes(len)?;
             let _temporary = context.memory().reserve(bytes)?;
             let mut keys = if self.native { None } else { Some(BlockKeys::new(len, context.memory())?) };
             let compare = |left_index, right_index| {
@@ -549,10 +543,7 @@ impl Block {
                     .compare(left, left_row, right, right_row, &plan.order)
             };
             let mut order: Vec<_> = (0..len).collect();
-            match algorithm {
-                ObjectSort::TimSort => timsort::sort(&mut order, compare)?,
-                ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut order, compare)?,
-            }
+            timsort::sort(&mut order, compare)?;
             order.truncate(limit);
             order
         };
@@ -1279,7 +1270,7 @@ impl rtdb_query_columnar::keys::KeyWork for TestWork {
 #[cfg(test)]
 impl SortWork for TestWork {
     fn options(&self) -> super::SortOptions {
-        super::SortOptions { algorithm: ObjectSort::TimSort, batch_rows: 100, memory_bytes: 1 << 20, top_k_rows: 100 }
+        super::SortOptions { batch_rows: 100, memory_bytes: 1 << 20, top_k_rows: 100 }
     }
 
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {

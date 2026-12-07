@@ -2,11 +2,10 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::ColumnBatch;
 
 use rtdb_query_columnar::keys::KeyWork;
-use {rtdb_value::{logical::LogicalType, error::Result}, crate::object_sort::ObjectSort};
+use rtdb_value::{logical::LogicalType, error::Result};
 
 #[derive(Clone, Copy)]
 pub struct SortOptions {
-    pub algorithm: ObjectSort,
     pub batch_rows: usize,
     pub memory_bytes: usize,
     pub top_k_rows: usize,

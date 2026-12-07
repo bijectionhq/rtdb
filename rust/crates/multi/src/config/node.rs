@@ -24,7 +24,6 @@ impl NodeConfiguration {
         options.query.join_build_rows = self.join_build_rows;
         if let Some(limit) = self.query_spill_limit_bytes { options.query.spill_limit_bytes = limit; }
         options.query.generate_series_end_exclusive = self.generate_series_end_exclusive;
-        options.query.object_sort = self.object_sort;
         options.execution_memory_bytes = execution_memory_bytes;
         options.footprint_grants.optimistic_conflict_limit = self.indexer.optimistic_conflict_limit;
         Ok(options)

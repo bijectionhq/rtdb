@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, Schema, SortExpr, WindowExpr, WindowFunction};
-use {rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value}, crate::object_sort::ObjectSort};
+use rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
 use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
 use rtdb_query_columnar::keys::KeyWork;
@@ -40,7 +40,6 @@ impl RowNumberLimit {
         let Some(bound) = bound else { return Ok(None); };
         let Ok(count) = usize::try_from(bound) else { return Ok(None); };
         if partition_by.is_empty() || count == 0 || count > options.top_k_rows
-            || options.algorithm != ObjectSort::TimSort
             || options.memory_bytes < 256
         {
             return Ok(None);

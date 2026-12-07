@@ -799,7 +799,7 @@ impl CollectionVectors {
                 Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type, self.projected, execution).await?
             } else {
                 let key = |(batch, row): (usize, usize)| batches[batch].columns[0].arrow_cell(row).and_then(ScalarKey::read);
-                let indices = crate::sort::sort_ordinals(rows.len(), context, context.sort_options().algorithm, |left, right| {
+                let indices = crate::sort::sort_ordinals(rows.len(), context, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
                     if let Some(key) = comparison_key {
                         return key.compare(source(left), source(right));

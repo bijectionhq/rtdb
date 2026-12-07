@@ -123,6 +123,6 @@ impl rtdb_query_aggregate::cursor::AggregateWork for Execution {
 }
 
 pub(crate) fn sort_options(options: &crate::QueryOptions) -> SortOptions {
-    SortOptions { algorithm: options.object_sort, batch_rows: options.batch_rows,
+    SortOptions { batch_rows: options.batch_rows,
         memory_bytes: options.sort_memory_bytes, top_k_rows: options.top_k_rows }
 }

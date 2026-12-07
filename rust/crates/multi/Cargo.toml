@@ -28,7 +28,6 @@ all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
-rtdb-query-aggregate.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }

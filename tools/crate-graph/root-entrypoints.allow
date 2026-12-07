@@ -204,7 +204,6 @@ rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn 
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn into_execution	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn warnings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedConfiguration > fn with_object_sort	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn allocation_bound	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn from_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/bounded.rs	impl ParsedYamlDocument > fn into_node_configuration	Parses or carries typed host startup configuration.
@@ -269,12 +268,10 @@ rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::KmsKeyArn	Pars
 rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use host_zone::host_timezone_from	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/mod.rs	use properties::object_sort_properties	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn node_options	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn node_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/properties.rs	fn object_sort_properties	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/remotes.rs	enum RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/control.rs	fn run_control	Starts and tears down the operator listener and membership refresh.
 rtdb-host	rust/crates/multi/src/embedded.rs	const NOT_SERVED	Opens or closes the cell node embedded by another process.

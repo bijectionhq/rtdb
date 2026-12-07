@@ -5,59 +5,50 @@ use std::collections::BTreeMap;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_query_aggregate::object_sort::ObjectSort};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
 
-pub(super) fn context(object_sort: ObjectSort) -> Arc<QueryContext> {
+pub(super) fn context() -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
-    QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions { object_sort,..Default::default() },&CancellationToken::new()).unwrap()
+    QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
 
 #[test]
-fn ordinal_sort_preserves_each_configured_comparison_schedule() {
-    for (algorithm, expected) in [
-        (ObjectSort::TimSort, [(1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5)]),
-        (ObjectSort::LegacyMergeSort, [(0, 1), (1, 2), (3, 4), (4, 5), (5, 6), (2, 3)]),
-    ] {
-        let context = context(algorithm);
-        let mut trace = Vec::new();
-        let indices = sort_ordinals(7, &context, context.options.object_sort, |left, right| {
-            trace.push((left, right));
-            Ok(left.cmp(&right))
-        }).unwrap();
-        assert_eq!(indices.values, [0, 1, 2, 3, 4, 5, 6]);
-        assert_eq!(trace, expected);
-        drop(indices);
-        assert_eq!(context.memory.used_bytes(), 0);
-    }
+fn ordinal_sort_preserves_stable_comparison_schedule() {
+    let context = context();
+    let mut trace = Vec::new();
+    let indices = sort_ordinals(7, &context, |left, right| {
+        trace.push((left, right));
+        Ok(left.cmp(&right))
+    }).unwrap();
+    assert_eq!(indices.values, [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(trace, [(1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5)]);
+    drop(indices);
+    assert_eq!(context.memory.used_bytes(), 0);
 }
 
 #[test]
 fn ordinal_sort_propagates_the_first_comparator_error_and_releases_scratch() {
-    for algorithm in [ObjectSort::TimSort, ObjectSort::LegacyMergeSort] {
-        let context = context(algorithm);
-        let mut comparisons = 0;
-        let error = sort_ordinals(4, &context, context.options.object_sort, |_, _| {
-            comparisons += 1;
-            Err(Anomaly::fault("test/first-comparison", "original failure"))
-        }).err().unwrap();
-        assert_eq!((comparisons, error.code.as_str(), error.message.as_deref()), (1, "test/first-comparison", Some("original failure")));
-        assert_eq!(context.memory.used_bytes(), 0);
-    }
+    let context = context();
+    let mut comparisons = 0;
+    let error = sort_ordinals(4, &context, |_, _| {
+        comparisons += 1;
+        Err(Anomaly::fault("test/first-comparison", "original failure"))
+    }).err().unwrap();
+    assert_eq!((comparisons, error.code.as_str(), error.message.as_deref()), (1, "test/first-comparison", Some("original failure")));
+    assert_eq!(context.memory.used_bytes(), 0);
 }
 
 #[test]
 fn ordinal_sort_reserves_scratch_before_the_first_comparison() {
-    for algorithm in [ObjectSort::TimSort, ObjectSort::LegacyMergeSort] {
-        let context = context(algorithm);
-        let blocker = context.memory.reserve(context.memory.limit_bytes()).unwrap();
-        let error = sort_ordinals(3, &context, context.options.object_sort, |_, _| panic!("sort compared before reserving its scratch")).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        drop(blocker);
-        assert_eq!(context.memory.used_bytes(), 0);
-    }
+    let context = context();
+    let blocker = context.memory.reserve(context.memory.limit_bytes()).unwrap();
+    let error = sort_ordinals(3, &context, |_, _| panic!("sort compared before reserving its scratch")).err().unwrap();
+    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    drop(blocker);
+    assert_eq!(context.memory.used_bytes(), 0);
 }
 
 #[tokio::test]
@@ -79,7 +70,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
     }
 
     for sort_memory_bytes in [usize::MAX, 1] {
-        let context = context(ObjectSort::TimSort);
+        let context = context();
         let mut execution = Execution {
             parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()),
             outer: OuterRows::empty(&context.memory).unwrap(),
@@ -170,7 +161,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
         (usize::MAX, true, &[6][..]),
         (1, true, &[6][..]),
     ] {
-        let mut context = context(ObjectSort::TimSort);
+        let mut context = context();
         let options = &mut Arc::get_mut(&mut context).unwrap().options;
         options.batch_rows = 2;
         options.sort_memory_bytes = sort_memory_bytes;
@@ -234,7 +225,7 @@ use rtdb_value::value::Value;
     }
 
     fn execution(sort_memory_bytes: usize) -> Execution {
-        let mut context = context(ObjectSort::TimSort);
+        let mut context = context();
         Arc::get_mut(&mut context).unwrap().options.sort_memory_bytes = sort_memory_bytes;
         Execution {
             parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()),

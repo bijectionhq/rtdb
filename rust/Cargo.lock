@@ -5644,7 +5644,6 @@ dependencies = [
  "rtdb-pgwire",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-aggregate",
  "rtdb-resolve",
  "rtdb-s3",
  "rtdb-search",

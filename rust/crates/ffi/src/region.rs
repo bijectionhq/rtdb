@@ -28,14 +28,13 @@ impl EmbeddedRegion {
     pub fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
-        let object_sort = rtdb_host::config::object_sort_properties(properties, &MemoryBudget::new(memory_bytes))?;
+        validate_empty_properties(properties)?;
         let arguments = node_arguments(arguments, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();
         let node = Self::run_on(&runtime, move || async move {
             let clock = rtdb_host::process_runtime::process_clock();
-            let mut configuration = command::configuration(&arguments, "peer", clock)?;
-            configuration.object_sort = object_sort;
+            let configuration = command::configuration(&arguments, "peer", clock)?;
             EmbeddedNode::open(&arguments, configuration, &name, clock).await
         })?;
         let server = node.server().clone();
@@ -109,6 +108,18 @@ fn node_arguments(arguments: &str, memory_bytes: usize) -> Result<Arguments> {
     }
     arguments.extend(["--memory-limit".to_owned(), memory_bytes.to_string()]);
     Arguments::parse("node", &arguments)
+}
+
+fn validate_empty_properties(properties: &str) -> Result<()> {
+    if properties.len() > 4096 {
+        return Err(Anomaly::incorrect("xtdb/invalid-node-config", "Native system properties exceed 4096 bytes"));
+    }
+    let parsed: std::collections::BTreeMap<String, String> = serde_json::from_str(properties)
+        .map_err(|_| Anomaly::incorrect("xtdb/invalid-node-config", "Native system properties must be a JSON object of string values"))?;
+    if !parsed.is_empty() {
+        return Err(Anomaly::incorrect("xtdb/invalid-node-config", "Unsupported native system property"));
+    }
+    Ok(())
 }
 
 pub(crate) struct DatabaseHandle(pub Arc<EmbeddedRegion>);

@@ -5,7 +5,6 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 mod batches;
-mod legacy_sort;
 mod select_prefix;
 mod timsort;
 mod work;
@@ -30,11 +29,8 @@ impl SortPlan {
 }
 
 pub struct Indices { pub values: Vec<usize>, _reservation: Arc<MemoryReservation> }
-pub fn sort_ordinals(len: usize, context: &dyn BatchWork, object_sort: crate::object_sort::ObjectSort, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
-    let scratch = match object_sort {
-        crate::object_sort::ObjectSort::TimSort => timsort::scratch_bytes(len)?,
-        crate::object_sort::ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
-    };
+pub fn sort_ordinals(len: usize, context: &dyn BatchWork, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
+    let scratch = timsort::scratch_bytes(len)?;
     let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(sort_size_error)?;
     let reservation = context.memory().reserve(bytes)?;
     let mut indices: Vec<_> = (0..len).collect();
@@ -42,10 +38,7 @@ pub fn sort_ordinals(len: usize, context: &dyn BatchWork, object_sort: crate::ob
         context.check_cancelled()?;
         compare(left,right)
     };
-    match object_sort {
-        crate::object_sort::ObjectSort::TimSort => timsort::sort(&mut indices,compare)?,
-        crate::object_sort::ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut indices,compare)?,
-    }
+    timsort::sort(&mut indices, compare)?;
     Ok(Indices { values: indices,_reservation: reservation })
 }
 

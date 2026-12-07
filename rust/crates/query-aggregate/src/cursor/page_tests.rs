@@ -515,8 +515,7 @@ async fn fallback_argument_preflight_precedes_aggregate_filters() {
 
 #[tokio::test]
 async fn percentile_collects_arrow_positions_before_sorting_the_group() {
-    for object_sort in [crate::object_sort::ObjectSort::TimSort, crate::object_sort::ObjectSort::LegacyMergeSort] {
-        let execution = execution_with_options(TestOptions { object_sort, batch_rows: 1, ..Default::default() });
+    let execution = execution_with_options(TestOptions { batch_rows: 1, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let ty = LogicalType::Scalar(ScalarType::I64);
         let schema = Schema::new(vec![field(0, ty.clone())]).unwrap();
@@ -564,13 +563,11 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
         drop((sorted, result, runtime));
         assert_eq!(execution.context.memory.used_bytes(), baseline);
         assert_eq!(execution.context.spill_bytes(), 0);
-    }
 }
 
 #[tokio::test]
 async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
-    for object_sort in [crate::object_sort::ObjectSort::TimSort, crate::object_sort::ObjectSort::LegacyMergeSort] {
-        let execution = execution_with_options(TestOptions { object_sort, batch_rows: 64, sort_memory_bytes: 2048, ..Default::default() });
+    let execution = execution_with_options(TestOptions { batch_rows: 64, sort_memory_bytes: 2048, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let ty = LogicalType::Scalar(ScalarType::I64).join(&LogicalType::Scalar(ScalarType::F64)).maybe();
         let schema = Schema::new(vec![field(0, ty.clone())]).unwrap();
@@ -599,13 +596,11 @@ async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
         drop((cursor, result));
         assert_eq!(execution.context.spill_bytes(), 0);
         assert_eq!(execution.context.memory.used_bytes(), baseline);
-    }
 }
 
 #[tokio::test]
 async fn typed_percentile_ranks_keep_decimal_peers_and_copy_nullable_winners() {
-    for object_sort in [crate::object_sort::ObjectSort::TimSort, crate::object_sort::ObjectSort::LegacyMergeSort] {
-        let execution = execution_with_options(TestOptions { object_sort, ..Default::default() });
+    let execution = execution_with_options(TestOptions::default());
         let baseline = execution.context.memory.used_bytes();
         let int = LogicalType::Scalar(ScalarType::I64);
         let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 20, scale: 0, bit_width: 128 }).maybe();
@@ -641,7 +636,6 @@ async fn typed_percentile_ranks_keep_decimal_peers_and_copy_nullable_winners() {
         assert_eq!(batch_row(&result, 1), [Value::I64(2), Value::Null, Value::Null]);
         drop((cursor, result));
         assert_eq!(execution.context.memory.used_bytes(), baseline);
-    }
 }
 
 #[tokio::test]

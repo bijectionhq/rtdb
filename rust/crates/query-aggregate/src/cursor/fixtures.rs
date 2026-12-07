@@ -7,10 +7,7 @@ use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_query_operators::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::{BatchRow, aggregate_selection}, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
-use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value},
-    crate::object_sort::ObjectSort,
-};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_query_columnar::keys::KeyWork;
@@ -20,11 +17,10 @@ use super::{AggregateSchema, AggregateWork};
 pub(crate) struct TestOptions {
     pub batch_rows: usize,
     pub sort_memory_bytes: usize,
-    pub object_sort: ObjectSort,
 }
 impl Default for TestOptions {
     fn default() -> Self {
-        Self { batch_rows: 1024, sort_memory_bytes: 64 << 20, object_sort: ObjectSort::default() }
+        Self { batch_rows: 1024, sort_memory_bytes: 64 << 20 }
     }
 }
 
@@ -93,7 +89,7 @@ impl AggregateWork for TestExecution {
     fn parameter(&self, index: usize) -> Result<Option<&Value>> { self.expressions.parameters.get(index) }
     fn sort_options(&self) -> SortOptions {
         let options = &self.context.options;
-        SortOptions { algorithm: options.object_sort, batch_rows: options.batch_rows,
+        SortOptions { batch_rows: options.batch_rows,
             memory_bytes: options.sort_memory_bytes, top_k_rows: 12_800 }
     }
     fn sort_work(&self) -> Arc<dyn SortWork> { Arc::new(self.clone()) }

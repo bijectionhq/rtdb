@@ -637,8 +637,6 @@ pub struct QueryOptions {
     pub bypass_temporal_pruning: bool,
     /// SQL GENERATE_SERIES excludes its endpoint when the process compatibility setting is enabled.
     pub generate_series_end_exclusive: bool,
-    /// Stable object-index algorithm for sort runs and complete percentile groups.
-    pub object_sort: rtdb_query_aggregate::object_sort::ObjectSort,
 }
 impl QueryOptions {
     /// The spill limit that refuses no bytes: every node's default, embedded or server.
@@ -650,7 +648,6 @@ impl Default for QueryOptions {
             batch_rows: 1024, list_batch_rows: 1024, sort_memory_bytes: 64 << 20, top_k_rows: 12_800,
             join_build_rows: 100_000, spill_limit_bytes: Self::UNLIMITED_SPILL, materialized_spill_rows: 100_000,
             materialized_memory_bytes: 64 << 20, bypass_temporal_pruning: false, generate_series_end_exclusive: false,
-            object_sort: rtdb_query_aggregate::object_sort::ObjectSort::default(),
         }
     }
 }

@@ -2366,3 +2366,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `fix(identity): type the delegation verification key` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib capability::tests`.
 - Per commit: `tidy(fold): remove the unused cursor and history machine` (bx-history). Built: no. From `rust/`, run `cargo check --locked -p rtdb-fold-core -p rtdb-fold-persisted --all-targets` in the final pass.
+- Per commit: `refactor(query,host,ffi): delete ObjectSort, LegacyMergeSort, and multi::config::properties` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query-aggregate`, `cargo test --locked -p rtdb-query sort`, `cargo test --locked -p rtdb-sql --test object_sort`, and `cargo test --locked -p rtdb-ffi`.
