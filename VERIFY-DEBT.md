@@ -2491,3 +2491,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `test(fold-persisted): compare unit envelope format pin against FORMAT_VERSION` (format-pin). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted --lib the_unit_envelope_format_is_registered_with_the_writer_format`.
 
 - Per commit: `refactor(writer,erasure): submit adapter erasure through the writer handle` (ex-writer-2, E items 2 and 4 and §3.2–3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-erasure --lib the_writer_handle_orders_an_erasure_and_replays_its_receipt` and `cargo test --locked -p rtdb-erasure --lib adapter_erase` in the final pass.
+
+- Per commit: `refactor(native-api): decode Flight batches and dictionaries through funded IPC and remove funds predicate` (gx-budget, Pass G item 8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-native-api flight::wire`.

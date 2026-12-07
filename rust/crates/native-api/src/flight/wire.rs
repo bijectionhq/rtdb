@@ -1,11 +1,13 @@
 use std::{collections::HashMap, sync::Arc};
-use arrow_array::{ArrayRef, RecordBatch};
+#[cfg(test)]
+use arrow_array::ArrayRef;
+use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_columnar::{BufferIdentity, OwnedBatch, RetainedArray};
+use rtdb_columnar::{FundedBatch, FundedColumn, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::normalize_stream_slices;
 use rtdb_columnar::query_arguments::{ParameterTypes, validate_argument_columns};
@@ -148,7 +150,7 @@ impl UploadSchema {
 
 pub struct Decoder {
     schema: Option<UploadSchema>,
-    dictionaries: HashMap<i64, RetainedArray>,
+    dictionaries: HashMap<i64, FundedColumn>,
     memory: Arc<MemoryBudget>,
 }
 
@@ -157,22 +159,14 @@ impl Decoder {
 
     pub fn empty_batch(&self) -> Result<Option<OwnedBatch>, Status> {
         let Some(schema) = self.schema.as_ref().filter(|schema| !schema.schema.fields().is_empty()) else { return Ok(None); };
-        let mut scratch = self.memory.reserve(mul(schema_bound(&schema.schema)?, 2)?).map_err(status)?;
-        let grant = Arc::get_mut(&mut scratch).expect("empty upload owns its grant");
-        let batch = RecordBatch::new_empty(Arc::clone(&schema.schema));
-        OwnedBatch::with_shared_buffers(batch, grant, Arc::clone(&schema.reservation), |_| false).map(Some).map_err(status)
-    }
-
-    fn funds(&self, buffer: BufferIdentity) -> bool {
-        self.dictionaries.values().any(|dictionary| dictionary.funds(buffer))
-    }
-
-    fn dictionary_refs(&self, grant: &mut MemoryReservation, extra: usize) -> Result<HashMap<i64, ArrayRef>, Status> {
-        let scratch = self.dictionaries.values().try_fold(extra, |bytes, dictionary| {
-            add(bytes, add(128, mul(dictionary.descriptor_bytes(), 4)?)?)
-        })?;
-        grant.grow_to(add(grant.bytes(), scratch)?).map_err(status)?;
-        Ok(self.dictionaries.iter().map(|(&id, dictionary)| (id, Arc::clone(dictionary.array()))).collect())
+        let funded = FundedBatch::empty(Arc::clone(&schema.schema));
+        Ok(Some(
+            OwnedBatch::with_funded_columns(
+                funded.as_record_batch().clone(),
+                Arc::new(self.memory.empty_reservation()),
+            )
+            .with_schema_reservation(Arc::clone(&schema.reservation)),
+        ))
     }
 
     pub fn decode(&mut self, data: FlightData) -> Result<Option<OwnedBatch>, Status> {
@@ -208,17 +202,27 @@ impl Decoder {
                 let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Invalid dictionary message"))?;
                 let id = dictionary.id();
                 let is_delta = dictionary.isDelta();
-                let dictionaries = self.dictionary_refs(grant, schema.reservation.bytes())?;
-                let values = dictionary::decode(dictionary, &schema.schema, &dictionaries, data.data_body, &message.version())?;
+                let body_charge = if data.data_body.is_empty() {
+                    None
+                } else {
+                    Some(grant.split_off(data.data_body.len()).map_err(status)?)
+                };
+                drop(charge);
+                let incoming = dictionary::decode(
+                    dictionary,
+                    &schema.schema,
+                    &self.dictionaries,
+                    data.data_body,
+                    body_charge,
+                    &message.version(),
+                    &self.memory,
+                )?;
                 drop(codec_workspace);
-                drop(dictionaries);
-                let incoming = RetainedArray::new(values, grant, |buffer| self.funds(buffer)).map_err(status)?;
                 drop(normalized);
                 drop(data.data_header);
-                drop(charge);
                 let owner = if is_delta {
                     let current = self.dictionaries.get(&id).ok_or_else(|| invalid(format!("No existing dictionary for delta dictionary with id '{id}'")))?;
-                    dictionary::append(current, &incoming, &self.memory, |buffer| self.funds(buffer))?
+                    dictionary::append(current, &incoming, &self.memory)?
                 } else {
                     incoming
                 };
@@ -230,13 +234,37 @@ impl Decoder {
                 let batch = message.header_as_record_batch().ok_or_else(|| arrow(arrow_schema::ArrowError::ParseError(
                     "Unable to convert flight data header to a record batch".to_owned(),
                 )))?;
-                let dictionaries = self.dictionary_refs(grant, 0)?;
-                let body = rtdb_format::ipc::align_ipc_body(Buffer::from(data.data_body));
-                let batch = arrow_ipc::reader::read_record_batch(
-                    &body, batch, Arc::clone(&schema.schema), &dictionaries, None, &message.version(),
-                ).map_err(arrow)?;
-                OwnedBatch::with_shared_buffers(batch, grant, Arc::clone(&schema.reservation), |buffer| self.funds(buffer))
-                    .map(Some).map_err(status)
+                let body_charge = if data.data_body.is_empty() {
+                    None
+                } else {
+                    Some(grant.split_off(data.data_body.len()).map_err(status)?)
+                };
+                drop(charge);
+                let raw_body = Buffer::from(data.data_body);
+                let (body, body_owner) = match body_charge {
+                    Some(reservation) => rtdb_columnar::ipc::fund_ipc_body(&raw_body, reservation, None),
+                    None => (raw_body, None),
+                };
+                let funded = rtdb_columnar::ipc::decode_funded_record_batch(
+                    &body,
+                    body_owner.as_ref(),
+                    batch,
+                    Arc::clone(&schema.schema),
+                    &self.dictionaries,
+                    None,
+                    &message.version(),
+                    &self.memory,
+                    None,
+                )
+                .map_err(status)?;
+                drop(codec_workspace);
+                Ok(Some(
+                    OwnedBatch::with_funded_columns(
+                        funded.as_record_batch().clone(),
+                        Arc::new(self.memory.empty_reservation()),
+                    )
+                    .with_schema_reservation(Arc::clone(&schema.reservation)),
+                ))
             }
             _ => Err(invalid("Unexpected Arrow Flight payload")),
         }
@@ -1261,6 +1289,78 @@ mod tests {
         assert_eq!(schema_message(&schema, &memory).unwrap().as_ref(), expected.schema.as_ref());
         let expected: FlightData = arrow_flight::SchemaAsIpc::new(&schema, &options).into();
         assert_eq!(schema_data(&schema, &memory).unwrap().data_header, expected.data_header);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn flight_delta_dictionary_concat_runs_through_funded_kernel_and_releases_on_drop() {
+        use arrow_array::{DictionaryArray, Int32Array, StringArray, types::Int32Type};
+
+        let first = RecordBatch::try_from_iter([(
+            "tag",
+            Arc::new(
+                DictionaryArray::<Int32Type>::try_new(
+                    Int32Array::from(vec![0, 1]),
+                    Arc::new(StringArray::from(vec!["a", "b"])),
+                )
+                .unwrap(),
+            ) as ArrayRef,
+        )])
+        .unwrap();
+        let second = RecordBatch::try_from_iter([(
+            "tag",
+            Arc::new(
+                DictionaryArray::<Int32Type>::try_new(
+                    Int32Array::from(vec![0, 2]),
+                    Arc::new(StringArray::from(vec!["a", "b", "c"])),
+                )
+                .unwrap(),
+            ) as ArrayRef,
+        )])
+        .unwrap();
+
+        let options = IpcWriteOptions::default();
+        let generator = IpcDataGenerator::default();
+        let mut tracker = DictionaryTracker::new(false);
+        let schema_msg = generator.schema_to_bytes_with_dictionary_tracker(
+            first.schema_ref(),
+            &mut tracker,
+            &options,
+        );
+        let (dicts1, rec1) = generator
+            .encode(&first, &mut tracker, &options, &mut CompressionContext::default())
+            .unwrap();
+        let (dicts2, rec2) = generator
+            .encode(&second, &mut tracker, &options, &mut CompressionContext::default())
+            .unwrap();
+
+        let memory = MemoryBudget::new(2 << 20);
+        let mut decoder = Decoder::new(Arc::clone(&memory));
+        assert!(decoder.decode(schema_msg.into()).unwrap().is_none());
+        for d in dicts1 {
+            assert!(decoder.decode(d.into()).unwrap().is_none());
+        }
+        let decoded1 = decoder.decode(rec1.into()).unwrap().unwrap();
+        assert_eq!(decoded1.batch(), &first);
+        for d in dicts2 {
+            assert!(decoder.decode(d.into()).unwrap().is_none());
+        }
+        let decoded2 = decoder.decode(rec2.into()).unwrap().unwrap();
+        assert_eq!(decoded2.batch(), &second);
+        let credit = rtdb_budget::credit::Credit::new(&memory);
+        let mut a = rtdb_columnar::FundedStringBuilder::new(&credit);
+        a.append_value("a").unwrap();
+        a.append_value("b").unwrap();
+        let mut b = rtdb_columnar::FundedStringBuilder::new(&credit);
+        b.append_value("c").unwrap();
+        let combined = dictionary::append(
+            &rtdb_columnar::FundedColumnBuilder::finish(a).unwrap(),
+            &rtdb_columnar::FundedColumnBuilder::finish(b).unwrap(),
+            &memory,
+        )
+        .unwrap();
+        assert_eq!(combined.len(), 3);
+        drop((combined, credit, decoded1, decoded2, decoder));
         assert_eq!(memory.used_bytes(), 0);
     }
 }
