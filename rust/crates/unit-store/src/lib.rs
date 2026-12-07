@@ -28,7 +28,6 @@ pub mod upload_tags;
 pub mod custody_due;
 pub mod receipt_seals;
 pub mod seal_archive;
-pub mod search_staging;
 
 pub use rtdb_blob::io_region;
 pub use rtdb_blob::{HeldView, IoClass, IoLane, IoRegion, ReadLease};

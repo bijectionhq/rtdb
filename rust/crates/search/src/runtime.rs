@@ -811,8 +811,8 @@ impl SearchRuntime {
     }
 
     pub fn accelerator(self: &Arc<Self>) -> Arc<SearchAccelerator> { Arc::new(SearchAccelerator::with_runtime(Arc::clone(self))) }
-    pub fn artefacts(self: &Arc<Self>, staging: rtdb_unit_store::search_staging::SearchStaging) -> Arc<SearchArtefacts> {
-        Arc::new(SearchArtefacts::new(Arc::clone(self), staging))
+    pub fn artefacts(self: &Arc<Self>) -> Arc<SearchArtefacts> {
+        Arc::new(SearchArtefacts::new(Arc::clone(self)))
     }
 
     /// The definitions in force in a database's partitions, read once per committed basis.

@@ -570,7 +570,7 @@ impl SearchBuilder {
     pub(super) async fn refresh_logical(&self, snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn ArtefactPublisher,
         cancellation: &CancellationToken) -> Result<()> {
         let definitions = self.search_definitions(&snapshots.snapshot(), cancellation).await?;
-        let can_stage = definitions.iter().any(LogicalIndex::supports) && self.staging.admit().await?;
+        let can_stage = definitions.iter().any(LogicalIndex::supports);
         if can_stage {
             self.repair_logical(snapshots, publisher, &definitions, cancellation).await?;
         }
@@ -1302,7 +1302,7 @@ mod tests {
     }
 
     fn replay_builder(events: &[StoredOperation]) -> SearchBuilder {
-        builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile).with_history(Some(Arc::new(TableReplay(replay_batches(events)))))
+        builder(Arc::new(MemoryStore::default())).with_history(Some(Arc::new(TableReplay(replay_batches(events)))))
     }
 
     #[test]
@@ -1412,7 +1412,7 @@ mod tests {
     async fn unmergeable_mixed_pair_replays_once_while_active() {
         let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
         let source = Arc::new(RecordedReplay(TableReplay(replay_batches(&events)), Default::default()));
-        let builder = builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile).with_history(Some(source.clone()));
+        let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let prior = SourceReceipt { lineage: Some("native/another-log".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
@@ -1439,7 +1439,7 @@ mod tests {
     #[tokio::test]
     async fn unmergeable_overflow_rotates_replays_across_ordered_sweeps() {
         let source = Arc::new(RecordedReplay(TableReplay(Vec::new()), Default::default()));
-        let builder = builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile).with_history(Some(source.clone()));
+        let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let last = MAX_UNMERGEABLE_PAIRS as i64 + 1;
         let mut inputs = (0..=last).map(|block| {
@@ -1521,7 +1521,7 @@ mod tests {
     async fn a_new_run_publishes_on_its_own_source_trie_under_a_fresh_object() {
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let published = published_partition(&BTreeSet::from([index.table.clone()]), &mut [], 1);
-        let builder = builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile);
+        let builder = builder(Arc::new(MemoryStore::default()));
         let planned = published.partition.value();
         let slug = planned.snapshot().table_entry(&index.table).unwrap().slug.clone();
         let cancellation = CancellationToken::new();
@@ -1541,12 +1541,10 @@ mod tests {
         assert!(index.term_directory(&snapshot).unwrap().covers([runs[0].identity().unwrap()]));
     }
 
-    use rtdb_unit_store::search_staging::SearchStaging;
-
-    fn builder(store: Arc<dyn ObjectStore>, staging: SearchStaging) -> SearchBuilder {
+    fn builder(store: Arc<dyn ObjectStore>) -> SearchBuilder {
         let budget = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic())), budget,
-            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager), staging)
+            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager))
     }
 
     async fn write_run(builder: &SearchBuilder, index: &LogicalIndex, slug: &TableSlug, source: i64) -> Result<PreparedLogicalRun> {
@@ -1560,24 +1558,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn logical_search_staging_refuses_unavailable_staging() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        assert!(!builder(store, SearchStaging::Unavailable).staging.admit().await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn logical_search_staging_retains_local_and_volatile_writers() {
-        struct AdmittedOwner;
-        #[async_trait::async_trait]
-        impl rtdb_unit_store::search_staging::SearchStageOwner for AdmittedOwner {
-            async fn admit_staging(&self) -> Result<()> { Ok(()) }
-        }
+    async fn logical_search_staging_writes_authenticated_runs_through_host_stager() {
         let directory = tempfile::tempdir().unwrap();
         let local = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
-        for builder in [builder(local.clone(), SearchStaging::Durable(Arc::new(AdmittedOwner))), builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile)] {
-            assert!(builder.staging.admit().await.unwrap());
+        for builder in [builder(local.clone()), builder(Arc::new(MemoryStore::default()))] {
             let prepared = write_run(&builder, &index, &slug, 0).await.unwrap();
             let bytes = std::fs::read(&prepared.file.path).unwrap();
             assert_eq!(bytes.len() as i64, prepared.run.file_size());

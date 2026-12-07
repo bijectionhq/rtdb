@@ -15,8 +15,46 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 pub use rtdb_read_tiers::cache::{Cached, ViewKey};
 
+/// Typed residency key for a decoded page within a persisted object (Pass K §2, K-26).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DecodedPageKey {
+    pub kind: u16,
+    pub object: ObjectKey,
+    pub offset: u64,
+    pub length: u32,
+}
+
+/// Typed residency key for lazily computed live side-index state (Pass K §2, K-09, K-10).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LiveSlot {
+    pub database: String,
+    pub table: String,
+    pub live_generation: u64,
+    pub kind: String,
+    pub declaration_generation: u64,
+}
+
+/// The node's unified residency Monitor over object bytes, decoded pages, decoded views, and live side-index state.
+pub type Residency = BufferPool;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Slot { Object, View(ViewKey) }
+enum Slot {
+    Object,
+    View(ViewKey),
+    Page { kind: u16, offset: u64, length: u32 },
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum EntryKey {
+    Object { key: ObjectKey, slot: Slot },
+    Live(LiveSlot),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum FlightKey {
+    Page(DecodedPageKey),
+    Live(LiveSlot),
+}
 
 enum Value {
     Object(Arc<CacheEntry>),
@@ -36,7 +74,7 @@ impl Value {
 
 fn in_use_of<T: Cached>(value: &(dyn Any + Send + Sync)) -> bool { value.downcast_ref::<T>().is_some_and(T::in_use) }
 
-struct Entry { pool: u64, key: ObjectKey, slot: Slot, value: Value }
+struct Entry { pool: u64, key: EntryKey, value: Value }
 
 const NIL: usize = usize::MAX;
 struct Node { prev: usize, next: usize, entry: Option<Entry> }
@@ -44,6 +82,7 @@ struct Node { prev: usize, next: usize, entry: Option<Entry> }
 /// Every entry of every pool sharing a budget, in one recency list from `head`, used last, to `tail`, used first.
 struct Lru {
     index: HashMap<u64, HashMap<ObjectKey, HashMap<Slot, usize>>>,
+    live: HashMap<u64, HashMap<LiveSlot, usize>>,
     nodes: Vec<Node>,
     free: Vec<usize>,
     head: usize,
@@ -51,10 +90,16 @@ struct Lru {
 }
 
 impl Lru {
-    fn new() -> Self { Self { index: HashMap::new(), nodes: Vec::new(), free: Vec::new(), head: NIL, tail: NIL } }
+    fn new() -> Self {
+        Self { index: HashMap::new(), live: HashMap::new(), nodes: Vec::new(), free: Vec::new(), head: NIL, tail: NIL }
+    }
 
     fn find(&self, pool: u64, key: &ObjectKey, slot: Slot) -> Option<usize> {
         self.index.get(&pool)?.get(key)?.get(&slot).copied()
+    }
+
+    fn find_live(&self, pool: u64, slot: &LiveSlot) -> Option<usize> {
+        self.live.get(&pool)?.get(slot).copied()
     }
 
     fn value(&self, node: usize) -> Option<&Value> { self.nodes[node].entry.as_ref().map(|entry| &entry.value) }
@@ -82,7 +127,7 @@ impl Lru {
             self.touch(node);
             return self.nodes[node].entry.as_mut().map(|entry| std::mem::replace(&mut entry.value, value));
         }
-        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: key.clone(), slot, value }) };
+        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: EntryKey::Object { key: key.clone(), slot }, value }) };
         let index = match self.free.pop() {
             Some(index) => { self.nodes[index] = node; index }
             None => { self.nodes.push(node); self.nodes.len() - 1 }
@@ -92,16 +137,41 @@ impl Lru {
         None
     }
 
+    fn insert_live(&mut self, pool: u64, slot: LiveSlot, value: Value) -> Option<Value> {
+        if let Some(node) = self.find_live(pool, &slot) {
+            self.touch(node);
+            return self.nodes[node].entry.as_mut().map(|entry| std::mem::replace(&mut entry.value, value));
+        }
+        let node = Node { prev: NIL, next: NIL, entry: Some(Entry { pool, key: EntryKey::Live(slot.clone()), value }) };
+        let index = match self.free.pop() {
+            Some(index) => { self.nodes[index] = node; index }
+            None => { self.nodes.push(node); self.nodes.len() - 1 }
+        };
+        self.live.entry(pool).or_default().insert(slot, index);
+        self.push_front(index);
+        None
+    }
+
     fn remove(&mut self, node: usize) -> Option<Value> {
-        let Entry { pool, key, slot, value } = self.nodes[node].entry.take()?;
+        let Entry { pool, key, value } = self.nodes[node].entry.take()?;
         self.unlink(node);
         self.free.push(node);
-        if let Some(files) = self.index.get_mut(&pool) {
-            if let Some(slots) = files.get_mut(&key) {
-                slots.remove(&slot);
-                if slots.is_empty() { files.remove(&key); }
+        match key {
+            EntryKey::Object { key, slot } => {
+                if let Some(files) = self.index.get_mut(&pool) {
+                    if let Some(slots) = files.get_mut(&key) {
+                        slots.remove(&slot);
+                        if slots.is_empty() { files.remove(&key); }
+                    }
+                    if files.is_empty() { self.index.remove(&pool); }
+                }
             }
-            if files.is_empty() { self.index.remove(&pool); }
+            EntryKey::Live(slot) => {
+                if let Some(slots) = self.live.get_mut(&pool) {
+                    slots.remove(&slot);
+                    if slots.is_empty() { self.live.remove(&pool); }
+                }
+            }
         }
         Some(value)
     }
@@ -122,8 +192,18 @@ impl Lru {
         nodes.into_iter().filter_map(|node| self.remove(node)).collect()
     }
 
+    fn remove_live(&mut self, pool: u64, database: &str, table: &str) -> Vec<Value> {
+        let nodes: Vec<_> = self.live.get(&pool).into_iter().flat_map(|slots| {
+            slots.iter().filter(|(slot, _)| slot.database == database && slot.table == table).map(|(_, &node)| node)
+        }).collect();
+        nodes.into_iter().filter_map(|node| self.remove(node)).collect()
+    }
+
     fn remove_pool(&mut self, pool: u64) -> Vec<Value> {
-        let nodes: Vec<usize> = self.index.get(&pool).into_iter().flat_map(|files| files.values().flat_map(|slots| slots.values().copied())).collect();
+        let mut nodes: Vec<usize> = self.index.get(&pool).into_iter().flat_map(|files| files.values().flat_map(|slots| slots.values().copied())).collect();
+        if let Some(live) = self.live.get(&pool) {
+            nodes.extend(live.values().copied());
+        }
         nodes.into_iter().filter_map(|node| self.remove(node)).collect()
     }
 }
@@ -230,6 +310,13 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
 /// What a view's entry retains beyond the view: its node, two copies of its key and its index slots.
 fn view_overhead(key: &ObjectKey) -> usize { key.as_str().len().saturating_mul(2).saturating_add(2 * std::mem::size_of::<Node>() + 256) }
 
+/// What a live slot's entry retains beyond the value: its node, key strings and index slots.
+fn live_overhead(slot: &LiveSlot) -> usize {
+    (slot.database.len() + slot.table.len() + slot.kind.len())
+        .saturating_mul(2)
+        .saturating_add(2 * std::mem::size_of::<Node>() + 256)
+}
+
 pub struct BufferPool {
     store: Arc<dyn ObjectStore>,
     publication: Option<Arc<dyn crate::provider_publication::ProviderPublication>>,
@@ -239,6 +326,7 @@ pub struct BufferPool {
     id: u64,
     metadata: Option<Arc<MemoryBudget>>,
     scan_timing: ScanTiming,
+    inflight: Mutex<HashMap<FlightKey, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 struct ScanTiming { latency_micros: AtomicU64, bytes_per_millisecond: AtomicU64 }
@@ -292,7 +380,7 @@ impl BufferPool {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
         let shares_reads = store.permits_shared_read_cache();
-        Self { store, publication: None, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
+        Self { store, publication: None, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default(), inflight: Mutex::new(HashMap::new()) }
     }
 
     /// Charges the bookkeeping of retained objects to `metadata`, and their bytes and every view to `budget`.
@@ -677,6 +765,155 @@ impl BufferPool {
         };
         value.downcast::<T>().ok()
     }
+
+    fn flight_lock(&self, key: &FlightKey) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(self.inflight.lock().entry(key.clone()).or_default())
+    }
+
+    fn release_flight_lock(&self, key: &FlightKey, lock: &Arc<tokio::sync::Mutex<()>>) {
+        let mut inflight = self.inflight.lock();
+        if Arc::strong_count(lock) == 2 && inflight.get(key).is_some_and(|held| Arc::ptr_eq(held, lock)) {
+            inflight.remove(key);
+        }
+    }
+
+    /// Inserts a decoded page into the unified residency LRU under the shared budget.
+    pub fn insert_page<T: Cached>(&self, key: &DecodedPageKey, value: Arc<T>) -> bool {
+        if !self.shares_reads { return false; }
+        let Ok(overhead) = self.reserve(view_overhead(&key.object)) else { return false };
+        let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
+        let slot = Slot::Page { kind: key.kind, offset: key.offset, length: key.length };
+        let replaced = self.budget.lru.lock().insert(self.id, &key.object, slot, value);
+        drop(replaced);
+        true
+    }
+
+    /// Returns a resident decoded page and touches it in the shared LRU.
+    pub fn page<T: Cached>(&self, key: &DecodedPageKey) -> Option<Arc<T>> {
+        let slot = Slot::Page { kind: key.kind, offset: key.offset, length: key.length };
+        let value = {
+            let mut lru = self.budget.lru.lock();
+            let node = lru.find(self.id, &key.object, slot)?;
+            lru.touch(node);
+            match lru.value(node) { Some(Value::View { value, .. }) => Arc::clone(value), _ => return None }
+        };
+        value.downcast::<T>().ok()
+    }
+
+    /// Single-flight decoded page residency: concurrent callers for the same page share one load.
+    pub async fn get_or_load_page<T, E, F, Fut>(&self, key: DecodedPageKey, loader: F) -> std::result::Result<Arc<T>, E>
+    where
+        T: Cached,
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<Arc<T>, E>>,
+    {
+        if let Some(hit) = self.page::<T>(&key) {
+            return Ok(hit);
+        }
+        if !self.shares_reads {
+            return loader().await;
+        }
+        let flight_key = FlightKey::Page(key.clone());
+        let lock = self.flight_lock(&flight_key);
+        let outcome = {
+            let _guard = lock.lock().await;
+            if let Some(hit) = self.page::<T>(&key) {
+                Ok(hit)
+            } else {
+                let loaded = loader().await?;
+                let _ = self.insert_page(&key, Arc::clone(&loaded));
+                Ok(loaded)
+            }
+        };
+        self.release_flight_lock(&flight_key, &lock);
+        outcome
+    }
+
+    /// Inserts lazily computed live side-index state into the unified residency LRU (K-09, K-10).
+    pub fn insert_live<T: Cached>(&self, slot: LiveSlot, value: Arc<T>) -> bool {
+        if !self.shares_reads { return false; }
+        let Ok(overhead) = self.reserve(live_overhead(&slot)) else { return false };
+        let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
+        let replaced = self.budget.lru.lock().insert_live(self.id, slot, value);
+        drop(replaced);
+        true
+    }
+
+    /// Returns resident live side-index state for an exact `(database, table, live_generation, kind, declaration_generation)`.
+    pub fn live<T: Cached>(&self, slot: &LiveSlot) -> Option<Arc<T>> {
+        let value = {
+            let mut lru = self.budget.lru.lock();
+            let node = lru.find_live(self.id, slot)?;
+            lru.touch(node);
+            match lru.value(node) { Some(Value::View { value, .. }) => Arc::clone(value), _ => return None }
+        };
+        value.downcast::<T>().ok()
+    }
+
+    /// Finds the highest-generation resident live state strictly below `below_generation` for incremental advance (K-09).
+    pub fn nearest_live_predecessor<T: Cached>(
+        &self,
+        database: &str,
+        table: &str,
+        kind: &str,
+        declaration_generation: u64,
+        below_generation: u64,
+    ) -> Option<(u64, Arc<T>)> {
+        let candidate = {
+            let mut lru = self.budget.lru.lock();
+            let best = lru.live.get(&self.id)?.iter()
+                .filter(|(slot, _)| {
+                    slot.database == database
+                        && slot.table == table
+                        && slot.kind == kind
+                        && slot.declaration_generation == declaration_generation
+                        && slot.live_generation < below_generation
+                })
+                .max_by_key(|(slot, _)| slot.live_generation)
+                .map(|(slot, &node)| (slot.live_generation, node))?;
+            lru.touch(best.1);
+            match lru.value(best.1) {
+                Some(Value::View { value, .. }) => Some((best.0, Arc::clone(value))),
+                _ => None,
+            }
+        }?;
+        candidate.1.downcast::<T>().ok().map(|value| (candidate.0, value))
+    }
+
+    /// Single-flight live side-index state residency keyed by [`LiveSlot`].
+    pub async fn get_or_load_live<T, E, F, Fut>(&self, slot: LiveSlot, loader: F) -> std::result::Result<Arc<T>, E>
+    where
+        T: Cached,
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<Arc<T>, E>>,
+    {
+        if let Some(hit) = self.live::<T>(&slot) {
+            return Ok(hit);
+        }
+        if !self.shares_reads {
+            return loader().await;
+        }
+        let flight_key = FlightKey::Live(slot.clone());
+        let lock = self.flight_lock(&flight_key);
+        let outcome = {
+            let _guard = lock.lock().await;
+            if let Some(hit) = self.live::<T>(&slot) {
+                Ok(hit)
+            } else {
+                let loaded = loader().await?;
+                let _ = self.insert_live(slot, Arc::clone(&loaded));
+                Ok(loaded)
+            }
+        };
+        self.release_flight_lock(&flight_key, &lock);
+        outcome
+    }
+
+    /// Drops all resident live side-index state for `(database, table)`.
+    pub fn invalidate_live(&self, database: &str, table: &str) {
+        let removed = self.budget.lru.lock().remove_live(self.id, database, table);
+        drop(removed);
+    }
 }
 
 impl Drop for BufferPool {
@@ -876,5 +1113,55 @@ mod view_tests {
         assert_eq!(second.pool_retained_bytes(), 36_000);
         drop(lease);
         assert_eq!(second.pool_retained_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn decoded_pages_and_live_slots_share_residency_budget_single_flight_and_predecessor_lookup() {
+        use std::sync::atomic::AtomicUsize;
+
+        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
+        let pool = Arc::new(pool_of(&budget, &[("a", 28_000)]).await);
+        let page_key = DecodedPageKey { kind: 7, object: key("a"), offset: 64, length: 512 };
+        let loads = Arc::new(AtomicUsize::new(0));
+        let (p1, p2) = (Arc::clone(&pool), Arc::clone(&pool));
+        let (k1, k2) = (page_key.clone(), page_key.clone());
+        let (l1, l2) = (Arc::clone(&loads), Arc::clone(&loads));
+        let (r1, r2) = tokio::join!(
+            p1.get_or_load_page::<Decoded, (), _, _>(k1, move || {
+                let pool = Arc::clone(&p1);
+                let loads = l1;
+                async move {
+                    loads.fetch_add(1, Ordering::SeqCst);
+                    let reservation = pool.admit(4_000).unwrap();
+                    Ok(Arc::new(Decoded { _reservation: reservation, readers: Arc::new(()) }))
+                }
+            }),
+            p2.get_or_load_page::<Decoded, (), _, _>(k2, move || {
+                let pool = Arc::clone(&p2);
+                let loads = l2;
+                async move {
+                    loads.fetch_add(1, Ordering::SeqCst);
+                    let reservation = pool.admit(4_000).unwrap();
+                    Ok(Arc::new(Decoded { _reservation: reservation, readers: Arc::new(()) }))
+                }
+            }),
+        );
+        assert!(Arc::ptr_eq(&r1.unwrap(), &r2.unwrap()));
+        assert_eq!(loads.load(Ordering::SeqCst), 1, "concurrent page loads deduplicate single-flight");
+
+        let slot1 = LiveSlot { database: "xtdb".into(), table: "public.docs".into(), live_generation: 3, kind: "search".into(), declaration_generation: 1 };
+        let slot2 = LiveSlot { live_generation: 8, ..slot1.clone() };
+        assert!(pool.insert_live(slot1.clone(), Arc::new(Decoded { _reservation: pool.admit(2_000).unwrap(), readers: Arc::new(()) })));
+        assert!(pool.insert_live(slot2.clone(), Arc::new(Decoded { _reservation: pool.admit(2_000).unwrap(), readers: Arc::new(()) })));
+        let (pred_gen, _) = pool.nearest_live_predecessor::<Decoded>("xtdb", "public.docs", "search", 1, 10).unwrap();
+        assert_eq!(pred_gen, 8);
+        let (pred_gen, _) = pool.nearest_live_predecessor::<Decoded>("xtdb", "public.docs", "search", 1, 8).unwrap();
+        assert_eq!(pred_gen, 3);
+        assert!(pool.nearest_live_predecessor::<Decoded>("xtdb", "public.docs", "search", 1, 3).is_none());
+
+        drop(pool.get(&key("a")).await.unwrap());
+        assert!(budget.retained_bytes() <= budget.limit_bytes());
+        pool.invalidate_live("xtdb", "public.docs");
+        assert!(pool.live::<Decoded>(&slot1).is_none() && pool.live::<Decoded>(&slot2).is_none());
     }
 }

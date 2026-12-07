@@ -7,11 +7,13 @@ use std::{
 };
 
 use bytes::Bytes;
+use rtdb_blob::key::ObjectKey;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_format::cow_page::{
     COW_TREE_ERROR, DecodedPage, Edge, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
 };
+use rtdb_unit_store::cache::{Cached, DecodedPageKey, Residency};
 use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_value::error::{Anomaly, Result},
@@ -506,6 +508,116 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault(COW_TREE_ERROR, message.to_string())
+}
+
+/// An in-memory single-object [`AllocatedPageStore`] packing every `CowTree` page sequentially into one buffer
+/// (Pass K K-05, K-06r, K-29).
+///
+/// Each page's `PhysicalObjectName.sequence` records its byte offset within the packed object; `database_id` is nil.
+#[derive(Default)]
+pub struct PackedPageStore {
+    bytes: parking_lot::Mutex<Vec<u8>>,
+}
+
+impl PackedPageStore {
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes.into_inner()
+    }
+}
+
+#[async_trait::async_trait]
+impl PageReader for PackedPageStore {
+    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+        let start = usize::try_from(page.address.sequence).map_err(|_| invalid("Packed page offset out of range"))?;
+        let length = usize::try_from(page.length).map_err(|_| invalid("Packed page length out of range"))?;
+        let end = start.checked_add(length).ok_or_else(|| invalid("Packed page range overflow"))?;
+        let bytes = self.bytes.lock();
+        if end > bytes.len() {
+            return Err(invalid("Packed page lies outside its object"));
+        }
+        Ok(Bytes::copy_from_slice(&bytes[start..end]))
+    }
+}
+
+#[async_trait::async_trait]
+impl AllocatedPageStore for PackedPageStore {
+    async fn put_allocated(&self, _page: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
+        let mut buffer = self.bytes.lock();
+        let offset = u64::try_from(buffer.len()).map_err(|_| invalid("Packed object exceeded u64 offset"))?;
+        buffer.extend_from_slice(&bytes);
+        Ok(PhysicalObjectName { database_id: uuid::Uuid::nil(), sequence: offset })
+    }
+}
+
+struct ResidentCowPage {
+    bytes: Bytes,
+    _charge: Option<Arc<MemoryReservation>>,
+}
+
+impl Cached for ResidentCowPage {}
+
+/// Reads packed single-object `CowTree` pages through the node's unified [`Residency`] (`BufferPool`)
+/// under [`DecodedPageKey`] (Pass K §2, §3 Q3, K-26).
+pub struct ResidencyPageReader {
+    residency: Arc<Residency>,
+    object: ObjectKey,
+    kind: u16,
+}
+
+impl ResidencyPageReader {
+    pub fn new(residency: Arc<Residency>, object: ObjectKey, kind: u16) -> Self {
+        Self { residency, object, kind }
+    }
+}
+
+#[async_trait::async_trait]
+impl PageReader for ResidencyPageReader {
+    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+        let offset = page.address.sequence;
+        let length = u32::try_from(page.length).map_err(|_| invalid("Cow page length exceeds u32"))?;
+        let key = DecodedPageKey {
+            kind: self.kind,
+            object: self.object.clone(),
+            offset,
+            length,
+        };
+        let loaded: Arc<ResidentCowPage> = self.residency.get_or_load_page(key, || async {
+            let range = offset..offset.saturating_add(u64::from(length));
+            let lease = self.residency.get_range(&self.object, range).await.map_err(Anomaly::from)?;
+            let bytes = Bytes::copy_from_slice(lease.as_slice());
+            let charge = self.residency.admit(bytes.len());
+            Ok::<_, Anomaly>(Arc::new(ResidentCowPage { bytes, _charge: charge }))
+        }).await?;
+        Ok(loaded.bytes.clone())
+    }
+}
+
+#[cfg(test)]
+mod packed_residency_tests {
+    use super::*;
+    use rtdb_store::ObjectStore as _;
+
+    #[tokio::test]
+    async fn packed_cow_tree_round_trips_through_node_residency() {
+        let memory = MemoryBudget::new(16 << 20);
+        let packed = PackedPageStore::default();
+        let edits: Vec<_> = (0u32..40)
+            .map(|i| Edit::Put(Row { key: i.to_be_bytes().to_vec(), value: vec![i as u8; 8] }))
+            .collect();
+        let root = apply(&packed, None, edits, &NoSummary, &memory).await.unwrap().unwrap();
+        let bytes = Bytes::from(packed.into_bytes());
+
+        let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let object = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
+        store.put(&object, bytes).await.unwrap();
+        let residency = Arc::new(Residency::new(store, 4 << 20, rtdb_testkit::monotonic()));
+        let reader = ResidencyPageReader::new(Arc::clone(&residency), object, 11);
+
+        let rows = scan(&reader, &root, 5u32.to_be_bytes().to_vec()..12u32.to_be_bytes().to_vec(), &memory).await.unwrap();
+        assert_eq!(rows.len(), 7);
+        assert_eq!(rows[0].key, 5u32.to_be_bytes());
+        assert_eq!(rows[6].key, 11u32.to_be_bytes());
+    }
 }
 
 #[cfg(test)]

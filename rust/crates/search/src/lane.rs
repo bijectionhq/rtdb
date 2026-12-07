@@ -26,8 +26,6 @@ use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artef
 use rtdb_fold_persisted::io::read_page;
 use rtdb_unit_store::artefact_io::download;
 
-use rtdb_unit_store::search_staging::SearchStaging;
-
 mod logical;
 mod forward;
 pub(crate) use forward::forward_id;
@@ -42,17 +40,17 @@ pub const GROUP_BYTES: i64 = 512 << 20;
 pub(crate) fn group_bytes(memory: &MemoryBudget) -> i64 { GROUP_BYTES.min(i64::try_from(memory.limit_bytes() / 4).unwrap_or(i64::MAX)) }
 
 /// The search artefact kind: install it in a node's services to build search files.
-pub struct SearchArtefacts { runtime: Arc<crate::SearchRuntime>, staging: SearchStaging }
+pub struct SearchArtefacts { runtime: Arc<crate::SearchRuntime> }
 
 impl SearchArtefacts {
-    pub(crate) fn new(runtime: Arc<crate::SearchRuntime>, staging: SearchStaging) -> Self { Self { runtime, staging } }
+    pub(crate) fn new(runtime: Arc<crate::SearchRuntime>) -> Self { Self { runtime } }
 }
 
 impl rtdb_fold_persisted::derived::ArtefactKind<PartitionValue> for SearchArtefacts {
     fn kind(&self) -> rtdb_format::derived::KindId { rtdb_format::derived::KindId::literal(KIND) }
     fn builder(&self, database: rtdb_fold_persisted::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         let clock = Arc::clone(&database.clock);
-        Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime), self.staging.clone()).with_history(database.history)))
+        Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime)).with_history(database.history)))
     }
 }
 
@@ -64,7 +62,6 @@ pub(crate) struct SearchBuilder {
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn Fn() -> rtdb_value::instant_text::Instant + Send + Sync>,
     runtime: Arc<crate::SearchRuntime>,
-    staging: SearchStaging,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
     columns: Mutex<BTreeMap<(rtdb_value::id::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
     history: Option<Arc<dyn rtdb_fold_persisted::table_history::TableHistorySource>>,
@@ -73,8 +70,8 @@ pub(crate) struct SearchBuilder {
 }
 
 impl SearchBuilder {
-    fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_value::instant_text::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>, staging: SearchStaging) -> Self {
-        Self { database, store, storage, memory, clock, runtime, staging, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
+    fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_value::instant_text::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>) -> Self {
+        Self { database, store, storage, memory, clock, runtime, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
     }
     fn with_history(mut self, history: Option<Arc<dyn rtdb_fold_persisted::table_history::TableHistorySource>>) -> Self {
         self.history = history;
