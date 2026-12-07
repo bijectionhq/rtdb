@@ -109,7 +109,8 @@
       "require": {
         "a DeletePlaced is routed to the place of its row's iid at its locality value": "Op::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+places\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.of\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\.map\\(\\|iid\\|\\s+prefix_of\\(&iid\\)\\)\\);",
         "a placed delete is row work, not home's alone": "pub\\(super\\)\\s+fn\\s+home_only\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+\\{\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|",
-        "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)"
+        "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
+        "a write deciding alone is refused for a row at a place another shard owns": "if\\s+let\\s+Some\\(place\\)\\s+=\\s+misplaced_row\\(request,\\s+self\\.head\\(\\),\\s+self\\.shard\\)\\s+\\{\\s+return\\s+Err\\(misrouted\\("
       }
     },
     {
@@ -135,6 +136,31 @@
       ],
       "require": {
         "an update's put keeps the iid each row was read at": "Mutation::Put\\s+\\{\\s+table,\\s+input:\\s+canonical_put_from\\(updated,\\s+true\\)\\?\\s+\\}[\\s\\S]*?fn\\s+canonical_put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<Arc<Relation>>\\s+\\{\\s+canonical_put_from\\(input,\\s+false\\)\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(iid\\)\\s+=\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+previous\\)\\s+\\{\\s+columns\\.push\\(\\(PREVIOUS_IID,\\s+iid\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/connection/placed_route.rs"
+      ],
+      "require": {
+        "an update names the places it reads and the place of the locality value it assigns": "Dml::Update\\s+\\{\\s+table,\\s+input,\\s+assignments,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(combine_places\\(relation_places\\(input,\\s+parameters,\\s+rows\\)\\?,\\s+assigned_places\\(&rows\\(&table\\.table\\),\\s+assignments,\\s+parameters\\)\\)\\)[\\s\\S]*?fn\\s+assigned_places\\([\\s\\S]*?\\)\\s+->\\s+Option<BTreeSet<Place>>\\s+\\{\\s+let\\s+Some\\(column\\)\\s+=\\s+rows\\.class\\(\\)\\.column\\(\\)\\s+else\\s+\\{\\s+return\\s+Some\\(BTreeSet::new\\(\\)\\)\\s+\\};\\s+let\\s+mut\\s+places\\s+=\\s+BTreeSet::new\\(\\);\\s+for\\s+\\(_,\\s+expr\\)\\s+in\\s+assignments\\.iter\\(\\)\\.filter\\(\\|\\(assigned,\\s+_\\)\\|\\s+assigned\\s+==\\s+column\\)\\s+\\{\\s+places\\.insert\\(rows\\.place\\(&constant\\(expr,\\s+parameters\\)\\?\\)\\);\\s+\\}\\s+Some\\(places\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a cross-shard transaction's participants are this writer and every row place's owner, once one lies elsewhere": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_places\\(&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\);\\s+if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s+\\*shard\\s+==\\s+self\\.shard\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+shards\\.insert\\(self\\.shard\\);\\s+Some\\(shards\\)",
+        "each shard's share is the decision retained to its places, and no share is written while a writing shard is no participant": "let\\s+share\\s+=\\s+tx\\.retaining_places\\(&head,\\s+\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\s+==\\s+shard\\)\\?;[\\s\\S]*?if\\s+!participants\\.contains\\(&shard\\)\\s+\\{\\s+missed\\.insert\\(shard\\);\\s+continue;\\s+\\}\\s+shares\\.push\\(Share\\s+\\{\\s+shard,\\s+payload:\\s+TransactionRecord::Tx\\(share\\)\\.encode\\(\\)\\?\\.to_vec\\(\\)\\s+\\}\\);\\s+\\}\\s+if\\s+!missed\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(Decided::Missed\\(missed\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/connection/placed_route.rs"
+      ],
+      "forbid": {
+        "a move across shards is neither refused nor special-cased": "fn\\s+(refuse_cross_move|cross_move)\\b"
       }
     }
   ]

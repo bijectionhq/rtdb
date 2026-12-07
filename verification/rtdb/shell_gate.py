@@ -1850,6 +1850,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_placed_row_s_move_across_shards_is_one_cross_shard_transaction(self):
+        # RTDB.Writer.PlacedCrossMove laws and Controls.
+        shell = "placed-row-keys"
+        for law, original, replacement in (
+            ("an update names the places it reads and the place of the locality value it assigns",
+             "places.insert(rows.place(&constant(expr, parameters)?));", "let _ = constant(expr, parameters)?;"),
+            ("a cross-shard transaction's participants are this writer and every row place's owner, once one lies elsewhere",
+             "if shards.iter().all(|shard| *shard == self.shard) {", "if shards.iter().any(|shard| *shard == self.shard) {"),
+            ("each shard's share is the decision retained to its places, and no share is written while a writing shard is no participant",
+             "missed.insert(shard);", "let _ = shard;"),
+            ("a write deciding alone is refused for a row at a place another shard owns",
+             "if let Some(place) = misplaced_row(request, self.head(), self.shard) {",
+             "if let Some(place) = None::<Place> {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a move across shards is neither refused nor special-cased", "fn combine_places(",
+            ("fn refuse_cross_move() {}\nfn combine_places(", "fn cross_move() {}\nfn combine_places("),
+        )
+
     def test_a_placed_row_moves_as_a_delete_and_a_put(self):
         # RTDB.Writer.PlacedMove laws and Controls.
         shell = "placed-row-keys"
