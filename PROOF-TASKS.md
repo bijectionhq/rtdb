@@ -1760,15 +1760,15 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass C1 — `Standing::step`
 
 - status: written f0ea10658f (Lean laws, ablation controls and `shells/standing.json`; RTDBTakeover not retired, see question)
+- C1-lifecycle-acts: blocked: source
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/cell/src/lifecycle/acts.rs` (`suspend`, `resume`) (lane cx-control).
 - obligation: `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: allow an event after `Standing::Ended`.
 - retire: Retire `RTDBTakeover` (and its composition into `RTDB.tla`) and `RTDBTakeoverReceipts` in the commit that lands these laws, unless another C item replaces them.
-- question: (RT-B 2026-12-07) retirement. `RTDBTakeover` (writer takeover: append guards, stamps, follower catch-up, lease renewal, Kafka progress, hidden commits; composed into `RTDB.tla` as `Takeover` and referenced by `cases/tla-*.json`, `inventory.tsv`, `OWNERS.tsv` and the W6/W9 evidence) and `RTDBTakeoverReceipts` (receipt slots across a takeover) state writer-side properties that `Standing::step` does not carry, so these laws do not replace them, and no other C item does. Deleting them here would drop that coverage and rewrite the `RTDB.tla` composition, which cannot be checked without TLC. Needed: a ruling naming which laws replace them (or that their properties are retired with the code), then a separate retirement commit.
-- question: (RT-B 2026-12-07, source finding) `LifecycleActs::resume` passes the head version as `retire_through` and `version + 1` as `successor_epoch`, so writer epochs and head versions are mixed. `BeginResume` sets `retired_through = max(retired, version, identity.writer_epoch)`, and `CompleteResume { successor_epoch: version + 1 }` is refused `EpochRetired` whenever the suspension's `writer_epoch ≥ version + 1`; the unit test passes only because its `writer_epoch` (4) equals the head version (4). It also completes the resume in the same act, before any successor writer is seated (the module doc says it completes "once a successor epoch seats above `retired_through`"). The model states `step` as written and does not depend on these values.
-- question: (RT-B 2026-12-07, source finding, minor) `LifecycleActs::suspend` releases the tenancy only after `execute_seal_plan` returns `Ok`; if the park seal lands and the exact report or hygiene then fails, `?` returns before `swap_state(TenancyState::Released)`, leaving the tenancy held on a `Suspended` database until something else prunes it. The parked (Cold) head carries no seat, so this is local bookkeeping, but "no idle seat while Suspended" then rests on the head alone.
+- ruling: retirement moves to a new task, Pass C6 (Lean laws for writer takeover replacing `RTDBTakeover` and `RTDBTakeoverReceipts`; that commit deletes the TLA modules).
+- ruling: defects routed (resume: retire_through = suspension writer_epoch, successor = writer_epoch+1, complete after the successor is seated; suspend: release the tenancy once the park seal has landed, retry report and hygiene separately).
 
 ## Pass C2 — `SealPlan`, `ReportPosition` and the due set
 
@@ -1809,6 +1809,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - mutation-controls: none listed in the original task; add one ablation theorem per guard (a cursor advanced past an unconsumed range, a closed range dropped before its retention drain, a successor not expanded, a `keeper_floor` repair that loses a position).
 - blocked: source — closed/drained/lossless repair to be defined against LKVIEW-v1 Successors and wired.
 
+## Pass C6 — writer takeover laws replacing `RTDBTakeover` and `RTDBTakeoverReceipts`
+
+- status: todo
+- split from: Pass C1 retirement ruling (coordinator 2026-12-07); format under Pass C.
+- obligation: Lean laws for writer takeover (guards, stamps, leases, Kafka progress, receipt slots) replacing RTDBTakeover and RTDBTakeoverReceipts. The commit landing them deletes those TLA modules and removes them from the RTDB.tla composition.
+- sources: the TLA modules `RTDBTakeover` and `RTDBTakeoverReceipts` themselves, plus /Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/C-control-plane/RECONCILED.md (the path in the Pass C format note).
+
 ## Pass E-assign — keeper-witnessed row write admission: the assignment half
 
 - status: written 63d86ef51a
@@ -1821,15 +1828,16 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass E-window — keeper-witnessed row write admission: the window half
 
 - status: written 0ad6e62bd0 (keeper-witnessed write and group paths at N = 1; see source findings for the workload and shard-writer paths)
+- E-window-paths: blocked: source
 - split: coordinator ruling 2026-12-07; the original Pass E task is divided into E-assign and E-window.
 - files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/decide.rs` (`check_not_before`, `window_pending`, `Dispatched::NotYet`, `dispatch_request`), `rust/crates/tx/src/transact/decide.rs` (`decide_request`), `rust/crates/writer/src/speculation.rs` (`SpeculativeHead::decide_kernel`, `SpeculativeHead::stage_decided`, `SpeculativeHead::assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::grant_witnessed_timed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`, `plan`).
 - binding update: In `verification/verus/temporal_admission/proof.rs`, extend `CORRESPONDENCE` after the `transact/state.rs` entry with `../../../rust/crates/tx/src/time.rs`, `../../../rust/crates/tx/src/decide.rs`, `../../../rust/crates/writer/src/speculation.rs`, and `../../../rust/crates/writer/src/multi/writer.rs` when the window law is connected to the installed writer.
 - obligation: If `lo < not_before`, an unseen retry key returns `NotYet { retry_after }` (`rtdb/window-pending`, category `Busy`, `retry_after = not_before - lo`) and changes neither the append position nor the durable receipt ledger (`stage_decided` accepts only `Decided`). Once `lo >= not_before`, commit assigns `t >= hi >= lo >= not_before`. A matching durable receipt bypasses the window check and a different body conflicts only after the original is durable.
 - maps-to: Pass E §3.2 and §3.3, X1, X1f, `dev/doc/tx.allium`.
 - mutation-controls: Use the writer wall clock for `not_before`; use `hi` to open a lower window end; take a log position for `window-pending`; check the window before a durable receipt.
-- question: (RT-B 2026-12-07, source finding) the workload path judges `not_before` on the writer's wall clock. `Writes::managed_workload_serial` passes `now = (self.database.clock)()` to `SpeculativeHead::decide_workload`, and `decide_request` runs `check_not_before(not_before, now)` on it. An `Authority::Write`/`CustodyWrite` workload (and `CloseWriterGuarded`) forwards the client's `Transact` with its `window` (`transact/workload.rs` `Assignment::transaction`), so a workload write with `not_before = N` commits whenever the wall clock reads `≥ N`, though the keepers' `lo` may be below `N`; its grant is `GrantRequest::observed(now, ..)`, so `t ≥ N` holds only on the writer's clock. This is the first mutation control ("use the writer wall clock for `not_before`") holding of unmutated code. Fix: witness a workload request with `not_before` and pass `lo` as `now` (grant at that witness), or refuse `not_before` on workload transactions. Not covered by the written proof.
-- question: (RT-B 2026-12-07, source finding) the stage-1 shard writer (N > 1) judges `not_before` on its ordering clock. `ShardWriter::decide_granted` and `decide_cross` pass `floor = (self.clock)()` (the database clock `ShardRuntime` is built with) as `now` to `decide_kernel`/`decide_workload`, so `check_not_before` runs on the wall clock, not on a keeper-witnessed `lo`, for plain, granted, workload and cross-shard writes. Its `NotYet` arms release the grant's versions and reply `window_pending` without a receipt, so the non-terminal half holds; the "commit requires `lo ≥ not_before`" half does not. Fix: judge `not_before` on home's witnessed `lo` for the batch (SHARD-v1 §5), or refuse `not_before` at N > 1 until it is. Not covered by the written proof.
+- ruling: defect; routed to source (judge not_before on the keeper-witnessed lo, as decide_request does). Follow-up proof binds the fixed paths. (Covers the workload path and the stage-1 shard writer at N > 1.)
 - note: (RT-B 2026-12-07) out of scope by design and not bound: funded and appointment writes skip the window check in `decide_request` and book a decision-clock reading `≥ not_before` (`transact/funding.rs`); adapter submissions resolve before the window check and judge their `HistoryWindow` on the assigned time (`adapter_request.rs`). An empty window (`not_before ≥ before`) skips `NotYet` and is refused terminally as `rtdb/invalid-window` by `decide_ops`; it never commits.
+- ruling: E:243 is universal unless pass E explicitly exempts; sent to rtdb-ae to confirm. (Status note only; covers the funded, appointment and adapter `HistoryWindow` exemptions above.)
 
 ## RTDB.Erase.ReverseBirth — two-phase leaf birth-reference release
 
