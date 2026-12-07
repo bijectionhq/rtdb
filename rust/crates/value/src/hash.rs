@@ -4,7 +4,7 @@
 //! duplicated JVM vector hashers.
 
 #[cfg(feature = "arrow")]
-use crate::{error::Result, list_value::ListView, value::Value};
+use crate::{error::Result, value::Value};
 
 /// Passive canonical hasher over bytes and RTDB values.
 pub struct ValueHash;
@@ -102,10 +102,14 @@ fn hash_value_64(value: &Value, seed: u64) -> Result<u64> {
         Value::U16(v) => hash_tag(3, &u64::from(*v).to_le_bytes(), seed),
         Value::U32(v) => hash_tag(3, &u64::from(*v).to_le_bytes(), seed),
         Value::U64(v) => hash_tag(3, &v.to_le_bytes(), seed),
-        Value::F16(v) => hash_tag(4, &canonical_f64_bits(f64::from(*v)).to_le_bytes(), seed),
+        Value::F16(bits) => hash_tag(
+            4,
+            &canonical_f64_bits(half::f16::from_bits(*bits).to_f64()).to_le_bytes(),
+            seed,
+        ),
         Value::F32(v) => hash_tag(4, &canonical_f64_bits(f64::from(*v)).to_le_bytes(), seed),
         Value::F64(v) => hash_tag(4, &canonical_f64_bits(*v).to_le_bytes(), seed),
-        Value::Decimal(v) => hash_tag(5, v.to_string().as_bytes(), seed),
+        Value::Decimal(v) => hash_tag(5, crate::decimal_text::decimal_text(v).as_bytes(), seed),
         Value::Utf8(v) => hash_tag(6, v.as_bytes(), seed),
         Value::Uri(v) => hash_tag(7, v.as_bytes(), seed),
         Value::Keyword(v) => hash_tag(8, v.as_str().as_bytes(), seed),
@@ -114,7 +118,7 @@ fn hash_value_64(value: &Value, seed: u64) -> Result<u64> {
         Value::Oid(v) => hash_tag(11, &v.to_le_bytes(), seed),
         Value::RegClass(v) => hash_tag(12, &v.to_le_bytes(), seed),
         Value::RegProc(v) => hash_tag(13, &v.to_le_bytes(), seed),
-        Value::Date(v) => hash_tag(14, &v.epoch_day().to_le_bytes(), seed),
+        Value::Date(v) => hash_tag(14, &v.date().epoch_day().to_le_bytes(), seed),
         Value::DateDay(v) => hash_tag(14, &i64::from(*v).to_le_bytes(), seed),
         Value::DateMilli(v) => hash_tag(14, &v.div_euclid(crate::calendar::MILLIS_PER_DAY).to_le_bytes(), seed),
         Value::Time { value, unit, .. } => {
@@ -144,28 +148,18 @@ fn hash_value_64(value: &Value, seed: u64) -> Result<u64> {
             buf[8..].copy_from_slice(&nanoseconds.to_le_bytes());
             hash_tag(20, &buf, seed)
         }
-        Value::TsTzRange { lower, upper } => {
+        Value::TimestampTzRange { lower, upper } => {
             let mut buf = [0u8; 16];
             buf[..8].copy_from_slice(&lower.to_le_bytes());
             buf[8..].copy_from_slice(&upper.to_le_bytes());
             hash_tag(21, &buf, seed)
         }
-        Value::List(_) | Value::FixedSizeList(_) => {
+        Value::List(list) | Value::FixedSizeList(list) => {
             let mut h = ValueHash::hash_bytes_64(&[22], seed);
-            match value.list_view().expect("list value has list view") {
-                ListView::Values(items) => {
-                    h = ValueHash::hash_bytes_64(&(items.len() as u64).to_le_bytes(), h);
-                    for item in items {
-                        h = mix64(h ^ hash_value_64(item, h)?);
-                    }
-                }
-                _ => {
-                    let owned = value.list_items()?;
-                    h = ValueHash::hash_bytes_64(&(owned.len() as u64).to_le_bytes(), h);
-                    for item in &owned {
-                        h = mix64(h ^ hash_value_64(item, h)?);
-                    }
-                }
+            let view = list.view();
+            h = ValueHash::hash_bytes_64(&(view.len() as u64).to_le_bytes(), h);
+            for item in view.iter() {
+                h = mix64(h ^ hash_value_64(item.as_ref(), h)?);
             }
             h
         }
@@ -226,6 +220,41 @@ mod tests {
         assert_ne!(
             ValueHash::hash_value(&Value::Utf8("a".into()), 7).unwrap(),
             ValueHash::hash_value(&Value::Uri("a".into()), 7).unwrap(),
+        );
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn canonical_value_hash_covers_decimal_f16_date_range_and_lists() {
+        use crate::{
+            calendar::{CalendarDate, CivilDate, DateUnit},
+            decimal_text::DecimalValue,
+            value::Value,
+        };
+        let dec_a = Value::Decimal(DecimalValue::new(1234i128.to_be_bytes().to_vec(), 10, 2, 128).unwrap());
+        let dec_b = Value::Decimal(DecimalValue::new(1235i128.to_be_bytes().to_vec(), 10, 2, 128).unwrap());
+        assert_ne!(
+            ValueHash::hash_value(&dec_a, 7).unwrap(),
+            ValueHash::hash_value(&dec_b, 7).unwrap(),
+        );
+        assert_eq!(
+            ValueHash::hash_value(&Value::F16(half::f16::from_f64(-0.0).to_bits()), 7).unwrap(),
+            ValueHash::hash_value(&Value::F64(0.0), 7).unwrap(),
+        );
+        let date = CalendarDate::new(CivilDate::from_ymd(2025, 1, 2).unwrap(), DateUnit::Day);
+        assert_eq!(
+            ValueHash::hash_value(&Value::Date(date), 7).unwrap(),
+            ValueHash::hash_value(&Value::DateDay(date.date().epoch_day() as i32), 7).unwrap(),
+        );
+        let range = Value::TimestampTzRange { lower: 10, upper: 20 };
+        assert_eq!(
+            ValueHash::hash_value(&range, 7).unwrap(),
+            ValueHash::hash_value(&range, 7).unwrap(),
+        );
+        let list = Value::list(vec![Value::I32(1), Value::Utf8("x".into())]);
+        assert_eq!(
+            ValueHash::hash_value(&list, 7).unwrap(),
+            ValueHash::hash_value(&Value::FixedSizeList(vec![Value::I64(1), Value::Utf8("x".into())].into()), 7).unwrap(),
         );
     }
 }
