@@ -5811,6 +5811,7 @@ dependencies = [
  "lz4_flex",
  "prost",
  "prost-build",
+ "prost-types",
  "protoc-bin-vendored",
  "rtdb-budget",
  "rtdb-columnar",
@@ -6489,6 +6490,49 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-source-kafka"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "flate2",
+ "hmac 0.12.1",
+ "lz4_flex",
+ "rtdb-effects",
+ "rtdb-outbound",
+ "rtdb-record-decode",
+ "rtdb-source",
+ "rtdb-source-state",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "zeroize",
+ "zstd",
+]
+
+[[package]]
+name = "rtdb-source-postgres"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "postgres-protocol",
+ "rtdb-effects",
+ "rtdb-outbound",
+ "rtdb-pg-codec",
+ "rtdb-record-decode",
+ "rtdb-source",
+ "rtdb-source-state",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

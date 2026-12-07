@@ -161,11 +161,12 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 
 ## 6. Ingestion
 
-**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-source`, `rtdb-source`.
+**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-source`, `rtdb-source`, `rtdb-source-kafka`, `rtdb-source-postgres`.
 
 **Owns.** `rtdb-source` owns the ingestion core: closed `SourceKinds` registry, `SourceSupervisor` Active Object, per-site fault classification and `UpstreamOutage`, `SourceStatus` Monitor, `Mirror` and `RowTransform`s, quarantine routing, lease-release dispatch, and the `SourceCredentials` port implementing `rtdb-tx::ingest::SourceRuntime`.
-`rtdb-kafka-connect` and `rtdb-pg-source` turn upstream events into ingest requests.
-`rtdb-kafka` provides the Kafka source client transport.
+`rtdb-source-postgres` and `rtdb-source-kafka` are passive source adapters over `rtdb-source`, `rtdb-outbound`, `rtdb-record-decode`, and `rtdb-pg-codec`; they never depend on `rtdb-tx` or `rtdb-unit-store`.
+`rtdb-kafka-connect` and `rtdb-pg-source` are legacy adapters pending cutover deletion.
+`rtdb-kafka` is the legacy Kafka transport pending dissolution.
 
 **Forbidden knowledge.** Keep transaction application and query execution behind their owning ports.
 Only Roots name the Kafka transport and the Kafka Connect and PostgreSQL source adapter leaves, including in tests.

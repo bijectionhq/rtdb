@@ -1,0 +1,30 @@
+[package]
+name = "rtdb-source-kafka"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+flate2 = "1"
+hmac = "0.12"
+lz4_flex.workspace = true
+rtdb-effects.workspace = true
+rtdb-outbound.workspace = true
+rtdb-record-decode.workspace = true
+rtdb-source.workspace = true
+rtdb-source-state.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+zeroize = "1.8"
+zstd.workspace = true
+
+[lints]
+workspace = true

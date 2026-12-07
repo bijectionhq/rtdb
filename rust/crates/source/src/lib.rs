@@ -37,5 +37,6 @@ pub use owed::{
     owes_snapshot, probe_owes_unresumable_snapshot, supervisor_needs_snapshot_restart,
 };
 pub use quarantine::{QUARANTINE_SCHEMA, QUARANTINE_TABLE, quarantine_table, quarantine_write};
+pub use rtdb_tx::ingest::CommittedThrough;
 pub use status::SourceStatus;
 pub use supervise::{SourceSupervisor, SupervisionPolicy};
