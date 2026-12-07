@@ -2368,3 +2368,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `tidy(fold): remove the unused cursor and history machine` (bx-history). Built: no. From `rust/`, run `cargo check --locked -p rtdb-fold-core -p rtdb-fold-persisted --all-targets` in the final pass.
 - Per commit: `refactor(query,host,ffi): delete ObjectSort, LegacyMergeSort, and multi::config::properties` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query-aggregate`, `cargo test --locked -p rtdb-query sort`, `cargo test --locked -p rtdb-sql --test object_sort`, and `cargo test --locked -p rtdb-ffi`.
 - Per commit: `refactor(columnar): add bounded kernel boundary for arrow-select and MutableArrayData` (gx-budget, Pass G item 8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --test kernel_boundary`.
+
+- Per commit: `refactor(crypto): extract the Foundation signing crate` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-crypto --lib` and `cargo test --locked -p rtdb-identity --lib a_process_key_signature_verifies_under_its_spki`.

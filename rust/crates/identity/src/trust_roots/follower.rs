@@ -1,7 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use super::{ROOT_SET_REFRESH, TrustRootFreshness};
-use crate::{capability::{Attestable, Attestation, Chain, DueSigner, RootRegisterRead, RootRotationFeed, SignerCustody}, signed::Signed};
+use crate::capability::{Attestable, Attestation, Chain, DueSigner, RootRegisterRead, RootRotationFeed, SignerCustody};
+use rtdb_crypto::signed::Signed;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_budget::runtime::HostClock,

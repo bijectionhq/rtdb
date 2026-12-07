@@ -105,7 +105,32 @@ pub(crate) fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NodeKey, capability::DueSigner};
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+
+    struct TestSigner {
+        key: Ed25519KeyPair,
+        public: PublicKey,
+    }
+
+    impl TestSigner {
+        fn from_seed(seed: [u8; 32]) -> Self {
+            let key = Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
+            let public = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap();
+            Self { key, public }
+        }
+    }
+
+    impl Signer for TestSigner {
+        fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+            Ok(self.key.sign(message).as_ref().to_vec())
+        }
+
+        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+            self.key.sign(message).as_ref().try_into().map_err(|_| invalid())
+        }
+
+        fn public_key(&self) -> &PublicKey { &self.public }
+    }
 
     #[derive(Debug, PartialEq)]
     struct Statement(u8);
@@ -137,9 +162,8 @@ mod tests {
 
     #[test]
     fn signatures_bind_the_domain_and_refuse_noncanonical_cose() {
-        let node = NodeKey::generate().unwrap().signer();
-        let pool = DueSigner::new(1, &[7; 32]);
-        for signer in [node.as_ref(), &pool as &dyn Signer] {
+        for seed in [7, 9] {
+            let signer = &TestSigner::from_seed([seed; 32]);
             let signed = Signed::sign(&Statement(7), signer).unwrap();
             assert_eq!(signed.verify(signer.public_key()).unwrap(), Statement(7));
             let bytes = signed.into_bytes();
@@ -157,7 +181,7 @@ mod tests {
 
     #[test]
     fn even_a_valid_signature_cannot_admit_a_noncanonical_payload() {
-        let signer = DueSigner::new(1, &[7; 32]);
+        let signer = TestSigner::from_seed([7; 32]);
         let header = protected(signer.algorithm(), Statement::DOMAIN);
         let payload = [0x18, 0x07];
         let signature = signer.sign_cose(&signature_structure(&header, &payload)).unwrap();

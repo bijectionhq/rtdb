@@ -505,7 +505,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_adapter_server::row_due::RowDueStatement;
-    use rtdb_identity::{capability::Attestation, signed::Signed};
+    use rtdb_crypto::signed::Signed;
+    use rtdb_identity::capability::Attestation;
     use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
     use rtdb_store::directory::registers::terminal::TerminalCause;
     use rtdb_testkit::TestHostClock;

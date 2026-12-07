@@ -2,10 +2,10 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{PublicKey, SignatureAlgorithm, Signer, signed::{Signable, Signed}};
+use rtdb_crypto::{PublicKey, SignatureAlgorithm, Signer, signed::{Signable, Signed}};
 
 use {rtdb_value::timestamp::Timestamp, rtdb_log::feed_key::FeedInterval};
 
@@ -27,32 +27,6 @@ pub const DUE_TICKET_MICROS: i64 = 30_000_000;
 pub const MAX_LINKS: usize = 8;
 const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
-
-#[derive(Serialize)]
-struct KeyFields<'a> {
-    algorithm: SignatureAlgorithm,
-    public_key: &'a [u8],
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DecodedKeyFields {
-    algorithm: SignatureAlgorithm,
-    public_key: Vec<u8>,
-}
-
-impl Serialize for PublicKey {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        KeyFields { algorithm: self.algorithm(), public_key: self.raw() }.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for PublicKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = DecodedKeyFields::deserialize(deserializer)?;
-        Self::from_raw(wire.algorithm, &wire.public_key).map_err(serde::de::Error::custom)
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "NamedKeyFields", into = "NamedKeyFields")]
@@ -477,17 +451,23 @@ impl<S: Attestable> Signable for Attestation<S> {
 impl<S: Attestable> Signed<Attestation<S>> {
     pub fn verify_at(&self, root: &Root, now: Timestamp) -> rtdb_value::error::Result<Attestation<S>> {
         let RootRule::Single { key } = &root.definition.rule else {
-            return Err(crate::signed::invalid());
+            return Err(invalid_attestation());
         };
         if key.algorithm() != SignatureAlgorithm::Ed25519 {
-            return Err(crate::signed::invalid());
+            return Err(invalid_attestation());
         }
         let attestation = self.verify(key)?;
         if attestation.activation != root.version || now >= attestation.expires_at {
-            return Err(crate::signed::invalid());
+            return Err(invalid_attestation());
         }
         Ok(attestation)
     }
+}
+
+fn invalid_attestation() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::new(
+        rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.identity/signature", "Invalid pool signer attestation",
+    )
 }
 
 pub struct DueSigner {

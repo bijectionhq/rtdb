@@ -5000,6 +5000,7 @@ dependencies = [
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-crypto",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-identity",
@@ -5193,6 +5194,17 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-crypto"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "minicbor",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5621,6 +5633,7 @@ dependencies = [
  "rtdb-azure",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-crypto",
  "rtdb-edge",
  "rtdb-effects",
  "rtdb-erasure",
@@ -5690,6 +5703,7 @@ dependencies = [
  "rcgen",
  "reqwest 0.13.4",
  "rtdb-budget",
+ "rtdb-crypto",
  "rtdb-log",
  "rtdb-observe",
  "rtdb-tls",

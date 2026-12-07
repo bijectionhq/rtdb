@@ -48,6 +48,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-crypto.workspace = true
 keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true

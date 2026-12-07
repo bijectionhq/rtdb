@@ -15,8 +15,7 @@
 //!   server configurations that follow renewals.
 //! - [`Renewal`] renews at `T_cert/3` and tells the agent to hand off its
 //!   holdings before expiry.
-//! - [`Signer`] signs grants with the process key; [`verify`] checks them
-//!   against the key's SPKI digest.
+//! - Process keys implement the signing port in `rtdb-crypto`.
 
 #[cfg(feature = "aws")]
 pub mod aws;
@@ -26,8 +25,6 @@ mod key;
 mod node;
 mod port;
 mod renewal;
-mod sign;
-pub mod signed;
 mod subject;
 mod trust;
 pub mod trust_roots;
@@ -38,8 +35,7 @@ pub use key::NodeKey;
 pub use node::{Admit, NodeIdentity, admit_any, admit_cell, admit_pool};
 pub use port::IdentityPort;
 pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
-pub use sign::{PublicKey, SignatureAlgorithm, Signer, VerifyingKey, verify};
-pub use subject::{CONTROL_POOL, Certified, KEEPERS_POOL, KeyDigest, NodeId, Scope, Subject, valid_name};
+pub use subject::{CONTROL_POOL, Certified, KEEPERS_POOL, NodeId, Scope, Subject, valid_name};
 pub use trust::{Trust, Usage};
 
 pub mod capability;

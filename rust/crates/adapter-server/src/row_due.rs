@@ -71,7 +71,8 @@ impl Attestable for RowDueStatement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::{capability::{Attestation, DUE_TICKET_MICROS, DueSigner}, signed::Signed};
+    use rtdb_crypto::signed::Signed;
+    use rtdb_identity::capability::{Attestation, DUE_TICKET_MICROS, DueSigner};
     use rtdb_value::timestamp::Timestamp;
 
     #[test]

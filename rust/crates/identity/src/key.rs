@@ -4,16 +4,19 @@
 
 use std::sync::Arc;
 
-use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData};
+use aws_lc_rs::{rand::SystemRandom, signature::{self, EcdsaKeyPair}};
+use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData, SigningKey};
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use zeroize::Zeroizing;
 
-use crate::KeyDigest;
-use crate::sign::{KeySigner, PublicKey, SignatureAlgorithm, Signer};
+use rtdb_crypto::{KeyDigest, PublicKey, SignatureAlgorithm, Signer};
 
-pub struct NodeKey {
-    pair: Arc<KeyPair>,
+#[derive(Clone)]
+pub struct NodeKey(Arc<ProcessKey>);
+
+struct ProcessKey {
+    pair: KeyPair,
     pkcs8: Zeroizing<Vec<u8>>,
     public_key: PublicKey,
 }
@@ -32,27 +35,23 @@ impl NodeKey {
         let public_key = PublicKey::from_spki(&pair.subject_public_key_info()).map_err(|_| {
             Anomaly::incorrect("rtdb.identity/key-algorithm", "The process key must be ECDSA P-256 or Ed25519")
         })?;
-        Ok(Self {
-            pkcs8: Zeroizing::new(pair.serialize_der()),
-            public_key,
-            pair: Arc::new(pair),
-        })
+        Ok(Self(Arc::new(ProcessKey { pkcs8: Zeroizing::new(pair.serialize_der()), public_key, pair })))
     }
 
     pub fn algorithm(&self) -> SignatureAlgorithm {
-        self.public_key.algorithm()
+        self.0.public_key.algorithm()
     }
 
     pub fn signer(&self) -> Arc<dyn Signer> {
-        Arc::new(KeySigner { pair: Arc::clone(&self.pair), public_key: self.public_key.clone() })
+        Arc::new(self.clone())
     }
 
     pub fn spki(&self) -> &[u8] {
-        self.public_key.spki()
+        self.0.public_key.spki()
     }
 
     pub fn digest(&self) -> KeyDigest {
-        self.public_key.digest()
+        self.0.public_key.digest()
     }
 
     /// A PKCS #10 request over this key that names nothing: the issuance
@@ -60,19 +59,68 @@ impl NodeKey {
     pub fn csr(&self) -> Result<Vec<u8>> {
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
-        let request = params.serialize_request(self.pair.as_ref()).map_err(fault)?;
+        let request = params.serialize_request(&self.0.pair).map_err(fault)?;
         Ok(request.der().as_ref().to_vec())
     }
 
     pub fn private_key_der(&self) -> PrivateKeyDer<'static> {
-        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.pkcs8.to_vec()))
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.0.pkcs8.to_vec()))
     }
 
     pub fn private_key_pem(&self) -> Zeroizing<String> {
-        Zeroizing::new(crate::certificate::pem("PRIVATE KEY", &self.pkcs8))
+        Zeroizing::new(crate::certificate::pem("PRIVATE KEY", &self.0.pkcs8))
+    }
+}
+
+impl Signer for NodeKey {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+        self.0.pair.sign(message).map_err(|error| Anomaly::fault("rtdb.identity/sign", error.to_string()))
+    }
+
+    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+        let refused = |_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature");
+        match self.algorithm() {
+            SignatureAlgorithm::Ed25519 => self.sign(message)?.as_slice().try_into().map_err(refused),
+            SignatureAlgorithm::EcdsaP256Sha256 => {
+                let rng = SystemRandom::new();
+                let key = EcdsaKeyPair::from_pkcs8(
+                    &signature::ECDSA_P256_SHA256_FIXED_SIGNING, self.0.pair.serialized_der(),
+                ).map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not load the process signing key"))?;
+                let signature = key.sign(&rng, message).map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature"))?;
+                signature.as_ref().try_into().map_err(refused)
+            }
+        }
+    }
+
+    fn public_key(&self) -> &PublicKey {
+        &self.0.public_key
     }
 }
 
 fn fault(error: rcgen::Error) -> Anomaly {
     Anomaly::fault("rtdb.identity/key", error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_p384_key_cannot_be_a_node_key() {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        assert!(NodeKey::from_pkcs8(&key.serialize_der()).is_err());
+    }
+
+    #[test]
+    fn a_process_key_signature_verifies_under_its_spki() {
+        let key = NodeKey::generate().unwrap();
+        let signer = key.signer();
+        assert_eq!(signer.algorithm(), SignatureAlgorithm::EcdsaP256Sha256);
+        assert_eq!(signer.key_digest(), key.digest());
+        let signature = signer.sign(b"grant").unwrap();
+        let public = PublicKey::from_spki(key.spki()).unwrap();
+        assert!(public.verify_der_signature(b"grant", &signature));
+        assert!(!public.verify_der_signature(b"other", &signature));
+        assert_eq!(signer.sign_cose(b"grant").unwrap().len(), 64);
+    }
 }

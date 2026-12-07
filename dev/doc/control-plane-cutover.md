@@ -654,7 +654,7 @@ pub enum RetainedKind { Head, Recovery, Held }                                //
 // rtdb_writer::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
 pub fn domain(&self) -> DomainId;                                                                 // = rtdb_unit_store::crypt::StorageDomain
-pub async fn writer_database(&self, db_id: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
+pub async fn writer_database(&self, db_id: Uuid, signer: Arc<dyn rtdb_crypto::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
 pub async fn scratch(&self, db_id: Uuid) -> Result<MultiDatabase>;                                   // never claims or appends
 pub async fn dispose(&self, db_id: Uuid) -> Result<()>;                                              // tombstones the roots, idempotent
 pub async fn newest_root(&self, db: Uuid) -> Result<Option<ColdImage>>;                            // a cut root or the birth ForkRoot
@@ -727,7 +727,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
    `RootCertStore` must be the same `rustls` 0.23 that RTDB patches in from `vendor/rustls`.
 3. **Storage names.** `Agent::install` calls `MultiServing::new(database, memory)`; `main` takes a third `buffers: Arc<BufferPool>`, and neither `DomainStorage` nor `Node` exposes the pool.
-   Storage is also expected to change `DomainStorage::writer_database(db_id, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
+   Storage is also expected to change `DomainStorage::writer_database(db_id, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_crypto::Signer`) once it lands.
 4. **Storage crates.** The storage crates listed above do not compile until rtdb-3c finishes. This includes `server/src/multi.rs`, which `rtdb-multi` links through `rtdb-server`.
 5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity-issuer`, `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
 6. **Verus.** Areas in `verification/verus` name deleted writer epoch functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.

@@ -8,6 +8,7 @@
 
 use std::{fmt, time::SystemTime};
 
+use rtdb_crypto::KeyDigest;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -24,10 +25,6 @@ pub const CONTROL_POOL: &str = "control";
 /// The pool name Logkeeper reserves for its keepers. Keepers obtain no certificate from RTDB's issuance function
 /// (their role, `rtdb.<cell>.keeper`, is not an RTDB task role), so no RTDB certificate may name it.
 pub const KEEPERS_POOL: &str = "keepers";
-
-/// SHA-256 of a certificate's SubjectPublicKeyInfo DER. Keepers record it as
-/// the identity key (OD-SP1).
-pub type KeyDigest = [u8; 32];
 
 /// One process for its life. ECS task ids become node ids, so the caller
 /// never chooses its own.

@@ -10,6 +10,7 @@ use std::{
 };
 
 use parking_lot::RwLock;
+use rtdb_crypto::{KeyDigest, Signer};
 use rtdb_value::error::{Anomaly, Result};
 use rustls::{
     ClientConfig, ServerConfig, SignatureScheme,
@@ -21,7 +22,7 @@ use rustls::{
 use zeroize::Zeroizing;
 
 use crate::{
-    Certificate, Certified, IdentityPort, KeyDigest, NodeId, NodeKey, Scope, Trust, Usage,
+    Certificate, Certified, IdentityPort, NodeId, NodeKey, Scope, Trust, Usage,
     subject::invalid,
 };
 
@@ -146,7 +147,7 @@ impl NodeIdentity {
     }
 
     /// Signs with the process key, the certificate's key, under [`Self::key_digest`].
-    pub fn signer(&self) -> Arc<dyn crate::Signer> {
+    pub fn signer(&self) -> Arc<dyn Signer> {
         self.inner.key.signer()
     }
 

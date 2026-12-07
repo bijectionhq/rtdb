@@ -20,6 +20,7 @@ repository = "https://github.com/bijectionhq/rtdb"
 [workspace.dependencies]
 rtdb-reclaim = { path = "crates/reclaim" }
 rtdb-budget = { path = "crates/budget" }
+rtdb-crypto = { path = "crates/crypto" }
 rtdb-effects = { path = "crates/effects" }
 allocator-api2 = "=0.2.21"
 # Store resolves its geo and text workspace dependencies from the same revision.

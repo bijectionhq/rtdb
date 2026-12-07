@@ -506,7 +506,8 @@ fn footprint_exchange_request(command: &'static str, request: Vec<u8>) -> Reques
 async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_crypto::PublicKey;
+    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -973,7 +974,8 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
 #[tokio::test(start_paused = true)]
 async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_crypto::PublicKey;
+    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -1041,7 +1043,8 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         AdvanceVector, FeedKeyRange, KeeperId, OwnerCursor, OwnerRoute, ReadResult,
     };
     use rtdb_cell::{grant_roots::GrantRoots, pool_watch::{KeeperWatch, KeeperWatchEntry, KeeperWatchPage}};
-    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_crypto::PublicKey;
+    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
     use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
 
     struct ReplayOwner {
@@ -1882,7 +1885,8 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     use rtdb_cell::pool_watch::row_feed::{
         RowChangesOutcome, RowDelta, RowFeedReader, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, RowSnapshotPage,
     };
-    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_crypto::PublicKey;
+    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
     use rtdb_log::feed_key::FeedInterval;
     use rtdb_value::id::TableRef;
 
@@ -2222,7 +2226,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         retained_footprint_entry::Outcome as FootprintOutcome,
     };
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_crypto::PublicKey;
+    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));

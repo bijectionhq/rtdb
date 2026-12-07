@@ -3,14 +3,12 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
+use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_value::error::Result;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use x509_parser::{extensions::GeneralName, parse_x509_certificate};
 
-use crate::{
-    PublicKey, Subject,
-    subject::{KeyDigest, invalid},
-};
+use crate::{Subject, subject::invalid};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certificate {
