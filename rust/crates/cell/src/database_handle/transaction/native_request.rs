@@ -122,7 +122,7 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
         wire::Declaration::RankedIndex { name, columns, kind } => {
             let kind = match kind {
                 wire::RankedIndexKind::Search { analyzer, history } => meta::RankedIndexKind::Search { analyzer, history },
-                wire::RankedIndexKind::Spatial { geometry_encoding } => meta::RankedIndexKind::Spatial { geometry_encoding },
+                wire::RankedIndexKind::Spatial => meta::RankedIndexKind::Spatial,
                 wire::RankedIndexKind::Ivf { dimensions, recall_bits } => meta::RankedIndexKind::Ivf { dimensions, recall_bits },
             };
             tx::Declaration::RankedIndex { name, definition: meta::RankedIndexDefinition { columns, kind } }

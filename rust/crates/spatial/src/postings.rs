@@ -12,7 +12,7 @@ use arrow_array::{
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
-use geometry::{GeometryWork, KeyRange};
+use rtdb_geometry::{GeometryWork, KeyRange};
 use rtdb_columnar::binary_cell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventRef, PutColumn}, ipc::{ArrowFileWriter, PageDecoder}, log::proto::ArtefactRecord};
@@ -85,10 +85,7 @@ pub(crate) fn event_keys(
     let partition = Partition::from_event(event, definition)?;
     let keys = match event_binary(event, &definition.geometry)? {
         Some(binary) => work.scoped(|work| {
-            match Location::decode_stored(binary, definition.encoding, work)? {
-                Some(location) => location.keys(work),
-                None => Ok(PostingKeys::One(i64::MIN)),
-            }
+            Location::decode(binary, work)?.keys(work)
         })?,
         None => PostingKeys::One(i64::MIN),
     };
@@ -604,7 +601,7 @@ mod tests {
     use std::{ops::Range, sync::Arc};
 
     use bytes::Bytes;
-    use geometry::KeyRange;
+    use rtdb_geometry::KeyRange;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::ipc::ArrowFileWriter;
     use rtdb_value::id::Iid;

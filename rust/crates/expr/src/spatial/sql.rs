@@ -1,6 +1,6 @@
+use rtdb_geometry::GeometryWork;
 use rtdb_plan::BuiltinFunction;
-use geometry::GeometryWork;
-use rtdb_value::{error::Result, spatial_geometry::SpatialGeometryEncoding, value::Value};
+use rtdb_value::{error::Result, value::Value};
 
 use super::{Location, Predicate, WORK_BYTES, WORK_STEPS, invalid};
 use crate::{EvalContext, compare::nullish};
@@ -13,7 +13,6 @@ pub(crate) enum SpatialFunction {
 }
 
 impl SpatialFunction {
-
     pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
             Self::Match => BuiltinFunction::SpatialMatch,
@@ -22,18 +21,17 @@ impl SpatialFunction {
     }
 
     pub(crate) fn eval(self, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
-        let [value, region, encoding, operation, bounds @ ..] = args else {
-            return Err(invalid("A spatial expression requires a value, region, encoding and operation"));
+        let [value, region, operation, bounds @ ..] = args else {
+            return Err(invalid("A spatial expression requires a value, region and operation"));
         };
-        if [value, region, encoding, operation].into_iter().any(nullish) {
+        if [value, region, operation].into_iter().any(nullish) {
             return Ok(Value::Null);
         }
-        let (Value::Binary(value), Value::Binary(region), Value::Utf8(encoding), Value::Utf8(operation)) =
-            (value, region, encoding, operation)
+        let (Value::Binary(value), Value::Binary(region), Value::Utf8(operation)) =
+            (value, region, operation)
         else {
-            return Err(invalid("Spatial expressions require binary geometry and text encoding and operation names"));
+            return Err(invalid("Spatial expressions require binary geometry and a text operation name"));
         };
-        let encoding = SpatialGeometryEncoding::parse(encoding)?;
         let radius = bound(bounds.first())?;
         let after = bound(bounds.get(1))?;
         if after.zip(radius).is_some_and(|(after, radius)| after > radius) {
@@ -58,9 +56,7 @@ impl SpatialFunction {
             predicate.validate_region(&region)?;
             Some(region)
         };
-        let Some(value) = Location::decode_stored(value, encoding, &mut work)? else {
-            return Ok(Value::Null);
-        };
+        let value = Location::decode(value, &mut work)?;
         let Some(region) = region else { return Ok(Value::Bool(true)); };
         let outcome = predicate.evaluate(&value, &region.geometry, None, &mut work)?;
         Ok(match predicate {
@@ -81,7 +77,7 @@ fn bound(value: Option<&Value>) -> Result<Option<f64>> {
 
 #[cfg(test)]
 mod tests {
-    use geometry::{Coords, Geometry, GeometrySpace, Kind};
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
 
     use super::*;
 
@@ -90,15 +86,14 @@ mod tests {
         let point = |x| Value::Binary([vec![0], Geometry::new(Kind::Point, Coords::Point([x, 0.0]),
             GeometrySpace::wgs84_xy()).wkb()].concat().into());
         let context = EvalContext::default();
-        let mut args = [point(1.0), point(1.0), Value::Utf8("tagged-wkb-v1".into()),
-            Value::Utf8("equals".into()), Value::Null, Value::Null];
-        assert_eq!(SpatialFunction::Match.eval(&args[..4], &context).unwrap(), Value::Bool(true));
-        args[3] = Value::Utf8("wgs84_geometry_m".into());
-        args[4] = Value::F64(0.0);
+        let mut args = [point(1.0), point(1.0), Value::Utf8("equals".into()), Value::Null, Value::Null];
+        assert_eq!(SpatialFunction::Match.eval(&args[..3], &context).unwrap(), Value::Bool(true));
+        args[2] = Value::Utf8("wgs84_geometry_m".into());
+        args[3] = Value::F64(0.0);
         assert_eq!(SpatialFunction::Distance.eval(&args, &context).unwrap(), Value::F64(0.0));
-        args[5] = Value::F64(0.0);
+        args[4] = Value::F64(0.0);
         assert_eq!(SpatialFunction::Distance.eval(&args, &context).unwrap(), Value::Null);
         args[1] = point(2.0);
-        assert_eq!(SpatialFunction::Distance.eval(&args[..5], &context).unwrap(), Value::Null);
+        assert_eq!(SpatialFunction::Distance.eval(&args[..4], &context).unwrap(), Value::Null);
     }
 }

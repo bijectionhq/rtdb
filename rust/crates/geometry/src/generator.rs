@@ -1,4 +1,4 @@
-//! The geo algebra's generators (`@bijectionhq/geometry`'s `./algebra`): the
+//! The geo algebra's generators: the
 //! semantic core's `generator` operation. Each request is one generator over
 //! values in one declared space; the reply is `{ value, usage }` or
 //! `{ refusal, usage }`, as the `geometry` operation's.

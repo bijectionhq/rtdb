@@ -183,7 +183,7 @@ Out of `rtdb-tx` into the erasure band (`rtdb-reclaim`), behind a port `rtdb-tx`
 - `resolver::{footprint_grant, footprint_grant_state}`, the footprint grant a resolved transaction needs before it stages, as §7 maps them
 
 Out of `rtdb-spatial`:
-- the parse in `path_geometry_encoding` → `rtdb_value::spatial_geometry::SpatialGeometryEncoding::parse_declared` (landed)
+- the parse in `path_geometry_encoding` → `SpatialGeometryEncoding::parse_declared` in `rtdb-value` (landed; later replaced by `rtdb_value::spatial_geometry::SpatialValue`)
 - `require_path_ready` → the path-extension trait in `rtdb-query` (`PathExtension`), implemented in `rtdb-spatial` (`SpatialPathExtension`) and held by `ResolveContext::path_extension`; a context without one finds no spatial path ready (landed)
 
 w5-iface's split of `OpenTransaction` lands inside this placement: the passive buffer (`TransactionBuffer`), the resolution context (`ResolveContext`) and `Footprint`, `Attempt` and `ErasureAdmission` all move to `rtdb-resolve` together.

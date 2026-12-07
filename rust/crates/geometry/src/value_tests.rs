@@ -12,7 +12,7 @@ use crate::{
 fn edge_contracts_and_native_bounds_are_explicit() -> anyhow::Result<()> {
     let mut space = crate::GeometrySpace::wgs84_xy();
     assert_eq!(space.segments, crate::SegmentModel::GreatElliptic);
-    assert_eq!(space.arrow_extension(), "bijection.geometry");
+    assert_eq!(space.arrow_extension(), "rtdb.geometry");
     space.segments = crate::SegmentModel::CoordinateLinear;
     assert!(space.validate().is_err());
     space.frame = crate::CoordinateFrame::Cartesian {

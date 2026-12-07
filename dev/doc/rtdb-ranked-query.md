@@ -100,10 +100,10 @@ A caller that allows exact fallback can issue the exact SQL recipe at the same h
 
 ## Exact spatial predicates and nearest
 
-`SPATIAL_MATCH(geometry, region, encoding, predicate[, radius_m])` evaluates the existing exact WGS84 predicates on binary geometry.
+`SPATIAL_MATCH(geometry, region, predicate[, radius_m])` evaluates the existing exact WGS84 predicates on binary geometry.
 Use equality on each typed partition column alongside the geometry predicate.
-The stored encoding is `tagged-wkb-v1`, `bijection-geometry-v1` or `bijection-position-v1`; the query region uses tagged WKB.
-`SPATIAL_DISTANCE(geometry, origin, encoding, metric[, radius_m[, after_radius_m]])` takes a Point origin and an explicit `wgs84_geometry_m` or `wgs84_reported_center_m` metric.
+Both stored geometry values and query regions use RTDB tagged WKB (tag 0 for geometry, tag 1 for an observed point, tag 2 for an observed point with 8-byte little-endian accuracy in metres).
+`SPATIAL_DISTANCE(geometry, origin, metric[, radius_m[, after_radius_m]])` takes a Point origin and an explicit `wgs84_geometry_m` or `wgs84_reported_center_m` metric.
 The first metric admits geometry rows, and the second also admits observed positions by their reported centers.
 The optional upper radius is inclusive and the optional lower radius is exclusive.
 A missing geometry or an ineligible distance gives SQL null.
@@ -129,7 +129,7 @@ WITH MATERIALIZED candidates AS (
     SELECT RANK_ADMITTED_COUNT(COUNT(*), 100000) AS admitted FROM candidates
 ), MATERIALIZED distances AS (
     SELECT _id, _rtdb_written_basis, document,
-           SPATIAL_DISTANCE(geometry, $3, 'tagged-wkb-v1', 'wgs84_geometry_m', $4, $5) AS distance
+           SPATIAL_DISTANCE(geometry, $3, 'wgs84_geometry_m', $4, $5) AS distance
     FROM candidates
 ), MATERIALIZED prefix AS (
     SELECT _id, _rtdb_written_basis, document, distance, ENTITY_SORT_KEY(_id) AS identity_key

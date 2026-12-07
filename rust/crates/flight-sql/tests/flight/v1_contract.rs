@@ -2686,9 +2686,9 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         let mut request = input(&format!(
             "WITH MATERIALIZED distances AS (
                  SELECT _id, _rtdb_written_basis, body,
-                        SPATIAL_DISTANCE(geometry, {point}, 'tagged-wkb-v1', 'wgs84_geometry_m', 0) AS distance
+                        SPATIAL_DISTANCE(geometry, {point}, 'wgs84_geometry_m', 0) AS distance
                  FROM ranked_rows
-                 WHERE SPATIAL_MATCH(geometry, {point}, 'tagged-wkb-v1', 'equals')
+                 WHERE SPATIAL_MATCH(geometry, {point}, 'equals')
              )
              SELECT _id, _rtdb_written_basis, body, distance FROM distances
              WHERE distance IS NOT NULL AND (distance > 0 OR ENTITY_SORT_KEY(_id) > ENTITY_SORT_KEY({anchor}))
@@ -2773,20 +2773,18 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
             change: Some(v1::declare::Change::Index(v1::Index {
                 name: name.into(), kind: kind as i32,
                 columns: columns.iter().map(|column| (*column).into()).collect(),
-                options: Some(options),
+                options,
             })),
         })),
     };
     let declarations = vec![
-        ranked_index("events_text", IndexKind::Search, &["body"], Options::Search(v1::SearchIndexOptions {
+        ranked_index("events_text", IndexKind::Search, &["body"], Some(Options::Search(v1::SearchIndexOptions {
             analyzer: "english_stop".into(), history: true,
-        })),
-        ranked_index("events_places", IndexKind::Spatial, &["geometry", "partition_key"], Options::Spatial(v1::SpatialIndexOptions {
-            geometry_encoding: "tagged-wkb-v1".into(),
-        })),
-        ranked_index("events_vectors", IndexKind::Vector, &["embedding"], Options::Vector(v1::VectorIndexOptions {
+        }))),
+        ranked_index("events_places", IndexKind::Spatial, &["geometry", "partition_key"], None),
+        ranked_index("events_vectors", IndexKind::Vector, &["embedding"], Some(Options::Vector(v1::VectorIndexOptions {
             method: "ivf".into(), dimensions: 2, recall: 0.9,
-        })),
+        }))),
     ];
     let ranked = transact_wire(&mut client, v1::TransactRequest {
         key: vec![20; 16], require: vec!["declare.ranked-index".into()], ops: declarations,
@@ -2796,7 +2794,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let mut read = input("SELECT COUNT(*) FROM xt.ranked_indexes WHERE table_name = 'events'
         AND serving_mode = 'exact-sql' AND NOT artefacts_ready AND NOT approximate AND (
         (kind = 'search' AND analyzer = 'english_stop' AND history)
-        OR (kind = 'spatial' AND geometry_encoding = 'tagged-wkb-v1' AND columns = ARRAY['geometry', 'partition_key'])
+        OR (kind = 'spatial' AND columns = ARRAY['geometry', 'partition_key'])
         OR (kind = 'vector' AND method = 'ivf' AND dimensions = 2 AND recall > 0.8))");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: ranked.basis.map(Selection::Exactly) });
     read.track = true;

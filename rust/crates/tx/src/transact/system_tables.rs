@@ -83,7 +83,7 @@ fn declare_catalogs(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
     search.insert("history".into(), boolean.clone());
     declare(buffer, search_indexes(), search.clone())?;
     let mut ranked = search;
-    for field in ["kind", "geometry_encoding", "method", "serving_mode"] {
+    for field in ["kind", "method", "serving_mode"] {
         ranked.insert(field.into(), text());
     }
     ranked.insert("dimensions".into(), integer);
@@ -159,10 +159,7 @@ fn write_definition(
                 buffer.put(search_indexes(), row.clone(), Interval::ALL)?;
                 "search"
             }
-            RankedIndexKind::Spatial { geometry_encoding } => {
-                row.insert("geometry_encoding".into(), Value::Utf8(geometry_encoding.clone()));
-                "spatial"
-            }
+            RankedIndexKind::Spatial => "spatial",
             RankedIndexKind::Ivf { dimensions, recall_bits } => {
                 row.insert("method".into(), Value::Utf8("ivf".into()));
                 row.insert("dimensions".into(), Value::I64(i64::from(*dimensions)));
@@ -184,7 +181,7 @@ fn write_definition(
         match declaration.definition.kind {
             RankedIndexKind::Search { .. } => remove(buffer, search_indexes(), name.clone())?,
             RankedIndexKind::Ivf { .. } => remove(buffer, vector_indexes(), name.clone())?,
-            RankedIndexKind::Spatial { .. } => {}
+            RankedIndexKind::Spatial => {}
         }
     }
 

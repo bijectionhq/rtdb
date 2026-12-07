@@ -274,21 +274,18 @@ pub(crate) fn nearest_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<Ind
 }
 
 pub(crate) fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> {
-    use rtdb_value::spatial_geometry::SpatialGeometryEncoding;
-
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } =>
             spatial_ask(scan, left).or_else(|| spatial_ask(scan, right)),
         Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::SpatialMatch) => {
-            let [Expr::Column { id, .. }, region, Expr::Literal(Value::Utf8(encoding)), Expr::Literal(Value::Utf8(operation))] =
+            let [Expr::Column { id, .. }, region, Expr::Literal(Value::Utf8(operation))] =
                 args.as_slice() else { return None; };
             if !matches!(operation.as_str(), "intersects" | "equals" | "covers" | "covered_by" | "contains" | "within" | "touches" | "crosses" | "overlaps") {
                 return None;
             }
-            let encoding = SpatialGeometryEncoding::parse(encoding).ok()?;
             let predicate = rtdb_expr::spatial::Predicate::parse(operation, None, false).ok()?;
             let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
-            Some(IndexAsk::Spatial { column, encoding, predicate, region })
+            Some(IndexAsk::Spatial { column, predicate, region })
         }
         _ => None,
     }

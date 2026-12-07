@@ -198,7 +198,6 @@ pub enum IndexAsk<'a> {
     Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
     Spatial {
         column: &'a str,
-        encoding: rtdb_value::spatial_geometry::SpatialGeometryEncoding,
         predicate: rtdb_expr::spatial::Predicate,
         region: &'a Expr,
     },

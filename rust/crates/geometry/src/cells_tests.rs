@@ -435,7 +435,7 @@ fn country_covers_hold_their_points_at_every_budget() -> anyhow::Result<()> {
     assert!(countries.len() > 200, "{}", countries.len());
     let mut random = Random(23);
     let points: Vec<Pos> = (0..4000).map(|_| random.position()).collect();
-    let holders: Vec<Vec<usize>> = points
+    let containing: Vec<Vec<usize>> = points
         .iter()
         .map(|p| {
             (0..countries.len())
@@ -465,15 +465,15 @@ fn country_covers_hold_their_points_at_every_budget() -> anyhow::Result<()> {
             })
             .collect();
         let (mut candidates, mut rejected) = (0usize, 0usize);
-        for (p, holders) in points.iter().zip(&holders) {
+        for (p, containing) in points.iter().zip(&containing) {
             for (k, cells) in covers.iter().enumerate() {
                 let found = covered(cells, *p);
-                if holders.contains(&k) {
+                if containing.contains(&k) {
                     assert!(found, "budget {budget}: country {k} misses {p:?}");
                 }
                 if found {
                     candidates += 1;
-                    rejected += usize::from(!holders.contains(&k));
+                    rejected += usize::from(!containing.contains(&k));
                 }
             }
         }

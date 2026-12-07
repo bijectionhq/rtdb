@@ -447,7 +447,6 @@ enum IndexKind {
   INDEX_KIND_VECTOR = 4;
 }
 message SearchIndexOptions { string analyzer = 1; bool history = 2; }
-message SpatialIndexOptions { string geometry_encoding = 1; }
 message VectorIndexOptions { string method = 1; uint32 dimensions = 2; double recall = 3; }
 message Index {
   string name = 1;
@@ -456,7 +455,6 @@ message Index {
   repeated string columns = 3;
   oneof options {
     SearchIndexOptions search = 4;
-    SpatialIndexOptions spatial = 5;
     VectorIndexOptions vector = 6;
   }
 }

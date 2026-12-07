@@ -129,7 +129,7 @@ pub fn definition_ordinal(context: &QueryContext, key: &rtdb_fold_persisted::tab
 pub async fn open_native_spatial_builds(context: Arc<QueryContext>, id: Option<&str>) -> Result<Option<QueryCursor>> {
     let catalog = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SPATIAL_BUILD_CATALOG);
     open_private_catalog(context, catalog, &[
-        "_id", "index_name", "schema_name", "table_name", "columns", "version", "geometry_encoding",
+        "_id", "index_name", "schema_name", "table_name", "columns", "version",
     ], id.map(|id| EntityId::String(id.into()))).await
 }
 

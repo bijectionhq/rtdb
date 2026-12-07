@@ -5,3 +5,4 @@ basis hold	^dev/doc/control-plane-cutover\.md:	A dated pass log: `BASIS_HOLD` is
 fork basis	^(rust/crates/writer/src/multi/seat\.rs|dev/doc/db\.allium):[0-9]+:fork-basis$	The shipped error code `rtdb/fork-basis`, a persisted name (tools/crate-graph/persisted-names.json): renaming it changes what clients match. The constant is `FORK_ROOT_BASIS`.
 incarnation	^rust/crates/cell/src/pool_watch\.rs:[0-9]+:incarnation$	Logkeeper AdvanceCursor field at the pool feed boundary.
 incarnation	^rust/crates/log/src/refusal[.]rs:[0-9]+:incarnation$	Logkeeper CursorExpired field in the refusal mapping fixture.
+holder	^rust/crates/geometry/src/geodesy\.rs:[0-9]+:HOLDERS$	MIT license notice for Karney's geodesic algorithm.

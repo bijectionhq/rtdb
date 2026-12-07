@@ -711,9 +711,7 @@ impl<'a> Candidate<'a> {
                     RankedIndexKind::Search { analyzer, .. } => {
                         *analyzer = rtdb_text::Analyzer::require(analyzer)?.name().into();
                     }
-                    RankedIndexKind::Spatial { geometry_encoding } => {
-                        *geometry_encoding = rtdb_value::spatial_geometry::SpatialGeometryEncoding::parse(geometry_encoding)?.name().into();
-                    }
+                    RankedIndexKind::Spatial => {}
                     RankedIndexKind::Ivf { dimensions, recall_bits } => {
                         let recall = f64::from_bits(*recall_bits);
                         if !(1..=4096).contains(dimensions) || !(recall > 0.0 && recall <= 1.0) {

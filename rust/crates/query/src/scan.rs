@@ -855,14 +855,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let region = Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary) };
         let matching = |operation: &str| Expr::Call {
             name: "spatial_match".into(),
-            args: vec![scan.columns[0].expression(), region.clone(), Expr::Literal(Value::Utf8("tagged-wkb-v1".into())),
+            args: vec![scan.columns[0].expression(), region.clone(),
                 Expr::Literal(Value::Utf8(operation.into()))],
             return_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool),
         };
         let intersects = matching("intersects");
 
         assert!(matches!(spatial_ask(&scan, &intersects),
-            Some(IndexAsk::Spatial { encoding: rtdb_value::spatial_geometry::SpatialGeometryEncoding::TaggedWkb, region: found, .. }) if found == &region));
+            Some(IndexAsk::Spatial { region: found, .. }) if found == &region));
         assert!(spatial_ask(&scan, &matching("disjoint")).is_none());
         assert!(spatial_ask(&scan, &Expr::unary(UnaryOp::Not, intersects)).is_none());
     }

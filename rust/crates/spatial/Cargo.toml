@@ -16,7 +16,7 @@ arrow-buffer.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
 bytes.workspace = true
-geometry = { package = "bijection-geometry", path = "../../vendor/bijection-geometry" }
+rtdb-geometry.workspace = true
 rtdb-columnar.workspace = true
 rtdb-expr.workspace = true
 rtdb-format.workspace = true

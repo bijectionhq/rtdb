@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use geometry::{GeometryWork, predicates::prepared::{Preparation, PreparedGeometry}};
+use rtdb_geometry::{GeometryWork, predicates::prepared::{Preparation, PreparedGeometry}};
 use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
 use rtdb_value::{error::{AnomalyCategory, AnomalyKind, Result}, value::Value};
@@ -31,7 +31,7 @@ impl IndexAccess for SpatialIndex {
 }
 
 async fn nominate<'a>(request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
-    let IndexAsk::Spatial { column, encoding, predicate, region } = ask else { return Ok(None); };
+    let IndexAsk::Spatial { column, predicate, region } = ask else { return Ok(None); };
     let table = &request.scan.table.name.table;
     if request.snapshot.iter_segments(table).any(|segment| segment.row_count() != 0) {
         return Ok(None);
@@ -40,7 +40,7 @@ async fn nominate<'a>(request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Op
     let definitions = definition::definitions(request.database, request.read.clone(), Arc::clone(request.memory),
         request.current_time, request.cancellation).await?;
     let Some(definition) = definitions.iter().find(|definition| {
-        &definition.table == table && definition.geometry == *column && definition.encoding == *encoding
+        &definition.table == table && definition.geometry == *column
     }) else { return Ok(None); };
 
     let _workspace = request.memory.reserve(kernel::WORK_BYTES)?;

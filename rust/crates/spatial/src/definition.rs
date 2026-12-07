@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::object_keys::spatial_posting_id;
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
-use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialGeometryEncoding, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use rtdb_columnar::object_keys::SPATIAL_ARTEFACT_KIND as KIND;
@@ -16,7 +16,6 @@ pub(crate) struct Definition {
     pub(crate) ordinal: u32,
     pub(crate) table: TableRef,
     pub(crate) geometry: String,
-    pub(crate) encoding: SpatialGeometryEncoding,
     pub(crate) partition: Vec<String>,
     pub(crate) generation: i64,
     pub(crate) reservation: Arc<MemoryReservation>,
@@ -126,7 +125,6 @@ async fn visit(
                 id: text("_id")?.to_owned(), version: generation,
             };
             let ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(malformed)?;
-            let encoding = SpatialGeometryEncoding::parse(text("geometry_encoding")?)?;
             let suffix = "~native";
             if !(1..=16).contains(&columns.len()) {
                 return Err(malformed());
@@ -153,7 +151,6 @@ async fn visit(
                 ordinal,
                 table,
                 geometry: names[0].to_owned(),
-                encoding,
                 partition: partition.iter().map(|name| (*name).to_owned()).collect(),
                 generation,
                 reservation,

@@ -132,7 +132,7 @@ pub enum Declaration {
 
 pub enum RankedIndexKind {
     Search { analyzer: String, history: bool },
-    Spatial { geometry_encoding: String },
+    Spatial,
     Ivf { dimensions: u32, recall_bits: u64 },
 }
 

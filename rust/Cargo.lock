@@ -1226,17 +1226,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bijection-geometry"
-version = "0.1.0"
-dependencies = [
- "libm",
- "num-rational",
- "num-traits",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "bijection-store"
 version = "0.1.0"
 source = "git+https://github.com/bijectionhq/bijection?rev=c7aecef5b4a983228893ff908c13f3e91cb97bd1#c7aecef5b4a983228893ff908c13f3e91cb97bd1"
@@ -5307,7 +5296,6 @@ dependencies = [
  "async-stream",
  "base64 0.22.1",
  "bigdecimal",
- "bijection-geometry",
  "chrono",
  "chrono-tz",
  "fancy-regex 0.16.2",
@@ -5319,6 +5307,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-geometry",
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-session",
@@ -5552,6 +5541,18 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-geometry"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libm",
+ "num-rational",
+ "num-traits",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6554,13 +6555,13 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "async-trait",
- "bijection-geometry",
  "bytes",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-geometry",
  "rtdb-query",
  "rtdb-unit-store",
  "rtdb-value",

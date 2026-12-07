@@ -1,18 +1,15 @@
-#[doc(hidden)]
-pub mod bijection_geometry;
-
 mod sql;
 pub(crate) use sql::SpatialFunction;
 
-use geometry::predicates::{
+use rtdb_geometry::predicates::{
     self, CoverPredicate, TopologyPredicate,
     prepared::{Preparation, PreparedGeometry},
 };
-use geometry::spatial_index::{candidate_ranges, empty_key, point_key, shape_keys};
-use geometry::{
-    Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Kind, Scalar, Size, ValueView,
+use rtdb_geometry::spatial_index::{candidate_ranges, empty_key, point_key, shape_keys};
+use rtdb_geometry::{
+    Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Size,
 };
-use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialGeometryEncoding};
+use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialValue};
 
 pub const WORK_STEPS: usize = 10_000_000;
 pub const WORK_BYTES: usize = 8 << 20;
@@ -42,30 +39,16 @@ impl Location {
     }
 
     pub fn decode(bytes: &[u8], work: &mut GeometryWork) -> Result<Self> {
-        let Some((&tag, payload)) = bytes.split_first() else {
-            return Err(invalid("Missing location encoding"));
-        };
-        let (position_accuracy, wkb) = match tag {
-            0 => (None, payload),
-            1 => (Some(None), payload),
-            2 => {
-                let Some((accuracy, wkb)) = payload.split_first_chunk::<8>() else {
-                    return Err(invalid("Missing position accuracy"));
-                };
-                let accuracy = f64::from_le_bytes(*accuracy);
-                if !accuracy.is_finite() || accuracy < 0.0 {
-                    return Err(invalid("Position accuracy must be finite and nonnegative"));
-                }
-                (Some(Some(accuracy)), wkb)
-            }
-            _ => return Err(invalid("Unknown location encoding")),
+        let (position_accuracy, wkb) = match SpatialValue::decode(bytes)? {
+            SpatialValue::Geometry(wkb) => (None, wkb),
+            SpatialValue::Position { point, accuracy } => (Some(accuracy), point),
         };
         let declaration = GeometryDeclaration {
             space: GeometrySpace::wgs84_xy(),
             size: Size::Large,
         };
         let geometry =
-            geometry::wkb::decode_with_work(wkb, &declaration.space, &declaration.limits(), work)
+            rtdb_geometry::wkb::decode_with_work(wkb, &declaration.space, &declaration.limits(), work)
                 .map_err(geometry_error)?;
         if position_accuracy.is_some() && !matches!(&geometry.coords, Coords::Point(_)) {
             return Err(invalid("An observed position requires a nonempty Point"));
@@ -74,34 +57,6 @@ impl Location {
             geometry,
             position_accuracy,
         })
-    }
-
-    pub fn decode_stored(
-        bytes: &[u8], encoding: SpatialGeometryEncoding, work: &mut GeometryWork,
-    ) -> Result<Option<Self>> {
-        if encoding == SpatialGeometryEncoding::TaggedWkb {
-            return Self::decode(bytes, work).map(Some);
-        }
-        let decoded = bijection_geometry::decode(bytes, work)?;
-        let value = decoded.value();
-        if matches!(value.scalar(), Scalar::Null) {
-            return Ok(None);
-        }
-        let declaration = GeometryDeclaration {
-            space: GeometrySpace::wgs84_xy(),
-            size: Size::Large,
-        };
-        if encoding == SpatialGeometryEncoding::BijectionPosition {
-            let position = geometry::admit_position_view_with_work(value, &declaration, work)
-                .map_err(geometry_error)?;
-            return Ok(Some(Self {
-                geometry: Geometry::new(Kind::Point, Coords::Point(position.point), declaration.space),
-                position_accuracy: Some(position.accuracy_m),
-            }));
-        }
-        let geometry = geometry::admit_view_with_work(value, &declaration, work)
-            .map_err(geometry_error)?;
-        Ok(Some(Self { geometry, position_accuracy: None }))
     }
 
     pub fn keys(&self, work: &mut GeometryWork) -> Result<PostingKeys> {
@@ -303,11 +258,11 @@ pub fn work_limit() -> Anomaly {
     )
 }
 
-pub fn geometry_error(error: geometry::GeometryRefusal) -> Anomaly {
+pub fn geometry_error(error: rtdb_geometry::GeometryRefusal) -> Anomaly {
     if error.bound.as_ref().is_some_and(|bound| {
         matches!(
             bound.kind,
-            geometry::TierBound::WorkSteps | geometry::TierBound::AllocatedBytes
+            rtdb_geometry::TierBound::WorkSteps | rtdb_geometry::TierBound::AllocatedBytes
         )
     }) {
         return Anomaly::new(

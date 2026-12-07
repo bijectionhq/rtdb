@@ -281,9 +281,7 @@ fn declaration(
                     (IndexKind::Search, Some(Options::Search(options))) => RankedIndexKind::Search {
                         analyzer: options.analyzer, history: options.history,
                     },
-                    (IndexKind::Spatial, Some(Options::Spatial(options))) => RankedIndexKind::Spatial {
-                        geometry_encoding: options.geometry_encoding,
-                    },
+                    (IndexKind::Spatial, None) => RankedIndexKind::Spatial,
                     (IndexKind::Vector, Some(Options::Vector(options))) if options.method == "ivf" => RankedIndexKind::Ivf {
                         dimensions: options.dimensions, recall_bits: options.recall.to_bits(),
                     },
