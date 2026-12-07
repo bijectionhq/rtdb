@@ -1567,3 +1567,13 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 - obligation: (a) a follower that has read shard s's stream through its last version `h_s` (a marker's included) is complete through `h_s` for s: every version at or below `h_s` granted to s is in the log or is a hole home never appends (V1, home appends a stream's frames only above its last); so `complete_cuts` never answers a version above the lowest `h_s` of the touched shards, and every row at or below it is in the parts it reads; (b) a marker is a fresh grant above every version s was granted, appended after any owed terminal settles, so no granted version it passes is one that may still land; (c) liveness: once no non-marker frame is appended above `c`, every live shard's stream reaches `c` within one `IDLE_MARK` period of its lane, so a follower's `v_c` reaches `c`; (d) markers never raise `content`, so they terminate: after one round no stream lags.
 - maps-to: SHARD-v1 V5 (completeness), §4 (fresh read, several shards), V1, V9; extends `ShardedOrder.tla` with a follower that sees only appended frames and a marker action.
 - mutation-controls: let a marker raise `content` (markers chase each other forever); append a marker while a terminal is owed (the terminal's version becomes a hole and the timed write never settles); compute `complete_through` from the stream head of home's replay without the shard's own fold through the same prefix (a read above rows the follower has not folded); skip the owed-terminal settle in `mark_idle`.
+
+## AUDIT4-B4 keeper range continuation
+
+status: todo
+obligation: Each selected Logkeeper range birth has one exclusive cursor even when several selected intervals intersect it.
+A predecessor remains present until its terminal page is fully consumed.
+A merge successor replaces its terminal predecessors only when all predecessors held in the selection have terminated.
+Busy preserves every input cursor, even when a sibling reports an expired floor.
+maps-to: `keeper_ranges::{queries,advance_terminals}`, `PageSource::position`, `collect_owner_pages`.
+mutation-controls: duplicate a range for disjoint intervals, promote a merge after one terminal while its other predecessor is still held, publish a terminal before the last entry is consumed, or return expiry from a page containing a Busy source.

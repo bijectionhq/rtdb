@@ -841,10 +841,33 @@ pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPositio
     for cursor in &position.keeper_streams {
         let interval = cursor.interval.as_ref().ok_or_else(|| Status::invalid_argument("missing keeper feed interval"))?;
         let shard = cursor.shard.as_ref().ok_or_else(|| Status::invalid_argument("missing owner stream shard"))?;
+        let selected = position.intervals.iter().any(|selected| {
+            interval.end.as_ref().is_none_or(|end| &selected.start < end)
+                && selected.end.as_ref().is_none_or(|end| &interval.start < end)
+        });
         require(feed_interval(interval) && feed_interval(shard) && feed_covers(shard, interval)
-            && position.intervals.iter().any(|selected| feed_covers(selected, interval))
+            && selected && cursor.birth != 0
             && cursor.owner_id.len() == 16 && cursor.generation.len() == 16
-            && streams.insert((&interval.start, &interval.end)), "invalid adapter pool watch owner cursor")?;
+            && streams.insert((cursor.birth, &shard.start, &shard.end)),
+            "invalid adapter pool watch owner cursor")?;
+        require(cursor.successors.len() <= 2 && cursor.successors.iter().all(|start| {
+            start.birth > cursor.birth && start.owner_id.len() == 16 && start.generation.len() == 16
+                && start.shard.as_ref().is_some_and(feed_interval)
+        }), "invalid adapter pool watch successor cursor")?;
+        match cursor.successors.as_slice() {
+            [] => {}
+            [next] => require(feed_covers(next.shard.as_ref().expect("checked range"), shard),
+                "invalid adapter pool watch merge successor")?,
+            [left, right] => {
+                let left_range = left.shard.as_ref().expect("checked range");
+                let right_range = right.shard.as_ref().expect("checked range");
+                require(left.birth == right.birth && left_range.start == shard.start
+                    && left_range.end.as_ref() == Some(&right_range.start) && right_range.end == shard.end,
+                    "invalid adapter pool watch split successors")?;
+            }
+            _ => unreachable!("checked count"),
+        }
+
     }
     Ok(())
 }
@@ -1791,8 +1814,10 @@ mod owner_cursor_tests {
         assert!(pool_watch_position("pool", &position).is_err());
         position.keeper_streams = vec![proto::KeeperFeedCursor {
             owner_id: bytes::Bytes::from_static(&[1; 16]), generation: bytes::Bytes::from_static(&[2; 16]), seq: 17,
-            shard: Some(selection.clone()), interval: Some(selection),
+            shard: Some(selection.clone()), interval: Some(selection), birth: 1, successors: Vec::new(),
         }];
         assert!(pool_watch_position("pool", &position).is_ok());
+        position.keeper_streams[0].birth = 0;
+        assert!(pool_watch_position("pool", &position).is_err());
     }
 }

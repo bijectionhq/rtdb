@@ -779,6 +779,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     assert!(empty.changes.is_empty());
     assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let keeper = proto::KeeperFeedCursor {
+            birth: 1, successors: Vec::new(),
         owner_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]), seq: 10,
         interval: intervals.first().cloned(), shard: intervals.first().cloned(),
     };

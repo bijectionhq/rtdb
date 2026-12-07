@@ -132,7 +132,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(), rtdb_log::keeper::Scale::default().node_buckets, [],
     ).unwrap());
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
-    let logs = super::LogkeeperLogs::over(&identity, transport, directory, zones, port, store, LIMITS,
+    let logs = super::LogkeeperLogs::over(&identity, transport, directory, port, store, LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_testkit::TestHostClock).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
@@ -215,7 +215,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, PoolId::new("pool").unwrap());
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
-    let refused = super::LogkeeperLogs::over(&identity, transport, directory, zones(&["a", "b", "c"]), port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
+    let refused = super::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_testkit::TestHostClock).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
@@ -230,40 +230,6 @@ async fn the_keepers_transport_presents_the_node_certificates_key() {
     logs.renew(&identity).unwrap();
 }
 
-
-#[tokio::test]
-async fn pool_watch_membership_reuses_a_bucket_version_until_refresh_and_filters_expired_hints() {
-    use logkeeper_proto::{BucketMembers, BucketSummary, HintBucket, hint_members_key};
-    use rtdb_store::directory::RegisterObjects;
-
-    let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
-    let membership = super::watch::KeeperMembership::default();
-    let zones = zones(&["a"]);
-    let discovery = logkeeper::HintDiscovery::new([], logkeeper::MemberLookup::new(
-        Arc::new(LogRegisters::new(store.clone(), &rtdb_testkit::TestHostClock)), CellId::new("cell").unwrap(), zones.names().to_vec(),
-    ));
-    let key = hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT);
-    let stream = logkeeper_contract::AdvanceStream {
-        scope: logkeeper_contract::Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
-        range: logkeeper_contract::FeedKeyRange::default(),
-    };
-    let initial = BucketSummary::Leaf(BucketMembers { hints: vec![hint(1, "a", 9000), hint(2, "a", 70000)] });
-    let tag = store.put_if(&key, initial.bytes(), rtdb_store::Condition::Absent).await.unwrap().applied().unwrap();
-    let ids = membership.live(&store, &discovery, "cell", &zones, 0).await.unwrap();
-    assert_eq!(ids, vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)]);
-    let ranked = membership.owners(&store, &discovery, "cell", &zones, 0, &stream).await.unwrap();
-    assert_eq!(ranked, stream.owners(&ids));
-
-    let new = BucketSummary::Leaf(BucketMembers { hints: vec![hint(3, "a", 70000)] });
-    store.put_if(&key, new.bytes(), rtdb_store::Condition::Matches(tag)).await.unwrap();
-    let ids = membership.live(&store, &discovery, "cell", &zones, 9000).await.unwrap();
-    assert_eq!(ids, vec![logkeeper_contract::KeeperId(2)]);
-    let ranked = membership.owners(&store, &discovery, "cell", &zones, 9000, &stream).await.unwrap();
-    assert_eq!(ranked, ids);
-
-    let ids = membership.live(&store, &discovery, "cell", &zones, 10000).await.unwrap();
-    assert_eq!(ids, vec![logkeeper_contract::KeeperId(3)]);
-}
 
 #[tokio::test]
 async fn pool_watch_refuses_a_roll_with_a_different_predecessor_roster() {

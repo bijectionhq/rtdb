@@ -1,5 +1,5 @@
 {
- "format_version": 192,
+ "format_version": 193,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1947,11 +1947,17 @@
    "rtdb.adapter.v1.HoldRequest.hold_id=2",
    "rtdb.adapter.v1.HoldRequest.until_micros=4",
    "rtdb.adapter.v1.KeepUndone.keep_as=1",
+   "rtdb.adapter.v1.KeeperFeedCursor.birth=10",
    "rtdb.adapter.v1.KeeperFeedCursor.generation=6",
    "rtdb.adapter.v1.KeeperFeedCursor.interval=9",
    "rtdb.adapter.v1.KeeperFeedCursor.owner_id=5",
    "rtdb.adapter.v1.KeeperFeedCursor.seq=7",
    "rtdb.adapter.v1.KeeperFeedCursor.shard=8",
+   "rtdb.adapter.v1.KeeperFeedCursor.successors=11",
+   "rtdb.adapter.v1.KeeperFeedStart.birth=4",
+   "rtdb.adapter.v1.KeeperFeedStart.generation=2",
+   "rtdb.adapter.v1.KeeperFeedStart.owner_id=1",
+   "rtdb.adapter.v1.KeeperFeedStart.shard=3",
    "rtdb.adapter.v1.Key.row=2",
    "rtdb.adapter.v1.Key.table=1",
    "rtdb.adapter.v1.KeyRange.end=3",
@@ -3539,6 +3545,7 @@
    "rtdb.adapter.v1.HoldRequest",
    "rtdb.adapter.v1.KeepUndone",
    "rtdb.adapter.v1.KeeperFeedCursor",
+   "rtdb.adapter.v1.KeeperFeedStart",
    "rtdb.adapter.v1.Key",
    "rtdb.adapter.v1.KeyRange",
    "rtdb.adapter.v1.Mutation",

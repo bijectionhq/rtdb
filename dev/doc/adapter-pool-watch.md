@@ -61,17 +61,19 @@ Tenant and database serving grants do not grant interval access.
 
 The source cursor is the page's `position`. Send it back with the database cursors returned in the entries. Keep the existing database cursor for a database absent from the page.
 The position binds the cell, pool and subscribed intervals. A later request may narrow those intervals.
-Its vector contains the exclusive sequence processed and observed completeness horizon for each visited head range, and each keeper's generation, sequence and interval.
-The ranges use lexicographic byte order. A busy range freezes at its split tail. A cursor traverses the rest of that parent before it starts at sequence zero in the intersecting children.
+Its vector contains the exclusive sequence processed and observed completeness horizon for each visited head range.
+For keeper advances it records one cursor per Logkeeper range birth, with the issuing owner, generation and exclusive sequence.
+Logkeeper resolves the selected feed-key intervals to ranges and ranked owners at its current view.
+A watcher drains its held predecessor positions before continuing at the corresponding successor starts.
+A merge waits for the terminal page of every predecessor in the selection's held vector.
+A retryable busy response preserves the previously held vector.
 There is no sequence shared by the pool.
-The node caches keeper hint buckets by register version and shares the cached membership between watch requests.
-When a hint leaves the live set, its keeper cursor drops out of subsequent positions.
 
 A head range keeps its last 8,192 entries. The entry and its authority CAS are recoverable from the range's durable intent.
 The keeper keeps advances by pool and feed key with a time and byte bound and maintains its feed generation across restart.
 If only a keeper interval has a gap, CursorExpired carries `keeper_feed_floor`.
 Reconcile the affected interval from trusted database evidence and resume that keeper from its returned floor.
-Use `rtdb.adapter.v1.feed_position` to sample head-shard tails and the scope's current keeper generations and sequences.
+Use `rtdb.adapter.v1.feed_position` to sample head-shard tails and the current Logkeeper range tails.
 The exchange reads source metadata and leaves databases detached.
 Each source has its own observation point.
 For a head-range gap, reconcile the requested interval and resume from the sampled vector.

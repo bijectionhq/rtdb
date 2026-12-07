@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use logkeeper_contract::{
     AdvanceStream, BatchSeal, CheckpointEvidence, FeedKey, FeedKeyRange, KeeperId, OwnerCursor, Scope, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
@@ -141,9 +141,7 @@ impl PoolWatch {
         grant.admit_capability(node, self.pool.as_str(), target, &self.clock).await.map_err(|error| refusal(&error))
     }
 
-    fn membership_time(&self) -> u64 {
-        u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default()
-    }
+
 
     pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, mut request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
         let cursors = database_cursors(std::mem::take(&mut request.databases));
@@ -216,11 +214,15 @@ impl PoolWatch {
                         Some(Position::Head { shard, sequence, through }) => {
                             position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through, replay_base: None });
                         }
-                        Some(Position::Keeper { range, cursor }) => {
-                            position.keeper_streams.push(keeper_cursor(&range, &cursor));
+                        Some(Position::Keeper { range, cursor, successors }) => {
+                            position.keeper_streams.push(keeper_ranges::wire_cursor(&range, &cursor, &successors));
                         }
                         None => {}
                     }
+                }
+                if keeper_ranges::advance_terminals(log.scope(), &ranges, &mut position.keeper_streams) {
+                    full = true;
+                    break;
                 }
                 if !refill { break; }
             }
@@ -262,19 +264,24 @@ impl PoolWatch {
         } else {
             log.heads(ranges, &cursors, PER_SOURCE).await
         }.map_err(head_feed_refusal)?;
-        let queries = owner_queries(heads.iter().map(|page| page.shard.as_str()), ranges);
         let sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
         let Some(watch) = node.access.keeper_watch() else { return Ok(sources) };
-        let now = self.membership_time();
+        let (view, queries) = keeper_ranges::queries(watch, log.scope(), ranges, &prior.keeper_streams).await?;
         let pages = stream::iter(queries)
-            .map(|(shard, range)| async move {
-                let stream = AdvanceStream { scope: log.scope().clone(), range: keeper_range(&shard)? };
-                let cursor = saved_owner(prior, &stream, &range);
-                let page = watch.watch_advances(&stream, cursor.as_ref(), &keeper_range(&range)?, PER_SOURCE, now)
-                    .await.map_err(|error| match error {
-                        logkeeper_contract::Refusal::CursorExpired { floor } => keeper_expired(&range, &floor),
-                        error => refusal(&keeper_refusal(error)),
-                    })?;
+            .map(|query| async move {
+                let range = query.interval;
+                let cursor = query.cursor;
+                let page = if query.successors.is_empty() {
+                    watch.watch_advances(&query.route, cursor.as_ref(), &keeper_range(&range)?, PER_SOURCE, view)
+                        .await.map_err(|error| match error {
+                            logkeeper_contract::Refusal::CursorExpired { floor } => keeper_expired(&range, &floor),
+                            error => refusal(&keeper_refusal(error)),
+                        })?
+                } else {
+                    rtdb_cell::pool_watch::KeeperWatchPage {
+                        entries: Vec::new(), next: cursor.clone().ok_or_else(incomplete)?, successors: query.successors,
+                    }
+                };
                 Ok::<_, Reason>(PageSource::keeper(range, cursor, page, PER_SOURCE))
             }).buffered(IN_FLIGHT);
         collect_owner_pages(sources, pages).await
@@ -622,22 +629,6 @@ async fn collect_owner_pages(
     expired.map_or(Ok(sources), Err)
 }
 
-fn owner_queries<'a>(
-    shards: impl IntoIterator<Item = &'a str>, ranges: &[FeedInterval],
-) -> Vec<(FeedInterval, FeedInterval)> {
-    use rtdb_log::head_feed::{shard_interval, valid_shard};
-
-    let shards: BTreeSet<_> = shards.into_iter().filter(|shard| valid_shard(shard)).collect();
-    shards.iter()
-        .filter(|shard| !shards.contains(format!("{shard}0").as_str()) && !shards.contains(format!("{shard}1").as_str()))
-        .filter_map(|shard| shard_interval(shard))
-        .flat_map(|shard| ranges.iter().filter_map(move |range| {
-            let selected = shard.intersect(range)?;
-            Some((shard.clone(), selected))
-        }))
-        .collect::<BTreeSet<_>>().into_iter().collect()
-}
-
 fn keeper_range(range: &FeedInterval) -> Reply<FeedKeyRange> {
     let start = FeedKey::new(range.start.clone()).ok_or_else(incomplete)?;
     let end = range.end.as_ref().map(|end| FeedKey::new(end.clone()).ok_or_else(incomplete)).transpose()?;
@@ -647,41 +638,11 @@ fn keeper_range(range: &FeedInterval) -> Reply<FeedKeyRange> {
 fn owner_cursor(scope: &Scope, cursor: &proto::KeeperFeedCursor) -> Option<OwnerCursor> {
     let shard = keeper_range(&interval(cursor.shard.as_ref()?)).ok()?;
     Some(OwnerCursor {
-        stream: AdvanceStream { scope: scope.clone(), range: shard },
+        stream: AdvanceStream { scope: scope.clone(), range: shard, birth: cursor.birth },
         owner: KeeperId(u128_of(&cursor.owner_id)?),
         generation: u128_of(&cursor.generation)?,
         seq: cursor.seq,
     })
-}
-
-fn saved_owner(prior: &proto::PoolWatchPosition, stream: &AdvanceStream, range: &FeedInterval) -> Option<OwnerCursor> {
-    let mut best: Option<OwnerCursor> = None;
-    for wire in &prior.keeper_streams {
-        if !wire.interval.as_ref().is_some_and(|covered| interval(covered).covers(range)) {
-            continue;
-        }
-        let Some(cursor) = owner_cursor(&stream.scope, wire) else { continue };
-        if cursor.stream.range.covers(&stream.range)
-            && best.as_ref().is_none_or(|held| held.stream.range.covers(&cursor.stream.range))
-        {
-            best = Some(cursor);
-        }
-    }
-    best
-}
-
-fn keeper_cursor(range: &FeedInterval, cursor: &OwnerCursor) -> proto::KeeperFeedCursor {
-    let shard = &cursor.stream.range;
-    proto::KeeperFeedCursor {
-        owner_id: Bytes::copy_from_slice(&cursor.owner.0.to_be_bytes()),
-        generation: Bytes::copy_from_slice(&cursor.generation.to_be_bytes()),
-        seq: cursor.seq,
-        shard: Some(proto::FeedKeyInterval {
-            start: shard.start.as_bytes().to_vec().into(),
-            end: shard.end.as_ref().map(|end| end.as_bytes().to_vec().into()),
-        }),
-        interval: Some(proto::FeedKeyInterval { start: range.start.clone().into(), end: range.end.clone().map(Into::into) }),
-    }
 }
 
 fn u128_of(bytes: &[u8]) -> Option<u128> {
@@ -698,13 +659,14 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
 
 fn keeper_expired(interval: &FeedInterval, floor: &OwnerCursor) -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired {
-        keeper_feed_floor: Some(keeper_cursor(interval, floor)),
+        keeper_feed_floor: Some(keeper_ranges::wire_cursor(interval, floor, &[])),
         ..Default::default()
     })
 }
 
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
+mod keeper_ranges;
 mod pool_feed;
 mod replay;
 mod row_feed;
@@ -723,7 +685,7 @@ mod page_changes_tests {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
             pool: logkeeper_contract::PoolId::new("pool").unwrap(),
         };
-        let stream = AdvanceStream { scope: scope.clone(), range: keeper_range(&range).unwrap() };
+        let stream = AdvanceStream { scope: scope.clone(), birth: 1, range: keeper_range(&range).unwrap() };
         let cursor = OwnerCursor { stream, owner: KeeperId(7), generation: 9, seq: 42 };
         let refusal = keeper_expired(&range, &cursor);
         let Reason::CursorExpired(expired) = refusal else { panic!("expected cursor expiry") };
@@ -743,6 +705,7 @@ mod page_changes_tests {
                 pool: logkeeper_contract::PoolId::new("pool").unwrap(),
             },
             range: keeper_range(&range).unwrap(),
+            birth: 1,
         };
         let floor = OwnerCursor { stream, owner: KeeperId(7), generation: 9, seq: 42 };
         let expired = keeper_expired(&range, &floor);
@@ -754,37 +717,6 @@ mod page_changes_tests {
         }
         let pages = stream::iter([Err(expired.clone())]);
         assert_eq!(collect_owner_pages(Vec::new(), pages).await.err(), Some(expired));
-    }
-
-    #[test]
-    fn owner_queries_address_only_intersecting_leaves() {
-        let selection = FeedInterval { start: b"a".to_vec(), end: Some(b"aa".to_vec()) };
-        let queries = owner_queries(["61", "610", "611", "62"], std::slice::from_ref(&selection));
-        assert_eq!(queries, vec![
-            (FeedInterval { start: b"a".to_vec(), end: Some(b"a\0".to_vec()) },
-                FeedInterval { start: b"a".to_vec(), end: Some(b"a\0".to_vec()) }),
-            (FeedInterval { start: b"a\0".to_vec(), end: Some(b"b".to_vec()) },
-                FeedInterval { start: b"a\0".to_vec(), end: Some(b"aa".to_vec()) }),
-        ]);
-    }
-
-    #[test]
-    fn narrower_selection_sends_the_saved_parent_owner_and_position() {
-        let scope = Scope {
-            cell: logkeeper_contract::CellId::new("cell").unwrap(),
-            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
-        };
-        let parent = FeedInterval::root(b'a');
-        let child = FeedInterval { start: b"aa".to_vec(), end: Some(b"az".to_vec()) };
-        let held = OwnerCursor {
-            owner: KeeperId(17), seq: 315, generation: 900,
-            stream: AdvanceStream { scope: scope.clone(), range: keeper_range(&parent).unwrap() },
-        };
-        let prior = proto::PoolWatchPosition {
-            keeper_streams: vec![keeper_cursor(&parent, &held)], ..Default::default()
-        };
-        let stream = AdvanceStream { scope, range: keeper_range(&child).unwrap() };
-        assert_eq!(saved_owner(&prior, &stream, &child), Some(held));
     }
 
     #[test]

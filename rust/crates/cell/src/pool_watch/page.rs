@@ -31,12 +31,12 @@ impl Entry {
 
 pub enum Position {
     Head { shard: String, sequence: u64, through: u64 },
-    Keeper { range: FeedInterval, cursor: OwnerCursor },
+    Keeper { range: FeedInterval, cursor: OwnerCursor, successors: Vec<OwnerCursor> },
 }
 
 enum SourcePosition {
     Head { shard: String, sequence: u64, through: u64 },
-    Keeper { range: FeedInterval, held: Option<OwnerCursor>, complete: OwnerCursor },
+    Keeper { range: FeedInterval, held: Option<OwnerCursor>, complete: OwnerCursor, successors: Vec<OwnerCursor> },
 }
 
 pub struct PageSource {
@@ -55,9 +55,10 @@ impl PageSource {
     }
 
     pub fn keeper(range: FeedInterval, held: Option<OwnerCursor>, page: KeeperWatchPage, limit: usize) -> Self {
+        let held = Some(held.unwrap_or_else(|| OwnerCursor { seq: 0, ..page.next.clone() }));
         Self {
-            position: SourcePosition::Keeper { range, held, complete: page.next },
-            more: page.entries.len() == limit,
+            more: page.entries.len() == limit && page.successors.is_empty(),
+            position: SourcePosition::Keeper { range, held, complete: page.next, successors: page.successors },
             entries: page.entries.into_iter().map(Entry::Seal).collect(),
         }
     }
@@ -77,9 +78,12 @@ impl PageSource {
     pub fn position(self) -> Option<Position> {
         match self.position {
             SourcePosition::Head { shard, sequence, through } => Some(Position::Head { shard, sequence, through }),
-            SourcePosition::Keeper { range, held, complete } => {
-                let cursor = if self.entries.is_empty() { Some(complete) } else { held };
-                cursor.map(|cursor| Position::Keeper { range, cursor })
+            SourcePosition::Keeper { range, held, complete, successors } => {
+                if self.entries.is_empty() {
+                    Some(Position::Keeper { range, cursor: complete, successors })
+                } else {
+                    held.map(|cursor| Position::Keeper { range, cursor, successors: Vec::new() })
+                }
             }
         }
     }
@@ -137,13 +141,13 @@ mod tests {
         use logkeeper_contract::{AdvanceStream, CellId, FeedKeyRange, KeeperId, PoolId, Scope};
 
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
-        let stream = AdvanceStream { scope, range: FeedKeyRange::default() };
+        let stream = AdvanceStream { scope, birth: 1, range: FeedKeyRange::default() };
         let held = OwnerCursor { stream: stream.clone(), owner: KeeperId(1), generation: 7, seq: 900 };
         let next = OwnerCursor { stream, owner: KeeperId(2), generation: 8, seq: 3 };
         let range = FeedInterval::root(b'a');
         let source = |entries| PageSource {
             entries, more: false,
-            position: SourcePosition::Keeper { range: range.clone(), held: Some(held.clone()), complete: next.clone() },
+            position: SourcePosition::Keeper { range: range.clone(), held: Some(held.clone()), complete: next.clone(), successors: Vec::new() },
         };
         let make_entries = || (2..=3).map(|sequence| Entry::Head(HeadChange {
             shard: "61".into(), sequence,

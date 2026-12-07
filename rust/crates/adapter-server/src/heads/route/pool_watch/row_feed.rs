@@ -132,14 +132,12 @@ impl PoolWatch {
         let heads = log.head_tails(ranges).await.map_err(head_feed_refusal)?;
         let mut keeper_streams = Vec::new();
         if let Some(watch) = node.access.keeper_watch() {
-            let now = self.membership_time();
-            let queries = owner_queries(heads.iter().map(|tail| tail.shard.as_str()), ranges);
+            let (view, queries) = keeper_ranges::queries(watch, log.scope(), ranges, &[]).await?;
             let mut owners = stream::iter(queries)
-                .map(|(shard, range)| async move {
-                    let stream = AdvanceStream { scope: log.scope().clone(), range: keeper_range(&shard)? };
-                    let cursor = watch.watch_owner_tail(&stream, now).await
+                .map(|query| async move {
+                    let cursor = watch.watch_owner_tail(&query.route, view).await
                         .map_err(|error| refusal(&keeper_refusal(error)))?;
-                    Ok::<_, Reason>(keeper_cursor(&range, &cursor))
+                    Ok::<_, Reason>(keeper_ranges::wire_cursor(&query.interval, &cursor, &[]))
                 }).buffered(IN_FLIGHT);
             while let Some(cursor) = owners.next().await { keeper_streams.push(cursor?); }
         }
@@ -525,11 +523,15 @@ impl PoolWatch {
                     Some(Position::Head { shard, sequence, through }) => {
                         position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through, replay_base: None });
                     }
-                    Some(Position::Keeper { range, cursor }) => {
-                        position.keeper_streams.push(keeper_cursor(&range, &cursor));
+                    Some(Position::Keeper { range, cursor, successors }) => {
+                        position.keeper_streams.push(keeper_ranges::wire_cursor(&range, &cursor, &successors));
                     }
                     None => {}
                 }
+            }
+            if keeper_ranges::advance_terminals(log.scope(), &ranges, &mut position.keeper_streams) {
+                full = true;
+                break;
             }
             if !refill {
                 break;

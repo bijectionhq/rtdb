@@ -54,9 +54,18 @@ impl PoolFeedSubscriber {
             }
 
             let _read = self.memory.try_reserve(2 * CHANGE_BYTES).ok_or_else(watch_bytes_refusal)?;
-            let ReadPage { page, full } = watch.poll_interval(
+            let read = watch.poll_interval(
                 &self.node, &self.principal, self.selection.clone(), None, &self.cursors,
-            ).await?;
+            ).await;
+            let ReadPage { page, full } = match read {
+                Err(Reason::Unavailable(_)) => {
+                    drop(_read);
+                    self.catch_up = true;
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    continue;
+                }
+                read => read?,
+            };
             self.catch_up = full;
             if page.snapshot_reset {
                 self.cursors.clear();

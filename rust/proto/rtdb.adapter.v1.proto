@@ -1269,9 +1269,18 @@ message KeeperFeedCursor {
   bytes owner_id = 5;
   bytes generation = 6;
   uint64 seq = 7;
-  // The complete owner stream shard and the part covered by the watch.
+  // The Logkeeper range identity and the covered part of the selection.
   FeedKeyInterval shard = 8;
   FeedKeyInterval interval = 9;
+  uint64 birth = 10;
+  repeated KeeperFeedStart successors = 11;
+}
+
+message KeeperFeedStart {
+  bytes owner_id = 1;
+  bytes generation = 2;
+  FeedKeyInterval shard = 3;
+  uint64 birth = 4;
 }
 
 message PoolWatchDatabaseCursor {

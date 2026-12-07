@@ -1339,12 +1339,15 @@ rule DisposeNativeApplication {
 -- A seal that loses to an annex-only CAS retries at the newer version and carries that annex forward.
 -- A pending restore remains private until its exposure CAS publishes its Restored evidence.
 -- Split ranges expose their immutable parent tail before either child begins. A watcher drains the parent through that tail before consuming either child.
--- A pool watch reads intersecting feed shards and addresses each selected shard's ranked keeper owners.
--- The cursor records its shard, issuing owner, generation and exclusive sequence.
--- Owner fallback retries the same cursor. An expired position requires agreement by the live owners of that shard.
--- A feed position samples the published tails of those head ranges and each keeper's current generation and sequence.
--- A node reuses a versioned keeper membership observation across requests.
--- A keeper whose hint expires leaves the source vector.
+-- A pool watch reads the intersecting head ranges and asks Logkeeper for its own intersecting seal advance ranges.
+-- The watch uses Logkeeper's ranked owners at the returned view.
+-- The position records one cursor per keeper range birth with its issuing owner, generation and exclusive sequence.
+-- Owner fallback retries the same cursor.
+-- An expired position requires agreement by the live owners of that range.
+-- Busy preserves the position and retries the same request.
+-- A feed position samples the published tails of the head ranges and Logkeeper ranges.
+-- A terminal keeper page carries successor starts.
+-- A watch holding multiple predecessors of a merged range starts its successor after consuming every held terminal.
 -- The client can resume from that vector after obtaining its database evidence.
 -- Each page checks a certificate-bound v8 feed grant for the cell, pool and intervals, then checks every change against that grant.
 -- Before exposing a public head publication, the shard records its newest head under the immutable feed key and database id within its root.
@@ -1412,7 +1415,7 @@ rule DisposeNativeApplication {
 -- Subscribe, PoolFeed and Unsubscribe commands name a session-local subscription id.
 -- Each subscription admits its target using a certificate-bound capability.
 -- A pool-feed registration selects at most MAX_FEED_INTERVALS ranges from its supplied cursor and emits pool-watch pages under its subscription id.
--- A pool-feed registration reads again on a matching notification or a liveness recheck once it reaches the tail.
+-- A pool-feed registration waits on matching summary notifications once it reaches the tail.
 -- The registration holds its read position and database evidence in the session memory budget.
 -- CursorExpired ends the registration with the same recovery evidence as a unary pool-watch refusal.
 -- A database subscription registers against its feed shard and waits for publication or relay recovery at the tail.
@@ -1421,7 +1424,7 @@ rule DisposeNativeApplication {
 -- The watch session is exempt from the unary call permit.
 -- A subscription that cannot reserve watch-session memory receives a definite Overloaded{WATCH_SESSION_BYTES} refusal while the session and its other registrations continue.
 -- The head range retains its last 8,192 entries.
--- A keeper advance cursor follows the keeper's durable generation and the sequence in the pool.
+-- A keeper advance cursor follows the issuing owner's durable generation and exclusive sequence for one range birth.
 -- A keeper interval gap produces CursorExpired with the exclusive recovery floor for that interval.
 -- Idle databases require no register, directory-name or keeper-segment reads during a pass.
 -- See: adapter-server/src/heads/route/pool_watch.rs and dev/doc/adapter-pool-watch.md.

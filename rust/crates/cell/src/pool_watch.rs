@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{AdvanceStream, BatchSeal, FeedKeyRange, OwnerCursor, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
+use logkeeper_contract::{AdvanceRouting, AdvanceStream, OwnerRoute, BatchSeal, FeedKeyRange, OwnerCursor, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 use rtdb_log::head_feed::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor, HeadSnapshotPage};
 pub use rtdb_log::scoped_head::HeadObservation;
@@ -11,13 +11,17 @@ use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::
 
 #[async_trait::async_trait]
 pub trait KeeperWatch: Send + Sync {
-    async fn watch_owner_tail(&self, stream: &AdvanceStream, now: u64)
+    async fn watch_routes(&self, scope: &Scope, interval: &FeedKeyRange, held: &[AdvanceStream])
+        -> logkeeper_contract::ReadResult<AdvanceRouting>;
+
+    async fn watch_owner_tail(&self, route: &OwnerRoute, view: u64)
         -> logkeeper_contract::ReadResult<OwnerCursor>;
 
     async fn watch_advances(
-        &self, stream: &AdvanceStream, cursor: Option<&OwnerCursor>, interval: &FeedKeyRange,
-        limit: usize, now: u64,
+        &self, route: &OwnerRoute, cursor: Option<&OwnerCursor>, interval: &FeedKeyRange,
+        limit: usize, view: u64,
     ) -> logkeeper_contract::ReadResult<KeeperWatchPage>;
+
 }
 
 pub struct PoolWatchLog {
@@ -221,6 +225,7 @@ pub struct KeeperWatchEntry {
 pub struct KeeperWatchPage {
     pub entries: Vec<KeeperWatchEntry>,
     pub next: OwnerCursor,
+    pub successors: Vec<OwnerCursor>,
 }
 
 pub mod page;

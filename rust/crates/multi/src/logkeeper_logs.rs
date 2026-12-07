@@ -7,7 +7,7 @@ use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs, pool_watch, registers::log::
 use rtdb_fold_persisted::placed_roots::ColdRoot;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
-use logkeeper_contract::{CellId, HeadReads, IdentityVerifier, PoolId, RootFetch, Scope, SegmentKeys};
+use logkeeper_contract::{AdvanceRouting, AdvanceStream, CellId, FeedKeyRange, HeadReads, IdentityVerifier, OwnerCursor, OwnerRoute, PoolFeed, PoolId, ReadResult, Refusal, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
@@ -16,8 +16,6 @@ use rtdb_budget::runtime::HostClock;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
-
-mod watch;
 
 #[cfg(test)]
 mod tests;
@@ -50,12 +48,8 @@ pub(crate) struct LogkeeperLogs {
     /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
     transport: Arc<dyn Transport>,
-    /// The cell's one keeper directory, which every pool log of this node is refreshed through, over the discovery the
-    /// transport locates keepers by.
-    directory: Arc<KeeperDirectory>,
+    #[cfg(test)]
     hint_registers: RegisterObjects,
-    hint_membership: watch::KeeperMembership,
-    zones: Zones,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
 }
@@ -83,7 +77,7 @@ impl LogkeeperLogs {
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys,
+        let logs = Self::over(identity, transport, directory, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys,
             clock)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
@@ -121,7 +115,6 @@ impl LogkeeperLogs {
         identity: &NodeIdentity,
         transport: Arc<dyn Transport>,
         directory: Arc<KeeperDirectory>,
-        zones: Zones,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ObjectStore>,
         limits: LogLimits,
@@ -183,10 +176,8 @@ impl LogkeeperLogs {
             verifier,
             parent_roots,
             transport,
-            directory,
+            #[cfg(test)]
             hint_registers,
-            hint_membership: watch::KeeperMembership::default(),
-            zones,
             own,
         }))
     }
@@ -228,23 +219,24 @@ impl LogkeeperLogs {
 
 #[async_trait::async_trait]
 impl pool_watch::KeeperWatch for LogkeeperLogs {
-    async fn watch_owner_tail(&self, stream: &logkeeper_contract::AdvanceStream, now: u64)
-        -> logkeeper_contract::ReadResult<logkeeper_contract::OwnerCursor>
+    async fn watch_routes(&self, scope: &Scope, interval: &FeedKeyRange, held: &[AdvanceStream])
+        -> ReadResult<AdvanceRouting>
     {
-        use logkeeper_contract::{PoolFeed, Refusal};
-        let log = self.tier.log(&stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        let owners = self.advance_owners(stream, now).await.map_err(|_| Refusal::Unreachable)?;
-        log.advance_position(stream, &owners).await
+        if scope.cell != self.cell_id || scope.pool != self.own { return Err(Refusal::NotInScope); }
+        let log = self.tier.log(&scope.pool).map_err(|_| Refusal::Unreachable)?;
+        log.advance_routes(interval, held).await
+    }
+
+    async fn watch_owner_tail(&self, route: &OwnerRoute, view: u64) -> ReadResult<OwnerCursor> {
+        let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
+        log.advance_position(&route.stream, view, &route.owners).await
     }
 
     async fn watch_advances(
-        &self, stream: &logkeeper_contract::AdvanceStream, cursor: Option<&logkeeper_contract::OwnerCursor>,
-        interval: &logkeeper_contract::FeedKeyRange, limit: usize, now: u64,
-    ) -> logkeeper_contract::ReadResult<pool_watch::KeeperWatchPage> {
-        use logkeeper_contract::{PoolFeed, Refusal};
-        let log = self.tier.log(&stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
-        let owners = self.advance_owners(stream, now).await.map_err(|_| Refusal::Unreachable)?;
-        let page = log.advances(stream, &owners, cursor, interval, limit).await?;
+        &self, route: &OwnerRoute, cursor: Option<&OwnerCursor>, interval: &FeedKeyRange, limit: usize, view: u64,
+    ) -> ReadResult<pool_watch::KeeperWatchPage> {
+        let log = self.tier.log(&route.stream.scope.pool).map_err(|_| Refusal::Unreachable)?;
+        let page = log.advances(&route.stream, view, &route.owners, cursor, interval, limit).await?;
         Ok(pool_watch::KeeperWatchPage {
             entries: page.entries.into_iter().map(|entry| {
                 let evidence = entry.advance.evidence;
@@ -255,17 +247,8 @@ impl pool_watch::KeeperWatch for LogkeeperLogs {
                 }
             }).collect(),
             next: page.next,
+            successors: page.successors,
         })
-    }
-}
-
-impl LogkeeperLogs {
-    async fn advance_owners(&self, stream: &logkeeper_contract::AdvanceStream, now: u64)
-        -> Result<Vec<logkeeper_contract::KeeperId>>
-    {
-        self.hint_membership.owners(
-            &self.hint_registers, self.directory.discovery(), self.cell_id.as_str(), &self.zones, now, stream,
-        ).await
     }
 }
 

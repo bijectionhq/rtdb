@@ -166,6 +166,7 @@ mod tests {
         use logkeeper_contract::{AdvanceStream, CellId, FeedKeyRange, KeeperId, OwnerCursor, PoolId, Scope};
         let refusal = Refusal::CursorExpired { floor: OwnerCursor {
             generation: 1, owner: KeeperId(1), seq: 42, stream: AdvanceStream {
+                birth: 1,
                 range: FeedKeyRange::default(),
                 scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
             },
