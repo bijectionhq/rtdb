@@ -3736,8 +3736,9 @@ mod tests {
     #[tokio::test]
     async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         use bytes::Bytes;
-        use rtdb_tx::adapter_request as adapter;
-        use crate::feeds::{AdapterRange, AdapterReadEvidence, AdapterValue};
+        use rtdb_fold_persisted::meta::FoldMetaView as _;
+        use rtdb_tx::adapter_request::{self as adapter, Value as AdapterValue};
+        use crate::feeds::{AdapterRange, AdapterReadEvidence};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3826,7 +3827,7 @@ mod tests {
         let files2 = handle2.files();
         for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
             let exact_err = rtdb_cell::database_handle::read_capture::exact(
-                &head2, &files2, rtdb_value::position::Basis::new(first.basis.database_id(), undone_pos),
+                &head2, &files2, Basis::new(first.basis.database_id(), undone_pos),
             ).await.unwrap_err();
             assert_eq!(exact_err.code, rtdb_value::error::CUT_UNDONE);
         }
