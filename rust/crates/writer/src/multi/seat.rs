@@ -289,7 +289,7 @@ impl SeatLifecycle<'_> {
         };
         let opened = self.open_writer(won).await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
-            let obligations = self.database.erasure_view().obligations().await?;
+            let obligations = self.database.erasure().obligations().await?;
             let meta = &self.database.state().transactions.head().meta;
             let input = crate::due::DeriveInput {
                 has_open_erase: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Erase),

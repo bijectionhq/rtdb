@@ -3,6 +3,7 @@ use std::{sync::{Arc, Weak}, time::Duration};
 use bytes::Bytes;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, Versioned, Writer as LogWriter};
 use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::{ColdImage, ColdRoot, recovery::{ResealRefused, Withdrawn, Won}}};
+use rtdb_identity::Clock as _;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, Millis, Pool, registers::{named::SurvivingCut, suspension::WriterAdmission, terminal::TerminalCut}};
