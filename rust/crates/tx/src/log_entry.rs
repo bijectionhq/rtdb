@@ -197,6 +197,22 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
 /// The code of the refusal of a cross-shard share that is not one resolved transaction.
 pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
+/// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
+/// `version`, as its version in eight big-endian bytes and then its record's encoding. A stage-2 giver's frames lie in
+/// its own log, which the receiver's log cannot reference, so the receiver copies them, at most `U` bytes.
+pub fn copied_frame(version: rtdb_value::position::Version, record: &Record) -> Result<Vec<u8>> {
+    let mut bytes = version.0.to_be_bytes().to_vec();
+    bytes.extend(record.encode()?);
+    Ok(bytes)
+}
+
+/// The version and record of one frame of a copied adopted tail ([`copied_frame`]).
+pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::position::Version, Record)> {
+    let (version, record) = bytes.split_first_chunk::<8>()
+        .ok_or_else(|| Anomaly::incorrect(SHARD_SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
+    Ok((rtdb_value::position::Version(u64::from_be_bytes(*version)), Record::decode(record)?))
+}
+
 /// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
 pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
     match TransactionRecord::decode(share)? {

@@ -196,3 +196,73 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
         }
     }
 }
+
+/// Stage 2 failover (SHARD-v1 §9): the shard's database is taken over, which fences the dead writer's seat, and home's
+/// fence bumps the shard's epoch and installs the end of the slot it coordinated, read from its own log: no `Settle`
+/// there, so the slot is voided on every participant, each in the log its stream lives in.
+#[tokio::test]
+async fn a_failed_over_own_stream_shard_is_fenced_and_its_unsettled_slot_voided() {
+    let (database, databases, ports) = staged(2).await;
+    let old = &ports[&ShardId(1)];
+    let granted = old.grant_slot(SlotAsk {
+        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: true, global: false },
+        transaction: TRANSACTION,
+        participants: BTreeMap::from([(ShardId::HOME, Hold::default()), (ShardId(1), Hold::default())]),
+    }).await.unwrap();
+    let v = granted.grants[0].version;
+    old.slot_durable(v).await.unwrap();
+
+    let nodes = vec!["a".to_owned(), "b".to_owned()];
+    let (failed, port) = fail_over_own(&database.home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(1), ShardId(1),
+        &nodes, "a").await.unwrap();
+    assert_eq!((failed.epoch, failed.node.as_deref()), (2, Some("b")));
+    assert_eq!(database.home.slot_end(v).await.unwrap(), SlotEnd::Voided);
+    assert_eq!(database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err().code, SHARD_STALE, "the old epoch is fenced (V9)");
+
+    // The successor's first call appends its own Void, owed under its epoch.
+    port.grant(ask(ShardId(1), 2, HOME_EPOCH)).await.unwrap();
+    assert!(own_records(&databases, 1).iter().any(|(_, record)| matches!(record, Record::Shard(ShardRecord::Void { slot }) if *slot == v.0)));
+    assert!(database.home.completeness(ShardId(1), v).await.unwrap());
+}
+
+/// Migration back (SHARD-v1 §8 in stage 2): merging a moved shard into home copies its tail, read from its own log,
+/// into home's `Adopted`, ends the shard, gives its stream back to home's log and disposes of its database.
+#[tokio::test]
+async fn merging_a_moved_shard_into_home_copies_its_tail_and_disposes_of_its_database() {
+    let (database, databases, ports) = staged(2).await;
+    let port = &ports[&ShardId(1)];
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer_on(ShardId(1), 1, Arc::clone(port) as Arc<dyn ShardPort>).await;
+    let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
+
+    let merged = merge_own_into_home(&database.home, database.log.as_ref(), port, databases.as_ref(), one, &mut home, None).await.unwrap();
+    assert_eq!(home.applied_through(), Version(written), "home's state holds the moved shard's tail");
+    assert!(home.adopted(merged.handoff.place));
+    assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
+    assert!(database.home.placement().stream_of(ShardId(1)).is_none(), "the stream is back in home's log");
+    assert!(!databases.live(database_of(1)), "the shard's database is disposed of");
+    let adopted = merged.adopted.unwrap();
+    let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
+    let Record::Shard(ShardRecord::Adopted { tail: rtdb_format::log_record::shard::AdoptedTail::Copied(copied), .. }) = frame.record else {
+        panic!("a stage-2 Adopted copies its tail");
+    };
+    let versions: Vec<u64> = copied.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes).unwrap().0.0).collect();
+    assert!(versions.contains(&written));
+    let served = version(&home.transact(&[delete(b"b", ONE)]).await[0]);
+    assert!(served > adopted.through.0, "home serves the merged places");
+}
+
+/// A home that crashed between `Prepare` and `Stream` leaves a prepared database no stream names; the next home
+/// disposes of it, and of no database a stream names.
+#[tokio::test]
+async fn a_prepared_database_no_stream_names_is_disposed_of() {
+    let (database, databases, _) = staged(2).await;
+    let orphan = database_of(9);
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(2), database: orphan })).unwrap().commit().await.unwrap();
+    databases.create(orphan).await.unwrap();
+    assert_eq!(dispose_prepared(&database.home, databases.as_ref()).await.unwrap(), vec![orphan]);
+    assert!(!databases.live(orphan));
+    assert!(databases.live(database_of(1)), "a database a stream names stays");
+}

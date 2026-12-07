@@ -921,29 +921,32 @@ impl Committed {
     /// `Place` at `place` and above what this state holds, restricted to the places this scope owns once the `Place`
     /// applied, in version order. The `Place` precedes the `Adopted` on the version line, so its scope already folded
     /// it. A merge (`merged`: the record names the giver's root) re-admitted the giver's files ahead of this in
-    /// [`Committed::make_resident`], and the giver's entry then leaves the root of roots. A copied tail is stage 2's.
+    /// [`Committed::make_resident`], and the giver's entry then leaves the root of roots. A copied tail (stage 2: the
+    /// giver's frames lie in its own log) carries each frame with its version ([`crate::log_entry::copied_frame`]).
     fn fold_adopted(&mut self, place: Version, from: ShardId, merged: bool, tail: &AdoptedTail) -> Result<()> {
-        let AdoptedTail::Reference { first, last } = tail else {
-            return Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, "A copied adopted tail belongs to stage 2"));
-        };
         let own = match self.scope {
             FoldScope::Home => ShardId::HOME,
             FoldScope::Shard(shard) => shard,
         };
         let mut frames = Vec::new();
-        if let Some(giver) = self.streams.stream(from.0) {
-            for at in *first..=*last {
-                let Some(held) = giver.version(Lsn(at)).filter(|held| *held <= place) else { continue };
-                let record = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
-                    .and_then(|index| self.records.get(index))
-                    .ok_or_else(|| invalid("An Adopted names a frame below the retained log"))?;
-                // A cross-shard share folds at its slot's version, and its frame's says whether a root holds it.
-                match record {
-                    Record::Tx { payload, .. } => frames.push((held, held, TransactionRecord::decode(payload)?)),
-                    Record::Shard(ShardRecord::Apply { slot, share }) => {
-                        frames.push((held, Version(*slot), crate::log_entry::share_transaction(share)?));
+        match tail {
+            AdoptedTail::Reference { first, last } => {
+                if let Some(giver) = self.streams.stream(from.0) {
+                    for at in *first..=*last {
+                        let Some(held) = giver.version(Lsn(at)).filter(|held| *held <= place) else { continue };
+                        let record = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
+                            .and_then(|index| self.records.get(index))
+                            .ok_or_else(|| invalid("An Adopted names a frame below the retained log"))?;
+                        frames.extend(adopted_frame(held, record)?);
                     }
-                    _ => {}
+                }
+            }
+            AdoptedTail::Copied(copied) => {
+                for bytes in copied {
+                    let (held, record) = crate::log_entry::decode_copied(bytes)?;
+                    if held <= place {
+                        frames.extend(adopted_frame(held, &record)?);
+                    }
                 }
             }
         }
@@ -1491,6 +1494,16 @@ pub fn stage_2_effect(record: &ShardRecord, version: Version) -> Result<FoldMeta
         ShardRecord::Stream { shard, database } => stream_effect(*shard, *database, version.0),
         ShardRecord::VersionLease { through_version, through_micros } => lease_effect(*through_version, *through_micros),
         record => return Err(record.unsupported()),
+    })
+}
+
+/// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
+/// its slot's, whose frame's version says whether a root holds it; nothing for any other record.
+fn adopted_frame(held: Version, record: &Record) -> Result<Option<(Version, Version, TransactionRecord)>> {
+    Ok(match record {
+        Record::Tx { payload, .. } => Some((held, held, TransactionRecord::decode(payload)?)),
+        Record::Shard(ShardRecord::Apply { slot, share }) => Some((held, Version(*slot), crate::log_entry::share_transaction(share)?)),
+        _ => None,
     })
 }
 

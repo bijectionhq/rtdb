@@ -224,6 +224,17 @@ impl Home {
         self.lock().own.mail.remove(&shard).unwrap_or_default()
     }
 
+    /// Owes `shard` `batches` again, ahead of anything owed since: a port whose seat was fenced appended none of them,
+    /// and the shard's next port appends them in order.
+    pub(crate) fn remail(&self, shard: ShardId, batches: Vec<FrameBatch>) {
+        let mut state = self.lock();
+        let mail = state.own.mail.entry(shard).or_default();
+        let later = std::mem::replace(mail, batches);
+        mail.extend(later);
+        drop(state);
+        self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+    }
+
     /// Checks `batch` before `shard`'s writer appends it to its own log (V9, V1; §6.3 step 5 for a coordinator's
     /// `Settle`), as home checks a batch it appends itself: the epochs are current, every frame holds a version the
     /// shard was granted and has not written, above the last one its stream holds. `on_behalf` is a frame home owes

@@ -46,7 +46,10 @@ mod tests;
 use std::sync::Arc;
 
 pub use home::{Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, PendingGlobal, SHARD_LEASE_DUE};
-pub use own_log::{MemoryShardDatabases, OwnLogPort, ShardDatabases};
+pub use own_log::{
+    MemoryShardDatabases, OwnLogPort, ShardDatabases, copied, dispose_prepared, fail_over_own, merge_own_into_home, move_to_own,
+    tail_across,
+};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_MISROUTED, SHARD_MOVED,
