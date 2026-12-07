@@ -1,16 +1,20 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors, catalog::Limits};
-use rtdb_unit_store::keyrings::UnitKeyrings;
-use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
-use rtdb_log::{DatabaseLog, KeeperTime};
-use rtdb_store::directory::Registers;
-use {rtdb_keys::lineage::LineageSecrets, rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
+use rtdb_cell::{DomainCollection, erasure_storage};
+use rtdb_erasure::{ByReachability, Collector, ErasureStorage, Reclamation};
+pub use rtdb_erasure::{Audit, Collected, DisposalProgress, EraseOutcome, LOSS_SUCCESSOR_UNROOTED};
+use rtdb_fold_persisted::{catalog::Limits, catalog::Successors, catalog::roots::FollowedSuccessors};
+use rtdb_log::{DatabaseLog, KeeperTime, lost_end::LostEnd};
+use rtdb_store::directory::{Registers, log_ended::LogEnded};
+use rtdb_unit_store::{ObjectStore, keyrings::UnitKeyrings, unit_store::UnitStore};
+use rtdb_writer::{DomainId, DomainOptions, DomainStorage};
+use {
+    rtdb_budget::memory::MemoryBudget,
+    rtdb_keys::lineage::LineageSecrets,
+    rtdb_value::{error::Result, timestamp::Timestamp},
+};
 use uuid::Uuid;
-use rtdb_writer::{Collection, DomainId, DomainOptions, DomainStorage, domain::DisposalStep};
-use rtdb_erasure::ByReachability;
-
 
 #[derive(Clone)]
 pub struct WriterCollectionStorage(DomainStorage);
@@ -20,42 +24,46 @@ impl WriterCollectionStorage {
         &self.0
     }
 
+    pub fn erasure(&self) -> ErasureStorage {
+        erasure_storage(&self.0)
+    }
+
     pub async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
-        ByReachability::without_retirement().collect(&self.0, log, head).await
+        ByReachability::without_retirement().collect(&self.erasure(), log, head).await
     }
 
     /// The real disposal pass, its step told as [`FixtureDisposal`]: the writer's own unit tests link a second copy of
     /// the writer, whose `DisposalStep` they cannot name.
-    pub async fn dispose(&self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<FixtureDisposal> {
-        Ok(match ByReachability::without_retirement().dispose(&self.0, pool, ended).await? {
-            DisposalStep::Gone => FixtureDisposal::Gone,
-            DisposalStep::Deferred => FixtureDisposal::Deferred,
-            DisposalStep::Remaining { until } => FixtureDisposal::Remaining { until },
+    pub async fn dispose(&self, pool: &rtdb_log::PoolLog, ended: LogEnded) -> Result<FixtureDisposal> {
+        Ok(match ByReachability::without_retirement().dispose(&self.erasure(), pool, ended).await? {
+            rtdb_erasure::DisposalStep::Gone => FixtureDisposal::Gone,
+            rtdb_erasure::DisposalStep::Deferred => FixtureDisposal::Deferred,
+            rtdb_erasure::DisposalStep::Remaining { until } => FixtureDisposal::Remaining { until },
         })
     }
 
     pub async fn collect_parked(&self, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
-        ByReachability::without_retirement().collect_parked(&self.0, pool, db).await
+        ByReachability::without_retirement().collect_parked(&self.erasure(), pool, db).await
     }
 
     pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<()> {
-        ByReachability::without_retirement().close_fork_edge(&self.0, parent, child).await
+        ByReachability::without_retirement().close_fork_edge(&self.erasure(), parent, child).await
     }
 
     pub async fn audit(&self, time: &KeeperTime, db: Uuid) -> Result<()> {
-        ByReachability::without_retirement().audit(&self.0, time, db).await
+        ByReachability::without_retirement().audit(&self.erasure(), time, db).await
     }
 
     pub async fn page_unfinished_drop(&self, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
-        ByReachability::without_retirement().page_unfinished_drop(&self.0, time, db, deadline).await
+        ByReachability::without_retirement().page_unfinished_drop(&self.erasure(), time, db, deadline).await
     }
 
     pub async fn page_unread_suspension(&self, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
-        ByReachability::without_retirement().page_unread_suspension(&self.0, time, db, end, erase_by).await
+        ByReachability::without_retirement().page_unread_suspension(&self.erasure(), time, db, end, erase_by).await
     }
 
     pub async fn run_erasures(&self, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
+        ByReachability::without_retirement().run_erasures(&self.erasure(), time, issuer).await
     }
 
     pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
@@ -65,6 +73,99 @@ impl WriterCollectionStorage {
     pub fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         ByReachability::without_retirement().successors_through(store, units, db, chain)
     }
+}
+
+/// Fixture handle for running [`rtdb_erasure::Reclamation`] in tests without depending on `rtdb-erasure`.
+pub struct FixtureReclamation {
+    storage: ErasureStorage,
+    time: KeeperTime,
+}
+
+impl FixtureReclamation {
+    pub fn over(passes: &WriterCollectionStorage, time: KeeperTime) -> Self {
+        Self { storage: passes.erasure(), time }
+    }
+
+    pub async fn collect_db(&self, log: &DatabaseLog) -> Result<Collected> {
+        Reclamation::over(&self.storage, self.time.clone()).collect_db(log).await
+    }
+
+    pub async fn collect_disposed(&self, db_id: Uuid) -> Result<DisposalProgress> {
+        Reclamation::over(&self.storage, self.time.clone()).collect_disposed(db_id).await
+    }
+
+    pub async fn root_registered(&self, db_id: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
+        Reclamation::over(&self.storage, self.time.clone()).root_registered(db_id, through, digest).await
+    }
+
+    pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+        Reclamation::over(&self.storage, self.time.clone()).close_fork_edge(parent, child).await
+    }
+
+    pub async fn audit(&self, db: Uuid) -> Result<Audit> {
+        Reclamation::over(&self.storage, self.time.clone()).audit(db).await
+    }
+
+    pub async fn release_lost(&self, lost: LostEnd) -> Result<Collected> {
+        Reclamation::over(&self.storage, self.time.clone()).release_lost(lost).await
+    }
+
+    pub async fn release_lost_to_dropped(&self, lost: LostEnd, dropped: LogEnded) -> Result<()> {
+        Reclamation::over(&self.storage, self.time.clone()).release_lost_to_dropped(lost, dropped).await
+    }
+
+    pub async fn lost_predecessor(&self, db: Uuid) -> Result<Option<Uuid>> {
+        Reclamation::over(&self.storage, self.time.clone()).lost_predecessor(db).await
+    }
+}
+
+/// Fixture handle for running [`rtdb_erasure::Collector`] in tests without depending on `rtdb-erasure`.
+pub struct FixtureCollector {
+    storage: ErasureStorage,
+    time: KeeperTime,
+}
+
+impl FixtureCollector {
+    pub fn over(passes: &WriterCollectionStorage, time: KeeperTime) -> Self {
+        Self { storage: passes.erasure(), time }
+    }
+
+    pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
+        Collector::over(&self.storage, self.time.clone()).dispose(ended).await
+    }
+
+    pub async fn page_unfinished_drop(&self, database: Uuid, unreadable_by: Option<Timestamp>) -> bool {
+        Collector::over(&self.storage, self.time.clone()).page_unfinished_drop(database, unreadable_by).await
+    }
+
+    pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
+        Collector::over(&self.storage, self.time.clone()).run_erasures(issuer).await
+    }
+}
+
+/// Forwards adapter erasure through `rtdb-cell` for lower-layer erasure integration tests.
+pub async fn erase_rows(
+    writer: &rtdb_writer::WriterHandle,
+    request: rtdb_tx::adapter_erase::EraseRows,
+) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
+    rtdb_cell::database_handle::adapter_erase::erase_rows(writer, request).await
+}
+
+pub async fn erase_selection(
+    store: &dyn ObjectStore,
+    domain: &str,
+    issuer: Uuid,
+    key: &[u8],
+) -> Result<Option<bytes::Bytes>> {
+    rtdb_cell::database_handle::erase_progress::selection(store, domain, issuer, key).await
+}
+
+pub fn erase_selection_key(
+    domain: &str,
+    issuer: Uuid,
+    key: &[u8],
+) -> Result<rtdb_blob::key::ObjectKey> {
+    rtdb_cell::database_handle::erase_progress::selection_key(domain, issuer, key)
 }
 
 /// A disposal pass's step, as [`WriterCollectionStorage::dispose`] reports it.
@@ -107,6 +208,6 @@ pub fn collection_fixture(
     };
     WriterCollectionStorage(DomainStorage::new(
         DomainId::new("test").unwrap(), store, keys, keyrings, options,
-        Arc::new(rtdb_erasure::ByReachability::without_retirement()),
+        Arc::new(DomainCollection(ByReachability::without_retirement())),
     ).unwrap().with_masking_marks(marks))
 }

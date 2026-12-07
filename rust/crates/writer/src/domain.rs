@@ -284,6 +284,10 @@ impl DomainStorage {
         self.row_deadline_store.as_ref()
     }
 
+    pub fn reclaim_registers(&self) -> &Registers {
+        &self.reclaim_registers
+    }
+
     /// The same domain, whose writers honor the census read fence served by `reader`.
     pub fn with_census_fence_reader(self, reader: Arc<dyn CensusFenceReader>) -> Self {
         Self { census_fence_reader: Some(reader), ..self }

@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erase_progress.rs"
+        "rust/crates/cell/src/database_handle/erase_progress.rs"
       ],
       "require": {
         "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
@@ -119,7 +119,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/adapter_erase.rs"
+        "rust/crates/cell/src/database_handle/adapter_erase.rs"
       ],
       "require": {
         "a fresh erase faults rather than replying without evidence": "if\\s+fresh\\s+\\&\\&\\s+seal\\s+==\\s+EraseSeal::Unavailable\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/erase\\-unsealed\",",

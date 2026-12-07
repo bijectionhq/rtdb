@@ -47,7 +47,7 @@ use {
     rtdb_fold_core::erasure::ErasePredicate,
 };
 
-use crate::erasure_writer::{EraseSite, PREDICATE_READ_BYTES, Publication, WriterHandle};
+use rtdb_writer::{EraseSite, PREDICATE_READ_BYTES, Publication, WriterHandle};
 
 /// Whether an adapter erase key already settled before any wake or head check.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -228,7 +228,7 @@ impl EraseTarget for &WriterHandle {
 /// A table dropped since keeps its history readable as of a cut before the drop, so it is erased like any other.
 /// Refuses `UNKNOWN_TABLE` for a table never defined, `NOT_ERASABLE` for one not declared erasable,
 /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
-/// while more than [`MultiOptions::erase_backlog`](crate::erasure_writer::MultiOptions) of this database's erases wait for their
+/// while more than [`MultiOptions::erase_backlog`](rtdb_writer::MultiOptions) of this database's erases wait for their
 /// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`].
 /// A predicate that names no row here, from a database with a fork child, still records an erase naming only its
 /// scope, which each descendant resolves against its own rows.
@@ -473,7 +473,7 @@ impl<T: EraseTarget> AdapterErase<T> {
         let (domain, database) = (self.site.domain.as_str(), self.site.database);
         let mut waiting = 0;
         for position in rtdb_fold_persisted::ledger::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
-            if crate::progress::EraseProgressRecords::new(store, domain).covered(database, position).await?.contains_key(&database) {
+            if rtdb_erasure::progress::EraseProgressRecords::new(store, domain).covered(database, position).await?.contains_key(&database) {
                 break;
             }
             waiting += 1;
@@ -676,3 +676,6 @@ pub(crate) async fn never_committed(writer: &WriterHandle, key: &[u8]) -> Result
     let site = writer.erase_site().await?;
     AdapterErase { target: writer, site }.never_committed(key).await
 }
+
+#[cfg(test)]
+mod tests;

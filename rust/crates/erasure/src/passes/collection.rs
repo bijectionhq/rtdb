@@ -18,7 +18,7 @@
 //!   it from the lineage.
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
-use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
+use crate::storage::{DisposalStep, ErasureStorage};
 
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
@@ -138,12 +138,12 @@ impl SuccessorRooted {
 }
 
 pub struct Reclamation<'a> {
-    storage: &'a crate::erasure_writer::domain::DomainStorage,
+    storage: &'a ErasureStorage,
     time: KeeperTime,
     retirement: Option<&'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
 }
 
-/// The erasure band's [`Collection`](crate::erasure_writer::domain::Collection) implementation over the asking domain,
+/// The erasure band's passive collection and disposal executor over the asking domain,
 /// holding Pass L's non-`Clone` [`rtdb_keys::KeyRetirement`] capability by value for disposal key-series destruction.
 pub struct ByReachability {
     retirement: Option<rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
@@ -159,11 +159,8 @@ impl ByReachability {
     pub fn without_retirement() -> Self {
         Self { retirement: None }
     }
-}
 
-#[async_trait::async_trait]
-impl crate::erasure_writer::domain::Collection for ByReachability {
-    async fn dispose(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
+    pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
         use super::erasure::DISPOSAL_AWAITS_RESOLUTION;
 
         let time = KeeperTime::new(&pool.database(ended.db()));
@@ -194,7 +191,7 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         }
     }
 
-    async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+    pub async fn collect_parked(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
         let log = pool.database(db);
         let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
         reclamation.collect_db(&log).await?;
@@ -207,39 +204,39 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         }
     }
 
-    async fn close_fork_edge(&self, storage: &DomainStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+    pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
         Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
     }
 
-    async fn audit(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid) -> Result<()> {
+    pub async fn audit(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid) -> Result<()> {
         let audit = Reclamation::over(storage, time.clone()).audit(db).await?;
         report(storage.domain().as_str(), db, &audit);
         Ok(())
     }
 
-    async fn page_unfinished_drop(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+    pub async fn page_unfinished_drop(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
         Collector::over(storage, time.clone()).page_unfinished_drop(db, deadline).await;
     }
 
-    async fn page_unread_suspension(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+    pub async fn page_unread_suspension(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
         super::erasure::raise_if_suspended_segment_late(storage.incidents(), time, db, end, erase_by).await;
     }
 
-    async fn collect(
-        &self, storage: &crate::erasure_writer::domain::DomainStorage, log: &DatabaseLog, head: &Versioned<Head>,
+    pub async fn collect(
+        &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>,
     ) -> Result<()> {
         Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
     }
 
-    async fn run_erasures(&self, storage: &crate::erasure_writer::domain::DomainStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+    pub async fn run_erasures(&self, storage: &ErasureStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         Collector::over(storage, time.clone()).run_erasures(issuer).await.map(drop)
     }
 
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+    pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         Arc::new(LineageScope::new(store, units, database))
     }
 
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+    pub fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::resolved(store, units, database, chain))
     }
 }
@@ -260,7 +257,7 @@ fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
 }
 
 impl<'a> Reclamation<'a> {
-    pub fn over(storage: &'a crate::erasure_writer::domain::DomainStorage, time: KeeperTime) -> Self {
+    pub fn over(storage: &'a ErasureStorage, time: KeeperTime) -> Self {
         Self { storage, time, retirement: None }
     }
 
@@ -289,12 +286,12 @@ struct DbRoot {
 }
 
 async fn reach_catalogs_in(
-    storage: &crate::erasure_writer::domain::DomainStorage,
+    storage: &ErasureStorage,
     roots: &[DbRoot],
     reachable: &mut BTreeSet<ObjectKey>,
     historical: bool,
 ) -> Result<()> {
-    let cache = crate::erasure_writer::page_cache(storage.options().cache_bytes, &storage.options().memory);
+    let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
     for DbRoot { db, root } in roots {
         let names = storage.object_names(*db).await?;
         let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(&cache));
@@ -389,20 +386,20 @@ impl CurrentReaders for RootReads<'_, '_> {
 
 /// Passive cache of the snapshot at each reverse reference reached during a pass.
 pub(crate) struct BranchProbes<'a> {
-    storage: &'a crate::erasure_writer::domain::DomainStorage,
+    storage: &'a ErasureStorage,
     pages: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
 }
 
 impl<'a> BranchProbes<'a> {
-    pub(crate) fn new(storage: &'a crate::erasure_writer::domain::DomainStorage) -> Self {
+    pub(crate) fn new(storage: &'a ErasureStorage) -> Self {
         Self { storage, pages: BTreeMap::new(), objects: BTreeMap::new() }
     }
 
     async fn pages(&mut self, root: CatalogRoot) -> Result<&BTreeSet<ObjectKey>> {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.pages.entry(root) {
             let storage = self.storage;
-            let cache = crate::erasure_writer::page_cache(storage.options().cache_bytes, &storage.options().memory);
+            let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
             let pages = reachable_index_pages(root_ref(root.0, root.1, root.2), storage.store().clone(), storage.object_names(root.0).await?, cache);
             futures::pin_mut!(pages);
             let mut reached = BTreeSet::new();
@@ -505,8 +502,7 @@ impl Reclamation<'_> {
         if rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
             && let Some(witnessed) = self.witnessed_lower(db).await
         {
-            let database = self.storage.reader_at_head(log.clone(), observed.head.clone(), self.storage.store().as_ref(), None).await?;
-            let candidate = database.retention_floor(Some(witnessed)).await?;
+            let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
                 if archive.cut(candidate.position).await?.is_none() {
@@ -563,7 +559,7 @@ impl Reclamation<'_> {
             collected.deleted += self.collect_orphans(&mut family, db, head).await?;
         }
         if let Some(head) = head {
-            let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+            let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
                 self.storage.store(), self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head,
             ).await?;
@@ -1199,7 +1195,7 @@ impl Reclamation<'_> {
         // descendant hangs under a fork child that the lineage manifest still lists.
         let ledger_kept = self.has_lineage_holds(db_id).await?;
         if !ledger_kept {
-            prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
+            prefixes.extend(crate::progress::EraseProgressRecords::disposal_prefixes(self.storage.domain_name(), db_id));
             prefixes.push(super::erasure::patch_prefix(self.storage.domain_name(), db_id));
         }
         let mut listed = Vec::new();

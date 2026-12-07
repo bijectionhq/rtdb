@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/adapter_erase.rs"
+        "rust/crates/cell/src/database_handle/adapter_erase.rs"
       ],
       "require": {
         "an empty predicate skips the transaction only without a child": "if\\s+scope_only\\s+\\&\\&\\s+!self\\.has_fork_child\\(\\)\\.await\\?\\s+\\{",

@@ -21,7 +21,7 @@ use super::{
     patch::{FileView, Patcher, WrittenPatch},
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
 };
-use crate::erasure_writer::domain::{self, DomainStorage};
+use crate::ErasureStorage as DomainStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the

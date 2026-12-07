@@ -102,6 +102,6 @@ impl DatabaseHandle {
     }
 
     pub async fn erase_rows(&self, request: EraseRows) -> Result<ErasedRows> {
-        rtdb_erasure::erase_rows(&self.writes, request).await
+        super::adapter_erase::erase_rows(&self.writes, request).await
     }
 }

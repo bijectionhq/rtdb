@@ -447,7 +447,7 @@ impl Cell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let (keys, retirement) = keys.with_retirement::<rtdb_erasure::CondemnedSeries>();
-        Ok((DomainStorage::new(domain, store, keys, Arc::clone(&keyrings), options, Arc::new(ByReachability::new(retirement)))?, keyrings))
+        Ok((DomainStorage::new(domain, store, keys, Arc::clone(&keyrings), options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))?, keyrings))
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.

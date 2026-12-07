@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
-use crate::erasure_writer::domain::DomainStorage;
+use crate::ErasureStorage as DomainStorage;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that

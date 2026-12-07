@@ -1,0 +1,169 @@
+//! Passive storage context consumed by the erasure, collection, and disposal executors.
+//!
+//! `rtdb-erasure` depends only on storage, index, maintenance, and `rtdb-reclaim`, never on
+//! `rtdb-writer` or `rtdb-tx` (Pass D §1.2, §3.1, §3.2).
+
+use std::{sync::Arc, time::Duration};
+
+use logkeeper_contract::{Head, Versioned};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::catalog::PageCache;
+use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
+use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
+use rtdb_observe::reclaim::ReclaimIncidents;
+use rtdb_store::directory::{Db, Registers, registers::fork_staging::ForkStaging};
+use rtdb_unit_store::{
+    ObjectStore,
+    cache::BufferPool,
+    collection::CollectionRecords,
+    crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
+    unit_store::UnitStore,
+};
+use rtdb_value::{error::Result, timestamp::Timestamp};
+use uuid::Uuid;
+
+/// What one disposal step reported to the cell's due runner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisposalStep {
+    Gone,
+    Deferred,
+    Remaining { until: Timestamp },
+}
+
+/// Narrow port for host-owned parked-floor and terminal-retention queries during collection and erasure.
+#[async_trait::async_trait]
+pub trait ParkedFloorReader: Send + Sync {
+    async fn retention_floor(
+        &self,
+        log: &DatabaseLog,
+        head: &Versioned<Head>,
+        witnessed: Timestamp,
+    ) -> Result<RestorableFloor>;
+
+    async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
+}
+
+/// Domain options consumed by the erasure, collection, and disposal executors.
+#[derive(Clone)]
+pub struct ErasureOptions {
+    pub cache_bytes: u64,
+    pub memory: Arc<MemoryBudget>,
+    pub buffer_bytes: usize,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
+    pub disposal_pace: Duration,
+    pub lineage_secrets: Arc<dyn LineageSecrets>,
+    pub erase_ledger_bytes: u64,
+    pub erase_audit_pages: usize,
+}
+
+/// Passive storage handle for collection, disposal, and physical erasure passes.
+#[derive(Clone)]
+pub struct ErasureStorage {
+    domain: StorageDomain,
+    store: Arc<dyn ObjectStore>,
+    keys: Arc<dyn KeyService>,
+    options: ErasureOptions,
+    families: KeyHomeLineageSecrets,
+    units: UnitStore,
+    reclaim_registers: Registers,
+    incidents: Arc<ReclaimIncidents>,
+    parked_floor: Arc<dyn ParkedFloorReader>,
+}
+
+impl ErasureStorage {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        domain: StorageDomain,
+        store: Arc<dyn ObjectStore>,
+        keys: Arc<dyn KeyService>,
+        options: ErasureOptions,
+        families: KeyHomeLineageSecrets,
+        units: UnitStore,
+        reclaim_registers: Registers,
+        incidents: Arc<ReclaimIncidents>,
+        parked_floor: Arc<dyn ParkedFloorReader>,
+    ) -> Self {
+        Self {
+            domain,
+            store,
+            keys,
+            options,
+            families,
+            units,
+            reclaim_registers,
+            incidents,
+            parked_floor,
+        }
+    }
+
+    pub fn domain(&self) -> StorageDomain {
+        self.domain.clone()
+    }
+
+    pub fn domain_name(&self) -> &str {
+        self.domain.as_str()
+    }
+
+    pub fn store(&self) -> &Arc<dyn ObjectStore> {
+        &self.store
+    }
+
+    pub fn keys(&self) -> &Arc<dyn KeyService> {
+        &self.keys
+    }
+
+    pub fn units(&self) -> &UnitStore {
+        &self.units
+    }
+
+    pub fn options(&self) -> &ErasureOptions {
+        &self.options
+    }
+
+    pub fn families(&self) -> &KeyHomeLineageSecrets {
+        &self.families
+    }
+
+    pub fn incidents(&self) -> &Arc<ReclaimIncidents> {
+        &self.incidents
+    }
+
+    pub fn unshared_buffers(&self, bytes: usize) -> Arc<BufferPool> {
+        Arc::new(BufferPool::new(Arc::clone(&self.store), bytes, Arc::clone(&self.options.monotonic)))
+    }
+
+    pub async fn lineage_keys(&self, db_id: Uuid) -> Result<LineageKeys> {
+        LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await
+    }
+
+    pub async fn object_names(&self, db_id: Uuid) -> Result<ObjectNameKey> {
+        Ok(self.lineage_keys(db_id).await?.object_names().clone())
+    }
+
+    pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
+        CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await
+    }
+
+    pub fn fork_staging(&self, database: Db) -> Result<ForkStaging> {
+        ForkStaging::new(self.reclaim_registers.objects(), self.domain.as_str(), database)
+    }
+
+    pub async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
+        self.parked_floor.retains_terminal_root(database, through).await
+    }
+
+    pub(crate) async fn parked_retention_floor(
+        &self,
+        log: &DatabaseLog,
+        head: &Versioned<Head>,
+        witnessed: Timestamp,
+    ) -> Result<RestorableFloor> {
+        self.parked_floor.retention_floor(log, head, witnessed).await
+    }
+}
+
+/// A catalog page cache sized from `bytes` and charged to `memory`.
+pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
+    PageCache::funding_reads_from(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)), Arc::clone(memory))
+}

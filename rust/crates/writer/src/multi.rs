@@ -33,8 +33,7 @@ pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, Wri
 mod custody;
 mod erase_ledger;
 pub(crate) mod erasure;
-mod erase_port;
-pub use erase_port::EraseSite;
+pub use adapter_submit::EraseSite;
 mod erase_predicate;
 mod obligations;
 mod obligation_sink;

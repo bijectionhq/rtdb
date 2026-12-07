@@ -1,11 +1,10 @@
 use super::*;
-use crate::passes::adapter_erase::{never_committed, record_attempt};
 
 /// Records `frame` as the frame the erase under `key` answered with, as its first answer does.
 async fn record_erase_frame(writer: &WriterHandle, key: &[u8], frame: [u8; 32]) {
     let site = writer.erase_site().await.unwrap();
     let publication = writer.erase_publication().await.unwrap();
-    crate::passes::erase_progress::record_frame(
+    crate::database_handle::erase_progress::record_frame(
         publication.store.as_ref(), &site.domain, site.database, key, bytes::Bytes::copy_from_slice(&frame),
     ).await.unwrap();
     publication.keys.publish().await.unwrap();
@@ -17,17 +16,17 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let unknown = crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
+    let unknown = erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!(unknown.code, rtdb_value::error::UNKNOWN_TABLE);
 
     put_adapter_key(&writer, 1, b"subject").await;
-    let refused = crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
+    let refused = erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::NOT_ERASABLE, "a table that never declared itself erasable refuses the erase");
 
     writer.transact(erasable(2)).await.unwrap();
-    let first = crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let first = erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     writer.transact(put(3, 3, "after")).await.unwrap();
-    let retried = crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let retried = erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     assert_eq!(retried, first, "an identical retry returns the original cut and erase_by");
     assert!(first.erase_by >= first.system_time);
 }
@@ -43,10 +42,10 @@ async fn the_writer_handle_orders_an_erasure_and_replays_its_receipt() {
 
     writer.transact(erasable(2)).await.unwrap();
     let request = adapter_erase(9, IssuerAndDescendants);
-    let first = crate::erase_rows(&writer, request.clone()).await.unwrap();
+    let first = erase_rows(&writer, request.clone()).await.unwrap();
     assert_eq!(first.resolved, 1);
     writer.transact(put(3, 3, "after")).await.unwrap();
-    assert_eq!(crate::erase_rows(&writer, request).await.unwrap(), first);
+    assert_eq!(erase_rows(&writer, request).await.unwrap(), first);
 }
 
 #[tokio::test]
@@ -63,12 +62,12 @@ async fn an_adapter_erase_of_a_placed_table_finds_its_row_by_id_and_erases_it_at
     assert_eq!(visible_docs(&writer).await, 2);
 
     let erase = |key: u8, id: i64| EraseRows { selector: EraseSelector::Keys(vec![EraseKey::Id(EntityId::Integer(id))]), ..adapter_erase(key, IssuerAndDescendants) };
-    let erased = crate::erase_rows(&writer, erase(9, 1)).await.unwrap();
+    let erased = erase_rows(&writer, erase(9, 1)).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "the scan found the placed row its _id names");
     assert_eq!(visible_docs(&writer).await, 1, "the erase removed the row at the place of its locality value");
-    assert_eq!(crate::erase_rows(&writer, erase(9, 1)).await.unwrap(), erased, "a retry answers the first erase");
+    assert_eq!(erase_rows(&writer, erase(9, 1)).await.unwrap(), erased, "a retry answers the first erase");
 
-    let unheld = crate::erase_rows(&writer, erase(10, 7)).await.unwrap();
+    let unheld = erase_rows(&writer, erase(10, 7)).await.unwrap();
     assert_eq!((unheld.resolved, unheld.unmatched.len()), (0, 1), "an _id the placed table does not hold names nothing");
     assert_eq!(visible_docs(&writer).await, 1);
 }
@@ -82,17 +81,17 @@ async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
     put_adapter_key(&writer, 1, b"subject").await;
     writer.transact(erasable(2)).await.unwrap();
 
-    let first = crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let first = erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     let at_cut = writer.adapter_frame_digest(first.basis.position()).await.unwrap();
     assert_eq!(first.frame_digest, Some(at_cut));
     writer.transact(put(3, 3, "after")).await.unwrap();
-    assert_eq!(crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
+    assert_eq!(erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
 
     let nothing = rtdb_tx::adapter_erase::EraseRows {
         selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"x".to_vec(), Some(b"y".to_vec()))]).unwrap()),
         ..adapter_erase(10, IssuerAndDescendants)
     };
-    let unmatched = crate::erase_rows(&writer, nothing).await.unwrap();
+    let unmatched = erase_rows(&writer, nothing).await.unwrap();
     assert_eq!(unmatched.frame_digest, Some(writer.adapter_frame_digest(unmatched.basis.position()).await.unwrap()),
         "a predicate that resolved nothing answers the frame of the cut it resolved at");
 }
@@ -112,7 +111,7 @@ async fn an_adapter_erase_retry_answers_its_recorded_frame_rather_than_the_logs(
     writer.transact(put(3, 3, "after")).await.unwrap();
     record_erase_frame(&writer, &erase.key, [5; 32]).await;
 
-    let erased = crate::erase_rows(&writer, erase).await.unwrap();
+    let erased = erase_rows(&writer, erase).await.unwrap();
     assert_eq!(erased.basis, receipt.basis);
     assert_eq!(erased.frame_digest, Some([5; 32]), "a retry answers from the first answer's record, not from the log");
 }
@@ -129,7 +128,7 @@ async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_k
     record_erase_frame(&writer, &erase.key, [5; 32]).await;
     let head = writer.applied_head().await.unwrap().cut().basis;
 
-    let refused = crate::erase_rows(&writer, erase).await.unwrap_err();
+    let refused = erase_rows(&writer, erase).await.unwrap_err();
     assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::NotFound, rtdb_value::error::KEY_EXPIRED));
     assert_eq!(writer.applied_head().await.unwrap().cut().basis, head, "the retry transacts no new erase");
     assert_eq!(visible_adapter_rows(&writer).await, 1);
@@ -166,13 +165,13 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&writer, 1, b"subject").await;
     writer.transact(erasable(2)).await.unwrap();
-    crate::erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    erase_rows(&writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     let uncertain = adapter_erase(10, IssuerAndDescendants);
     record_erase_frame(&writer, &uncertain.key, [5; 32]).await;
 
-    let refused = crate::erase_rows(&writer, uncertain).await.unwrap_err();
+    let refused = erase_rows(&writer, uncertain).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::KEY_EXPIRED, "an attempt whose outcome RTDB cannot tell is not run again");
-    let again = crate::erase_rows(&writer, adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
+    let again = erase_rows(&writer, adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
     assert!(again.erase_by >= again.system_time);
     assert_eq!(visible_adapter_rows(&writer).await, 0);
     let site = writer.erase_site().await.unwrap();
@@ -195,7 +194,7 @@ async fn an_erase_attempt_that_stopped_before_committing_erases_on_its_retry() {
     record_attempt(&writer, &erase.key).await.unwrap();
     writer.transact(put(3, 3, "after")).await.unwrap();
 
-    crate::erase_rows(&writer, erase).await.expect("no attempt committed, so the retry erases");
+    erase_rows(&writer, erase).await.expect("no attempt committed, so the retry erases");
     assert_eq!(visible_adapter_rows(&writer).await, 0);
 }
 
@@ -215,11 +214,11 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     cell.child_for(SIBLING, DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
 
-    let forbidden = crate::erase_rows(&child, adapter_erase(9, Family)).await.unwrap_err();
+    let forbidden = erase_rows(&child, adapter_erase(9, Family)).await.unwrap_err();
     assert_eq!((forbidden.category, forbidden.code.as_str()), (AnomalyCategory::Forbidden, rtdb_value::error::ERASE_FAMILY_FORBIDDEN));
-    crate::erase_rows(&parent, adapter_erase(9, Family)).await.expect("the lineage root erases across its family");
+    erase_rows(&parent, adapter_erase(9, Family)).await.expect("the lineage root erases across its family");
     parent.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD) && outcome.reached.contains(&SIBLING), "{outcome:?}");
     child.refresh().await.unwrap();
     assert_eq!(visible_docs(&child).await, 0, "the fork no longer reads the family's erased subject");
@@ -240,7 +239,7 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
     let mut successor = cell.writer(CHILD, 1).await;
-    crate::erase_rows(&successor, adapter_erase(9, Family)).await.expect("the declared successor of the lost root is the root");
+    erase_rows(&successor, adapter_erase(9, Family)).await.expect("the declared successor of the lost root is the root");
 }
 
 #[tokio::test]
@@ -258,9 +257,9 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
         selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
-    let first = crate::erase_rows(&writer, predicate(9)).await.unwrap();
+    let first = erase_rows(&writer, predicate(9)).await.unwrap();
     assert_eq!(visible_adapter_rows(&writer).await, 1, "only the key inside the range is erased");
-    let retried = crate::erase_rows(&writer, predicate(9)).await.unwrap();
+    let retried = erase_rows(&writer, predicate(9)).await.unwrap();
     assert_eq!(retried, first, "a retry answers with the recorded erase rather than resolving again");
 }
 
@@ -276,12 +275,12 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
         selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_core::erasure::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
-    crate::erase_rows(&writer, predicate(9, b"t")).await.unwrap();
+    erase_rows(&writer, predicate(9, b"t")).await.unwrap();
 
-    let other = crate::erase_rows(&writer, predicate(9, b"u")).await.unwrap_err();
+    let other = erase_rows(&writer, predicate(9, b"u")).await.unwrap_err();
     assert_eq!((other.category, other.code.as_str()), (AnomalyCategory::Conflict, "rtdb/idempotency-key"), "another predicate");
     let keys = rtdb_tx::adapter_erase::EraseRows { selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"s".to_vec())]), ..adapter_erase(9, IssuerAndDescendants) };
-    let other = crate::erase_rows(&writer, keys).await.unwrap_err();
+    let other = erase_rows(&writer, keys).await.unwrap_err();
     assert_eq!(other.code, "rtdb/idempotency-key", "keys under the predicate's key");
 }
 
@@ -300,15 +299,15 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
         selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(key.to_vec())]),
         ..adapter_erase(retry, IssuerAndDescendants)
     };
-    crate::erase_rows(&writer, erase(3, b"one")).await.unwrap();
-    crate::erase_rows(&writer, erase(4, b"two")).await.unwrap();
-    let error = crate::erase_rows(&writer, erase(5, b"three")).await.unwrap_err();
+    erase_rows(&writer, erase(3, b"one")).await.unwrap();
+    erase_rows(&writer, erase(4, b"two")).await.unwrap();
+    let error = erase_rows(&writer, erase(5, b"three")).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_fold_persisted::ledger::erase_ledger::OVERLOADED_ERASE),
         "two erases wait for their erase job, above a backlog of one");
 
     writer.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
-    crate::erase_rows(&writer, erase(5, b"three")).await.expect("the erase job covered the waiting erases");
+    Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    erase_rows(&writer, erase(5, b"three")).await.expect("the erase job covered the waiting erases");
 }
 
 use bytes::Bytes;
@@ -324,7 +323,7 @@ async fn an_erased_byte_table_key_reads_absent() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]).await;
     submit(&writer, epoch, write).await;
     writer.transact(request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    crate::erase_rows(&writer, rtdb_tx::adapter_erase::EraseRows {
+    erase_rows(&writer, rtdb_tx::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants,
         expected_head: None,
@@ -343,7 +342,7 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]).await;
     submit(&writer, epoch, write).await;
     writer.transact(request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    let erased = crate::erase_rows(&writer, rtdb_tx::adapter_erase::EraseRows {
+    let erased = erase_rows(&writer, rtdb_tx::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants,
         expected_head: None,
@@ -354,7 +353,7 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
     let seal = kept.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&kept.genesis.header()), "the receipt verifies from its own genesis and seal, with nothing else");
     assert_eq!(seal.last.0, position, "of the batch the erase ends");
-    let retried = crate::erase_rows(&writer, rtdb_tx::adapter_erase::EraseRows {
+    let retried = erase_rows(&writer, rtdb_tx::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
         selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants,
         expected_head: None,
@@ -365,8 +364,7 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
 #[tokio::test]
 async fn replay_of_a_settled_erase_returns_its_outcome_after_the_head_moved_and_checks_expected_head_on_retry() {
     use rtdb_tx::adapter_erase::{EraseReach::IssuerAndDescendants, EraseRows, ExpectedHead};
-    use crate::EraseRecall;
-
+    
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -375,20 +373,20 @@ async fn replay_of_a_settled_erase_returns_its_outcome_after_the_head_moved_and_
     let before = writer.applied_head().await.unwrap().cut();
     let expected = Some(ExpectedHead { position: before.basis.position(), time_micros: Some(before.system_time.0) });
     let first_request = EraseRows { expected_head: expected, ..adapter_erase(9, IssuerAndDescendants) };
-    let settled = crate::erase_rows(&writer, first_request.clone()).await.unwrap();
+    let settled = erase_rows(&writer, first_request.clone()).await.unwrap();
     writer.transact(put(3, 3, "head moved past the erase")).await.unwrap();
     assert!(writer.applied_head().await.unwrap().cut().basis.position() > settled.basis.position());
 
-    let recalled = crate::recall_settled(cell.storage.store().as_ref(), cell.storage.domain_name(), DATABASE, &first_request).await.unwrap();
+    let recalled = recall_settled(cell.storage.store().as_ref(), cell.storage.domain_name(), DATABASE, &first_request).await.unwrap();
     assert_eq!(recalled, EraseRecall::Settled(settled.clone()));
-    assert_eq!(crate::erase_rows(&writer, first_request).await.unwrap(), settled);
+    assert_eq!(erase_rows(&writer, first_request).await.unwrap(), settled);
 
     let different_head = EraseRows {
         expected_head: Some(ExpectedHead { position: before.basis.position() + 99, time_micros: Some(before.system_time.0) }),
         ..adapter_erase(9, IssuerAndDescendants)
     };
-    let conflict = crate::recall_settled(cell.storage.store().as_ref(), cell.storage.domain_name(), DATABASE, &different_head).await.unwrap_err();
+    let conflict = recall_settled(cell.storage.store().as_ref(), cell.storage.domain_name(), DATABASE, &different_head).await.unwrap_err();
     assert_eq!(conflict.code, "rtdb/idempotency-key");
-    let conflict = crate::erase_rows(&writer, different_head).await.unwrap_err();
+    let conflict = erase_rows(&writer, different_head).await.unwrap_err();
     assert_eq!(conflict.code, "rtdb/idempotency-key");
 }

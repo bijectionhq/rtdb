@@ -19,12 +19,10 @@ use super::{
     patch::read_metadata_patch,
     plan::{ErasePlan, Erased, Member, in_subtree},
 };
-use crate::erasure_writer::domain::DomainStorage;
+use crate::ErasureStorage as DomainStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords, audited_name};
 #[cfg(test)]
 use super::plan::family;
-#[cfg(test)]
-use crate::erasure_writer::domain;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each

@@ -79,7 +79,8 @@ impl TestCell {
         let keyrings = futures::executor::block_on(crate::keyrings::memory_keyrings(lease.clone())).expect("a key home in memory opens");
         let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
         let storage = DomainStorage::new(
-            StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options, Arc::new(ByReachability::new(retirement)),
+            StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
+            Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))),
         ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(crate::memory_store::MemoryStore::default())));
         let logs = LogCell::new(storage, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);
@@ -117,7 +118,7 @@ impl TestCell {
 
     /// The collection, disposal and erase passes over the cell's domain.
     pub fn collector(&self) -> Collector {
-        Collector::over(self.logs.storage(), self.logs.keeper_time(Uuid::from_u128(1)))
+        Collector::over(&rtdb_cell::erasure_storage(self.logs.storage()), self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
     /// The cell's head register, for its fault hooks and for a node that calls it through a wrapper.

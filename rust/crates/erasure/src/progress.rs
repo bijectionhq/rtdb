@@ -81,6 +81,15 @@ impl<'a> EraseProgressRecords<'a> {
         format!("data/{domain}/erase-progress/{}", issuer.simple())
     }
 
+    /// Every prefix `issuer`'s erase ledger, erase progress, and adapter-erase records live under in `domain`,
+    /// swept by disposal once no descendant reads it.
+    pub(crate) fn disposal_prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
+        let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
+        prefixes.push(Self::issuer_prefix(domain, issuer));
+        prefixes.extend(erase_ledger::adapter_prefixes(domain, issuer));
+        prefixes
+    }
+
     fn position_prefix(&self, issuer: Uuid, position: u64) -> String {
         format!("{}/{position:016x}", Self::issuer_prefix(self.domain, issuer))
     }

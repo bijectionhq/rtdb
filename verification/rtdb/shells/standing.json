@@ -30,7 +30,7 @@
         "rust/crates/writer/src/multi/quarantine.rs",
         "rust/crates/writer/src/multi/admission.rs",
         "rust/crates/writer/src/multi/suspension.rs",
-        "rust/crates/writer/src/multi/erase_port.rs",
+        "rust/crates/writer/src/multi/adapter_submit.rs",
         "rust/crates/writer/src/domain.rs"
       ],
       "forbid": {

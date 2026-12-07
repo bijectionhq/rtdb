@@ -16,7 +16,7 @@ async fn an_erase_while_suspended_is_admitted_sealed_and_moves_the_head_past_the
     let cell = Cell::new();
     let (writer, fence) = suspended_writer(&cell).await;
     let current = current_expected_head(&writer).await;
-    let missing = crate::erase_rows(&writer, adapter_erase(8, IssuerAndDescendants)).await.unwrap_err();
+    let missing = erase_rows(&writer, adapter_erase(8, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!(missing.code, rtdb_value::error::SUSPENDED, "missing expected_head while suspended is refused");
     assert_eq!(writer.applied_head().await.unwrap().cut().basis.position(), fence);
 
@@ -24,7 +24,7 @@ async fn an_erase_while_suspended_is_admitted_sealed_and_moves_the_head_past_the
         expected_head: Some(ExpectedHead { position: fence.saturating_sub(1), time_micros: current.time_micros }),
         ..adapter_erase(7, IssuerAndDescendants)
     };
-    let moved = crate::erase_rows(&writer, stale).await.unwrap_err();
+    let moved = erase_rows(&writer, stale).await.unwrap_err();
     assert_eq!(moved.code, rtdb_value::error::HEAD_MOVED, "stale expected_head on a suspended erase gives HeadMoved");
     assert_eq!(moved.context.get("head-position").and_then(|v| v.as_u64()), Some(current.position));
     assert_eq!(moved.context.get("head-time").and_then(|v| v.as_i64()), current.time_micros);
@@ -32,11 +32,11 @@ async fn an_erase_while_suspended_is_admitted_sealed_and_moves_the_head_past_the
     assert_eq!(visible_adapter_rows(&writer).await, 1);
 
     let admitted = EraseRows { expected_head: Some(current), ..adapter_erase(9, IssuerAndDescendants) };
-    let erased = crate::erase_rows(&writer, admitted.clone()).await.unwrap();
+    let erased = erase_rows(&writer, admitted.clone()).await.unwrap();
     assert!(erased.basis.position() > fence, "the erase committed above the fence");
     assert!(matches!(erased.seal, rtdb_tx::adapter_erase::EraseSeal::Exact(_)), "{:?}", erased.seal);
     assert_eq!(visible_adapter_rows(&writer).await, 0, "the erased key no longer reads");
-    assert_eq!(crate::erase_rows(&writer, admitted).await.unwrap(), erased,
+    assert_eq!(erase_rows(&writer, admitted).await.unwrap(), erased,
         "replaying a settled suspended erase returns its outcome after the head moved");
     assert!(writer.erasures_only_since(fence).await.unwrap().is_some(), "every record since the fence is the erase's");
 }
@@ -44,17 +44,17 @@ async fn an_erase_while_suspended_is_admitted_sealed_and_moves_the_head_past_the
 #[tokio::test]
 async fn an_erase_owed_while_suspended_completes_with_its_pass_audit_and_seal_before_its_deadline() {
     use rtdb_tx::adapter_erase::{EraseReach::IssuerAndDescendants, EraseRows};
-    use crate::passes::erasure::audit::EraseAudit;
+    use rtdb_erasure::EraseAudit;
     let cell = Cell::new();
     let (writer, fence) = suspended_writer(&cell).await;
     writer.retained_root(None).await.unwrap();
     let request = EraseRows { expected_head: Some(current_expected_head(&writer).await), ..adapter_erase(9, IssuerAndDescendants) };
-    let erased = crate::erase_rows(&writer, request).await.unwrap();
+    let erased = erase_rows(&writer, request).await.unwrap();
     assert!(matches!(erased.seal, rtdb_tx::adapter_erase::EraseSeal::Exact(_)), "{:?}", erased.seal);
     assert!(erased.basis.position() > fence);
     writer.retained_root(None).await.unwrap();
     writer.reclaim_keys().await.unwrap();
-    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let outcomes = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "the pass covered every file and the audit found nothing: {outcome:?}");
     assert!(writer.applied_head().await.unwrap().cut().system_time < erased.erase_by, "well within its deadline");

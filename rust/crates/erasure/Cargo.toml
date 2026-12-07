@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-reclaim = { path = "../reclaim" }
 arrow-schema.workspace = true
@@ -24,14 +25,12 @@ futures.workspace = true
 logkeeper-contract.workspace = true
 ring = "0.17"
 rtdb-columnar.workspace = true
-rtdb-writer.workspace = true
 rtdb-format.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
-rtdb-tx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -44,6 +43,8 @@ uuid.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-source-state.workspace = true
 rtdb-testkit.workspace = true
+rtdb-tx.workspace = true
+rtdb-writer.workspace = true
 
 [lints]
 workspace = true

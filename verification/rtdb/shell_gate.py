@@ -711,7 +711,7 @@ class ShellTests(unittest.TestCase):
         for target_rel, injection in (
             ("rust/crates/writer/src/multi/quarantine.rs", "\n// test: registers.quarantines()\n"),
             ("rust/crates/writer/src/multi/suspension.rs", "\n// test: registers.suspensions()\n"),
-            ("rust/crates/writer/src/multi/erase_port.rs", "\n// test: domain_storage.directory_registers()\n"),
+            ("rust/crates/writer/src/multi/adapter_submit.rs", "\n// test: domain_storage.directory_registers()\n"),
             ("rust/crates/writer/src/domain.rs", "\n// test: registers.terminals()\n"),
         ):
             with self.subTest(path=target_rel):

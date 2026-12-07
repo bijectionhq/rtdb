@@ -26,7 +26,7 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
             ),
             ..adapter_erase(9, IssuerAndDescendants)
         };
-        crate::erase_rows(parent, predicate).await.unwrap();
+        erase_rows(parent, predicate).await.unwrap();
     };
     let (_cell, child, bound_at) = replaying_child(rows, at(0, 2), erase_s, None).await;
     assert_eq!(visible_docs(&child).await, 1);

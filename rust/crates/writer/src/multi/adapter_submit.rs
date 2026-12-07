@@ -146,3 +146,140 @@ impl WriteView<'_> {
         }
     }
 }
+
+/// The most log records a retry reads to learn whether an earlier attempt under its key committed; past it, the retry
+/// cannot tell.
+const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;
+
+/// Passive: what an erase act reads of the database it runs in.
+#[derive(Clone)]
+pub struct EraseSite {
+    pub store: std::sync::Arc<dyn rtdb_unit_store::ObjectStore>,
+    pub buffers: std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
+    pub domain: String,
+    pub database: uuid::Uuid,
+    /// How many of the database's erases may wait for their erase job before another is refused.
+    pub erase_backlog: usize,
+    pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
+}
+
+impl super::erasure::ErasureView<'_> {
+    pub fn erase_site(&self) -> EraseSite {
+        EraseSite {
+            store: std::sync::Arc::clone(&self.database.store),
+            buffers: std::sync::Arc::clone(&self.database.buffers),
+            domain: self.database.options.domain.clone(),
+            database: self.database.options.database,
+            erase_backlog: self.database.options.erase_backlog,
+            erase_inflight: self.database.options.erase_inflight,
+        }
+    }
+
+    /// A new publication of this writer, which an erase act seals its own records in.
+    pub fn erase_publication(&self) -> super::flush::Publication {
+        self.database.flush_read().publications().publication()
+    }
+
+    /// Checks `expected` against this writer's live cut under any held suspension before admitting an erase.
+    pub async fn check_expected_head(&self, expected: Option<rtdb_tx::adapter_erase::ExpectedHead>) -> Result<()> {
+        use super::grant::WriterAdmission;
+        let cut = self.database.head().cut();
+        let current_position = cut.basis.position();
+        let current_time = (current_position > 0).then_some(cut.system_time.0);
+        let db_bytes = self.database.options.database.into_bytes();
+        let (head_version, placement) = match self.database.db_log.seat() {
+            Some(seat) => {
+                let head_version = seat.log.head().await.map_or(seat.epoch.0, |head| head.version.0);
+                let pool = seat.log.db.pool.as_str().to_owned();
+                (head_version, Some((pool, seat.log.db.cell.as_str().to_owned())))
+            }
+            None => (0, None),
+        };
+        let attach_placement = |mut error: Anomaly| {
+            if let Some((pool, cell)) = &placement {
+                error = error.with_context("pool", pool.as_str().into()).with_context("cell", cell.as_str().into());
+            }
+            error
+        };
+        match self.database.admission() {
+            WriterAdmission::Suspended { scope, fence: None, .. } => {
+                return Err(if expected.is_none() {
+                    attach_placement(Anomaly::suspended(db_bytes, scope.writer_epoch, None))
+                } else {
+                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/suspension-busy", "A suspension is deciding; retry")
+                });
+            }
+            WriterAdmission::Suspended { scope, fence: Some(fence), .. } => {
+                if expected.is_none() {
+                    return Err(attach_placement(Anomaly::suspended(
+                        db_bytes, scope.writer_epoch, Some((fence.position, fence.time_micros)),
+                    )));
+                }
+            }
+            WriterAdmission::Serving { .. } => {}
+        }
+        if let Some(expected) = expected
+            && (expected.position != current_position || expected.time_micros != current_time)
+        {
+            return Err(Anomaly::head_moved(db_bytes, current_position, current_time, head_version, None));
+        }
+        Ok(())
+    }
+
+    /// Whether the log holds a transaction under `key` committed above position `from`: `None` where it no longer holds
+    /// every record above `from`, or more than [`ATTEMPT_SCAN_RECORDS`] lie above it.
+    pub async fn committed_since(&self, key: &[u8], from: u64) -> Result<Option<bool>> {
+        use rtdb_tx::log_entry::RecordLog;
+        let (start, floor, head) = {
+            let state = self.database.state();
+            // Below the stream's first record, the log may not hold every record above `from`.
+            let Some(start) = state.stream.lsn(rtdb_value::coord::Version(from)) else { return Ok(None) };
+            (start, state.log_floor, state.head)
+        };
+        if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }
+        if start >= head { return Ok(Some(false)); }
+        let first = logkeeper_contract::Lsn(start.0 + 1);
+        let found = self.database.db_log.find_tx(first..=head, |at, bytes| {
+            if let rtdb_format::log_record::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
+                && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
+            {
+                return Ok(tx.receipt().key == key);
+            }
+            Ok(false)
+        }).await;
+        committed_attempt(found)
+    }
+}
+
+fn committed_attempt(
+    found: std::result::Result<Option<logkeeper_contract::Lsn>, rtdb_log::segment_log::FindTxError>,
+) -> Result<Option<bool>> {
+    use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
+    match found {
+        Ok(at) => Ok(Some(at.is_some())),
+        Err(FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed)) => Ok(None),
+        Err(FindTxError::Scan(ScanError::Read(error))) => Err(segment_log_error(error)),
+        Err(FindTxError::Predicate(error)) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod erase_attempt_tests {
+    use logkeeper_contract::Lsn;
+    use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError}};
+
+    use super::*;
+
+    #[test]
+    fn record_scan_erase_retry_requires_a_complete_absence() {
+        assert_eq!(committed_attempt(Ok(Some(Lsn(3)))).unwrap(), Some(true));
+        assert_eq!(committed_attempt(Ok(None)).unwrap(), Some(false));
+        for error in [ScanError::Trimmed { floor: Lsn(3) }, ScanError::Gap, ScanError::Regressed] {
+            assert_eq!(committed_attempt(Err(FindTxError::Scan(error))).unwrap(), None);
+        }
+        let read = committed_attempt(Err(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable))));
+        assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
+        let predicate = rtdb_value::error::Anomaly::fault("test/predicate", "A malformed transaction");
+        assert_eq!(committed_attempt(Err(FindTxError::Predicate(predicate))).unwrap_err().code, "test/predicate");
+    }
+}

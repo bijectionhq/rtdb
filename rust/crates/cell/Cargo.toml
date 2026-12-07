@@ -36,6 +36,7 @@ rtdb-history.workspace = true
 rtdb-log.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+ciborium.workspace = true
 futures.workspace = true
 imbl.workspace = true
 parking_lot.workspace = true

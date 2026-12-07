@@ -27,9 +27,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key, within_margin};
-use crate::erasure_writer::{
-    domain::{self, DomainStorage},
-};
+use crate::ErasureStorage as DomainStorage;
 use super::super::collection;
 
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
@@ -180,7 +178,7 @@ impl<'a> ErasePlan<'a> {
 
     async fn member(&self, database: Uuid) -> Result<Option<Member>> {
         let store = self.storage.store();
-        let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
             Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through.0, root.root_publish.root), root.root_publish.through.0, None),
             Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
@@ -210,7 +208,7 @@ impl<'a> ErasePlan<'a> {
     /// The member's newest root, the roots its registry names and the roots its open fork edges pin.
     /// Reads each root through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
-        let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
         for root in self.retained_roots(member.database).await? {
             if root == member.root { continue; }

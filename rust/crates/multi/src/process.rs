@@ -125,7 +125,7 @@ pub async fn domain_storage(
         erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
     });
     let (keys, retirement) = keys.with_retirement::<rtdb_erasure::CondemnedSeries>();
-    DomainStorage::from_units(domain, units, keys, options, Arc::new(ByReachability::new(retirement)))
+    DomainStorage::from_units(domain, units, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))
 }
 
 async fn open_cloud_objects(

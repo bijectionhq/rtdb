@@ -30,6 +30,7 @@ class Architecture(unittest.TestCase):
         })
         self.assertEqual(ideal.inversions(packages), {
             ('build', 'rtdb-adapter-server', 'rtdb-writer'),
+            ('normal', 'rtdb-erasure', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
             ('normal', 'rtdb-session', 'rtdb-fold-persisted'),
             ('normal', 'rtdb-fold-core', 'rtdb-store'),

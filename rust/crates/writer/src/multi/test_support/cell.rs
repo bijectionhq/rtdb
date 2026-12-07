@@ -1,4 +1,4 @@
-use rtdb_erasure::{Collected, Reclamation};
+use rtdb_testkit::{Collected, FixtureReclamation as Reclamation};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors};
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_testkit::{FixtureDisposal, WriterCollectionStorage};
@@ -313,7 +313,7 @@ impl Collection for FixtureCollection {
 pub async fn collect_all(cell: &Cell) -> Collected {
     let mut collected = Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Reclamation::over(cell.passes.storage(), cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = Reclamation::over(&cell.passes, cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

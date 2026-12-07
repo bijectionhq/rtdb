@@ -428,10 +428,10 @@ impl Residency {
         }
         self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
         let storage = self.databases.storage();
-        match rtdb_erasure::recall_settled(storage.store().as_ref(), storage.domain_name(), db.0, request).await? {
-            rtdb_erasure::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
-            rtdb_erasure::EraseRecall::InFlight => return Ok(ErasePreflight::Proceed),
-            rtdb_erasure::EraseRecall::Fresh => {}
+        match crate::database_handle::adapter_erase::recall_settled(storage.store().as_ref(), storage.domain_name(), db.0, request).await? {
+            crate::database_handle::adapter_erase::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
+            crate::database_handle::adapter_erase::EraseRecall::InFlight => return Ok(ErasePreflight::Proceed),
+            crate::database_handle::adapter_erase::EraseRecall::Fresh => {}
         }
         if self.holdings.lock().get(&db_id).is_some() {
             return Ok(ErasePreflight::Proceed);

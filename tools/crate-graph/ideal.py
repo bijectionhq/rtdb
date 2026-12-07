@@ -73,7 +73,7 @@ USES = {
     'source-postgres': 'outbound source',
     'tx': 'reclaim',
     'writer': 'maintenance reclaim tx',
-    'erasure': 'maintenance reclaim tx writer',
+    'erasure': 'maintenance reclaim',
     'sql': 'eval lang plan xtql',
     'xtql': 'lang plan',
     'plan': 'keys lang',

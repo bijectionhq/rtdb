@@ -48,7 +48,6 @@ uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
-rtdb-erasure.workspace = true
 rtdb-identity.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true

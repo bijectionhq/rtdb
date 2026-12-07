@@ -1,7 +1,5 @@
-//! What the erase job and an adapter's erase record of their own progress beside a database's erase ledger
-//! (`erase_ledger`): each database an erase covered and through which root, each object its audit read clean, the
-//! landings of punctures no witness judged yet, and an adapter erase request's selector, selection, attempt, frame and
-//! seal.
+//! What an adapter's erase records of its own request progress beside a database's erase ledger
+//! (`erase_ledger`): an adapter erase request's selector, selection, attempt, frame, seal, and settled outcome.
 //! The ledger's writer reads none of them.
 
 use rtdb_store::ObjectRead;
@@ -13,16 +11,6 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::ledger::erase_ledger;
-
-/// Every prefix `issuer`'s ledger and the progress recorded beside it live under in `domain`, which its disposal sweeps
-/// once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
-    let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
-    prefixes.extend([crate::progress::EraseProgressRecords::issuer_prefix(domain, issuer), selectors(domain, issuer),
-        selections(domain, issuer), frames(domain, issuer), seals(domain, issuer), attempts(domain, issuer),
-        settled_prefix(domain, issuer)]);
-    prefixes
-}
 
 fn selectors(domain: &str, issuer: Uuid) -> String {
     format!("data/{domain}/erase-ledger/selectors/{}", issuer.simple())
@@ -59,7 +47,7 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
 }
 
 /// Where `issuer` records what the erase request under `key` resolved to, beside its selector claim.
-pub(crate) fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+pub fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
     Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), rtdb_unit_store::collection::hex(&Sha256::digest(key))))?)
 }
@@ -78,7 +66,7 @@ pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, is
 }
 
 /// What the erase request under `key` resolved to, or `None` while nothing is recorded.
-pub(crate) async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
+pub async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&selection_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),

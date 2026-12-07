@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/erasure/src/passes/adapter_erase.rs"
+        "rust/crates/cell/src/database_handle/adapter_erase.rs"
       ],
       "require": {
         "the adapter erasure runs outside the writer actor over its WriterHandle": "pub\\s+async\\s+fn\\s+erase_rows\\(writer:\\s*&WriterHandle,\\s*request:\\s*EraseRows\\)\\s*->\\s*Result<ErasedRows>\\s*\\{\\s*let\\s+site\\s*=\\s*writer\\.erase_site\\(\\)\\.await\\?;\\s*AdapterErase\\s*\\{\\s*target:\\s*writer,\\s*site\\s*\\}\\.erase_rows\\(request\\)\\.await\\s*\\}",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erase_port.rs"
+        "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
         "the scan budget is 65536 records": "const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;",
@@ -34,7 +34,7 @@
         "rust/crates/cell/src/database_handle/adapter.rs"
       ],
       "require": {
-        "the cell runs adapter erasure outside the actor over its writer handle": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*rtdb_erasure::erase_rows\\(&self\\.writes, request\\)\\.await"
+        "the cell runs adapter erasure outside the actor over its writer handle": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*super::adapter_erase::erase_rows\\(&self\\.writes, request\\)\\.await"
       }
     },
     {

@@ -86,7 +86,8 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     };
     let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
     let storage = DomainStorage::new(
-        StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_testkit::keyrings::boot_clock_keyrings(), options, Arc::new(ByReachability::new(retirement)),
+        StorageDomain::new("test").unwrap(), store.clone(), keys, rtdb_testkit::keyrings::boot_clock_keyrings(), options,
+        Arc::new(rtdb_testkit::DomainCollection(ByReachability::new(retirement))),
     ).unwrap();
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());

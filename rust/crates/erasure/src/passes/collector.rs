@@ -14,13 +14,13 @@ use super::{collection::{Disposal, Reclamation}, erasure::plan::ErasePlan};
 /// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
 #[derive(Clone)]
 pub struct Collector {
-    pub(super) storage: crate::erasure_writer::domain::DomainStorage,
+    pub(super) storage: crate::ErasureStorage,
     pub(super) time: KeeperTime,
 }
 
 impl Collector {
     /// The disposal and erase passes over `storage`'s domain, judging deadlines on `time`.
-    pub fn over(storage: &crate::erasure_writer::domain::DomainStorage, time: KeeperTime) -> Self {
+    pub fn over(storage: &crate::ErasureStorage, time: KeeperTime) -> Self {
         Self { storage: storage.clone(), time }
     }
 

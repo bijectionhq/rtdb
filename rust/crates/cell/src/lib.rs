@@ -45,6 +45,8 @@ pub mod databases;
 pub mod decide;
 pub mod due;
 pub mod due_runner;
+mod erasure_bridge;
+pub use erasure_bridge::{DomainCollection, erasure_storage};
 pub(crate) mod fresh;
 pub mod head_access;
 pub mod head_evidence;
