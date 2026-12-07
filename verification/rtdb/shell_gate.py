@@ -1445,6 +1445,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_log_keeps_version_order_along_each_stream(self):
+        shell = "stream-order"
+        for law, original, replacement in (
+            ("a frame is admitted only above the last version appended for its own stream",
+             "if previous.is_some_and(|previous| frame.version <= previous) {", "if false {"),
+            ("a frame is admitted only above the last version appended for its own stream",
+             "let mut previous = state.streams.get(&batch.shard).copied();", "let mut previous = Some(state.appended);"),
+            ("home's batch above a begun global record outside the group is deferred",
+             "&& state.begun.range(..first.version).any(|begun| !in_group.contains(begun))", "&& false"),
+            ("a group lands in version order", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
+            ("a nonzero offset sets OFFSET, a negative one NEGATIVE, over its unsigned magnitude",
+             "if offset < 0 { tag |= NEGATIVE; }", "if offset != 0 { tag |= NEGATIVE; }"),
+            ("a sign with no offset and a zero magnitude are refused",
+             "(false, true) => return Err(malformed()),", "(false, true) => 0,"),
+            ("a stream's index refuses a frame not above its last in both coordinates",
+             "lsn <= at || version <= last", "version <= last"),
+            ("at one shard only home's aligned nonnegative offset is accepted",
+             "if self.offset >= 0 && self == Self::aligned(self.offset) {", "if self == Self::aligned(self.offset) {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"

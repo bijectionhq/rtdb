@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a frame is admitted only above the last version appended for its own stream": "let\\s+mut\\s+previous\\s*=\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\);\\s*for\\s+frame\\s+in\\s*\\&batch\\.frames\\s*\\{\\s*if\\s+previous\\.is_some_and\\(\\|previous\\|\\s*frame\\.version\\s*<=\\s*previous\\)\\s*\\{\\s*return\\s+Err\\(stale\\(\"The\\s+frame's\\s+version\\s+is\\s+not\\s+above\\s+the\\s+last\\s+one\\s+appended\\s+for\\s+its\\s+stream\"\\)\\);\\s*\\}\\s*previous\\s*=\\s*Some\\(frame\\.version\\);",
+        "home's batch above a begun global record outside the group is deferred": "if\\s+batch\\.shard\\s*==\\s*ShardId::HOME\\s*\\&\\&\\s*let\\s+Some\\(first\\)\\s*=\\s*batch\\.frames\\.first\\(\\)\\s*\\&\\&\\s*state\\.begun\\.range\\(\\.\\.first\\.version\\)\\.any\\(\\|begun\\|\\s*!in_group\\.contains\\(begun\\)\\)\\s*\\{\\s*state\\.deferred\\.push\\(Queued\\s*\\{\\s*batch,\\s*reply,\\s*on_behalf\\s*\\}\\);\\s*continue;\\s*\\}",
+        "a group lands in version order": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);",
+        "each appended frame becomes its stream's last version": "state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/frame_header.rs"
+      ],
+      "require": {
+        "a nonzero offset sets OFFSET, a negative one NEGATIVE, over its unsigned magnitude": "if\\s+offset\\s*!=\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*OFFSET;\\s*\\}\\s*if\\s+offset\\s*<\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*NEGATIVE;\\s*\\}[\\s\\S]*?if\\s+offset\\s*!=\\s*0\\s*\\{\\s*bytes\\.extend\\(offset\\.unsigned_abs\\(\\)\\.to_be_bytes\\(\\)\\);\\s*\\}",
+        "a sign with no offset and a zero magnitude are refused": "let\\s+offset\\s*=\\s*match\\s*\\(tag\\s*\\&\\s*OFFSET\\s*!=\\s*0,\\s*tag\\s*\\&\\s*NEGATIVE\\s*!=\\s*0\\)\\s*\\{\\s*\\(false,\\s*false\\)\\s*=>\\s*0,\\s*\\(false,\\s*true\\)\\s*=>\\s*return\\s+Err\\(malformed\\(\\)\\),\\s*\\(true,\\s*negative\\)\\s*=>\\s*signed\\(nonzero\\(u64::from_be_bytes\\(take\\(\\&mut\\s+bytes\\)\\?\\)\\)\\?,\\s*negative\\)\\?,\\s*\\};",
+        "a magnitude no i64 of its sign holds is refused": "fn\\s+signed\\(magnitude:\\s*u64,\\s*negative:\\s*bool\\)\\s*\\->\\s*Result<i64>\\s*\\{\\s*if\\s+negative\\s*\\{\\s*0_i64\\.checked_sub_unsigned\\(magnitude\\)\\.ok_or_else\\(malformed\\)\\s*\\}\\s*else\\s*\\{\\s*i64::try_from\\(magnitude\\)\\.map_err\\(\\|_\\|\\s*malformed\\(\\)\\)\\s*\\}\\s*\\}",
+        "at one shard only home's aligned nonnegative offset is accepted": "pub\\s+fn\\s+require_aligned\\(self\\)\\s*\\->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.offset\\s*>=\\s*0\\s*\\&\\&\\s*self\\s*==\\s*Self::aligned\\(self\\.offset\\)\\s*\\{\\s*return\\s+Ok\\(self\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a stream's index refuses a frame not above its last in both coordinates": "pub\\s+fn\\s+push\\(\\&mut\\s+self,\\s*lsn:\\s*Lsn,\\s*version:\\s*Version\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(\\(at,\\s*last\\)\\)\\s*=\\s*self\\.last\\(\\)\\.filter\\(\\|\\&\\(at,\\s*last\\)\\|\\s*lsn\\s*<=\\s*at\\s*\\|\\|\\s*version\\s*<=\\s*last\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(STREAM_REGRESSED,"
+      }
+    }
+  ]
+}

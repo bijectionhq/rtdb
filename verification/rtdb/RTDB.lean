@@ -40,6 +40,7 @@ import RTDB.Multi.StreamMerge
 import RTDB.Multi.ShardPlacement
 import RTDB.Multi.ShardFence
 import RTDB.Multi.GlobalGate
+import RTDB.Multi.StreamOrder
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
 import RTDB.Serve.ForkBirthRetention
