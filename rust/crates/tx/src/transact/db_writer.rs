@@ -302,6 +302,16 @@ impl<'a> Reads<'a> {
         self.held(ReadKey::BatchTime { pos: position })?;
         self.set.batch_time(position)
     }
+
+    /// The version below the decision's every other shard was read complete through, where the reads span shards
+    /// ([`ReadSet::across`]).
+    pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
+
+    /// The database's time at `position`: the newest batch at or below it on every shard read ([`ReadKey::CutTime`]).
+    pub(crate) fn cut_time(&self, position: u64) -> Result<Option<Timestamp>> {
+        self.held(ReadKey::CutTime { pos: position })?;
+        self.set.cut_time(position)
+    }
 }
 
 /// One effect of a resolved transaction, as the record carries it. Replaying the list onto a

@@ -155,6 +155,33 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
     Ok(Cut { basis, system_time })
 }
 
+/// The cut a claim's basis names (SHARD-v1 §13 A4). A session claim's basis is home's head, which need be no version of
+/// the deciding shard's own stream and may lie above its head. A basis of this database that an in-place restore undid
+/// is refused first ([`FoldMeta::check_not_undone`]): every shard records home's restores, so it is refused on every
+/// shard as on home. Where the decision at `v` read every other shard complete through `v − 1` ([`Reads::across`]), a
+/// basis of this database at or below `v − 1` is an applied cut of the database, and its time is the newest batch at or
+/// below it on every shard, each read complete through it (V1, V5): the cut freshness is checked against. A basis at or
+/// above `v` is refused. Without reads across shards, at N = 1 and on a shard writer without peers, the basis is
+/// [`exact`]'s, as before. Home's global records fold on every shard stamped at home's versions, so the metadata a claim
+/// compares with the basis is home's on every shard (V6).
+pub(crate) fn claim_cut(meta: &FoldMeta, reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
+    if basis.database_id() == head.basis.database_id() {
+        meta.check_not_undone(basis.position())?;
+    }
+    let Some(below) = reads.across().filter(|_| basis.database_id() == head.basis.database_id()) else {
+        return exact(reads, head, basis);
+    };
+    let unknown = |message: &'static str| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", message);
+    if basis.position() > below {
+        return Err(unknown("The basis is not below the decision's version"));
+    }
+    match reads.cut_time(basis.position())? {
+        Some(system_time) => Ok(Cut { basis, system_time }),
+        None if basis.position() == 0 => Ok(Cut { basis, system_time: Timestamp::MIN }),
+        None => Err(unknown("No shard's retained batch time establishes the requested cut")),
+    }
+}
+
 /// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];
 /// during one, at [`Candidate`] with its own writes on top.
 pub(crate) trait Rows {

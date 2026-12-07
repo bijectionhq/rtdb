@@ -544,3 +544,187 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         (50_000 - 10_000) + (35_000 - 10_000) + (35_000 - 20_000) + (70_000 - 50_000),
     );
 }
+
+/// A verifier that opens every claim at the basis it holds now, over one row of `orders`.
+struct AtBasis(Mutex<(rtdb_value::coord::Cut, Option<rtdb_value::id::Iid>)>);
+
+impl AtBasis {
+    fn new() -> Arc<Self> { Arc::new(Self(Mutex::new((rtdb_value::coord::Cut::new([1; 16], 0), None)))) }
+
+    fn hold(&self, database: [u8; 16], position: u64, iid: rtdb_value::id::Iid) {
+        *self.0.lock().unwrap() = (rtdb_value::coord::Cut::new(database, position), Some(iid));
+    }
+
+    /// A claim of the whole database at the basis.
+    fn whole(&self, database: [u8; 16], position: u64) {
+        *self.0.lock().unwrap() = (rtdb_value::coord::Cut::new(database, position), None);
+    }
+}
+
+impl ClaimVerifier for AtBasis {
+    fn verify(&self, _: &Claim) -> Result<rtdb_keys::claims::ClaimEvidence> {
+        let (basis, iid) = *self.0.lock().unwrap();
+        let footprint = match iid {
+            Some(iid) => rtdb_keys::claims::ClaimFootprint::from_regions(vec![rtdb_keys::claims::ClaimRegion::Row { table: orders(), iid }]),
+            None => rtdb_keys::claims::ClaimFootprint::default(),
+        };
+        Ok(rtdb_keys::claims::ClaimEvidence { scope: rtdb_keys::claims::claim_scope(basis), footprint })
+    }
+}
+
+/// The iid of `orders` row `id`, by `writer`'s lineage keys and placement.
+fn iid_of(writer: &ShardWriter, id: i64) -> rtdb_value::id::Iid {
+    let keys = writer.head().snapshot.lineage_keys();
+    let id = EntityId::Integer(id);
+    keys.table(&orders()).at(keys.place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &id), &id)
+}
+
+/// A put of `id` anchored at `anchor` that requires the claim the verifier holds to be unchanged.
+fn claimed_put(key: &[u8], anchor: Place, id: i64) -> Transact {
+    Transact { requires: vec![rtdb_tx::transact::Guard::Unchanged(Claim::from_bytes(vec![7]))], ..put(key, anchor, &[id]) }
+}
+
+/// The code a request was refused with, as an error or as a refused receipt.
+fn refusal(reply: Result<Receipt>) -> String {
+    match reply {
+        Err(error) => error.code,
+        Ok(Receipt { outcome: rtdb_tx::transaction_api::settlement::Outcome::Refused { error }, .. }) => error.code,
+        Ok(receipt) => panic!("not refused: {receipt:?}"),
+    }
+}
+
+/// SHARD-v1 §13 A4: a session claim's basis is home's head, above shard 1's own. A decision reading every shard at
+/// `v − 1` accepts it there and validates it against the rows as they are at that cut: a write to the claimed row
+/// after it fails the claim. A basis at or above `v`, one far in the future, and one of another database are refused,
+/// at N = 2 and at N = 1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decision() {
+    let claims = AtBasis::new();
+    let (_database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
+    let claimed = iid_of(&writers[1], on_home);
+    let mut basis = 0;
+    for key in [b"home-1".as_slice(), b"home-2"] {
+        basis = writers[0].transact(&[put(key, Place::Home, &[on_home])]).await.remove(0).unwrap().basis.position();
+    }
+    let own = writers[1].head().cut().basis.position();
+    assert!(basis > own, "home's head {basis} lies above shard 1's {own}");
+
+    // Not yet decided (the decision's own version or later), far in the future, or of another database: refused,
+    // never validated vacuously.
+    for position in [basis + 1, basis + 1_000, u64::MAX] {
+        claims.hold([1; 16], position, claimed);
+        let code = refusal(writers[1].transact(&[claimed_put(format!("future-{position}").as_bytes(), ONE, on_one)]).await.remove(0));
+        assert_eq!(code, "rtdb/unknown-basis", "basis {position}");
+    }
+    claims.hold([9; 16], basis, claimed);
+    assert_eq!(refusal(writers[1].transact(&[claimed_put(b"foreign", ONE, on_one)]).await.remove(0)), "rtdb/unknown-basis");
+
+    // Home's head, an applied version below the decision's: the claim holds.
+    claims.hold([1; 16], basis, claimed);
+    let receipt = writers[1].transact(&[claimed_put(b"fresh", ONE, on_one)]).await.remove(0)
+        .unwrap_or_else(|error| panic!("the claim at home's head holds: {error:?}"));
+    assert!(receipt.basis.position() > basis);
+    assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
+
+    // A write to the claimed row after the basis: the claim fails against the row as shard 1 reads it at `v − 1`.
+    writers[0].transact(&[put(b"home-3", Place::Home, &[on_home])]).await.remove(0).unwrap();
+    let code = refusal(writers[1].transact(&[claimed_put(b"stale", ONE, on_one)]).await.remove(0));
+    assert_eq!(code, rtdb_tx::transaction_api::REQUIREMENT_FAILED);
+
+    // At N = 1 home's head is the database's: a basis above it is refused as before.
+    let claims = AtBasis::new();
+    let (_database, mut writers) = placed(1, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let head = writers[0].head().cut().basis.position();
+    let claimed = iid_of(&writers[0], 1);
+    for position in [head + 1, u64::MAX] {
+        claims.hold([1; 16], position, claimed);
+        let code = refusal(writers[0].transact(&[claimed_put(format!("one-{position}").as_bytes(), Place::Home, 1)]).await.remove(0));
+        assert_eq!(code, "rtdb/unknown-basis", "N = 1, basis {position}");
+    }
+}
+
+/// A home transaction of `ops`, keyed `key`.
+fn at_home(key: &[u8], ops: Vec<Op>) -> Transact { Transact { ops, ..delete(key, Place::Home) } }
+
+/// A redeclaration of `table`'s history window.
+fn redeclare(table: TableRef) -> Op { Op::Declare { table, change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) } }
+
+/// Review counterexample 1 at N = 2, on shard 1: a redeclaration of the claimed table and a change of the catalog that
+/// home makes between a claim's basis and the decision's `v − 1` fail the claim. Shard 1 folds each as a global record
+/// stamped at home's version, which a basis home issued compares with; stamped at shard 1's own head, below the basis,
+/// each read as made before it, and the claim held. Without the change the claim holds. (A custody revocation is
+/// compared the same way and stamped by the same `apply_global`; these test writers decide without row custody, so
+/// `fold_meta::tests::a_global_record_is_stamped_at_home_s_version_and_seen_at_the_shard_s_head` covers it.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_global_change_after_a_claim_s_basis_fails_the_claim_on_another_shard() {
+    for (change, changed) in [("none", false), ("redeclaration", true), ("catalog", true)] {
+        let claims = AtBasis::new();
+        let (_database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+        let database_id = writers[1].head().cut().basis.database_id();
+        let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
+        let claimed = iid_of(&writers[1], on_home);
+        let basis = writers[0].transact(&[put(b"home-1", Place::Home, &[on_home])]).await.remove(0).unwrap().basis.position();
+        let request = match change {
+            "none" => delete(b"change", Place::Home),
+            "redeclaration" => at_home(b"change", vec![redeclare(orders())]),
+            _ => at_home(b"change", vec![redeclare(TableRef::new("public", "late"))]),
+        };
+        let at = writers[0].transact(&[request]).await.remove(0).unwrap().basis.position();
+        assert!(writers[1].head().cut().basis.position() < basis && basis < at);
+        // The catalog is read only by a claim of the whole database; a redeclaration by a claim of the row.
+        if change == "catalog" { claims.whole(database_id, basis) } else { claims.hold(database_id, basis, claimed) }
+        let reply = writers[1].transact(&[claimed_put(b"claimed", ONE, on_one)]).await.remove(0);
+        if changed {
+            assert_eq!(refusal(reply), rtdb_tx::transaction_api::REQUIREMENT_FAILED, "{change}");
+        } else {
+            let receipt = reply.unwrap_or_else(|error| panic!("the claim holds without a change: {error:?}"));
+            assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
+        }
+    }
+}
+
+/// Review counterexample 2 at N = 2, on shard 1: a claim whose basis home's `Restored` undid is refused on the shard as
+/// on home. Shard 1, idle since before the cap, restores only its global replica, and records the restore among its
+/// lineage's as home does, so the basis reads as undone. The restore's own version, a basis it did not undo, holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
+    use rtdb_fold_persisted::meta::FoldMetaView;
+
+    let claims = AtBasis::new();
+    let (database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let database_id = writers[1].head().cut().basis.database_id();
+    let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
+    let claimed = iid_of(&writers[1], on_home);
+    let position = writers[0].transact(&[put(b"home-1", Place::Home, &[on_home])]).await.remove(0).unwrap().basis.position();
+    let undone = writers[0].transact(&[delete(b"home-2", Place::Home)]).await.remove(0).unwrap().basis.position();
+    // Restored to `position` under a cap no shard wrote after: nothing is rolled back, and every shard restores only its
+    // global replica, while `(position, at)` reads as undone.
+    let cap = writers[0].head().cut().system_time;
+    assert!(writers[1].head().cut().system_time <= cap);
+    let census = database.persist_empty_census(cap, &[ShardId::HOME, ShardId(1)]).await;
+    let restored = Record::Restored {
+        cap: cap.0, position: Version(position), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None,
+        scope_change: None, previous_marker: None, census,
+    };
+    let at = database.home.begin_global(restored).unwrap().commit().await.unwrap().through.0;
+    // As `restore` does: home's clock and census moments resume above what each shard folded.
+    database.home.raise_time(cap);
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+        let census = writer.head().meta.census_fold();
+        database.home.raise_time(census.time());
+        database.home.raise_commit_ts(census.moment_time());
+    }
+    assert!(position < undone && undone < at);
+    assert_eq!(writers[1].head().meta.last_restore_marker(), Some(at), "shard 1 records home's restore");
+
+    claims.hold(database_id, undone, claimed);
+    let code = refusal(writers[1].transact(&[claimed_put(b"undone", ONE, on_one)]).await.remove(0));
+    assert_eq!(code, rtdb_value::error::CUT_UNDONE);
+
+    claims.hold(database_id, at, claimed);
+    let receipt = writers[1].transact(&[claimed_put(b"restored", ONE, on_one)]).await.remove(0)
+        .unwrap_or_else(|error| panic!("a basis the restore did not undo holds: {error:?}"));
+    assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
+}

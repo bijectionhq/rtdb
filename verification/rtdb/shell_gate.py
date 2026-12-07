@@ -1298,6 +1298,27 @@ class ShellTests(unittest.TestCase):
             ("a compound index claim checks the whole table",
              "(!column.is_compound()).then(|| (column.column.clone(), lower.clone(), upper.clone()))",
              "Some((column.column.clone(), lower.clone(), upper.clone()))"),
+            # claim_cut skips check_not_undone
+            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+             "    if basis.database_id() == head.basis.database_id() {\n        meta.check_not_undone(basis.position())?;\n    }\n",
+             ""),
+            # accepts a basis from an unrelated shard
+            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+             "let Some(below) = reads.across().filter(|_| basis.database_id() == head.basis.database_id()) else {",
+             "let Some(below) = reads.across() else {"),
+            # accepts a position above v-1
+            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+             "if basis.position() > below {",
+             "if false {"),
+            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+             "if basis.position() > below {",
+             "if basis.position() > below + 1 {"),
+            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+             "Some(system_time) => Ok(Cut { basis, system_time }),",
+             "Some(_) => Ok(Cut { basis, system_time: head.system_time }),"),
+            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+             "None if basis.position() == 0 => Ok(Cut { basis, system_time: Timestamp::MIN }),",
+             "None => Ok(Cut { basis, system_time: Timestamp::MIN }),"),
         ):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 

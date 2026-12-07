@@ -137,7 +137,8 @@ fn not_running(shard: ShardId) -> Anomaly {
 
 /// The shard each key of `keys` is read on by `head`'s placement map (§6.3 step 3): a point at its row's place, a
 /// receipt at its anchor's, a range or a count of a placed table on every shard, since its `_id` keys lie at every
-/// place, and anything of a home table, and a batch time of this stream's own, on the shard that owns it.
+/// place, and anything of a home table, and a batch time of this stream's own, on the shard that owns it. The time of
+/// a claim's cut is read on every shard (§13 A4), so the database's time at it is the newest of theirs.
 fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
     let placement = head.meta.shard_placement();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot.placement(table).is_home();
@@ -152,6 +153,7 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
             }
             ReadKey::Range { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
             ReadKey::Receipt { anchor, .. } => vec![placement.owner(*anchor).shard],
+            ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
             ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Count { .. } => vec![placement.owner(rtdb_value::id::Place::Home).shard],
         };
@@ -181,6 +183,7 @@ pub(super) async fn resolve_across(
         let mut split = split_keys(&head, keys, peers.own);
         let own = split.remove(&peers.own).unwrap_or_default();
         let mut round = prefetch(&head, buffers, &own, cut, admission).await?;
+        round.read_across(peers.before.0);
         for (shard, keys) in split {
             if !foreign.contains_key(&shard) {
                 let state = peers.state_at(shard).await?;

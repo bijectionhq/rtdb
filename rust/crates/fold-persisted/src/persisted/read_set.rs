@@ -29,6 +29,10 @@ pub enum ReadKey {
     Receipt { anchor: rtdb_value::id::Place, namespace: Option<[u8; 32]>, key: Vec<u8> },
     /// The system time of the last batch at or below `pos`.
     BatchTime { pos: u64 },
+    /// The system time of the database's cut at `pos`, which a claim's basis names (SHARD-v1 §13 A4): the last batch at
+    /// or below `pos` on each shard the read reaches. One shard's is its [`ReadKey::BatchTime`]; reads across shards
+    /// read it on every shard and keep the newest ([`ReadSet::adopt`]).
+    CutTime { pos: u64 },
 }
 
 impl ReadKey {
@@ -37,7 +41,7 @@ impl ReadKey {
         match self {
             Self::Point { table, .. } | Self::Range { table, .. } | Self::Count { table, .. } => table.clone(),
             Self::Receipt { .. } => receipts_table(),
-            Self::BatchTime { .. } => batches_table(),
+            Self::BatchTime { .. } | Self::CutTime { .. } => batches_table(),
         }
     }
 }
@@ -92,18 +96,31 @@ pub struct ReadSet {
     counts: BTreeMap<(TableRef, CountRange), u64>,
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
+    cut_times: BTreeMap<u64, Option<Timestamp>>,
+    /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
+    /// adopted was read complete through `below`, and every cut time on every shard.
+    across: Option<u64>,
     bytes: usize,
 }
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), bytes: 0 }
+            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), across: None, bytes: 0 }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
 
     pub fn cut(&self) -> Cut { self.cut }
+
+    /// Marks the set as read across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): the reader read every
+    /// other shard complete through `below`, and every [`ReadKey::CutTime`] on every shard, whose times
+    /// [`ReadSet::adopt`] keeps the newest of.
+    pub fn read_across(&mut self, below: u64) { self.across = Some(below); }
+
+    /// The version below the decision's every other shard was read complete through, `None` for a set of one shard's
+    /// reads: at N = 1, and on a shard writer without peers.
+    pub fn across(&self) -> Option<u64> { self.across }
 
     /// The bytes this read set charged to its admission.
     pub fn bytes(&self) -> usize { self.bytes }
@@ -115,6 +132,7 @@ impl ReadSet {
             ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
             ReadKey::Receipt { anchor, namespace, key } => self.receipts.contains_key(&(*anchor, *namespace, key.clone())),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
+            ReadKey::CutTime { pos } => self.cut_times.contains_key(pos),
         }
     }
 
@@ -128,6 +146,8 @@ impl ReadSet {
         self.counts.extend(other.counts);
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
+        self.cut_times.extend(other.cut_times);
+        self.across = self.across.or(other.across);
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
     }
@@ -136,7 +156,8 @@ impl ReadSet {
     /// shard at its own cut, exactly at the version below the decision's, so its cut is not this set's. A row lies on
     /// one shard, so a point, a receipt and a batch time one shard served is that shard's alone and a found one is kept
     /// over a missing one; a range that spans shards merges by key, and a count sums each shard's rows. The size of the
-    /// largest group cannot be summed shard by shard, so a second shard's is refused.
+    /// largest group cannot be summed shard by shard, so a second shard's is refused. A cut time is each shard's newest
+    /// batch at or below the position, and the database's is the newest of them (V1: a later version took a later time).
     pub fn adopt(&mut self, other: ReadSet) -> Result<()> {
         for (key, events) in other.points {
             let kept = self.points.entry(key).or_default();
@@ -163,6 +184,10 @@ impl ReadSet {
         for (pos, time) in other.batch_times {
             self.batch_times.entry(pos).or_insert(time);
         }
+        for (pos, time) in other.cut_times {
+            let kept = self.cut_times.entry(pos).or_insert(time);
+            *kept = (*kept).max(time);
+        }
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
     }
@@ -180,6 +205,11 @@ impl ReadSet {
 
     pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {
         self.batch_times.get(&pos).copied().ok_or_else(miss)
+    }
+
+    /// The newest batch time at or below `pos` on every shard the set read it on ([`ReadKey::CutTime`]).
+    pub fn cut_time(&self, pos: u64) -> Result<Option<Timestamp>> {
+        self.cut_times.get(&pos).copied().ok_or_else(miss)
     }
 
     /// Every event of the entity `iid` in `table`, newest first.
@@ -258,6 +288,10 @@ pub async fn prefetch(
             ReadKey::BatchTime { pos } => {
                 let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
                 set.batch_times.insert(*pos, time);
+            }
+            ReadKey::CutTime { pos } => {
+                let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
+                set.cut_times.insert(*pos, time);
             }
         }
     }

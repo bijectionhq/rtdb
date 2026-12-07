@@ -163,3 +163,72 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     tx.effects.push(Effect::Delete { table: table(), id: EntityId::Binary(vec![1]), valid: Interval::ALL });
     assert!(tx.writes_beyond_erasure());
 }
+
+/// SHARD-v1 §13 A4: a claim's basis above the head is refused unless the reads span shards, and then only at or below
+/// the version below the decision's, of this database. `exact` itself still refuses every basis above the head, though
+/// the batch-time lookup would answer one with the head's time. A basis an in-place restore undid is refused on every
+/// path, a shard that restored only its global replica included (review counterexample 2).
+#[tokio::test]
+async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decision() -> Result<()> {
+    use std::collections::BTreeSet;
+    use rtdb_fold_persisted::{meta::RestoreRecord, persisted::ReadKey};
+
+    let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let mut head = HeadState::empty(
+        rtdb_budget::kernel::DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
+        rtdb_fold_persisted::pages::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_testkit::keys::lineage_keys(),
+    );
+    let database_id = head.cut().basis.database_id();
+    let basis = |position| Basis::new(database_id, position);
+    for (position, time) in [(5, 10), (9, 20)] {
+        let cut = Cut { basis: basis(position), system_time: Timestamp(time) };
+        let write = rtdb_fold_persisted::live::TransactionBuffer::new(head.snapshot.clone(), db_writer::tx_key(cut)?, Arc::clone(&budget))?
+            .stage()?;
+        let live = head.live().apply(&write)?;
+        let meta = Arc::new(head.meta.advance(cut)?);
+        head = HeadState::from_parts((*head.catalog).clone(), meta, live, head.snapshot.lineage_keys().clone())?;
+    }
+    let cut = head.cut();
+    let future = [10, 12, u64::MAX];
+    let keys: BTreeSet<ReadKey> = [7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos })
+        .chain([5, 7, 10].map(|pos| ReadKey::CutTime { pos })).collect();
+    let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
+    let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+    let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
+    {
+        // N = 1: one shard's reads. The lookup answers every future position with the head's time; no claim takes it.
+        let reads = db_writer::Reads::new(&prefetched, &head);
+        assert_eq!(reads.batch_time(u64::MAX)?, Some(Timestamp(20)));
+        for position in future {
+            assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code, "rtdb/unknown-basis", "{position}");
+            assert_eq!(state::exact(&reads, cut, basis(position)).unwrap_err().code, "rtdb/unknown-basis", "{position}");
+        }
+        assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(7))?.system_time, Timestamp(10));
+    }
+    // Read across shards for a decision at 12: a basis at 10 is below it, at the newest batch time of every shard
+    // read; 12 and above are not yet decided.
+    prefetched.read_across(11);
+    let reads = db_writer::Reads::new(&prefetched, &head);
+    assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(10))?, Cut { basis: basis(10), system_time: Timestamp(20) });
+    for position in [12, u64::MAX] {
+        assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code, "rtdb/unknown-basis", "{position}");
+    }
+    let mut other = database_id;
+    other[0] ^= 0xff;
+    assert_eq!(state::claim_cut(&head.meta, &reads, cut, Basis::new(other, 10)).unwrap_err().code, "rtdb/unknown-basis");
+    // `exact` and every caller of it but a claim refuse a basis above the head as before.
+    assert_eq!(state::exact(&reads, cut, basis(10)).unwrap_err().code, "rtdb/unknown-basis");
+
+    // Home's restore to 5 at 11, folded as a replica restore: a basis in `(5, 11)` is refused before any lookup, on the
+    // path across shards and on one shard's; 5 itself is not undone.
+    let restored = head.meta.restored_global_replica(RestoreRecord {
+        position: 5, cap: Timestamp(20), at: 11, through: 11, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+    });
+    for position in [7, 10] {
+        assert_eq!(state::claim_cut(&restored, &reads, cut, basis(position)).unwrap_err().code, rtdb_value::error::CUT_UNDONE, "{position}");
+    }
+    assert_eq!(state::claim_cut(&restored, &reads, cut, basis(5))?.basis, basis(5), "5 itself is not undone");
+    Ok(())
+}

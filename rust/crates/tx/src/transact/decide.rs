@@ -365,7 +365,7 @@ fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
 /// redeclaration, and no valid-time boundary crossed the reader's clock.
 fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Result<bool> {
     let basis = claim.scope.basis;
-    let cut = state::exact(rows.reads(), rows.head(), basis)?;
+    let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
     let crossed = |at: Timestamp| cut.system_time < at && at <= now;
     let changed = |history: &[db_writer::Version]| history.iter().any(|version| {
