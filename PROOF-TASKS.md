@@ -1172,6 +1172,10 @@ No prover runs until the final pass: a written task names its checker command in
 ## Reserved shard records are refused before replay folds them
 
 - status: todo
+- question: (RT-A) The refusal obligation looks stale after SHARD-v1 was built.
+  `Committed` replay now folds `ShardRecord::Place` through `fold_place` and `Prepare`, `Stream` and `VersionLease` through `fold_control(stage_2_effect(..))` (`tx/src/replay.rs` `fold_global`), and `log_entry.rs` classifies `Apply`, `Settle`, `Slot` and `Void` for masking, so `apply` does not refuse every `Record::Shard`.
+  Only the append paths still refuse: `reserve_control` and `append_group` return `ShardRecord::unsupported()` before reserving a position for any shard record except `Place` and `Adopted`.
+  Should the obligation become "no append path reserves a position for a shard record other than `Place` or `Adopted`, and replay folds each shard kind only in its scope", or is an N = 1 replay refusal still wanted somewhere?
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`), `rust/crates/writer/src/multi/writer.rs` (`append_group`, `reserve_control`), and the `multi-replay` and `suspension` shells.
 - obligation: show that `apply` returns the `rtdb.format/shard-record-unsupported` refusal for every `Record::Shard` before it folds the entry's witnesses or changes any replay state, and that no append path reserves a position for one.
   At N = 1 every other record folds exactly as before.
