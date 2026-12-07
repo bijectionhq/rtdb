@@ -1,0 +1,396 @@
+use std::{ops::Range, path::Path, sync::Arc};
+
+use bytes::Bytes;
+
+use crate::{
+    error::Result,
+    key::{ObjectKey, StorageRoot},
+    namespace::NamespaceId,
+    object::{
+        BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
+        StagePayload, Tag, UploadToken,
+    },
+    profile::ProviderProfile,
+    publish::{Published, publish, publish_file, publish_staged},
+    store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
+};
+
+/// Top-level disjoint space prefix for sealed units (`UnitSpace`, moved into `UnitStore`).
+pub const UNIT_SPACE_PREFIX: &str = "units";
+/// Top-level disjoint space prefix for plain immutable objects (`ImmutableSpace`).
+pub const IMMUTABLE_SPACE_PREFIX: &str = "immutable";
+/// Top-level disjoint space prefix for tag-CAS registers (`RegisterSpace`).
+pub const REGISTER_SPACE_PREFIX: &str = "registers";
+
+fn space_prefix(root: &StorageRoot, space: &str) -> Result<ObjectKey> {
+    let segment = ObjectKey::new(space)?;
+    root.qualify(&segment)
+}
+
+fn qualify(prefix: &ObjectKey, key: &ObjectKey) -> Result<ObjectKey> {
+    prefix.join(key)
+}
+
+fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
+    meta.key = meta.key.strip_prefix(prefix)?;
+    Some(meta)
+}
+
+/// Passive handle covering ONLY the `units/` prefix under [`StorageRoot`].
+/// Moved into `UnitStore` so no other component can write unsealed bytes into sealed families
+/// (Pass L §3.1, invariant 5).
+pub struct UnitSpace {
+    store: Arc<dyn BlobStore>,
+    prefix: ObjectKey,
+}
+
+impl UnitSpace {
+    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self { store, prefix: space_prefix(root, UNIT_SPACE_PREFIX)? })
+    }
+
+    pub fn namespace(&self) -> &NamespaceId {
+        self.store.namespace()
+    }
+
+    pub fn prefix(&self) -> &ObjectKey {
+        &self.prefix
+    }
+
+    pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
+        qualify(&self.prefix, key)
+    }
+
+    pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+        let full = self.qualify(key)?;
+        publish(self.store.as_ref(), &full, bytes).await
+    }
+
+    pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
+        let full = self.qualify(key)?;
+        publish_file(self.store.as_ref(), &full, source).await
+    }
+
+    pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        let full = self.qualify(key)?;
+        self.store.stage(&full, payload).await
+    }
+
+    pub async fn complete_staged(
+        &self,
+        token: &UploadToken,
+        expected_digest: [u8; 32],
+        expected_size: u64,
+    ) -> Result<Published> {
+        publish_staged(self.store.as_ref(), token, expected_digest, expected_size).await
+    }
+
+    pub async fn abort(&self, token: &UploadToken) -> Result<()> {
+        self.store.abort(token).await
+    }
+
+    pub async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        let Some(meta) = self.store.completed(token).await? else {
+            return Ok(None);
+        };
+        Ok(unqualify_meta(&self.prefix, meta))
+    }
+
+    pub async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        let full = self.qualify(key)?;
+        self.store.read(&full, range).await
+    }
+
+    pub async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+        let full = self.qualify(key)?;
+        let mut meta = self.store.head(&full).await?;
+        meta.key = key.clone();
+        Ok(meta)
+    }
+
+    pub async fn list_page(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage> {
+        let full_prefix = match subprefix {
+            Some(sub) => self.qualify(sub)?,
+            None => self.prefix.clone(),
+        };
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit).await?;
+        Ok(ListPage {
+            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
+            next: page.next,
+        })
+    }
+
+    pub async fn list_all(&self, subprefix: Option<&ObjectKey>) -> Result<Vec<BlobMeta>> {
+        let full_prefix = match subprefix {
+            Some(sub) => self.qualify(sub)?,
+            None => self.prefix.clone(),
+        };
+        let entries = list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT).await?;
+        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+    }
+}
+
+/// Passive handle covering ONLY the `immutable/` prefix under [`StorageRoot`].
+/// Create-only immutable objects (append-only evidence, `UploadIntent` records, plain objects);
+/// exposes no `replace` and no `erase`.
+#[derive(Clone)]
+pub struct ImmutableSpace {
+    store: Arc<dyn BlobStore>,
+    prefix: ObjectKey,
+}
+
+impl ImmutableSpace {
+    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self { store, prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)? })
+    }
+
+    pub fn namespace(&self) -> &NamespaceId {
+        self.store.namespace()
+    }
+
+    pub fn prefix(&self) -> &ObjectKey {
+        &self.prefix
+    }
+
+    pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
+        qualify(&self.prefix, key)
+    }
+
+    /// Strict create-only claim: fails with `CreateOutcome::Occupied` even for equal bytes.
+    pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let full = self.qualify(key)?;
+        self.store.create(&full, bytes).await
+    }
+
+    /// Immutable content-addressed publication: create-only + SHA-256 check on `Occupied`.
+    pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+        let full = self.qualify(key)?;
+        publish(self.store.as_ref(), &full, bytes).await
+    }
+
+    pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
+        let full = self.qualify(key)?;
+        publish_file(self.store.as_ref(), &full, source).await
+    }
+
+    pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        let full = self.qualify(key)?;
+        self.store.stage(&full, payload).await
+    }
+
+    pub async fn complete_staged(
+        &self,
+        token: &UploadToken,
+        expected_digest: [u8; 32],
+        expected_size: u64,
+    ) -> Result<Published> {
+        publish_staged(self.store.as_ref(), token, expected_digest, expected_size).await
+    }
+
+    pub async fn abort(&self, token: &UploadToken) -> Result<()> {
+        self.store.abort(token).await
+    }
+
+    pub async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        let Some(meta) = self.store.completed(token).await? else {
+            return Ok(None);
+        };
+        Ok(unqualify_meta(&self.prefix, meta))
+    }
+
+    pub async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        let full = self.qualify(key)?;
+        self.store.read(&full, range).await
+    }
+
+    pub async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+        let full = self.qualify(key)?;
+        let mut meta = self.store.head(&full).await?;
+        meta.key = key.clone();
+        Ok(meta)
+    }
+
+    pub async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        let full = self.qualify(key)?;
+        self.store.get_tagged(&full).await
+    }
+
+    pub async fn list_page(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage> {
+        let full_prefix = match subprefix {
+            Some(sub) => self.qualify(sub)?,
+            None => self.prefix.clone(),
+        };
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit).await?;
+        Ok(ListPage {
+            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
+            next: page.next,
+        })
+    }
+
+    pub async fn list_all(&self, subprefix: Option<&ObjectKey>) -> Result<Vec<BlobMeta>> {
+        let full_prefix = match subprefix {
+            Some(sub) => self.qualify(sub)?,
+            None => self.prefix.clone(),
+        };
+        let entries = list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT).await?;
+        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+    }
+}
+
+/// Passive handle covering ONLY the `registers/` prefix under [`StorageRoot`].
+/// Always permits tag-CAS replace and tagged delete, including for cells (Pass L §3.1).
+#[derive(Clone)]
+pub struct RegisterSpace {
+    store: Arc<dyn BlobStore>,
+    prefix: ObjectKey,
+}
+
+impl RegisterSpace {
+    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self { store, prefix: space_prefix(root, REGISTER_SPACE_PREFIX)? })
+    }
+
+    pub fn namespace(&self) -> &NamespaceId {
+        self.store.namespace()
+    }
+
+    pub fn prefix(&self) -> &ObjectKey {
+        &self.prefix
+    }
+
+    pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
+        qualify(&self.prefix, key)
+    }
+
+    pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let full = self.qualify(key)?;
+        self.store.create(&full, bytes).await
+    }
+
+    pub async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        let full = self.qualify(key)?;
+        self.store.replace(&full, tag, bytes).await
+    }
+
+    pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        let full = self.qualify(key)?;
+        self.store.delete_tagged(&full, tag).await
+    }
+
+    pub async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        let full = self.qualify(key)?;
+        self.store.get_tagged(&full).await
+    }
+
+    pub async fn list_page(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage> {
+        let full_prefix = match subprefix {
+            Some(sub) => self.qualify(sub)?,
+            None => self.prefix.clone(),
+        };
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit).await?;
+        Ok(ListPage {
+            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
+            next: page.next,
+        })
+    }
+
+    pub async fn list_all(&self, subprefix: Option<&ObjectKey>) -> Result<Vec<BlobMeta>> {
+        let full_prefix = match subprefix {
+            Some(sub) => self.qualify(sub)?,
+            None => self.prefix.clone(),
+        };
+        let entries = list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT).await?;
+        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+    }
+}
+
+/// Passive retirement handle moved ONLY to pass D's collector (Pass L §3.1, invariant 9).
+/// Writers never receive this handle; it is non-`Clone` to enforce single-owner transfer.
+pub struct RetirementHandle {
+    retirement: Arc<dyn BlobRetirement>,
+    units_prefix: ObjectKey,
+    immutable_prefix: ObjectKey,
+    registers_prefix: ObjectKey,
+}
+
+impl RetirementHandle {
+    pub fn new(retirement: Arc<dyn BlobRetirement>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self {
+            retirement,
+            units_prefix: space_prefix(root, UNIT_SPACE_PREFIX)?,
+            immutable_prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)?,
+            registers_prefix: space_prefix(root, REGISTER_SPACE_PREFIX)?,
+        })
+    }
+
+    pub fn namespace(&self) -> &NamespaceId {
+        self.retirement.namespace()
+    }
+
+    /// Exact all-versions erasure of a unit key under `units/`.
+    pub async fn erase_unit(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        let full = qualify(&self.units_prefix, key)?;
+        self.retirement.erase(&full).await
+    }
+
+    /// Exact all-versions erasure of an immutable object under `immutable/`.
+    pub async fn erase_immutable(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        let full = qualify(&self.immutable_prefix, key)?;
+        self.retirement.erase(&full).await
+    }
+
+    /// Exact all-versions erasure of a register under `registers/`.
+    pub async fn erase_register(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        let full = qualify(&self.registers_prefix, key)?;
+        self.retirement.erase(&full).await
+    }
+
+    /// Tagged removal of an immutable record (such as a settled `UploadIntent` or conclusion entry).
+    pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        let full = qualify(&self.immutable_prefix, key)?;
+        self.retirement.delete_tagged(&full, tag).await
+    }
+
+    /// Tagged removal of a register entry.
+    pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        let full = qualify(&self.registers_prefix, key)?;
+        self.retirement.delete_tagged(&full, tag).await
+    }
+}
+
+/// Complete output of a provider leaf's single probing `open` (Pass L §3.1).
+pub struct OpenedProvider {
+    pub profile: ProviderProfile,
+    pub units: UnitSpace,
+    pub immutable: ImmutableSpace,
+    pub registers: RegisterSpace,
+}
+
+impl OpenedProvider {
+    /// Constructs the disjoint-prefix handles from an already-probed leaf store and root.
+    pub fn from_probed(
+        profile: ProviderProfile,
+        store: Arc<dyn BlobStore>,
+        root: &StorageRoot,
+    ) -> Result<Self> {
+        let units = UnitSpace::new(Arc::clone(&store), root)?;
+        let immutable = ImmutableSpace::new(Arc::clone(&store), root)?;
+        let registers = RegisterSpace::new(store, root)?;
+        Ok(Self { profile, units, immutable, registers })
+    }
+}

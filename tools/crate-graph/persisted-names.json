@@ -736,6 +736,7 @@
    "rtdb.storage/deposed",
    "rtdb.storage/erasure-image",
    "rtdb.storage/erasure-transition",
+   "rtdb.storage/foreign-upload-token",
    "rtdb.storage/guarded-append-cutoff",
    "rtdb.storage/guarded-append-unavailable",
    "rtdb.storage/guarded-append-unsupported",
@@ -755,6 +756,7 @@
    "rtdb.storage/missing-object",
    "rtdb.storage/permission-denied",
    "rtdb.storage/plaintext-delivery-expired",
+   "rtdb.storage/probe-refused",
    "rtdb.storage/read-lease-expired",
    "rtdb.storage/read-only-log",
    "rtdb.storage/read-queue-full",
@@ -1383,6 +1385,7 @@
    "tags/",
    "terminal-seal/",
    "terminal/",
+   "w/",
    "~objects/",
    "~rtdb-v1/"
   ],

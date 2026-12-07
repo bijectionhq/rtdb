@@ -34,9 +34,10 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
-**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
-**Owns.** `rtdb-store` owns the byte-store contract, including conditional puts and tagged reads.
+**Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, tag-CAS `Register`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
+`rtdb-store` owns conditional directory registers.
 A create-only put claims an absent key.
 A matching put replaces the value identified by the observed tag.
 An immutable publication uses create-only and then compares the stored bytes if the key already exists.

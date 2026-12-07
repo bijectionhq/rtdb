@@ -1,0 +1,200 @@
+//! Provider-neutral byte-storage contract, disjoint spaces, tag-CAS registers and I/O admission (Pass L).
+
+pub mod error;
+pub mod io_lane;
+pub mod io_region;
+pub mod key;
+pub mod memory;
+pub mod namespace;
+pub mod object;
+pub mod profile;
+pub mod publish;
+pub mod read_lease;
+pub mod read_reservation;
+pub mod register;
+pub mod spaces;
+pub mod store;
+
+pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
+pub use io_lane::{IoClass, IoLane};
+pub use io_region::{HeldView, IoAdmission, IoRegion, RootReadAuthority};
+pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
+pub use namespace::NamespaceId;
+pub use object::{
+    BlobMeta, CreateOutcome, EraseOutcome, ExpectedObject, FrameRange, ListContinuation, ListPage,
+    ReplaceOutcome, StagePayload, Tag, UploadToken, digest_mismatch, file_sha256, reader_sha256,
+    sha256, strong_entity_tag, wrong_size,
+};
+pub use profile::{
+    Durability, Holds, LocalFile, LocalFileReader, LocalFiles, Locality, ProviderProfile,
+    RetentionHolds, StageExpiry, VersionEntry, VersionInventory, VersionPage, Versioning,
+};
+pub use publish::{Published, publish, publish_file, publish_staged};
+pub use read_lease::ReadLease;
+pub use read_reservation::{
+    ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange,
+    ScanRead, ScanSink, reserve_read,
+};
+pub use register::{Register, RegisterState, SwapOutcome};
+pub use spaces::{
+    IMMUTABLE_SPACE_PREFIX, ImmutableSpace, OpenedProvider, REGISTER_SPACE_PREFIX, RegisterSpace,
+    RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
+};
+pub use store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all};
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+    use bytes::Bytes;
+    use rtdb_value::timestamp::Timestamp;
+
+    use super::*;
+    use crate::memory::MemoryBlobStore;
+
+    #[tokio::test]
+    async fn publish_accepts_identical_retry_and_refuses_conflict() {
+        for store in [
+            MemoryBlobStore::new("ns-native"),
+            MemoryBlobStore::without_native_sha256("ns-readback"),
+        ] {
+            let key = ObjectKey::new("a/b.bin").unwrap();
+            let first = publish(store.as_ref(), &key, Bytes::from_static(b"hello")).await.unwrap();
+            let retry = publish(store.as_ref(), &key, Bytes::from_static(b"hello")).await.unwrap();
+            assert_eq!(first.digest, retry.digest);
+            assert_eq!(first.size, 5);
+            let conflict = publish(store.as_ref(), &key, Bytes::from_static(b"other")).await;
+            assert!(matches!(conflict, Err(Error::ConflictingObject(_))));
+        }
+    }
+
+    #[tokio::test]
+    async fn publish_file_hashes_and_verifies_on_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blob.bin");
+        std::fs::write(&path, b"payload-bytes").unwrap();
+        let store = MemoryBlobStore::without_native_sha256("ns-file");
+        let key = ObjectKey::new("files/one").unwrap();
+        let first = publish_file(store.as_ref(), &key, &path).await.unwrap();
+        let retry = publish_file(store.as_ref(), &key, &path).await.unwrap();
+        assert_eq!(first.digest, retry.digest);
+        std::fs::write(&path, b"different-len").unwrap();
+        let conflict = publish_file(store.as_ref(), &key, &path).await;
+        assert!(matches!(conflict, Err(Error::ConflictingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn register_reads_absent_swaps_with_fresh_loss_and_removes() {
+        let store = MemoryBlobStore::new("ns-reg");
+        let (opened, _) = store.open_with_retirement(&StorageRoot::parse("cell-1").unwrap()).unwrap();
+        let reg = Register::new(opened.registers);
+        let key = ObjectKey::new("head").unwrap();
+
+        assert_eq!(reg.read(&key).await.unwrap(), RegisterState::Absent);
+        let SwapOutcome::Swapped(t1) = reg.create(&key, Bytes::from_static(b"v1")).await.unwrap() else {
+            panic!("expected created");
+        };
+        let SwapOutcome::Lost(RegisterState::Present { value, witness }) =
+            reg.create(&key, Bytes::from_static(b"v1-dup")).await.unwrap()
+        else {
+            panic!("expected lost with fresh state");
+        };
+        assert_eq!(value, Bytes::from_static(b"v1"));
+        assert_eq!(witness, t1);
+
+        let SwapOutcome::Swapped(t2) = reg.swap(&key, &t1, Bytes::from_static(b"v2")).await.unwrap() else {
+            panic!("expected swap");
+        };
+        let SwapOutcome::Lost(RegisterState::Present { value, witness }) =
+            reg.swap(&key, &t1, Bytes::from_static(b"stale")).await.unwrap()
+        else {
+            panic!("expected stale loss");
+        };
+        assert_eq!(value, Bytes::from_static(b"v2"));
+        assert_eq!(witness, t2);
+
+        assert!(!reg.remove(&key, &t1).await.unwrap());
+        assert!(reg.remove(&key, &t2).await.unwrap());
+        assert_eq!(reg.read(&key).await.unwrap(), RegisterState::Absent);
+        assert!(reg.remove(&key, &t2).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn spaces_are_disjoint_and_retirement_observes_holds() {
+        let store = MemoryBlobStore::new("ns-space");
+        let (opened, retirement) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let key = ObjectKey::new("same-name").unwrap();
+
+        opened.units.publish(&key, Bytes::from_static(b"unit")).await.unwrap();
+        opened.immutable.publish(&key, Bytes::from_static(b"imm")).await.unwrap();
+        opened.registers.create(&key, Bytes::from_static(b"reg")).await.unwrap();
+
+        assert_eq!(opened.units.read(&key, None).await.unwrap(), Bytes::from_static(b"unit"));
+        assert_eq!(opened.immutable.read(&key, None).await.unwrap(), Bytes::from_static(b"imm"));
+        assert_eq!(opened.registers.get_tagged(&key).await.unwrap().unwrap().0, Bytes::from_static(b"reg"));
+
+        let full_unit = opened.units.qualify(&key).unwrap();
+        let meta = store.head(&full_unit).await.unwrap();
+        let Holds::Retention(holds) = &opened.profile.holds else {
+            panic!("expected retention holds");
+        };
+        let until = Timestamp::from_micros(5_000_000);
+        holds.place_hold(&full_unit, meta.version.as_ref().unwrap(), until).await.unwrap();
+
+        store.set_clock_micros(1_000_000);
+        assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Held { until });
+
+        store.set_clock_micros(6_000_000);
+        assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
+        assert!(matches!(opened.units.read(&key, None).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn staged_upload_token_is_namespace_bound_and_revocable() {
+        let s1 = MemoryBlobStore::new("ns-1");
+        let s2 = MemoryBlobStore::new("ns-2");
+        let key = ObjectKey::new("staged/item").unwrap();
+        let token = s1.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
+        assert!(matches!(s1.read(&key, None).await, Err(Error::MissingObject(_))));
+        assert!(matches!(s2.complete(&token).await, Err(Error::ForeignUploadToken { .. })));
+
+        s1.abort(&token).await.unwrap();
+        assert!(s1.complete(&token).await.is_err());
+        assert_eq!(s1.completed(&token).await.unwrap(), None);
+
+        let token2 = s1.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
+        let published = publish_staged(s1.as_ref(), &token2, sha256(b"abc"), 3).await.unwrap();
+        assert_eq!(published.size, 3);
+        assert!(s1.completed(&token2).await.unwrap().is_some());
+    }
+
+    struct StuckListStore {
+        ns: NamespaceId,
+    }
+
+    #[async_trait]
+    impl BlobStore for StuckListStore {
+        fn namespace(&self) -> &NamespaceId { &self.ns }
+        async fn create(&self, _: &ObjectKey, _: Bytes) -> Result<CreateOutcome> { unreachable!() }
+        async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> Result<ReplaceOutcome> { unreachable!() }
+        async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<bool> { unreachable!() }
+        async fn read(&self, _: &ObjectKey, _: Option<std::ops::Range<u64>>) -> Result<Bytes> { unreachable!() }
+        async fn head(&self, _: &ObjectKey) -> Result<BlobMeta> { unreachable!() }
+        async fn get_tagged(&self, _: &ObjectKey) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
+        async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize) -> Result<ListPage> {
+            Ok(ListPage { entries: Vec::new(), next: Some(ListContinuation::new("same-token")) })
+        }
+        async fn stage(&self, _: &ObjectKey, _: StagePayload) -> Result<UploadToken> { unreachable!() }
+        async fn complete(&self, _: &UploadToken) -> Result<CreateOutcome> { unreachable!() }
+        async fn abort(&self, _: &UploadToken) -> Result<()> { unreachable!() }
+        async fn completed(&self, _: &UploadToken) -> Result<Option<BlobMeta>> { unreachable!() }
+    }
+
+    #[tokio::test]
+    async fn list_all_refuses_non_advancing_continuation() {
+        let store = Arc::new(StuckListStore { ns: NamespaceId::from_probe("stuck") });
+        let err = list_all(store.as_ref(), None, 10).await.unwrap_err();
+        assert!(matches!(err, Error::Remote { .. }));
+    }
+}

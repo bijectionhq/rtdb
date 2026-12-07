@@ -1,0 +1,107 @@
+use std::path::Path;
+
+use bytes::Bytes;
+use rtdb_value::position::PhysicalObjectVersion;
+
+use crate::{
+    error::{Error, Result},
+    key::ObjectKey,
+    object::{CreateOutcome, Tag, UploadToken, file_sha256, sha256},
+    store::BlobStore,
+};
+
+/// Verified receipt of an immutable content-addressed publication.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Published {
+    pub digest: [u8; 32],
+    pub size: u64,
+    pub tag: Tag,
+    pub version: Option<PhysicalObjectVersion>,
+}
+
+/// Immutable publication once above all provider adapters (Pass L §3.2, invariant 2).
+///
+/// Adapters implement only create-only [`BlobStore::create`].
+/// On `Occupied`, `publish` verifies that the existing object's stored SHA-256 equals the digest
+/// of `bytes` (using native provider SHA-256 metadata when available, otherwise reading back once)
+/// and refuses `Error::ConflictingObject` on any mismatch. Exists is never silent success.
+pub async fn publish(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+    let digest = sha256(&bytes);
+    let size = bytes.len() as u64;
+    match store.create(key, bytes).await? {
+        CreateOutcome::Created(tag) => Ok(Published { digest, size, tag, version: None }),
+        CreateOutcome::Occupied => verify_occupied(store, key, digest, size).await,
+    }
+}
+
+/// Two-pass immutable file publication (Pass L §3.2): hashes the file first, creates from its bytes,
+/// and verifies stored SHA-256 on `Occupied`.
+pub async fn publish_file(
+    store: &dyn BlobStore,
+    key: &ObjectKey,
+    source: &Path,
+) -> Result<Published> {
+    let (digest, expected_size) = file_sha256(source)?;
+    let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
+    if bytes.len() as u64 != expected_size || sha256(&bytes) != digest {
+        return Err(Error::Task(format!(
+            "source file {} changed while publishing {key}",
+            source.display()
+        )));
+    }
+    match store.create(key, Bytes::from(bytes)).await? {
+        CreateOutcome::Created(tag) => {
+            Ok(Published { digest, size: expected_size, tag, version: None })
+        }
+        CreateOutcome::Occupied => verify_occupied(store, key, digest, expected_size).await,
+    }
+}
+
+/// Completes a staged upload and verifies stored content identity on `Occupied`.
+pub async fn publish_staged(
+    store: &dyn BlobStore,
+    token: &UploadToken,
+    expected_digest: [u8; 32],
+    expected_size: u64,
+) -> Result<Published> {
+    token.verify_namespace(store.namespace())?;
+    match store.complete(token).await? {
+        CreateOutcome::Created(tag) => {
+            Ok(Published { digest: expected_digest, size: expected_size, tag, version: None })
+        }
+        CreateOutcome::Occupied => {
+            verify_occupied(store, token.key(), expected_digest, expected_size).await
+        }
+    }
+}
+
+async fn verify_occupied(
+    store: &dyn BlobStore,
+    key: &ObjectKey,
+    expected_digest: [u8; 32],
+    expected_size: u64,
+) -> Result<Published> {
+    let meta = store.head(key).await?;
+    if meta.size != expected_size {
+        return Err(Error::ConflictingObject(key.to_string()));
+    }
+    let stored_digest = match meta.sha256 {
+        Some(digest) => digest,
+        None => {
+            let stored = store.read(key, None).await?;
+            if stored.len() as u64 != expected_size {
+                return Err(Error::ConflictingObject(key.to_string()));
+            }
+            sha256(&stored)
+        }
+    };
+    if stored_digest != expected_digest {
+        return Err(Error::ConflictingObject(key.to_string()));
+    }
+    Ok(Published {
+        digest: expected_digest,
+        size: expected_size,
+        tag: meta.tag,
+        version: meta.version,
+    })
+}

@@ -1,0 +1,154 @@
+use std::{path::PathBuf, sync::Arc};
+
+/// The code of [`Error::SuccessorMoved`].
+pub const SUCCESSOR_MOVED: &str = "rtdb.storage/successor-moved";
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// The cutoff a read lease passed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeaseCutoff {
+    /// A deadline on the caller's monotonic clock, such as an owned read's validation deadline.
+    Clocked,
+    /// A provider's serving cutoff.
+    Provider,
+}
+
+impl std::fmt::Display for LeaseCutoff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Clocked => "clocked",
+            Self::Provider => "provider",
+        })
+    }
+}
+
+/// Byte-level storage, admission and unit-opening errors.
+/// No variant reports a missing optional capability at call time: capability requirements are checked at open.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum Error {
+    #[error("invalid object key: {0}")]
+    InvalidKey(String),
+    /// XTDB's local and in-memory object stores report a missing object in these words.
+    #[error("Object {0} doesn't exist.")]
+    MissingObject(String),
+    #[error("range [{start}, {end}) exceeds object {key} of length {length}")]
+    InvalidRange { key: String, start: u64, end: u64, length: u64 },
+    #[error("different bytes already occupy immutable object {0}")]
+    ConflictingObject(String),
+    #[error("storage task failed: Immutable object {key} has a different length from {length}")]
+    ImmutableLength { key: String, length: usize },
+    #[error("I/O at {path}: {source}")]
+    Io { path: PathBuf, #[source] source: Arc<std::io::Error> },
+    #[error("storage is closed: {0}")]
+    Closed(String),
+    #[error("provider {provider} refused open probe: {reason}")]
+    ProbeRefused { provider: String, reason: String },
+    #[error("upload token belongs to namespace {token_namespace}, not {store_namespace}")]
+    ForeignUploadToken { token_namespace: String, store_namespace: String },
+    #[error("cache requires {requested} bytes; limit is {limit} with {retained} retained")]
+    MemoryLimit { requested: usize, limit: usize, retained: usize },
+    #[error("message has {size} bytes; maximum is {maximum}")]
+    MessageTooLarge { size: usize, maximum: usize },
+    #[error("the provider read queue is full")]
+    ReadQueueFull,
+    #[error("a provider read of {bytes} bytes exceeds the transfer limit of {limit} bytes")]
+    ReadTransferLimit { bytes: usize, limit: usize },
+    #[error("storage task failed: {0}")]
+    Task(String),
+    #[error("the storage I/O lane has too many waiting requests")]
+    IoLaneFull,
+    #[error("remote storage at {key}: {message}")]
+    Remote { key: String, message: String },
+    #[error("remote storage permission denied at {key}: {message}")]
+    PermissionDenied { key: String, message: String },
+    #[error("the held view requires an erased storage key")]
+    ErasedUnderView,
+    #[error("the read lease expired at its {cutoff} cutoff")]
+    ReadLeaseExpired { cutoff: LeaseCutoff },
+    #[error("unit {key} does not open: {reason}")]
+    CorruptUnit { key: String, reason: String },
+    #[error("unit {key} is not the Arrow IPC file its writer declared: {reason}")]
+    MalformedUnit { key: String, reason: String },
+    #[error("unit {key} lost its key")]
+    KeyPunctured { key: String },
+    #[error("no keyring for unit {key}")]
+    UnitKeyMissing { key: String },
+    #[error("unit {key} is sealed under a keyring outside its lineage")]
+    ForeignKeyring { key: String },
+    #[error("object {key} belongs to no sealed or plaintext key family")]
+    UnsealedKeyFamily { key: String },
+    #[error("object {key} is written only through a tagged sealing handle")]
+    UntaggedUpload { key: String },
+    #[error("page {page} of {key} gained a successor since the erase that would replace it read it")]
+    SuccessorMoved { key: String, page: u32 },
+    #[error("{upload}; multipart abort also failed: {abort}")]
+    MultipartAbort { #[source] upload: Box<Error>, abort: Box<Error> },
+}
+
+impl Error {
+    pub fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
+        Self::Io { path: path.into(), source: Arc::new(source) }
+    }
+
+    pub fn probe_refused(provider: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::ProbeRefused { provider: provider.into(), reason: reason.into() }
+    }
+}
+
+impl From<Error> for rtdb_value::error::Anomaly {
+    fn from(error: Error) -> Self {
+        use rtdb_value::error::{Anomaly, AnomalyCategory as Category, AnomalyKind};
+        let message = error.to_string();
+        let kind = match &error {
+            Error::MemoryLimit { .. } => Some(AnomalyKind::ResourceExhausted),
+            Error::MessageTooLarge { .. } => Some(AnomalyKind::ConfigurationLimitExceeded),
+            Error::MissingObject(_) => Some(AnomalyKind::MissingObject),
+            Error::InvalidRange { .. } | Error::CorruptUnit { .. } => Some(AnomalyKind::CorruptObject),
+            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => Some(AnomalyKind::ReadExpired),
+            _ => None,
+        };
+        let (category, code, context) = match error {
+            Error::InvalidKey(key) => (Category::Incorrect, "rtdb.storage/invalid-key", serde_json::json!({"key": key})),
+            Error::MissingObject(key) => (Category::NotFound, "rtdb.storage/missing-object", serde_json::json!({"key": key})),
+            Error::InvalidRange { key, start, end, length } => (Category::Incorrect, "rtdb.storage/invalid-range", serde_json::json!({"key": key, "start": start, "end": end, "length": length})),
+            Error::ConflictingObject(key) => (Category::Conflict, "rtdb.storage/immutable-object-conflict", serde_json::json!({"key": key})),
+            Error::Io { path, source } if source.kind() == std::io::ErrorKind::PermissionDenied => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"path": path})),
+            Error::Io { path, .. } => (Category::Unavailable, "rtdb.storage/io", serde_json::json!({"path": path})),
+            Error::Closed(_) => (Category::Unavailable, "rtdb.storage/closed", serde_json::json!({})),
+            Error::ProbeRefused { provider, reason } => (Category::Unsupported, "rtdb.storage/probe-refused", serde_json::json!({"provider": provider, "reason": reason})),
+            Error::ForeignUploadToken { token_namespace, store_namespace } => (Category::Incorrect, "rtdb.storage/foreign-upload-token", serde_json::json!({"token-namespace": token_namespace, "store-namespace": store_namespace})),
+            Error::MemoryLimit { requested, limit, retained } => (Category::Busy, "rtdb.storage/memory-limit", serde_json::json!({"requested": requested, "limit": limit, "retained": retained})),
+            Error::MessageTooLarge { size, maximum } => (Category::Incorrect, "rtdb.storage/message-too-large", serde_json::json!({"size": size, "maximum": maximum})),
+            Error::IoLaneFull => (Category::Busy, "rtdb.storage/io-lane-full", serde_json::json!({})),
+            Error::ReadQueueFull => (Category::Busy, "rtdb.storage/read-queue-full", serde_json::json!({})),
+            Error::ReadTransferLimit { bytes, limit } => (Category::Busy, "rtdb.storage/read-transfer-limit", serde_json::json!({"bytes": bytes, "limit": limit})),
+            Error::Task(_) | Error::ImmutableLength { .. } => (Category::Fault, "rtdb.storage/task", serde_json::json!({})),
+            Error::Remote { key, .. } => (Category::Unavailable, "rtdb.storage/remote", serde_json::json!({"key": key})),
+            Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
+            Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
+            Error::MalformedUnit { key, .. } => (Category::Incorrect, "rtdb.storage/malformed-unit", serde_json::json!({"key": key})),
+            Error::KeyPunctured { key } => (Category::Fault, "rtdb/unit-unreadable", serde_json::json!({"key": key})),
+            Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
+            Error::ForeignKeyring { key } => (Category::Fault, "rtdb/foreign-keyring", serde_json::json!({"key": key})),
+            Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),
+            Error::UntaggedUpload { key } => (Category::Fault, "rtdb/untagged-upload", serde_json::json!({"key": key})),
+            Error::SuccessorMoved { key, page } => (Category::Conflict, SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
+            Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
+            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
+            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (Category::Unavailable, "rtdb.storage/closed", serde_json::json!({})),
+            Error::MultipartAbort { upload, abort } => {
+                let mut anomaly = Anomaly::from(*upload);
+                anomaly.message = Some(message);
+                anomaly.context.insert("multipart-abort".into(), serde_json::json!(Anomaly::from(*abort)));
+                return anomaly;
+            }
+        };
+        let mut anomaly = Anomaly::new(category, code, message);
+        anomaly.kind = kind;
+        if let serde_json::Value::Object(context) = context {
+            anomaly.context.extend(context);
+        }
+        anomaly
+    }
+}

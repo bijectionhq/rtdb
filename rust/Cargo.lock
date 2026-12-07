@@ -4878,6 +4878,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-blob"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "parking_lot",
+ "ring",
+ "rtdb-budget",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-budget"
 version = "0.1.0"
 dependencies = [

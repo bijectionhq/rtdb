@@ -1,0 +1,107 @@
+use std::ops::Range;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+
+use crate::{
+    error::{Error, Result},
+    key::ObjectKey,
+    namespace::NamespaceId,
+    object::{
+        BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
+        StagePayload, Tag, UploadToken,
+    },
+};
+
+/// Default page size for paged listings.
+pub const DEFAULT_LIST_PAGE_LIMIT: usize = 1000;
+
+/// Passive byte-storage port implemented by every provider leaf (Pass L §3.1).
+/// Every method is required: there are no default-error bodies, no `Option` capabilities,
+/// and no call-time "does not support" refusals.
+#[async_trait]
+pub trait BlobStore: Send + Sync {
+    /// Exact provider namespace identity minted by the leaf's probing open.
+    fn namespace(&self) -> &NamespaceId;
+
+    /// Create-only write: creates `key` iff absent, returning `Created(tag)` or `Occupied`.
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome>;
+
+    /// Tag-CAS replace: replaces `key` iff its current tag equals `tag`.
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome>;
+
+    /// Conditional delete: deletes `key` iff its current tag equals `tag`, or confirms absence.
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool>;
+
+    /// Reads the whole object (`range == None`) or the requested byte range (`range == Some(r)`).
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes>;
+
+    /// Reads fresh metadata for `key`.
+    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta>;
+
+    /// Fresh bytes and their conditional-write tag from one observation, or `None` when absent.
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>>;
+
+    /// Complete, unordered paged listing by opaque continuation token.
+    async fn list_page(
+        &self,
+        prefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage>;
+
+    /// Stages bytes invisibly until [`Self::complete`] and returns an opaque, namespace-bound fence token.
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken>;
+
+    /// Publishes a staged upload create-only, returning `Created(tag)` or `Occupied`.
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome>;
+
+    /// Revokes a staged upload so it can never complete. Idempotent on already-aborted tokens.
+    async fn abort(&self, token: &UploadToken) -> Result<()>;
+
+    /// Checks whether the staged attempt identified by `token` completed, returning the stored metadata if so.
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>>;
+}
+
+/// Passive retirement port implemented by provider leaves and moved ONLY into [`crate::spaces::RetirementHandle`].
+/// Writers never hold this port (Pass L invariant 9).
+#[async_trait]
+pub trait BlobRetirement: Send + Sync {
+    /// Exact namespace identity of the retirement authority's opened provider.
+    fn namespace(&self) -> &NamespaceId;
+
+    /// Exact all-versions physical erasure of `key`.
+    /// Returns `EraseOutcome::Settled` once no version remains, or `EraseOutcome::Held { until }` under retention lock.
+    async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome>;
+
+    /// Tagged removal of a single record (e.g. an `UploadIntent` or conclusion record).
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool>;
+}
+
+/// Collects every entry under `prefix` using `list_page`, guarding against non-advancing continuation tokens
+/// (Pass L §3.1, I01-29).
+pub async fn list_all(
+    store: &dyn BlobStore,
+    prefix: Option<&ObjectKey>,
+    page_limit: usize,
+) -> Result<Vec<BlobMeta>> {
+    let limit = page_limit.max(1);
+    let mut entries = Vec::new();
+    let mut continuation: Option<ListContinuation> = None;
+    loop {
+        let page = store.list_page(prefix, continuation.as_ref(), limit).await?;
+        entries.extend(page.entries);
+        match page.next {
+            None => return Ok(entries),
+            Some(next) => {
+                if next.as_str().is_empty() || continuation.as_ref() == Some(&next) {
+                    return Err(Error::Remote {
+                        key: prefix.map_or_else(|| "/".into(), ToString::to_string),
+                        message: "provider listing returned a non-advancing continuation token".into(),
+                    });
+                }
+                continuation = Some(next);
+            }
+        }
+    }
+}

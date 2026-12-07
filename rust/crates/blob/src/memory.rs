@@ -1,0 +1,402 @@
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use parking_lot::Mutex;
+use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
+use uuid::Uuid;
+
+use crate::{
+    error::{Error, Result},
+    key::{ObjectKey, StorageRoot},
+    namespace::NamespaceId,
+    object::{
+        BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
+        StagePayload, Tag, UploadToken, sha256,
+    },
+    profile::{
+        Durability, Holds, Locality, ProviderProfile, RetentionHolds, StageExpiry, VersionEntry,
+        VersionInventory, VersionPage, Versioning,
+    },
+    spaces::{OpenedProvider, RetirementHandle},
+    store::{BlobRetirement, BlobStore},
+};
+
+struct StoredEntry {
+    bytes: Bytes,
+    tag: Tag,
+    version_id: String,
+    hold_until: Option<Timestamp>,
+}
+
+struct StagedEntry {
+    key: ObjectKey,
+    bytes: Bytes,
+    aborted: bool,
+    completed: bool,
+}
+
+#[derive(Default)]
+struct State {
+    objects: BTreeMap<ObjectKey, StoredEntry>,
+    staged: HashMap<Uuid, StagedEntry>,
+    now: i64,
+}
+
+/// Passive in-memory [`BlobStore`] + [`BlobRetirement`] implementation for deterministic tests.
+pub struct MemoryBlobStore {
+    namespace: NamespaceId,
+    state: Mutex<State>,
+    next_tag: AtomicU64,
+    report_sha256: bool,
+}
+
+impl MemoryBlobStore {
+    pub fn new(namespace: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self {
+            namespace: NamespaceId::from_probe(namespace),
+            state: Mutex::default(),
+            next_tag: AtomicU64::new(1),
+            report_sha256: true,
+        })
+    }
+
+    pub fn without_native_sha256(namespace: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self {
+            namespace: NamespaceId::from_probe(namespace),
+            state: Mutex::default(),
+            next_tag: AtomicU64::new(1),
+            report_sha256: false,
+        })
+    }
+
+    pub fn open_with_retirement(
+        self: &Arc<Self>,
+        root: &StorageRoot,
+    ) -> Result<(OpenedProvider, RetirementHandle)> {
+        let profile = ProviderProfile {
+            namespace: self.namespace.clone(),
+            versioning: Versioning::Versioned(Arc::clone(self) as Arc<dyn VersionInventory>),
+            holds: Holds::Retention(Arc::clone(self) as Arc<dyn RetentionHolds>),
+            locality: Locality::Remote { observed: "memory".into() },
+            durability: Durability::ProviderDurable { observed: "memory".into() },
+            stage_expiry: StageExpiry {
+                observed: "memory-bounded".into(),
+                max_age: Duration::from_secs(3600),
+            },
+        };
+        let opened = OpenedProvider::from_probed(
+            profile,
+            Arc::clone(self) as Arc<dyn BlobStore>,
+            root,
+        )?;
+        let retirement =
+            RetirementHandle::new(Arc::clone(self) as Arc<dyn BlobRetirement>, root)?;
+        Ok((opened, retirement))
+    }
+
+    pub fn set_clock_micros(&self, now_micros: i64) {
+        self.state.lock().now = now_micros;
+    }
+
+    fn mint_tag(&self) -> (Tag, String) {
+        let seq = self.next_tag.fetch_add(1, Ordering::Relaxed);
+        (Tag::new(format!("etag-{seq}")), format!("v-{seq}"))
+    }
+
+    fn meta_of(&self, key: &ObjectKey, entry: &StoredEntry) -> BlobMeta {
+        BlobMeta {
+            key: key.clone(),
+            size: entry.bytes.len() as u64,
+            tag: entry.tag.clone(),
+            sha256: self.report_sha256.then(|| sha256(&entry.bytes)),
+            version: Some(PhysicalObjectVersion::new(entry.version_id.clone())),
+        }
+    }
+
+    fn parse_token(&self, token: &UploadToken) -> Result<Uuid> {
+        token.verify_namespace(&self.namespace)?;
+        let bytes: [u8; 16] = token
+            .opaque()
+            .try_into()
+            .map_err(|_| Error::Task("invalid memory upload token".into()))?;
+        Ok(Uuid::from_bytes(bytes))
+    }
+}
+
+#[async_trait]
+impl BlobStore for MemoryBlobStore {
+    fn namespace(&self) -> &NamespaceId {
+        &self.namespace
+    }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let mut state = self.state.lock();
+        if state.objects.contains_key(key) {
+            return Ok(CreateOutcome::Occupied);
+        }
+        let (tag, version_id) = self.mint_tag();
+        state.objects.insert(
+            key.clone(),
+            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
+        );
+        Ok(CreateOutcome::Created(tag))
+    }
+
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        let mut state = self.state.lock();
+        let Some(existing) = state.objects.get_mut(key) else {
+            return Ok(ReplaceOutcome::Conflict);
+        };
+        if &existing.tag != tag {
+            return Ok(ReplaceOutcome::Conflict);
+        }
+        let (next_tag, version_id) = self.mint_tag();
+        existing.bytes = bytes;
+        existing.tag = next_tag.clone();
+        existing.version_id = version_id;
+        Ok(ReplaceOutcome::Replaced(next_tag))
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        let mut state = self.state.lock();
+        match state.objects.get(key) {
+            None => Ok(true),
+            Some(existing) if &existing.tag == tag => {
+                state.objects.remove(key);
+                Ok(true)
+            }
+            Some(_) => Ok(false),
+        }
+    }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<Bytes> {
+        let state = self.state.lock();
+        let entry = state
+            .objects
+            .get(key)
+            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        match range {
+            None => Ok(entry.bytes.clone()),
+            Some(range) => {
+                let len = entry.bytes.len() as u64;
+                if range.start > range.end || range.end > len {
+                    return Err(Error::InvalidRange {
+                        key: key.to_string(),
+                        start: range.start,
+                        end: range.end,
+                        length: len,
+                    });
+                }
+                Ok(entry.bytes.slice(range.start as usize..range.end as usize))
+            }
+        }
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+        let state = self.state.lock();
+        let entry = state
+            .objects
+            .get(key)
+            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        Ok(self.meta_of(key, entry))
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        let state = self.state.lock();
+        Ok(state.objects.get(key).map(|entry| (entry.bytes.clone(), entry.tag.clone())))
+    }
+
+    async fn list_page(
+        &self,
+        prefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<ListPage> {
+        let state = self.state.lock();
+        let start = continuation.map(|c| c.as_str().to_string());
+        let mut matched: Vec<BlobMeta> = state
+            .objects
+            .iter()
+            .filter(|(key, _)| prefix.is_none_or(|p| key.is_under(p)))
+            .filter(|(key, _)| start.as_ref().is_none_or(|after| key.as_str() > after.as_str()))
+            .map(|(key, entry)| self.meta_of(key, entry))
+            .collect();
+        let has_more = matched.len() > limit;
+        if has_more {
+            matched.truncate(limit);
+        }
+        let next = if has_more {
+            matched.last().map(|last| ListContinuation::new(last.key.as_str()))
+        } else {
+            None
+        };
+        Ok(ListPage { entries: matched, next })
+    }
+
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        let bytes = match payload {
+            StagePayload::Bytes(bytes) => bytes,
+            StagePayload::File(path) => {
+                Bytes::from(tokio::fs::read(&path).await.map_err(|e| Error::io(&path, e))?)
+            }
+        };
+        let id = Uuid::new_v4();
+        self.state.lock().staged.insert(
+            id,
+            StagedEntry { key: key.clone(), bytes, aborted: false, completed: false },
+        );
+        Ok(UploadToken::mint(self.namespace.clone(), key.clone(), id.as_bytes().to_vec()))
+    }
+
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
+        let id = self.parse_token(token)?;
+        let mut state = self.state.lock();
+        let Some(staged) = state.staged.get_mut(&id) else {
+            return Err(Error::MissingObject(token.key().to_string()));
+        };
+        if staged.aborted {
+            return Err(Error::Closed("staged upload was aborted".into()));
+        }
+        let key = staged.key.clone();
+        let bytes = staged.bytes.clone();
+        if state.objects.contains_key(&key) {
+            return Ok(CreateOutcome::Occupied);
+        }
+        staged.completed = true;
+        let (tag, version_id) = self.mint_tag();
+        state.objects.insert(
+            key,
+            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
+        );
+        Ok(CreateOutcome::Created(tag))
+    }
+
+    async fn abort(&self, token: &UploadToken) -> Result<()> {
+        let id = self.parse_token(token)?;
+        if let Some(staged) = self.state.lock().staged.get_mut(&id) {
+            staged.aborted = true;
+        }
+        Ok(())
+    }
+
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        let id = self.parse_token(token)?;
+        let state = self.state.lock();
+        let Some(staged) = state.staged.get(&id) else {
+            return Ok(None);
+        };
+        if !staged.completed {
+            return Ok(None);
+        }
+        Ok(state.objects.get(&staged.key).map(|entry| self.meta_of(&staged.key, entry)))
+    }
+}
+
+#[async_trait]
+impl BlobRetirement for MemoryBlobStore {
+    fn namespace(&self) -> &NamespaceId {
+        &self.namespace
+    }
+
+    async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        let mut state = self.state.lock();
+        let now = state.now;
+        if let Some(entry) = state.objects.get(key)
+            && let Some(until) = entry.hold_until
+            && until.micros() > now
+        {
+            return Ok(EraseOutcome::Held { until });
+        }
+        state.objects.remove(key);
+        Ok(EraseOutcome::Settled)
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        BlobStore::delete_tagged(self, key, tag).await
+    }
+}
+
+#[async_trait]
+impl VersionInventory for MemoryBlobStore {
+    async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
+        self.head(key).await
+    }
+
+    async fn observe_read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
+        let state = self.state.lock();
+        let entry = state
+            .objects
+            .get(key)
+            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        let bytes = match range {
+            None => entry.bytes.clone(),
+            Some(range) => {
+                let len = entry.bytes.len() as u64;
+                if range.start > range.end || range.end > len {
+                    return Err(Error::InvalidRange {
+                        key: key.to_string(),
+                        start: range.start,
+                        end: range.end,
+                        length: len,
+                    });
+                }
+                entry.bytes.slice(range.start as usize..range.end as usize)
+            }
+        };
+        Ok((bytes, Some(PhysicalObjectVersion::new(entry.version_id.clone()))))
+    }
+
+    async fn list_versions(
+        &self,
+        prefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+    ) -> Result<VersionPage> {
+        let page = self.list_page(prefix, continuation, limit).await?;
+        Ok(VersionPage {
+            entries: page
+                .entries
+                .into_iter()
+                .map(|m| VersionEntry {
+                    key: m.key,
+                    version: m.version.unwrap_or_else(|| PhysicalObjectVersion::new("v-0")),
+                    size: m.size,
+                    is_latest: true,
+                    is_delete_marker: false,
+                })
+                .collect(),
+            next: page.next,
+        })
+    }
+}
+
+#[async_trait]
+impl RetentionHolds for MemoryBlobStore {
+    async fn place_hold(
+        &self,
+        key: &ObjectKey,
+        version: &PhysicalObjectVersion,
+        retain_until: Timestamp,
+    ) -> Result<()> {
+        let mut state = self.state.lock();
+        let entry = state
+            .objects
+            .get_mut(key)
+            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        if entry.version_id != version.as_str() {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        entry.hold_until = Some(retain_until);
+        Ok(())
+    }
+}
