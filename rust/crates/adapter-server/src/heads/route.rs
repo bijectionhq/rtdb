@@ -101,7 +101,7 @@ impl NodeHeads {
 }
 
 fn refused(reason: Reason) -> Kind {
-    Kind::Refusal(proto::Refusal { reason: Some(reason), recorded_cut: None })
+    Kind::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
 }
 
 /// [`NodeHeads`] for one authenticated principal.
@@ -167,7 +167,7 @@ impl HeadsBackend for BoundHeads {
 
     async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {
         let id = uuid::Uuid::from_slice(&request.child_database_id)
-            .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid child database id".into() }))?;
+            .map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let pool = self.fork_filter_pool(&request.child_database_id, id).await?;
         let reader = self.heads.fork_filter_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let opening = self.heads.access.open_fork_filter(reader, &pool, id, self.writer_epoch).await;

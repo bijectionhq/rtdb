@@ -80,7 +80,9 @@ package rtdb.adapter.v1;
 // Other commands send one request and half-close.
 // A streamed read can return multiple reply batches in that exchange.
 // Successful empty responses and all domain refusals use empty record batches
-// when they carry no rows. Invalid framing and transport errors use RPC status.
+// when they carry no rows. Pre-acceptance admission, auth, routing, decode,
+// header, handshake and framing errors use RPC status carrying an encoded
+// Refusal in status details.
 
 message Empty {}
 
@@ -1621,7 +1623,7 @@ message Due {
 // rtdb.adapter.v1.edit_deadline. Unary, with no rows.
 // A set arms an unused role, a move replaces an armed role's deadline, and a cancel disarms a role if armed.
 // A fire or cancel frees the role for a new set.
-// A set for a new role at 32 armed deadlines is refused with Unsupported feature rtdb.cell/deadline-limit.
+// A set for a new role at 32 armed deadlines is refused LimitExceeded{LIMIT_KIND_DEADLINES, limit: 32}.
 // Retrying an edit with the same retry key returns its original outcome, including a refusal.
 message EditDeadlineRequest {
   reserved 2;
@@ -2596,6 +2598,52 @@ message Refusal {
     Cut fence_cut = 2;
   }
 
+  // Whether the refused call may have mutated durable state.
+  // RTDB sets EFFECT_NOT_APPLIED or EFFECT_MAY_HAVE_APPLIED on every emitted
+  // Refusal; EFFECT_UNSPECIFIED is never emitted.
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    EFFECT_NOT_APPLIED = 1;
+    EFFECT_MAY_HAVE_APPLIED = 2;
+  }
+
+  // Closed set of protocol limits reported by LimitExceeded.
+  enum LimitKind {
+    LIMIT_KIND_UNSPECIFIED = 0;
+    // Maximum armed database-level deadlines per database.
+    LIMIT_KIND_DEADLINES = 1;
+    // Maximum armed row-level deadlines per row.
+    LIMIT_KIND_ROW_DEADLINES = 2;
+    // Maximum RowFeedSelection entries on a pool watch or feed position request.
+    LIMIT_KIND_ROW_SELECTIONS = 3;
+    // Maximum encoded byte budget of one watch or replay change page.
+    LIMIT_KIND_PAGE_BYTES = 4;
+    // Maximum byte length of a RowFeedSelection key prefix.
+    LIMIT_KIND_ROW_PREFIX_BYTES = 5;
+    // Maximum encoded byte size of a watch-session command frame.
+    LIMIT_KIND_WATCH_FRAME_BYTES = 6;
+    // Maximum byte length of the x-rtdb-capability-chain credential.
+    LIMIT_KIND_CAPABILITY_CHAIN_BYTES = 7;
+    // Maximum number of databases in a batched directory read.
+    LIMIT_KIND_BATCH_SIZE = 8;
+    // Maximum requested page size on a paged read.
+    LIMIT_KIND_PAGE_SIZE = 9;
+    // Maximum byte length of a feed key or feed interval bound.
+    LIMIT_KIND_FEED_KEY_BYTES = 10;
+    // Maximum byte length of a drop caller label.
+    LIMIT_KIND_CALLER_LABEL_BYTES = 11;
+    // Maximum number of feed key intervals in one pool feed request.
+    LIMIT_KIND_FEED_INTERVALS = 12;
+    // Maximum number of split children in one terminal split.
+    LIMIT_KIND_SPLIT_CHILDREN = 13;
+  }
+
+  // DEFINITE: the request exceeded a closed protocol limit. Nothing was applied.
+  message LimitExceeded {
+    LimitKind kind = 1;
+    optional uint64 limit = 2;
+  }
+
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
     BasisRetired basis_retired = 3;
@@ -2668,6 +2716,13 @@ message Refusal {
     Empty fork_attach_selected = 53;
     Empty fork_discard_selected = 54;
     PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
+    LimitExceeded limit_exceeded = 58;
+    // DEFINITE: the request, header, framing, cursor or argument is malformed.
+    Empty invalid_request = 59;
+    // Internal server invariant failure.
+    Empty internal = 60;
+    // The call was cancelled before completing.
+    Empty cancelled = 61;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
@@ -2682,4 +2737,6 @@ message Refusal {
   reserved "terminal_unsealed_fence_only";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
+  // Whether the refused call may have mutated durable state.
+  Effect effect = 57;
 }

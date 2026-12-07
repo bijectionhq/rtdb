@@ -31,15 +31,16 @@ impl From<Reason> for RowDrainError {
 
 pub(super) fn parse_selections(wire: &[proto::RowFeedSelection]) -> Reply<Vec<RowSelection>> {
     if wire.len() > rtdb_log::feed_key::MAX_ROW_SELECTIONS {
-        return Err(Reason::Unsupported(proto::refusal::Unsupported {
-            feature: "pool watch exceeds max_row_selections".into(),
+        return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+            kind: proto::refusal::LimitKind::RowSelections.into(),
+            limit: Some(rtdb_log::feed_key::MAX_ROW_SELECTIONS as u64),
         }));
     }
     wire.iter()
         .map(|selection| {
             if selection.key_space != proto::RowKeySpace::Data as i32 {
                 return Err(Reason::Unsupported(proto::refusal::Unsupported {
-                    feature: "unsupported row feed key space".into(),
+                    feature: "row_feed.key_space".into(),
                 }));
             }
             let table = selection
@@ -103,7 +104,7 @@ impl PoolWatch {
     ) -> Reply<(Vec<FeedInterval>, Vec<proto::FeedKeyInterval>, Option<Uuid>)> {
         if let Some(db_bytes) = database_id {
             let db = Uuid::from_slice(db_bytes).map_err(|_| {
-                Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid database id".into() })
+                Reason::InvalidRequest(Empty {})
             })?;
             let db_interval = self.confirm_interval(node, principal, db).await.map_err(|error| refusal(&error))?;
             if intervals.is_empty() {
@@ -330,9 +331,7 @@ impl PoolWatch {
             || position.database_id != request.database_id
             || !ranges.iter().all(|range| position.intervals.iter().any(|existing| interval(existing).covers(range)))
         {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported {
-                feature: "pool watch cursor does not cover the requested scope, intervals and row selections".into(),
-            }));
+            return Err(Reason::InvalidRequest(Empty {}));
         }
 
         if position.row_snapshot.is_some() {
@@ -617,8 +616,9 @@ async fn drain_database_deltas(
                 let group_bytes: usize = encoded.iter().map(|(_, bytes)| *bytes).sum();
                 if used_bytes.saturating_add(group_bytes) > CHANGE_BYTES {
                     if row_changes.is_empty() {
-                        return Err(RowDrainError::Refusal(Reason::Unsupported(proto::refusal::Unsupported {
-                            feature: "pool watch row change exceeds the page byte budget".into(),
+                        return Err(RowDrainError::Refusal(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+                            kind: proto::refusal::LimitKind::PageBytes.into(),
+                            limit: Some(CHANGE_BYTES as u64),
                         })));
                     }
                     if last_delivered > after {

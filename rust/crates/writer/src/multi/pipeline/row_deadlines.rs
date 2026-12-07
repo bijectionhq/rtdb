@@ -139,8 +139,12 @@ pub(super) async fn settle(log: &DatabaseLog) -> Result<()> {
 }
 
 fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Incorrect, "rtdb.adapter/row-deadline-edit",
-        format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
+    let error = Anomaly::new(AnomalyCategory::Incorrect, "rtdb.adapter/row-deadline-edit",
+        format!("Row deadline mutation {ordinal} was refused: {refusal:?}"));
+    match refusal {
+        SlotRefusal::Limit => error.with_context("kind", "limit".into()),
+        _ => error,
+    }
 }
 
 fn log_failure(error: WriteError) -> AttemptError {

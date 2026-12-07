@@ -91,5 +91,5 @@ fn wire(entry: &WriterSeal) -> proto::SealEvidence {
 }
 
 fn invalid() -> Reason {
-    Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid seal history cut or anchor".into() })
+    Reason::InvalidRequest(Empty {})
 }

@@ -1,6 +1,6 @@
 use rtdb_session::feeds::retained_changes as changes;
 
-use crate::protocol::proto::{Empty, Refusal, refusal};
+use crate::protocol::proto::{Empty, refusal};
 
 mod projection;
 mod selected;
@@ -20,12 +20,5 @@ fn change_refusal(error: changes::Refusal, database: &[u8], floor: u64) -> refus
         changes::Refusal::Regressed => refusal::Reason::Unindexed(Empty {}),
         changes::Refusal::IncompleteHistory => refusal::Reason::IncompleteHistory(Empty {}),
         changes::Refusal::Withheld => refusal::Reason::Withheld(Empty {}),
-    }
-}
-
-pub(crate) fn refusal(reason: refusal::Reason) -> Refusal {
-    Refusal {
-        reason: Some(reason),
-        recorded_cut: None,
     }
 }

@@ -9,7 +9,9 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter_server::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
+use rtdb_adapter_server::protocol::{
+    DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, decode_status_refusal, proto,
+};
 use rtdb_adapter_server::{AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
@@ -115,11 +117,19 @@ async fn managed_adapter_reads_and_submits_require_the_header_and_grant() {
     for command in ["read", "submit", "changes"] {
         let frames = || adapter_request(&format!("rtdb.adapter.v1.{command}"), [proto::Empty {}]);
         let request = client.request(stream::iter(frames()));
-        assert_eq!(client.client.do_exchange(request).await.unwrap_err().code(), Code::InvalidArgument, "{command}");
+        let missing_epoch = client.client.do_exchange(request).await.unwrap_err();
+        assert_eq!(missing_epoch.code(), Code::InvalidArgument, "{command}");
+        let decoded = decode_status_refusal(&missing_epoch).expect("header failure carries typed Refusal");
+        assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
+        assert!(matches!(decoded.reason, Some(proto::refusal::Reason::InvalidRequest(_))));
 
         let mut request = client.request(stream::iter(frames()));
         request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "9".parse().unwrap());
-        assert_eq!(client.client.do_exchange(request).await.unwrap_err().code(), Code::PermissionDenied, "{command}");
+        let missing_grant = client.client.do_exchange(request).await.unwrap_err();
+        assert_eq!(missing_grant.code(), Code::PermissionDenied, "{command}");
+        let decoded = decode_status_refusal(&missing_grant).expect("grant failure carries typed Refusal");
+        assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
+        assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Forbidden(_))));
     }
     running.stop().await;
 }
@@ -154,6 +164,7 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
     let Some(proto::read_reply::Outcome::Refusal(refusal)) = reply.outcome else {
         panic!("expected a typed Read refusal");
     };
+    assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     let Some(proto::refusal::Reason::LogRegressed(regressed)) = refusal.reason else {
         panic!("expected a surviving log cut");
     };
@@ -165,20 +176,29 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
     request
         .metadata_mut()
         .insert("x-xtdb-database", "other".parse().unwrap());
-    assert_eq!(
-        client.client.do_exchange(request).await.unwrap_err().code(),
-        Code::PermissionDenied
-    );
+    let wrong_db = client.client.do_exchange(request).await.unwrap_err();
+    assert_eq!(wrong_db.code(), Code::PermissionDenied);
+    let decoded = decode_status_refusal(&wrong_db).expect("routing failure carries typed Refusal");
+    assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
+    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Forbidden(_))));
 
     client.headers.remove("cookie");
     client
         .headers
         .insert("authorization", "Bearer unknown-session".parse().unwrap());
     let request = client.request(stream::iter(read_request()));
-    assert_eq!(
-        client.client.do_exchange(request).await.unwrap_err().code(),
-        Code::Unauthenticated
-    );
+    let bad_session = client.client.do_exchange(request).await.unwrap_err();
+    assert_eq!(bad_session.code(), Code::Unauthenticated);
+    let decoded = decode_status_refusal(&bad_session).expect("auth failure carries typed Refusal");
+    assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
+    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Unauthorized(_))));
+
+    let bad_handshake = client.request(stream::iter([arrow_flight::HandshakeRequest::default()]));
+    let handshake_err = client.client.handshake(bad_handshake).await.unwrap_err();
+    assert_eq!(handshake_err.code(), Code::Unauthenticated);
+    let decoded = decode_status_refusal(&handshake_err).expect("handshake failure carries typed Refusal");
+    assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
+    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Unauthorized(_))));
     running.stop().await;
 }
 

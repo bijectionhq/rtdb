@@ -871,12 +871,19 @@ impl FlightService for Service {
     type ListActionsStream = Output<flight::ActionType>;
     type DoExchangeStream = Output<flight::FlightData>;
     async fn handshake(&self, request: Request<Streaming<flight::HandshakeRequest>>) -> Result<Response<Self::HandshakeStream>, Status> {
-        let call = self.call_with_kind(&request, 0, CallKind::Handshake).await?;
+        #[cfg(feature = "multi")]
+        let admission_error = |status: Status| match self.0.config.adapter.as_ref().filter(|adapter| adapter.enabled()) {
+            Some(adapter) => adapter.admission_status(status),
+            None => status,
+        };
+        #[cfg(not(feature = "multi"))]
+        let admission_error = |status: Status| status;
+        let call = self.call_with_kind(&request, 0, CallKind::Handshake).await.map_err(admission_error)?;
         let release = if call.minted { call.session.store_release } else { None };
         let drain_proof = if call.minted && call.session.store_drain_enrolled {
-            let session = Uuid::parse_str(&call.session.id).map_err(arrow)?;
+            let session = Uuid::parse_str(&call.session.id).map_err(|error| admission_error(arrow(error)))?;
             let mut proof: tonic::metadata::MetadataValue<_> =
-                self.0.auth.keys.issue_store_drain(session, &call.database).parse().map_err(arrow)?;
+                self.0.auth.keys.issue_store_drain(session, &call.database).parse().map_err(|error| admission_error(arrow(error)))?;
             proof.set_sensitive(true);
             Some(proof)
         } else { None };
@@ -896,7 +903,7 @@ impl FlightService for Service {
         let exact_resume_principal = if call.minted && call.session.exact_read_only() {
             call.session.exact_resume_principal.clone()
         } else { None };
-        let mut reply = result_stream(call, Vec::new())?;
+        let mut reply = result_stream(call, Vec::new()).map_err(admission_error)?;
         #[cfg(feature = "multi")]
         if let Some(database_id) = timed_append {
             reply.metadata_mut().insert(rtdb_store_api::action::TIMED_APPEND_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
@@ -986,10 +993,12 @@ impl FlightService for Service {
                 match values.next() {
                     None => CallKind::Adapter,
                     Some(value) if value == "1" && values.next().is_none() && adapter.authenticates_each_request() => CallKind::AdapterWatch,
-                    Some(_) => return Err(Status::invalid_argument("Invalid watch-session header")),
+                    Some(_) => return Err(adapter.admission_status(Status::invalid_argument("Invalid watch-session header"))),
                 }
             };
-            let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, 0, kind)).await?;
+            let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, 0, kind))
+                .await
+                .map_err(|status| adapter.admission_status(status))?;
             let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
                 rtdb_native_api::flight::exchange::RequestOrigin {
                     certificate: transport.client_certificate, remote: transport.peer.remote_addr(), relayed: transport.relayed,

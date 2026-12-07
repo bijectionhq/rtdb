@@ -15,7 +15,7 @@ use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request
 
 use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::proto::refusal::{NameTaken, Reason, Unsupported};
+use crate::protocol::proto::refusal::{NameTaken, Reason};
 
 pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Result<rtdb_format::census::CensusRegister> {
     use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
@@ -160,9 +160,27 @@ impl Request {
     }
 }
 
+fn protocol_verb(verb: Verb) -> crate::protocol::Verb {
+    match verb {
+        Verb::Create => crate::protocol::Verb::Create,
+        Verb::Drop | Verb::DeleteDeployment => crate::protocol::Verb::Drop,
+        Verb::Fork => crate::protocol::Verb::Fork,
+        Verb::DiscardFork => crate::protocol::Verb::DiscardFork,
+        Verb::Attach => crate::protocol::Verb::Attach,
+        Verb::Restore => crate::protocol::Verb::Restore,
+        Verb::BindSource => crate::protocol::Verb::BindSource,
+        Verb::UnbindSource => crate::protocol::Verb::UnbindSource,
+        Verb::SealTerminal => crate::protocol::Verb::SealTerminal,
+        Verb::Suspend => crate::protocol::Verb::Suspend,
+        Verb::ReadSuspension => crate::protocol::Verb::ReadSuspension,
+        Verb::Resume => crate::protocol::Verb::Resume,
+        Verb::EditDeadline => crate::protocol::Verb::EditDeadline,
+    }
+}
+
 /// The verb's reply message for `reply`, encoded: what the retry record keeps and the peer protocol carries.
 fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
-    let refusal = |reason: &Reason| proto::Refusal { reason: Some(reason.clone()), recorded_cut: None };
+    let refusal = |reason: &Reason| proto::Refusal::for_verb(protocol_verb(verb), reason.clone(), true);
     match verb {
         Verb::Create => proto::CreateReply {
             database_id: Bytes::new(),
@@ -579,6 +597,8 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::Gone(_) => Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/deployment-gone", "The deployment, or the database its id names, no longer exists"),
         Reason::Forbidden(_) => Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/deployment-forbidden", "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::incorrect(unsupported.feature.clone(), format!("The pool refused {}", unsupported.feature)),
+        Reason::LimitExceeded(limit) => Anomaly::incorrect("rtdb.multi/limit-exceeded", format!("The pool refused limit {:?}", limit.kind())),
+        Reason::InvalidRequest(_) => Anomaly::incorrect("rtdb.multi/invalid-request", "The pool refused an invalid request"),
         _ => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/admin-unavailable", "The pool did not decide the request; retry"),
     }
 }
@@ -588,7 +608,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
     if error.code == RETRY_KEY_REUSED { return Reason::KeyConflict(Empty {}); }
     // A node's refusal reaches the control process by its code alone.
     if error.code == "rtdb.multi/fork-evidence" {
-        return Reason::Unsupported(Unsupported { feature: error.code.to_string() });
+        return Reason::InvalidRequest(Empty {});
     }
     if error.code == CLAIMED_ID_TAKEN { return Reason::Forbidden(Empty {}); }
     if let Some(reason) = anomaly_refusal(error) { return reason; }
@@ -598,7 +618,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
     }
     match error.category {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        AnomalyCategory::Incorrect => Reason::Unsupported(Unsupported { feature: error.code.to_string() }),
+        AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
         _ => unavailable(),
     }
 }

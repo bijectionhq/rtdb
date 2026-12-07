@@ -119,7 +119,10 @@ impl PoolWatch {
             bytes += 1 + prost::length_delimiter_len(len) + len;
             if bytes > CHANGE_BYTES {
                 if changes.is_empty() {
-                    return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "head replay change exceeds the page byte budget".into() }));
+                    return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+                        kind: proto::refusal::LimitKind::PageBytes.into(),
+                        limit: Some(CHANGE_BYTES as u64),
+                    }));
                 }
                 more = true;
                 break;
@@ -232,7 +235,7 @@ fn decode_continuation(bytes: Bytes, request: &proto::PoolHeadReplayRequest) -> 
 }
 
 fn invalid_continuation() -> Reason {
-    Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid head replay continuation or interval".into() })
+    Reason::InvalidRequest(Empty {})
 }
 
 #[cfg(test)]

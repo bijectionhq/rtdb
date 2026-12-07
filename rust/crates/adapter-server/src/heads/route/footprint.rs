@@ -45,7 +45,7 @@ impl BoundHeads {
         stream::iter(queries).map(|query| async move {
             let outcome = match self.footprint(&query.database_id, grant).await {
                 Ok(footprint) => Outcome::Footprint(footprint),
-                Err(reason) => Outcome::Refusal(proto::Refusal { reason: Some(reason), recorded_cut: None }),
+                Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
             };
             proto::RetainedFootprintEntry { database_id: query.database_id, outcome: Some(outcome) }
         }).buffered(IN_FLIGHT).collect().await
@@ -72,7 +72,7 @@ impl BoundHeads {
 
     async fn footprint_access(&self, database_id: &Bytes, grant: Option<&FootprintGrant<'_>>) -> Reply<FootprintAccess> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_|
-            Reason::Unsupported(proto::refusal::Unsupported { feature: "a database id must be 16 bytes".into() }))?;
+            Reason::InvalidRequest(Empty {}))?;
         let node = &self.heads;
         let unauthorized = || Reason::Unauthorized(Empty {});
         let (binding, capability) = if let Some(grant) = grant {
@@ -123,7 +123,7 @@ impl BoundHeads {
         let grant = &self.footprint_grant().await;
         stream::iter(queries).map(|query| async move {
             let outcome = self.census(&query, grant).await.unwrap_or_else(|reason| {
-                Outcome::Refusal(proto::Refusal { reason: Some(reason), recorded_cut: None })
+                Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
             });
             proto::LogicalCensusEntry { database_id: query.database_id, outcome: Some(outcome) }
         }).buffered(IN_FLIGHT).collect().await

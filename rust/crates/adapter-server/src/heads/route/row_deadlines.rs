@@ -119,7 +119,7 @@ fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
 }
 
 fn invalid_cursor() -> Reason {
-    Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid pending row due continuation".into() })
+    Reason::InvalidRequest(Empty {})
 }
 
 #[cfg(test)]

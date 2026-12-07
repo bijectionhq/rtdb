@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use bytes::Bytes;
 use crate::protocol::{LifecycleBackend, SuspensionRead};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
+use crate::protocol::proto::refusal::{
+    Gone, GoneCause, LimitExceeded, LimitKind, Reason, Redirect, Rescope, Unsupported,
+};
 use rtdb_format::source::CredentialRef;
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
@@ -677,7 +679,10 @@ async fn deadline_capacity_race_refuses_one_edit_and_replays_its_refusal() {
     let first = request(33, "first".into(), Edit::SetAtMillis(50_000));
     let second = request(34, "second".into(), Edit::SetAtMillis(50_000));
     let (a, b) = tokio::join!(backend.edit_deadline(first.clone()), backend.edit_deadline(second.clone()));
-    let refusal = Reason::Unsupported(Unsupported { feature: "rtdb.cell/deadline-limit".into() });
+    let refusal = Reason::LimitExceeded(LimitExceeded {
+        kind: LimitKind::Deadlines.into(),
+        limit: Some(32),
+    });
     let rejected = match (a, b) {
         (Ok(_), Err(reason)) if reason == refusal => second,
         (Err(reason), Ok(_)) if reason == refusal => first,
@@ -1075,7 +1080,13 @@ async fn a_drop_rejects_an_oversized_caller_label_before_ending_the_database() {
     let backend = api.bind("alice");
     let db = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
     let request = proto::DropRequest { caller_label: vec![0; 257].into(), ..drop_request(db, 2) };
-    assert!(matches!(backend.drop_database(request).await, Err(Reason::Unsupported(_))));
+    assert_eq!(
+        backend.drop_database(request).await,
+        Err(Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::CallerLabelBytes.into(),
+            limit: Some(256),
+        }))
+    );
     assert!(registers.shared().drops().dropped(&pool("p"), db).await.unwrap().is_none());
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
 }
@@ -1239,7 +1250,7 @@ async fn a_fork_cut_with_another_system_time_cannot_adopt_the_child() {
     let cut = fork.parent_cut.as_mut().unwrap();
     cut.time_micros = cut.time_micros.map(|time| time + 1);
     let child = db_of(&fork.child_database_id);
-    assert!(matches!(backend.fork(fork).await, Err(Reason::Unsupported(_))));
+    assert!(matches!(backend.fork(fork).await, Err(Reason::InvalidRequest(_))));
     assert!(matches!(local.node.log.database(child.0).head().await, Err(logkeeper_contract::Refusal::NotFound)));
 }
 
@@ -1703,7 +1714,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
 
     let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }));
     let short = proto::SealTerminalRequest { capture_digest: Bytes::from(vec![9; 31]), ..order };
-    assert!(matches!(api.bind("a").seal_terminal(short).await, Err(Reason::Unsupported(_))), "a malformed decision is refused");
+    assert!(matches!(api.bind("a").seal_terminal(short).await, Err(Reason::InvalidRequest(_))), "a malformed decision is refused");
     assert!(acts.acts.lock().unwrap().is_empty(), "and reaches no node");
 }
 
@@ -1911,7 +1922,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
         cause: Some(seal_terminal_request::Cause::Split(proto::TerminalSplit { children, source })),
         ..seal_terminal_request(closing, closing, proto::LifecycleMode::Order)
     };
-    assert!(matches!(backend.seal_terminal(order(None, vec![closing_child.clone()])).await, Err(Reason::Unsupported(_))));
+    assert!(matches!(backend.seal_terminal(order(None, vec![closing_child.clone()])).await, Err(Reason::InvalidRequest(_))));
     let rejected = |child: &proto::SplitChild, cause: Cause| Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected {
         child_database_id: child.database_id.clone(), cause: cause.into(),
     }));

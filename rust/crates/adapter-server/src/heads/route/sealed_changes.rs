@@ -35,7 +35,7 @@ impl BoundHeads {
 
     pub(super) async fn sealed_changes_read(&self, request: proto::SealedChangesRequest) -> Reply<ChangeResponse> {
         let id = uuid::Uuid::from_slice(&request.database_id)
-            .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid sealed database id".into() }))?;
+            .map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let database = DatabaseId(*id.as_bytes());
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(Empty {}))?;
         let pool = self.sealed_changes_pool(id).await?;

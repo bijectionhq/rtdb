@@ -9,7 +9,7 @@ use crate::directory::{Cell, Millis, Pool, RegisterObjects};
 use crate::{PutOutcome, Tag};
 
 const DEADLINE_FORMAT: u32 = 3;
-const MAX_ARMED_DEADLINES: usize = 32;
+pub const MAX_ARMED_DEADLINES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

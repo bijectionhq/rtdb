@@ -3,7 +3,10 @@ use rtdb_tx::adapter_request as tx;
 use {rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_budget::kernel::Digest};
 use tonic::Status;
 
-use crate::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
+use crate::protocol::{
+    DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto,
+    status::invalid_request_status,
+};
 
 #[derive(Debug)]
 pub enum DataSubmitError {
@@ -194,9 +197,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
                 Reason::CounterType(refusal::CounterType { mutation_index })
             }),
-        tx::Refusal::RowDeadline { mutation } => Reason::Unsupported(refusal::Unsupported {
-            feature: format!("invalid row deadline edit at mutation {mutation}"),
-        }),
+        tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Empty {}),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,
@@ -231,8 +232,8 @@ pub fn lower_data_submit(
     writer
         .database
         .admit(&request.database_id)
-        .map_err(|_| Status::invalid_argument("adapter submission names another database"))?;
-    let invalid = || Status::invalid_argument("invalid adapter submission");
+        .map_err(|_| invalid_request_status("adapter submission names another database"))?;
+    let invalid = || invalid_request_status("invalid adapter submission");
     let alternative = request
         .alternative
         .as_ref()
@@ -301,12 +302,12 @@ fn lower_key(key: &proto::Key, rows: &Rows) -> Result<(tx::Key, Option<Bytes>), 
     let table = lower_table(key.table.as_ref())?;
     let (key, value) = rows
         .shared_bytes(key.row as usize)
-        .ok_or_else(|| Status::invalid_argument("missing adapter row"))?;
+        .ok_or_else(|| invalid_request_status("missing adapter row"))?;
     Ok((tx::Key { table, bytes: key }, value))
 }
 
 fn lower_table(table: Option<&proto::Table>) -> Result<TableRef, Status> {
-    let table = table.ok_or_else(|| Status::invalid_argument("missing adapter table"))?;
+    let table = table.ok_or_else(|| invalid_request_status("missing adapter table"))?;
     Ok(TableRef::new(&table.schema, &table.name))
 }
 
@@ -315,7 +316,7 @@ fn lower_guard(guard: &proto::Guard, rows: &Rows) -> Result<tx::Guard, Status> {
 
     match &guard.predicate {
         Some(Predicate::Unchanged(unchanged)) => {
-            let invalid = || Status::invalid_argument("invalid adapter guard range");
+            let invalid = || invalid_request_status("invalid adapter guard range");
             let range = unchanged.range.as_ref().ok_or_else(invalid)?;
             Ok(tx::Guard::Unchanged {
                 table: lower_table(range.table.as_ref())?,
@@ -328,7 +329,7 @@ fn lower_guard(guard: &proto::Guard, rows: &Rows) -> Result<tx::Guard, Status> {
             })
         }
         Some(Predicate::Absent(key)) => Ok(tx::Guard::Absent(lower_key(key, rows)?.0)),
-        None => Err(Status::invalid_argument("missing adapter guard")),
+        None => Err(invalid_request_status("missing adapter guard")),
     }
 }
 
@@ -336,7 +337,7 @@ fn lower_add(add: &proto::BoundedAdd, rows: &Rows) -> Result<tx::BoundedAdd, Sta
     let key = add
         .key
         .as_ref()
-        .ok_or_else(|| Status::invalid_argument("missing adapter counter key"))?;
+        .ok_or_else(|| invalid_request_status("missing adapter counter key"))?;
     Ok(tx::BoundedAdd {
         key: lower_key(key, rows)?.0,
         delta: add.delta,
@@ -346,11 +347,11 @@ fn lower_add(add: &proto::BoundedAdd, rows: &Rows) -> Result<tx::BoundedAdd, Sta
 }
 
 fn lower_saturating_add(add: &proto::SaturatingBoundedAdd, rows: &Rows) -> Result<tx::SaturatingBoundedAdd, Status> {
-    let key = add.key.as_ref().ok_or_else(|| Status::invalid_argument("missing adapter counter key"))?;
+    let key = add.key.as_ref().ok_or_else(|| invalid_request_status("missing adapter counter key"))?;
     let crossing = add.crossing.as_ref().map(|crossing| {
-        let put = crossing.put.as_ref().ok_or_else(|| Status::invalid_argument("missing adapter crossing key"))?;
+        let put = crossing.put.as_ref().ok_or_else(|| invalid_request_status("missing adapter crossing key"))?;
         let (put, value) = lower_key(put, rows)?;
-        let value = value.ok_or_else(|| Status::invalid_argument("missing adapter crossing value"))?;
+        let value = value.ok_or_else(|| invalid_request_status("missing adapter crossing value"))?;
         Ok::<_, Status>(tx::CounterCrossing { at: crossing.at, put, value })
     }).transpose()?;
     Ok(tx::SaturatingBoundedAdd {
@@ -366,7 +367,7 @@ fn lower_saturating_add(add: &proto::SaturatingBoundedAdd, rows: &Rows) -> Resul
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
     use proto::row_deadline_edit::Edit as Wire;
     use rtdb_log::deadline::row::Edit;
-    let invalid = || Status::invalid_argument("invalid row deadline");
+    let invalid = || invalid_request_status("invalid row deadline");
     let address = edit.address.as_ref().ok_or_else(invalid)?;
     let table = address.table.as_ref().ok_or_else(invalid)?;
     let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).map_err(|_| invalid());
@@ -397,7 +398,7 @@ fn lower_mutations(
                 Ok(tx::Op::Put {
                     key,
                     value: value
-                        .ok_or_else(|| Status::invalid_argument("missing adapter value"))?,
+                        .ok_or_else(|| invalid_request_status("missing adapter value"))?,
                 })
             }
             Some(Op::Delete(delete)) => Ok(tx::Op::Delete(lower_key(delete, rows)?.0)),
@@ -407,7 +408,7 @@ fn lower_mutations(
             Some(Op::Floor(_) | Op::DropTable(_)) => {
                 Err(DataSubmitError::RequiresOrderedControl)
             }
-            None => Err(Status::invalid_argument("missing adapter mutation").into()),
+            None => Err(invalid_request_status("missing adapter mutation").into()),
         })
         .collect()
 }

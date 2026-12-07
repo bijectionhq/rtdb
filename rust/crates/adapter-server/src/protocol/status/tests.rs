@@ -1,0 +1,632 @@
+use std::fs;
+use std::path::Path;
+
+use arrow_flight::{FlightData, FlightDescriptor};
+use rtdb_native_api::flight::exchange::FlightExchange;
+
+use super::*;
+use crate::{
+    AdapterServer,
+    protocol::{
+        proto::{self, refusal},
+        validate,
+    },
+};
+
+fn all_verbs() -> Vec<Verb> {
+    vec![
+        Verb::Submit,
+        Verb::Read,
+        Verb::Changes,
+        Verb::SealedChanges,
+        Verb::PendingRowDues,
+        Verb::Hold,
+        Verb::Unhold,
+        Verb::Handoff,
+        Verb::Erase,
+        Verb::Heads,
+        Verb::RetainedFootprint,
+        Verb::LogicalCensus,
+        Verb::PoolWatch,
+        Verb::PoolHeadReplay,
+        Verb::FeedPosition,
+        Verb::SealsAfter,
+        Verb::ForkFilterOpening,
+        Verb::GrantRoots,
+        Verb::Capabilities,
+        Verb::ServingScope,
+        Verb::ConfirmScopes,
+        Verb::WatchSession,
+        Verb::Create,
+        Verb::Drop,
+        Verb::Fork,
+        Verb::DiscardFork,
+        Verb::Attach,
+        Verb::Restore,
+        Verb::SealTerminal,
+        Verb::BindSource,
+        Verb::UnbindSource,
+        Verb::EditDeadline,
+        Verb::Suspend,
+        Verb::ReadSuspension,
+        Verb::Resume,
+    ]
+}
+
+fn all_reasons() -> Vec<Reason> {
+    vec![
+        Reason::RetryUnverifiable(refusal::RetryUnverifiable { position: 1 }),
+        Reason::BasisRetired(refusal::BasisRetired {
+            cause: refusal::RetiredCause::Floor.into(),
+            floor: Some(1),
+            guard_index: None,
+        }),
+        Reason::CursorExpired(refusal::CursorExpired {
+            floor: None,
+            restores: None,
+            keeper_feed_floor: None,
+        }),
+        Reason::LogRegressed(refusal::LogRegressed { head: None }),
+        Reason::BackupErased(refusal::BackupErased { erase_at: 1 }),
+        Reason::Fenced(refusal::Fenced { epoch: Some(2) }),
+        Reason::NotAfterPredecessor(refusal::NotAfterPredecessor {
+            predecessor_micros: Some(10),
+        }),
+        Reason::LeadsTooFar(Empty {}),
+        Reason::AssertFailed(refusal::AssertFailed { guard_index: 0 }),
+        Reason::KeyConflict(Empty {}),
+        Reason::KeyExpired(Empty {}),
+        Reason::Unavailable(Empty {}),
+        Reason::Unauthorized(Empty {}),
+        Reason::HistoryTruncated(Cut::default()),
+        Reason::Unindexed(Empty {}),
+        Reason::CounterBound(refusal::CounterBound { mutation_index: 0 }),
+        Reason::Withheld(Empty {}),
+        Reason::IncompleteHistory(Empty {}),
+        Reason::ClockExhausted(Empty {}),
+        Reason::BasisAfterPredecessor(refusal::BasisAfterPredecessor {
+            guard_index: 0,
+            predecessor: 1,
+        }),
+        Reason::CounterType(refusal::CounterType { mutation_index: 0 }),
+        Reason::EpochExhausted(Empty {}),
+        Reason::Overloaded(Overloaded {
+            dimension: OverloadDimension::Connections.into(),
+        }),
+        Reason::Gone(Gone {
+            cause: GoneCause::Dropped.into(),
+            rescope: None,
+            current_scope: None,
+        }),
+        Reason::NotWriter(Empty {}),
+        Reason::Redirect(refusal::Redirect {
+            node: Some("n1".into()),
+            addr: None,
+        }),
+        Reason::OutOfWindow(refusal::OutOfWindow {
+            latest_until_micros: Some(100),
+        }),
+        Reason::UnknownTable(Empty {}),
+        Reason::NotErasable(Empty {}),
+        Reason::InvalidPredicate(Empty {}),
+        Reason::Forbidden(Empty {}),
+        Reason::Unsupported(Unsupported {
+            feature: "test.feature".into(),
+        }),
+        Reason::HoldConflict(Empty {}),
+        Reason::NameTaken(refusal::NameTaken {
+            name: "orders".into(),
+        }),
+        Reason::NoDecision(Empty {}),
+        Reason::HeadMoved(refusal::HeadMoved {
+            head: None,
+            head_version: 0,
+            held: None,
+        }),
+        Reason::NotForkedAt(refusal::NotForkedAt { fork_cut: None }),
+        Reason::Terminal(refusal::Terminal {
+            successor_database_id: Bytes::new(),
+            r#final: None,
+        }),
+        Reason::SealUnavailable(refusal::SealUnavailable { cut: None }),
+        Reason::Suspended(refusal::Suspended {
+            scope: None,
+            fence_cut: None,
+        }),
+        Reason::WriterQuarantined(Empty {}),
+        Reason::WriterEpochStale(refusal::WriterEpochStale {
+            current_scope: None,
+        }),
+        Reason::CutRetired(refusal::CutRetired { cut: None }),
+        Reason::CutUnsealable(refusal::CutUnsealable { cut: None }),
+        Reason::ForkNeverAdmitted(Empty {}),
+        Reason::SplitChildRejected(refusal::SplitChildRejected {
+            child_database_id: Bytes::new(),
+            cause: refusal::split_child_rejected::Cause::NotReserved.into(),
+        }),
+        Reason::AppendEnvelopeExceeded(Empty {}),
+        Reason::ForkAttachSelected(Empty {}),
+        Reason::ForkDiscardSelected(Empty {}),
+        Reason::PoolHeadReplayHistoryLoss(refusal::PoolHeadReplayHistoryLoss {
+            interval: None,
+            floor: Vec::new(),
+            keeper_floor: None,
+        }),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::Deadlines.into(),
+            limit: Some(32),
+        }),
+        Reason::InvalidRequest(Empty {}),
+        Reason::Internal(Empty {}),
+        Reason::Cancelled(Empty {}),
+    ]
+}
+
+fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
+    matches!(
+        reason,
+        Reason::Unavailable(_)
+            | Reason::SealUnavailable(_)
+            | Reason::RetryUnverifiable(_)
+            | Reason::KeyExpired(_)
+            | Reason::Cancelled(_)
+            | Reason::Internal(_)
+    )
+}
+
+#[test]
+fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status() {
+    let verbs = all_verbs();
+    let reasons = all_reasons();
+
+    for verb in &verbs {
+        for reason in &reasons {
+            // Before hand-off is always NotApplied for every verb and every reason.
+            let pre = Refusal::for_verb(*verb, reason.clone(), false);
+            assert_eq!(pre.reason.as_ref(), Some(reason));
+            assert_eq!(pre.effect(), Effect::NotApplied);
+
+            // After hand-off: read verbs stay NotApplied; mutating verbs mark ambiguous reasons MayHaveApplied.
+            let post = Refusal::for_verb(*verb, reason.clone(), true);
+            assert_eq!(post.reason.as_ref(), Some(reason));
+            let expected_post = if verb.is_mutating() && is_ambiguous_after_write_handoff(reason) {
+                Effect::MayHaveApplied
+            } else {
+                Effect::NotApplied
+            };
+            assert_eq!(post.effect(), expected_post, "verb={verb:?} reason={reason:?}");
+
+            // Every Refusal converts into a Status whose details decode back to the identical Refusal.
+            let status = status_from_refusal(post.clone(), "typed refusal");
+            assert_eq!(status.code(), status_code(reason));
+            assert_eq!(decode_status_refusal(&status), Some(post));
+        }
+    }
+
+    // Recorded Submit refusals are always definite NotApplied and preserve recorded_cut.
+    let recorded = Refusal::recorded(
+        Cut {
+            database_id: Bytes::from_static(&[1; 16]),
+            position: 7,
+            time_micros: Some(51),
+        },
+        Reason::AssertFailed(refusal::AssertFailed { guard_index: 2 }),
+    );
+    assert_eq!(recorded.effect(), Effect::NotApplied);
+    assert!(recorded.recorded_cut.is_some());
+    assert!(recorded.reason.is_some());
+}
+
+#[test]
+fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
+    // Empty details -> None.
+    let bare = Status::with_details_and_metadata(
+        Code::InvalidArgument,
+        "bare",
+        Bytes::new(),
+        MetadataMap::new(),
+    );
+    assert_eq!(decode_status_refusal(&bare), None);
+
+    // Refusal with EFFECT_UNSPECIFIED -> None.
+    let unspecified = Refusal {
+        reason: Some(Reason::InvalidRequest(Empty {})),
+        recorded_cut: None,
+        effect: Effect::Unspecified.into(),
+    };
+    let bad_effect = Status::with_details_and_metadata(
+        Code::InvalidArgument,
+        "unspecified",
+        Bytes::from(unspecified.encode_to_vec()),
+        MetadataMap::new(),
+    );
+    assert_eq!(decode_status_refusal(&bad_effect), None);
+
+    // Refusal with missing reason -> None.
+    let missing_reason = Refusal {
+        reason: None,
+        recorded_cut: None,
+        effect: Effect::NotApplied.into(),
+    };
+    let no_reason = Status::with_details_and_metadata(
+        Code::InvalidArgument,
+        "no reason",
+        Bytes::from(missing_reason.encode_to_vec()),
+        MetadataMap::new(),
+    );
+    assert_eq!(decode_status_refusal(&no_reason), None);
+}
+
+#[test]
+fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
+    let all_codes = [
+        Code::Ok,
+        Code::Cancelled,
+        Code::Unknown,
+        Code::InvalidArgument,
+        Code::DeadlineExceeded,
+        Code::NotFound,
+        Code::AlreadyExists,
+        Code::PermissionDenied,
+        Code::ResourceExhausted,
+        Code::FailedPrecondition,
+        Code::Aborted,
+        Code::OutOfRange,
+        Code::Unimplemented,
+        Code::Internal,
+        Code::Unavailable,
+        Code::DataLoss,
+        Code::Unauthenticated,
+    ];
+    let adapter = AdapterServer::default();
+    for code in all_codes {
+        let raw = Status::with_details_and_metadata(code, "upstream", Bytes::new(), MetadataMap::new());
+        let wrapped = adapter.admission_status(raw);
+        let decoded = decode_status_refusal(&wrapped)
+            .unwrap_or_else(|| panic!("admission_status must encode a Refusal for {code:?}"));
+        assert!(decoded.reason.is_some());
+        assert_eq!(decoded.effect(), Effect::NotApplied);
+        assert_eq!(wrapped.code(), code);
+
+        // Already-encoded statuses are preserved verbatim by status_from_external.
+        let preserved = status_from_external(wrapped.clone(), RefusalEffect::MayHaveApplied);
+        assert_eq!(decode_status_refusal(&preserved), Some(decoded));
+    }
+
+    // Anomaly metadata carried in an external status is decoded into the exact typed Reason.
+    let limit = Anomaly::incorrect("rtdb.cell/deadline-limit", "at capacity");
+    let raw_anomaly = rtdb_native_api::flight::error::status(limit);
+    let wrapped_anomaly = status_from_external(raw_anomaly, RefusalEffect::NotApplied);
+    let decoded = decode_status_refusal(&wrapped_anomaly).expect("anomaly status decodes");
+    assert_eq!(
+        decoded,
+        Refusal::new(
+            Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::Deadlines.into(),
+                limit: Some(32),
+            }),
+            RefusalEffect::NotApplied,
+        )
+    );
+
+    // Post-handoff wrapping upgrades mutating ambiguous failures to MayHaveApplied and keeps reads NotApplied.
+    let write_fail = status_after_handoff(
+        Verb::Submit,
+        internal_status("backend error", RefusalEffect::NotApplied),
+    );
+    assert_eq!(
+        decode_status_refusal(&write_fail),
+        Some(Refusal::new(Reason::Internal(Empty {}), RefusalEffect::MayHaveApplied))
+    );
+    let read_fail = status_after_handoff(
+        Verb::Read,
+        internal_status("backend error", RefusalEffect::NotApplied),
+    );
+    assert_eq!(
+        decode_status_refusal(&read_fail),
+        Some(Refusal::new(Reason::Internal(Empty {}), RefusalEffect::NotApplied))
+    );
+}
+
+#[test]
+fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
+    let assert_refusal = |status: Status, expected: Reason| {
+        let decoded = decode_status_refusal(&status)
+            .unwrap_or_else(|| panic!("status {status:?} missing typed Refusal"));
+        assert_eq!(decoded.effect(), Effect::NotApplied);
+        assert_eq!(decoded.reason, Some(expected));
+    };
+
+    // Unknown command descriptor -> Unsupported.
+    let bad_cmd = FlightData {
+        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.does_not_exist")),
+        ..Default::default()
+    };
+    assert_refusal(
+        Verb::from_frame(&bad_cmd).unwrap_err(),
+        Reason::Unsupported(Unsupported {
+            feature: "adapter.command".into(),
+        }),
+    );
+
+    // Malformed Arrow schema -> InvalidRequest.
+    let bad_schema = FlightData {
+        flight_descriptor: Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.read")),
+        ..Default::default()
+    };
+    assert_refusal(
+        Verb::from_frame(&bad_schema).unwrap_err(),
+        Reason::InvalidRequest(Empty {}),
+    );
+
+    // Limit checks across validate::* emit LimitExceeded with closed LimitKind (never Unsupported strings).
+    assert_refusal(
+        validate::pending_row_dues(&proto::PendingRowDuesRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            range: None,
+            continuation: None,
+            limit: 129,
+        })
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::PageSize.into(),
+            limit: Some(128),
+        }),
+    );
+
+    let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
+    assert_refusal(
+        validate::pool_feed_scope(
+            "pool",
+            &(0u32..=max_intervals as u32)
+                .map(|index| proto::FeedKeyInterval {
+                    start: Bytes::copy_from_slice(&index.to_be_bytes()),
+                    end: Some(Bytes::copy_from_slice(&(index + 1).to_be_bytes())),
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::FeedIntervals.into(),
+            limit: Some(max_intervals as u64),
+        }),
+    );
+
+    let max_feed_key = rtdb_log::feed_key::MAX_FEED_KEY;
+    assert_refusal(
+        validate::pool_feed_scope(
+            "pool",
+            &[proto::FeedKeyInterval {
+                start: Bytes::from(vec![b'a'; max_feed_key + 1]),
+                end: None,
+            }],
+        )
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::FeedKeyBytes.into(),
+            limit: Some(max_feed_key as u64),
+        }),
+    );
+
+    assert_refusal(
+        validate::row_selections(
+            &(0..=crate::protocol::MAX_ROW_SELECTIONS)
+                .map(|_| proto::RowFeedSelection {
+                    key_space: proto::RowKeySpace::Data.into(),
+                    prefix: Bytes::new(),
+                    table: None,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::RowSelections.into(),
+            limit: Some(crate::protocol::MAX_ROW_SELECTIONS as u64),
+        }),
+    );
+
+    let max_row_prefix = rtdb_log::feed_key::MAX_ROW_PREFIX;
+    assert_refusal(
+        validate::row_selections(&[proto::RowFeedSelection {
+            key_space: proto::RowKeySpace::Data.into(),
+            prefix: Bytes::from(vec![b'k'; max_row_prefix + 1]),
+            table: None,
+        }])
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::RowPrefixBytes.into(),
+            limit: Some(max_row_prefix as u64),
+        }),
+    );
+
+    assert_refusal(
+        validate::heads(&proto::HeadsRequest {
+            databases: (1u128..=1025)
+                .map(|id| proto::HeadQuery {
+                    database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
+                })
+                .collect(),
+        })
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::BatchSize.into(),
+            limit: Some(1024),
+        }),
+    );
+
+    let max_caller_label =
+        rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES;
+    assert_refusal(
+        validate::drop_database(&proto::DropRequest {
+            scope: Some(proto::ScopeRef {
+                database_id: Bytes::from_static(&[1; 16]),
+                writer_epoch: 1,
+            }),
+            retry_key: Bytes::from_static(&[2; 16]),
+            caller_label: Bytes::from(vec![b'x'; max_caller_label + 1]),
+        })
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::CallerLabelBytes.into(),
+            limit: Some(max_caller_label as u64),
+        }),
+    );
+
+    let max_split_children = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
+    assert_refusal(
+        validate::seal_terminal(&proto::SealTerminalRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            expected_head: Some(Cut {
+                database_id: Bytes::from_static(&[1; 16]),
+                position: 1,
+                time_micros: Some(10),
+            }),
+            capture_digest: Bytes::from_static(&[9; 32]),
+            retry_key: Bytes::from_static(&[2; 16]),
+            mode: proto::LifecycleMode::Order.into(),
+            retain_for: Some(0),
+            cause: Some(proto::seal_terminal_request::Cause::Split(
+                proto::TerminalSplit {
+                    source: None,
+                    children: (2u128..=(max_split_children as u128 + 2))
+                        .map(|id| proto::SplitChild {
+                            database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
+                            filter_digest: Bytes::from_static(&[3; 32]),
+                        })
+                        .collect(),
+                },
+            )),
+        })
+        .unwrap_err(),
+        Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::SplitChildren.into(),
+            limit: Some(max_split_children as u64),
+        }),
+    );
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in fs::read_dir(dir).expect("read src dir") {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            collect_rs_files(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn contains_word_token(line: &str, token: &str) -> bool {
+    let mut start = 0;
+    while let Some(offset) = line[start..].find(token) {
+        let index = start + offset;
+        let before_ok = index == 0
+            || !line[..index]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if before_ok {
+            return true;
+        }
+        start = index + token.len();
+    }
+    false
+}
+
+#[test]
+fn adapter_server_production_code_constructs_status_and_refusal_only_through_protocol_status() {
+    let src_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let status_file = src_root.join("protocol").join("status.rs");
+    let mut files = Vec::new();
+    collect_rs_files(&src_root, &mut files);
+    assert!(!files.is_empty());
+
+    let mut status_violations = Vec::new();
+    let mut refusal_violations = Vec::new();
+    let mut flight_error_violations = Vec::new();
+
+    for path in files {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        if name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let is_status_module = path == status_file;
+        let source = fs::read_to_string(&path).expect("read source file");
+
+        let mut pending_cfg_test = false;
+        let mut cfg_test_depth: usize = 0;
+
+        for (line_no, raw_line) in source.lines().enumerate() {
+            let trimmed = raw_line.trim();
+            let code = trimmed.split("//").next().unwrap_or("").trim();
+
+            if cfg_test_depth > 0 {
+                for ch in code.chars() {
+                    if ch == '{' {
+                        cfg_test_depth += 1;
+                    } else if ch == '}' {
+                        cfg_test_depth = cfg_test_depth.saturating_sub(1);
+                    }
+                }
+                continue;
+            }
+            if trimmed.starts_with("#[cfg(test)]") {
+                pending_cfg_test = true;
+                continue;
+            }
+            if pending_cfg_test {
+                if trimmed.starts_with("#[") || code.is_empty() {
+                    continue;
+                }
+                let opens = code.chars().filter(|&ch| ch == '{').count();
+                let closes = code.chars().filter(|&ch| ch == '}').count();
+                if opens > closes {
+                    cfg_test_depth = opens - closes;
+                    pending_cfg_test = false;
+                    continue;
+                }
+                if code.ends_with(';') || (opens > 0 && opens == closes) {
+                    pending_cfg_test = false;
+                    continue;
+                }
+                continue;
+            }
+
+            if contains_word_token(code, "Status::") {
+                let allowed = is_status_module && code.contains("Status::with_details_and_metadata(");
+                if !allowed {
+                    status_violations.push(format!("{}:{}: {}", path.display(), line_no + 1, trimmed));
+                }
+            }
+
+            if contains_word_token(code, "flight::error::") && !is_status_module {
+                flight_error_violations.push(format!("{}:{}: {}", path.display(), line_no + 1, trimmed));
+            }
+
+            if contains_word_token(code, "Refusal {") || contains_word_token(code, "Refusal{") {
+                let allowed = is_status_module
+                    || code.contains("matches!(")
+                    || code.contains("impl Refusal");
+                if !allowed {
+                    refusal_violations.push(format!("{}:{}: {}", path.display(), line_no + 1, trimmed));
+                }
+            }
+        }
+    }
+
+    assert!(
+        status_violations.is_empty(),
+        "raw tonic::Status construction outside protocol::status::status_with_metadata:\n{}",
+        status_violations.join("\n")
+    );
+    assert!(
+        flight_error_violations.is_empty(),
+        "direct flight::error::* construction outside protocol::status:\n{}",
+        flight_error_violations.join("\n")
+    );
+    assert!(
+        refusal_violations.is_empty(),
+        "raw Refusal struct literal outside protocol::status constructors:\n{}",
+        refusal_violations.join("\n")
+    );
+}

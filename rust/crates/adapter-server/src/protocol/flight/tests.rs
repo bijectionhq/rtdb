@@ -633,7 +633,11 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
             decode_control(output.next().await.unwrap().unwrap()).unwrap();
         assert_eq!(
             reply.outcome,
-            Some(proto::submit_reply::Outcome::Refusal(refusal(reason)))
+            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_verb(
+                Verb::Submit,
+                reason,
+                true,
+            )))
         );
         assert!(output.next().await.is_none());
         assert_eq!(backend.started_times(), vec![51]);
@@ -687,8 +691,9 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
             decode_control(stream.next().await.unwrap().unwrap()).unwrap();
         assert_eq!(
             reply.outcome,
-            Some(proto::submit_reply::Outcome::Refusal(refusal(
-                proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(8) })
+            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
+                proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(8) }),
+                RefusalEffect::NotApplied,
             )))
         );
         assert!(stream.next().await.is_none());
@@ -725,7 +730,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
     let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::submit_reply::Outcome::Refusal(refusal(
+        Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
             proto::refusal::Reason::Gone(proto::refusal::Gone {
                 current_scope: None,
                 cause: proto::refusal::GoneCause::Rebound.into(),
@@ -734,7 +739,8 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
                     database_id: Some(Bytes::from_static(&DATABASE)),
                     surviving_prefix: None,
                 }),
-            })
+            }),
+            RefusalEffect::NotApplied,
         )))
     );
     assert!(output.next().await.is_none());
@@ -804,8 +810,9 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     .await;
     assert_eq!(
         changes.outcome,
-        Some(proto::changes_reply::Outcome::Refusal(refusal(
+        Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(
             proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None, keeper_feed_floor: None }),
+            RefusalEffect::NotApplied,
         )))
     );
     let hold: proto::HoldReply = one(
@@ -1207,7 +1214,10 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::read_reply::Outcome::Refusal(refusal(reason)))
+        Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(
+            reason,
+            RefusalEffect::NotApplied,
+        )))
     );
     assert!(output.next().await.is_none());
 }
@@ -1273,10 +1283,9 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::submit_reply::Outcome::Refusal(proto::Refusal {
-            reason: Some(reason),
-            recorded_cut: Some(cut(7)),
-        }))
+        Some(proto::submit_reply::Outcome::Refusal(
+            proto::Refusal::recorded(cut(7), reason)
+        ))
     );
     assert!(output.next().await.is_none());
 }
@@ -1717,7 +1726,8 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
         reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
         recorded_cut: None,
-    }))));
+        effect,
+    })) if effect == proto::refusal::Effect::NotApplied as i32));
     let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(_))));
     assert_eq!(backend.started_times(), vec![53]);
@@ -2457,7 +2467,7 @@ async fn retained_footprint_uses_the_directory_exchange_without_rows() {
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::RetainedFootprintReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::retained_footprint_reply::Outcome::Refusal(
-        refusal(proto::refusal::Reason::Unavailable(proto::Empty {})),
+        proto::Refusal::new(proto::refusal::Reason::Unavailable(proto::Empty {}), RefusalEffect::NotApplied),
     )));
     assert!(output.next().await.is_none());
 }
@@ -2478,7 +2488,7 @@ async fn logical_census_uses_the_directory_exchange_without_rows() {
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::LogicalCensusReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::logical_census_reply::Outcome::Refusal(
-        refusal(proto::refusal::Reason::Unavailable(proto::Empty {})),
+        proto::Refusal::new(proto::refusal::Reason::Unavailable(proto::Empty {}), RefusalEffect::NotApplied),
     )));
     assert!(output.next().await.is_none());
 
@@ -2630,7 +2640,7 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
-    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal { reason: Some(expected) })));
+    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
     assert!(output.next().await.is_none());
 }
 
@@ -2917,7 +2927,7 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
     assert_eq!(reply.subscription_id, 1);
     let expected = Reason::Overloaded(Overloaded { dimension: OverloadDimension::WatchSessionBytes as i32 });
     assert_eq!(watch_bytes_refusal(), expected);
-    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(expected))));
+    assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
     assert!(poll!(output.next()).is_pending());
 }
 
@@ -2965,12 +2975,12 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     input.unbounded_send(frame(subscribe_command(2, 22), Rows::empty())).unwrap();
     let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.subscription_id, 2);
-    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(expected.clone()))));
+    assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
 
     input.unbounded_send(frame(pool_feed_command(3, pool_feed_selection(1)), Rows::empty())).unwrap();
     let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.subscription_id, 3);
-    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(expected))));
+    assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
 
     for position in [13, 14] {
         events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
@@ -3017,9 +3027,12 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     assert_eq!(reply.subscription_id, 2);
     assert_eq!(
         reply.outcome,
-        Some(Reply::Refusal(refusal(Reason::Overloaded(Overloaded {
-            dimension: OverloadDimension::WatchSessionBytes as i32,
-        }))))
+        Some(Reply::Refusal(proto::Refusal::new(
+            Reason::Overloaded(Overloaded {
+                dimension: OverloadDimension::WatchSessionBytes as i32,
+            }),
+            RefusalEffect::NotApplied,
+        )))
     );
     assert!(poll!(output.next()).is_pending());
     assert!(exhausted_tx.is_closed());
@@ -3187,5 +3200,5 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let reply: proto::SealedChangesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
-    assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(refusal(expired))));
+    assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }

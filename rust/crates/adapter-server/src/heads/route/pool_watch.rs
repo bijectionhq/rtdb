@@ -65,7 +65,10 @@ impl PageChanges {
         let bytes = self.bytes - previous.map_or(0, |change| change.field_bytes) + field_bytes;
         if bytes > limit {
             if self.by_database.is_empty() {
-                return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch change exceeds the page byte budget".into() }));
+                return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+                    kind: proto::refusal::LimitKind::PageBytes.into(),
+                    limit: Some(limit as u64),
+                }));
             }
             return Ok(Applied::PageFull);
         }
@@ -134,7 +137,7 @@ impl PoolWatch {
         &self, node: &NodeHeads, grant: &VerifiedWorkloadGrant, pool: &str, ranges: &[FeedInterval], target: Target<'_>,
     ) -> Reply<CapabilityAdmission> {
         if pool != self.pool.as_str() {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch on another pool".into() }));
+            return Err(Reason::InvalidRequest(Empty {}));
         }
         grant.admit_feed(node.access.cell(), self.pool.as_str(), ranges, (&self.clock).now())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
@@ -167,7 +170,7 @@ impl PoolWatch {
                     if prior.cell != node.access.cell() || prior.pool != self.pool.as_str()
                         || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
                     {
-                        return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch cursor does not cover the requested scope and intervals".into() }));
+                        return Err(Reason::InvalidRequest(Empty {}));
                     }
                     prior
                 }

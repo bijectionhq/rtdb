@@ -1247,7 +1247,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     rejected.keeper_streams[0] = unbound.clone();
     assert_eq!(backend.pool_watch(watch(Some(rejected))).await, Err(expected));
     let repair = proto::PoolHeadReplayRequest { keeper_floor: Some(unbound), continuation: None, ..request };
-    assert!(matches!(backend.pool_head_replay(repair).await, Err(Reason::Unsupported(_))));
+    assert!(matches!(backend.pool_head_replay(repair).await, Err(Reason::InvalidRequest(_))));
 }
 
 #[tokio::test]
@@ -2050,5 +2050,5 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     assert_eq!(authorized.sealed_changes(missing_table).await.err(), Some(Reason::UnknownTable(Empty {})));
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
-    assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::Unsupported(_))));
+    assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::InvalidRequest(_))));
 }

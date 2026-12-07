@@ -4,7 +4,10 @@ use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, E
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
-    refusal::{Fenced, Gone, GoneCause, HeadMoved, OutOfWindow, OverloadDimension, Overloaded, Reason, Rescope, Suspended, Unsupported, WriterEpochStale},
+    refusal::{
+        Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, OutOfWindow,
+        OverloadDimension, Overloaded, Reason, Rescope, Suspended, Unsupported, WriterEpochStale,
+    },
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -79,9 +82,21 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
         "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
         KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),
-        "rtdb.adapter/row-deadline-edit" => Some(Reason::Unsupported(Unsupported {
-            feature: error.message.clone().unwrap_or_else(|| "invalid row deadline edit".to_owned()),
+        "rtdb.cell/deadline-limit" => Some(Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::Deadlines.into(),
+            limit: Some(rtdb_store::directory::registers::deadline::MAX_ARMED_DEADLINES as u64),
         })),
+        "rtdb.multi/drop-caller-label" => Some(Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::CallerLabelBytes.into(),
+            limit: Some(rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES as u64),
+        })),
+        "rtdb.adapter/row-deadline-edit" => Some(match error.context.get("kind").and_then(|kind| kind.as_str()) {
+            Some("limit") => Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::RowDeadlines.into(),
+                limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
+            }),
+            _ => Reason::InvalidRequest(Empty {}),
+        }),
         "rtdb.adapter/frame-unavailable" => Some(Reason::IncompleteHistory(Empty {})),
         PIN_CONFLICT => Some(Reason::HoldConflict(Empty {})),
         PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {
@@ -282,6 +297,35 @@ mod tests {
                 ""
             )),
             None
+        );
+    }
+
+    #[test]
+    fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
+        assert_eq!(
+            anomaly_refusal(&Anomaly::incorrect("rtdb.cell/deadline-limit", "The database already has 32 armed deadlines")),
+            Some(Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::Deadlines.into(),
+                limit: Some(32),
+            }))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::incorrect("rtdb.multi/drop-caller-label", "too long")),
+            Some(Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::CallerLabelBytes.into(),
+                limit: Some(256),
+            }))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::incorrect("rtdb.adapter/row-deadline-edit", "limit").with_context("kind", "limit".into())),
+            Some(Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::RowDeadlines.into(),
+                limit: Some(8),
+            }))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::incorrect("rtdb.adapter/row-deadline-edit", "stale")),
+            Some(Reason::InvalidRequest(Empty {}))
         );
     }
 }

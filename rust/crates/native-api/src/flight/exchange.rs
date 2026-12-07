@@ -42,6 +42,7 @@ pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {
 pub trait FlightExchange<D, P, Grant, Cutoff>: std::fmt::Debug + Send + Sync {
     fn enabled(&self) -> bool;
     fn authenticates_each_request(&self) -> bool { false }
+    fn admission_status(&self, error: Status) -> Status { error }
 
     async fn exchange(
         &self, call: Box<dyn ExchangeCall<D, P, Grant, Cutoff>>, request: Request<Streaming<FlightData>>,

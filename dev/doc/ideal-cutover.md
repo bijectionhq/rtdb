@@ -248,7 +248,7 @@ An open subscription owns no database residency or durable subscriber record.
 A caller chooses a case-sensitive role of 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
 A set arms a role, a move replaces an armed role's deadline, and a cancellation disarms a role if armed.
 A fire or cancellation frees the role for reuse.
-A database can have 32 armed roles, and a set for a new role at capacity receives the definite refusal `Unsupported` with feature `rtdb.cell/deadline-limit`.
+A database can have 32 armed roles, and a set for a new role at capacity receives the definite refusal `LimitExceeded` with `LIMIT_KIND_DEADLINES` and `limit: 32` (`EFFECT_NOT_APPLIED`).
 An edit's retry key identifies its durable outcome, including a refusal, and for a successful set or move it also identifies the generation of its future event.
 Retry a refused set with a fresh key to attempt a new set after capacity becomes available.
 The timer claims that generation before publishing a Due entry in the database's pool feed shard.

@@ -7,6 +7,7 @@ use tonic::Status;
 use crate::protocol::{
     DatabaseId, Outcome,
     proto::{Cut, Empty, HoldRequest, ReadRequest, refusal},
+    status::invalid_request_status,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,10 +23,10 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
 
     fn try_from(request: HoldRequest) -> Result<Self, Self::Error> {
         let database = DatabaseId::from_wire(&request.database_id)
-            .ok_or_else(|| Status::invalid_argument("adapter database id must be 16 bytes"))?;
+            .ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))?;
         let until = request
             .until_micros
-            .ok_or_else(|| Status::invalid_argument("missing adapter hold expiry"))?;
+            .ok_or_else(|| invalid_request_status("missing adapter hold expiry"))?;
         Ok(Self {
             database,
             client_id: request.hold_id,
