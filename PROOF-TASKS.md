@@ -1814,7 +1814,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass E-window — keeper-witnessed row write admission: the window half
 
-- status: todo
+- status: claimed RT-B 2026-12-07T12:00
 - split: coordinator ruling 2026-12-07; the original Pass E task is divided into E-assign and E-window.
 - files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/decide.rs` (`check_not_before`, `window_pending`, `Dispatched::NotYet`, `dispatch_request`), `rust/crates/tx/src/transact/decide.rs` (`decide_request`), `rust/crates/writer/src/speculation.rs` (`SpeculativeHead::decide_kernel`, `SpeculativeHead::stage_decided`, `SpeculativeHead::assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::grant_witnessed_timed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`, `plan`).
 - binding update: In `verification/verus/temporal_admission/proof.rs`, extend `CORRESPONDENCE` after the `transact/state.rs` entry with `../../../rust/crates/tx/src/time.rs`, `../../../rust/crates/tx/src/decide.rs`, `../../../rust/crates/writer/src/speculation.rs`, and `../../../rust/crates/writer/src/multi/writer.rs` when the window law is connected to the installed writer.
