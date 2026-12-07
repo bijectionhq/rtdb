@@ -30,3 +30,19 @@ pub mod join_spill;
 pub fn cardinality_violation() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect("xtdb.single-join/cardinality-violation", "cardinality violation")
 }
+
+pub mod arrow_reduction;
+pub mod grouped;
+mod reduction;
+
+pub use reduction::{
+    AggregateTypes, NumericCell, ScalarAccumulator, ScalarEvaluation, ScalarState, SumFactory,
+    decimal128_value, decimal_type, duration_null, percentile_ranks, sum_state,
+    validate_aggregate_input, vector_double, vector_float, without_nullability,
+};
+
+pub mod sort;
+
+pub mod aggregate;
+pub mod list_collection;
+pub mod window;

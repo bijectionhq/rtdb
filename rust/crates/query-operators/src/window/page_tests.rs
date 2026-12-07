@@ -1,11 +1,11 @@
 use super::*;
 use rtdb_plan::{OwnedRow, PageBuilder, Relation};
-use rtdb_query_operators::EmittedRelation;
+use crate::EmittedRelation;
 use std::collections::VecDeque;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Field;
 use rtdb_value::value::Value;
-use crate::cursor::fixtures::{TestExecution, TestOptions};
+use crate::aggregate::fixtures::{TestExecution, TestOptions};
 
 impl WindowPlan for EmittedRelation {
     fn physical(&self) -> &rtdb_plan::PhysicalNode { self.physical() }

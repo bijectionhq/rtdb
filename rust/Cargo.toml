@@ -53,7 +53,6 @@ rtdb-lang = { path = "crates/lang" }
 rtdb-plan = { path = "crates/plan" }
 rtdb-expr = { path = "crates/expr" }
 rtdb-query = { path = "crates/query" }
-rtdb-query-aggregate = { path = "crates/query-aggregate" }
 rtdb-query-columnar = { path = "crates/query-columnar" }
 rtdb-query-functions = { path = "crates/query-functions" }
 rtdb-query-operators = { path = "crates/query-operators" }

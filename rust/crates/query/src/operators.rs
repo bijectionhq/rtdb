@@ -14,7 +14,7 @@ use crate::limit_bounds::{checked_row_count, sort_prefix_len};
 use rtdb_query_operators::{EmittedRelation, join_filters::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_operators::literals::{ArrowLiteralCursor, LiteralBatchCursor, materialize_columns};
-use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
+use rtdb_query_operators::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
 use crate::invalid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,7 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
-    use {rtdb_query_columnar::{BoxBatchCursor, single_batch}, rtdb_query_aggregate::sort::BatchSort};
+    use {rtdb_query_columnar::{BoxBatchCursor, single_batch}, rtdb_query_operators::sort::BatchSort};
 
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
@@ -289,7 +289,7 @@ async fn build_batches_at(
                 child, execution.child(0), pushdowns, output, false, count_join_rows, None,
             ).await? else { return Ok(None); };
             let (input, schema, groups) = rtdb_query_operators::expressions::project_group_keys(input, schema, groups, &execution.expressions())?;
-            let aggregate = rtdb_query_aggregate::cursor::AggregateCursor::from_batches(input, projected, schema,
+            let aggregate = rtdb_query_operators::aggregate::AggregateCursor::from_batches(input, projected, schema,
                 groups, aggregates.clone(), runtime, execution)?;
             Ok(Some((Box::new(aggregate), false)))
         }
@@ -713,12 +713,12 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
         Op::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             if !BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }
-            let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
+            let computed = !order_by.is_empty() && !rtdb_query_operators::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
         Op::Sort { order_by, .. } | Op::SortLimit { order_by, .. } => {
             let child = runtime.child(0)?;
-            let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
+            let computed = !order_by.is_empty() && !rtdb_query_operators::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
     })

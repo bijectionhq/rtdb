@@ -6,7 +6,7 @@ use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_expr::{Ex
 use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_query_functions::parameters::BoundParameters;
-use rtdb_query_operators::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::{BatchRow, aggregate_selection}, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
+use crate::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::{BatchRow, aggregate_selection}, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -150,7 +150,7 @@ impl RunReader for TestReader {
 // Unit tests link their own aggregate crate instance. Re-derive its types
 // from the emitted input types before passing them to the local cursor.
 pub(crate) struct EmittedRelation {
-    runtime: Arc<rtdb_query_operators::EmittedRelation>,
+    runtime: Arc<crate::EmittedRelation>,
     types: Vec<AggregateTypes>,
 }
 impl EmittedRelation {
@@ -158,7 +158,7 @@ impl EmittedRelation {
         Self::emit(relation, parameters, memory, EmissionMode::Execution)
     }
     pub fn emit(relation: Arc<Relation>, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        let runtime = rtdb_query_operators::EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), parameters, memory, mode)?;
+        let runtime = crate::EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), parameters, memory, mode)?;
         let RelationNode::Aggregate { aggregates, groups, .. } = relation.node() else { unreachable!("the fixture emits an aggregate") };
         let types = runtime.aggregates()?.iter().zip(aggregates).map(|(ty, expression)|
             AggregateTypes::derive(expression, ty.input().clone(), groups.is_empty(), mode)).collect::<Result<_>>()?;

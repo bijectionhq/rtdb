@@ -22,7 +22,6 @@ regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-rtdb-query-aggregate.workspace = true
 arrow-schema.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-fold-persisted.workspace = true

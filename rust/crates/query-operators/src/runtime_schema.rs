@@ -76,7 +76,7 @@ enum EmittedNode {
     Leaf,
     Unary(Arc<EmittedRelation>),
     Binary(Arc<EmittedRelation>, Arc<EmittedRelation>),
-    Aggregate { input: Arc<EmittedRelation>, types: Vec<rtdb_query_aggregate::AggregateTypes> },
+    Aggregate { input: Arc<EmittedRelation>, types: Vec<crate::AggregateTypes> },
 }
 
 impl EmittedRelation {
@@ -91,7 +91,7 @@ impl EmittedRelation {
             _ => Err(invalid("runtime-plan", "Runtime relation child is absent")),
         }
     }
-    pub fn aggregates(&self) -> Result<&[rtdb_query_aggregate::AggregateTypes]> {
+    pub fn aggregates(&self) -> Result<&[crate::AggregateTypes]> {
         match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid("runtime-plan", "Runtime relation is not an aggregate")) }
     }
     pub fn operators(&self) -> &crate::compiled::Operators { &self.operators }
@@ -233,7 +233,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
                 let input_type = expression.argument.as_ref().map(|argument| type_of(argument, &input)).transpose()?.unwrap_or(L::Nothing);
                 if let Some(filter) = &expression.filter { type_of(filter, &input)?; }
                 for order in &expression.order_by { type_of(&order.expr, &input)?; }
-                let types = rtdb_query_aggregate::AggregateTypes::derive(expression, input_type, groups.is_empty(), emitter.mode)?;
+                let types = crate::AggregateTypes::derive(expression, input_type, groups.is_empty(), emitter.mode)?;
                 fields.push(field_type(&expression.field, types.output_type().clone()));
                 aggregates.push(types);
             }
@@ -451,12 +451,12 @@ mod parameter_tests {
     }
 }
 
-impl rtdb_query_aggregate::cursor::AggregateSchema for EmittedRelation {
+impl crate::aggregate::AggregateSchema for EmittedRelation {
     fn schema(&self) -> &Schema { self.schema() }
-    fn aggregates(&self) -> Result<&[rtdb_query_aggregate::AggregateTypes]> { self.aggregates() }
+    fn aggregates(&self) -> Result<&[crate::AggregateTypes]> { self.aggregates() }
 }
 
-impl rtdb_query_aggregate::window::WindowPlan for EmittedRelation {
+impl crate::window::WindowPlan for EmittedRelation {
     fn physical(&self) -> &rtdb_plan::PhysicalNode { self.physical() }
     fn schema(&self) -> &Schema { self.schema() }
     fn child(&self, index: usize) -> Result<Arc<Self>> { self.child(index) }

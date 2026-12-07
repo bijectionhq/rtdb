@@ -6214,7 +6214,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-functions",
  "rtdb-query-operators",
@@ -6233,31 +6232,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "rtdb-query-aggregate"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-schema",
- "async-trait",
- "rtdb-budget",
- "rtdb-columnar",
- "rtdb-expr",
- "rtdb-format",
- "rtdb-observe",
- "rtdb-plan",
- "rtdb-query-columnar",
- "rtdb-query-functions",
- "rtdb-query-operators",
- "rtdb-testkit",
- "rtdb-unit-store",
- "rtdb-value",
- "serde_json",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -6323,13 +6297,13 @@ dependencies = [
  "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-functions",
  "rtdb-scratch",
  "rtdb-session",
  "rtdb-testkit",
  "rtdb-value",
+ "serde_json",
  "stacker",
  "tokio",
  "tokio-util",
@@ -6654,7 +6628,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-aggregate",
  "rtdb-query-functions",
  "rtdb-session",
  "rtdb-store",

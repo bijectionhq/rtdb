@@ -25,7 +25,6 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-ordered-index`](../../rust/crates/ordered-index/README.adoc) | fold | Maintains and reads ordered secondary-index runs. |
 | [`rtdb-plan`](../../rust/crates/plan/README.adoc) | fold | Owns logical plans, relational rewrites and funded cursor contracts. |
 | [`rtdb-query`](../../rust/crates/query/README.adoc) | fold | Prepares and executes funded query plans and installs scan sources. |
-| [`rtdb-query-aggregate`](../../rust/crates/query-aggregate/README.adoc) | fold | Runs funded grouping, aggregate, sort and window operations. |
 | [`rtdb-query-columnar`](../../rust/crates/query-columnar/README.adoc) | fold | Owns funded Arrow layouts, projections, selections and IPC frames. |
 | [`rtdb-query-functions`](../../rust/crates/query-functions/README.adoc) | fold | Binds and evaluates typed batch expression kernels. |
 | [`rtdb-query-operators`](../../rust/crates/query-operators/README.adoc) | fold | Owns compiled operator templates, join filters and spill cursors. |

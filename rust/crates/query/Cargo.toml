@@ -12,7 +12,6 @@ rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
-rtdb-query-aggregate.workspace = true
 rtdb-query-columnar.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-query-operators.workspace = true

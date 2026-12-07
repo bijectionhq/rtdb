@@ -966,7 +966,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-impl rtdb_query_aggregate::sort::RunReader for SpillReader {
+impl crate::sort::RunReader for SpillReader {
     fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
         SpillReader::read_columns(self, width)
     }

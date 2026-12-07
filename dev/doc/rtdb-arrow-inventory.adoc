@@ -86,7 +86,7 @@ See link:../../rust/crates/query/src/column_table.rs[column tables] and link:../
 Spill runs carry Arrow IPC and can preserve different field layouts in the same semantic page.
 |Sorts compare native keys directly where available and otherwise read the reached key operands.
 Row numbers, ranks and partition boundaries use native scalar state.
-See link:../../rust/crates/query-aggregate/src/sort/batches.rs[sort] and link:../../rust/crates/query-aggregate/src/window.rs[windows].
+See link:../../rust/crates/query-operators/src/sort/batches.rs[sort] and link:../../rust/crates/query-operators/src/window.rs[windows].
 
 |Joins, membership and correlation
 |Batch joins and marks gather selected payloads and spill Arrow batches and selections.
@@ -99,7 +99,7 @@ See link:../../rust/crates/query-operators/src/batch_join.rs[joins], link:../../
 |Grouping, DISTINCT and set operations retain key vectors and payload positions.
 Collection and percentile aggregates identify their arguments by position and emit Arrow columns.
 |Evaluated aggregate predicates, generic key comparisons and scalar accumulator updates use their reached cells.
-See link:../../rust/crates/query-aggregate/src/cursor.rs[aggregation] and link:../../rust/crates/query-columnar/src/keys/batch.rs[set and group keys].
+See link:../../rust/crates/query-operators/src/aggregate.rs[aggregation] and link:../../rust/crates/query-columnar/src/keys/batch.rs[set and group keys].
 
 |Materialization, exchange and result encoding
 |Materialized bindings, delegated fragments and spill records carry Arrow IPC.

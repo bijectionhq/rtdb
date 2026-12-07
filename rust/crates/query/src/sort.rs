@@ -3,8 +3,8 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch};
-use rtdb_query_aggregate::sort::sort_size_error;
-use rtdb_query_aggregate::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
+use rtdb_query_operators::sort::sort_size_error;
+use rtdb_query_operators::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
 use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::{QueryContext, context::Execution};
@@ -89,7 +89,7 @@ impl rtdb_query_columnar::keys::KeyWork for Execution {
 }
 
 #[async_trait::async_trait]
-impl rtdb_query_aggregate::cursor::AggregateWork for Execution {
+impl rtdb_query_operators::aggregate::AggregateWork for Execution {
     fn parameter(&self, index: usize) -> Result<Option<&rtdb_value::value::Value>> {
         self.parameters.get(index)
     }

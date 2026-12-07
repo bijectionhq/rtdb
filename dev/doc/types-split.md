@@ -20,7 +20,7 @@ The normal dependency graph stays within the programme's depth-11 bound.
 | `adapter`, `adapter_erase`, `transaction_api`, `transaction_api::request`, `transaction_api::settlement`, `transaction_api::submission`, `transaction_api::workload` | `rtdb-tx` owns admission, receipts and workload authority. Reclaim owns erasure receipt state, budget owns deadlines and allocation overflow, and keys owns the original family's claim scope. |
 | `custody_release`, `erase_predicate`, `range_evidence`, `scoped_hold` | `rtdb-fold-persisted` owns the passive fold inputs and evidence. Keys owns the erased-key refusal. |
 | `rtdb_v1` | Native API owns query capability names, log owns cut selection, and keys owns claims and branch-name validation. Format owns the written-basis column, the fold owns valid-time selectors and custody and ranked build records, and transaction admission owns ranked declaration authority. |
-| `object_sort`, `text_fingerprint` | `rtdb-query-aggregate` and `rtdb-text`, respectively. |
+| `object_sort`, `text_fingerprint` | `rtdb-query-operators` and `rtdb-text`, respectively. |
 | `lib`, `readset` and its tests | Removed. |
 
 Search staging had already moved to `rtdb-unit-store` before the cut.
