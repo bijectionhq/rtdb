@@ -530,12 +530,11 @@ impl Committed {
         });
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
-        let forked = match decoded.first().map(|first| (first.at, &first.entry.0.record)) {
-            Some((first, Record::Forked { parent, at, root, cap, .. })) if first == floor && at.0.checked_add(1) == Some(first.0) => {
-                Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp), exact: None }))
-            }
-            _ => None,
-        };
+        let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.0.fork)
+            .filter(|fork| fork.catalog().through.0.checked_add(1) == Some(floor.0))
+            .map(|fork| (Uuid::from(fork.parent()), ForkPin {
+                at: fork.catalog().through.0, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
+            }));
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
@@ -1149,6 +1148,28 @@ impl Committed {
                 return Ok(None);
             }
         }
+        if let Some(fork) = entry.fork {
+            let parent = Uuid::from(fork.parent());
+            let catalog = fork.catalog();
+            let expected = ForkEdge {
+                predecessor: Cut {
+                    database_id: rtdb_fold_persisted::pages::database_id(parent),
+                    through: Version(catalog.through.0),
+                },
+                evidence: catalog.root,
+            };
+            if self.root.is_some() || Some(frame_version.0) != catalog.through.0.checked_add(1)
+                || self.head.0.checked_add(1) != Some(lsn.0)
+                || self.transactions.head().meta.birth_edge() != Some(expected)
+            {
+                return Err(invalid("A fork child's genesis must name its inherited catalog"));
+            }
+            if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
+                return Err(invalid("The genesis opens another filter than its birth root"));
+            }
+            self.expected_fork_filter_digest = None;
+            self.forked = Some((parent, ForkPin { at: catalog.through.0, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
+        }
         let mut receipt = None;
         match &entry.record {
             Record::Fork { child, at, root } => {
@@ -1161,26 +1182,6 @@ impl Committed {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: child.into_bytes() })?;
                 }
-            }
-            Record::Forked { parent, at, root, cap, .. } => {
-                let expected = ForkEdge {
-                    predecessor: Cut {
-                        database_id: rtdb_fold_persisted::pages::database_id(*parent),
-                        through: Version(at.0),
-                    },
-                    evidence: *root,
-                };
-                if self.root.is_some() || Some(frame_version.0) != at.0.checked_add(1)
-                    || self.head.0.checked_add(1) != Some(lsn.0)
-                    || self.transactions.head().meta.birth_edge() != Some(expected)
-                {
-                    return Err(invalid("A fork child's basis is its first record"));
-                }
-                if entry.fork_filter_digest != self.expected_fork_filter_digest {
-                    return Err(invalid("The first fork record carries another birth filter"));
-                }
-                self.expected_fork_filter_digest = None;
-                self.forked = Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp), exact: None }));
             }
             Record::ForkMaterialized { at } => {
                 if !self.rooted(frame_version) {

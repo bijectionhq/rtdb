@@ -158,7 +158,7 @@ impl HomeLog for SegmentHomeLog {
         let mut records = Vec::with_capacity(frames.len());
         for frame in frames {
             let mut entry = Entry {
-                epoch: self.epoch, record: frame.record, fork_filter_digest: None, witnessed: Vec::new(),
+                epoch: self.epoch, record: frame.record, fork: None, witnessed: Vec::new(),
                 coordinates: frame.coordinates,
             };
             let settled = frame.settled.as_deref();

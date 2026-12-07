@@ -1551,6 +1551,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
+    def test_fork_genesis_rejects_an_opening_from_another_filter_or_salt(self):
+        self.check_rejected_replacements(
+            "frame-commitment", "genesis requires the signed filter opening",
+            "(Some(digest), Some(opening)) => opening.verifies(digest)?,",
+            ("(Some(_), Some(_)) => true,",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "the decrypted fork filter must open the header commitment",
+            "opening.salt == fork_salt()",
+            ("true",),
+        )
+
     def test_public_fork_birth_does_not_append_the_selection(self):
         self.check_rejected_replacements(
             "frame-commitment", "a fork header appends only the filter digest",
@@ -1565,7 +1577,7 @@ class ShellTests(unittest.TestCase):
             "            let commit = opening.commitment()?;\n"
             "            match self.open_payload(at, opening, &commit, sealed).await {\n"
             "                Ok(None) => return Ok(()),\n"
-            "                Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),\n"
+            "                Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),\n"
             "                Ok(Some(_)) => {}\n"
             "                Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),\n"
             "                Err(_) => {}\n"
@@ -1578,7 +1590,7 @@ class ShellTests(unittest.TestCase):
             (
                 "if opening.header.restore_digest().is_some() {\n            return Ok(());\n        }",
                 decoded_check.replace(
-                    "Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),",
+                    "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),",
                     "Ok(Some(_)) => return Ok(()),",
                 ),
             ),
@@ -1643,7 +1655,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (payload, "restore_open_salt(self.salt())\n", "*self.salt()\n"),
             (payload, "let salt = self.restore_open_salt();", "let salt = *self.salt();"),
-            (payload, "let salt = fork_filter_salt(self.salt());", "let salt = *self.salt();"),
+            (payload, "fork_filter_salt(self.salt())\n", "*self.salt()\n"),
             (staged, "salt: fork_filter_salt(&staged.salt)", "salt: staged.salt"),
             (restore, 'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])',
              'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])'),
@@ -1674,7 +1686,7 @@ class ShellTests(unittest.TestCase):
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
             ("segment puncture takes each original record with its batch",
              "if !clip.excludes_from_puncture(at.0) {", "if true {"),
-            ("puncture uses the same record position", "Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),", ""),
+            ("puncture uses the same record position", "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),", ""),
             ("puncture uses the same record position", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
             ("a replica frame is a restore by its decoded record kind",
              "let is_restore = matches!(decoded, Record::Restored { .. });",

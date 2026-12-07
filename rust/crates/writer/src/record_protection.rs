@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::log_record::Record;
+use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
@@ -13,20 +14,22 @@ pub(crate) struct LogRecordProtection {
 impl LogRecordProtection {
     pub(crate) async fn open_payload(
         &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
-    ) -> Result<Option<(RecordPayload, Record, Option<RestoredRecordOpening>)>> {
+    ) -> Result<Option<(RecordPayload, OpenedBody, Option<RestoredRecordOpening>)>> {
         let Some(payload) = self.keys.open(opening.header.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
-        let (epoch, record) = rtdb_tx::log_entry::payload_record(payload.plaintext(), &opening.header)?;
+        let (epoch, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header)?;
         if !rtdb_tx::log_entry::agrees_with_header(
-            self.keys.database(), at.0, epoch, &record, &opening.header,
-            |filter| payload.fork_filter_digest(filter),
+            self.keys.database(), at.0, epoch, &body, &opening.header,
+            || payload.fork_filter_salt(),
             |fields| payload.restore_digest(fields),
         )? {
             return Err(Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
         }
-        let restored_opening = rtdb_tx::log_entry::restored_control_fields(at.0, &record)
-            .map(|fields| payload.restored_opening(fields))
-            .transpose()?;
-        Ok(Some((payload, record, restored_opening)))
+        let restored_opening = match &body {
+            OpenedBody::Continuing(record) => rtdb_tx::log_entry::restored_control_fields(at.0, record)
+                .map(|fields| payload.restored_opening(fields)).transpose()?,
+            _ => None,
+        };
+        Ok(Some((payload, body, restored_opening)))
     }
 }
 
@@ -88,7 +91,7 @@ impl RecordProtection for LogRecordProtection {
             let commit = opening.commitment()?;
             match self.open_payload(at, opening, &commit, sealed).await {
                 Ok(None) => return Ok(()),
-                Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),
+                Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),
                 Ok(Some(_)) => {}
                 Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),
                 Err(_) => {}
@@ -176,10 +179,10 @@ mod tests {
             Lsn(5), FrameCoordinates::default(), HeaderInput::Restored(wrong_fields), None, &plain,
         ).await.unwrap();
         let wrong_commit = wrong_opening.commitment().unwrap();
-        assert_eq!(
-            protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed).await.unwrap_err().code,
-            "rtdb.log/plain-commitment",
-        );
+        assert!(matches!(
+            protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed).await,
+            Err(error) if error.code == "rtdb.log/plain-commitment"
+        ));
     }
 
     #[tokio::test]
@@ -223,10 +226,10 @@ mod tests {
         ).await.unwrap();
         assert!(opening.header.restore_digest().is_some());
         let commit = opening.commitment().unwrap();
-        assert_eq!(
-            protection.open_payload(Lsn(1), &opening, &commit, &sealed).await.unwrap_err().code,
-            "rtdb.log/plain-commitment",
-        );
+        assert!(matches!(
+            protection.open_payload(Lsn(1), &opening, &commit, &sealed).await,
+            Err(error) if error.code == "rtdb.log/plain-commitment"
+        ));
 
         let signer = Signer::generate();
         let db_ref = DbRef {

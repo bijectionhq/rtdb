@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_history::lineage::{FilterDigest, ForkFilterOpening, fork_filter_digest, fork_filter_salt};
+use rtdb_history::lineage::{ForkFilterOpening, fork_filter_digest, fork_filter_salt};
 use rtdb_log::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
@@ -58,16 +58,6 @@ impl RecordPayload {
 
     pub fn fork_filter_digest(&self, filter: &ForkFilter) -> Result<[u8; 32]> {
         fork_filter_digest(&fork_filter_salt(self.salt()), filter)
-    }
-
-    pub fn fork_filter_opening(&self, filter: ForkFilter, digest: FilterDigest) -> Result<ForkFilterOpening> {
-        let salt = fork_filter_salt(self.salt());
-        debug_assert_ne!(salt, *self.salt());
-        let opening = ForkFilterOpening { filter, salt };
-        if !opening.verifies(digest)? {
-            return Err(Anomaly::fault("rtdb.log/plain-commitment", "The fork filter differs from its signed commitment"));
-        }
-        Ok(opening)
     }
 
     pub fn leaf(&self) -> [u8; 32] {
@@ -355,7 +345,7 @@ mod tests {
         let cut = TimedCut { basis: Cut::new(1_u128.to_be_bytes(), 3), system_time: Timestamp(30) };
         let fork_frame = fork_opening(&fork_payload, DatabaseId(2_u128.to_be_bytes()), cut, &filter);
         let signed_digest = fork_frame.header.birth().and_then(Birth::filter_digest).unwrap();
-        let filter_opening = fork_payload.fork_filter_opening(filter.clone(), signed_digest).unwrap();
+        let filter_opening = ForkFilterOpening { filter: filter.clone(), salt: fork_payload.fork_filter_salt() };
         assert_ne!(filter_opening.salt, *fork_payload.salt(), "fork opening never reveals record salt");
         assert_eq!(filter_opening.salt, fork_filter_salt(fork_payload.salt()));
         assert_ne!(filter_opening.salt, restore_open_salt(fork_payload.salt()));

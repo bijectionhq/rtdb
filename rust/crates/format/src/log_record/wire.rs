@@ -4,7 +4,6 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as 
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};
-use crate::fork_filter::WireForkFilter;
 use crate::log::proto;
 
 mod shard;
@@ -13,7 +12,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -53,8 +52,6 @@ enum Kind {
     HistoryPinReleased(HistoryPinReleased),
     #[prost(message, tag = "55")]
     Restored(Restored),
-    #[prost(message, tag = "42")]
-    Forked(Forked),
     #[prost(message, tag = "37")]
     EraseRecorded(EraseRecorded),
     #[prost(message, tag = "38")]
@@ -378,20 +375,6 @@ struct Fork {
 }
 
 #[derive(Message)]
-struct Forked {
-    #[prost(bytes, tag = "1")]
-    parent: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    at: u64,
-    #[prost(bytes, tag = "3")]
-    root: Vec<u8>,
-    #[prost(int64, optional, tag = "4")]
-    cap: Option<i64>,
-    #[prost(message, optional, tag = "5")]
-    filter: Option<WireForkFilter>,
-}
-
-#[derive(Message)]
 struct Tx {
     #[prost(bytes, tag = "1")]
     payload: Vec<u8>,
@@ -445,10 +428,6 @@ impl Record {
             Refuse { tx } => Kind::Refuse(TimedDecision { tx_lsn: tx.0 }),
             Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: at.0, root: root.to_vec() }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
-            Forked { parent, at, root, cap, filter } => Kind::Forked(self::Forked {
-                parent: parent.as_bytes().to_vec(), at: at.0, root: root.to_vec(), cap: *cap,
-                filter: filter.as_ref().map(WireForkFilter::try_from).transpose()?,
-            }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: at.0 }),
             HistoryPin { name, time, expires, after, original_at } => Kind::HistoryPin(self::HistoryPin {
                 name: name.clone(), time: *time, expires: *expires, after: after.map(|after| after.0),
@@ -547,11 +526,6 @@ impl TryFrom<Record> for super::Record {
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
                 Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
-                Kind::Forked(fork) => Self::Forked {
-                    parent: uuid(&fork.parent)?, at: Lsn(fork.at),
-                    root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
-                    filter: fork.filter.map(TryInto::try_into).transpose()?,
-                },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: Version(materialized.at) },
                 Kind::HistoryPin(pin) => Self::HistoryPin {
                     name: pin.name, time: pin.time, expires: pin.expires, after: pin.after.map(Version),

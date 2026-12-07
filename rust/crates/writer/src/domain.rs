@@ -463,18 +463,17 @@ impl DomainStorage {
 
     pub async fn open_staged_fork_filter(
         &self, database: Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
-    ) -> Result<Option<rtdb_value::lineage::ForkFilter>> {
-        use rtdb_history::lineage::fork_filter_digest;
+    ) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
 
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
         let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
-        if fork_filter_digest(&opening.salt, &opening.filter)? != image.filter_digest {
+        if !opening.verifies(image.filter_digest.into())? {
             return Err(rtdb_log::seal_pack::malformed());
         }
-        Ok(Some(opening.filter))
+        Ok(Some(opening))
     }
 
     pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
@@ -486,12 +485,10 @@ impl DomainStorage {
         };
         let at = birth.witness.genesis.base;
         let frame = &birth.frame.opening;
-        let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. }, _)) =
+        let Some((_, rtdb_tx::log_entry::OpenedBody::Forked { opening, .. }, _)) =
             protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
         else { return Ok(None); };
-        let digest = frame.header.birth().and_then(rtdb_history::lineage::Birth::filter_digest)
-            .ok_or_else(rtdb_log::seal_pack::malformed)?;
-        payload.fork_filter_opening(filter, digest).map(Some)
+        Ok(opening)
     }
 
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.

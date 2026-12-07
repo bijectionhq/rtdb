@@ -614,7 +614,7 @@ struct Staged {
 }
 
 pub(super) struct Append {
-    created_genesis: bool,
+    genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
     pub(super) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
@@ -680,11 +680,11 @@ impl Authority {
             if !places_version(self.stream, write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            let frame = if write.created_genesis {
+            let frame = if let Some(genesis) = &write.genesis {
                 if !singleton {
-                    return Err(AttemptError::Local(order_error("A created genesis occupies a singleton batch")));
+                    return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
-                self.db_log.encode_created(write.at, self.stream, &mut write.entry).await
+                self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await
             } else {
                 self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref()).await
             }.map_err(AttemptError::Local)?;
@@ -2125,7 +2125,7 @@ impl Writes<'_> {
         }
         Ok((
             Append {
-                created_genesis: false,
+                genesis: None,
                 version: Version(position),
                 at,
                 admit_before: None,
@@ -2134,7 +2134,7 @@ impl Writes<'_> {
                 entry: Entry {
                     epoch: writer_epoch.epoch,
                     record,
-                    fork_filter_digest: None,
+                    fork: None,
                     witnessed: Vec::new(),
                     coordinates: Default::default(),
                 },
@@ -2663,7 +2663,7 @@ impl Writes<'_> {
         let mut entry = Entry {
             epoch: writer_epoch.epoch,
             record,
-            fork_filter_digest: None,
+            fork: None,
             witnessed: Vec::new(),
             coordinates: Default::default(),
         };
@@ -2734,9 +2734,11 @@ impl Writes<'_> {
         self.append_control(writer_epoch, Record::Beacon).await
     }
 
-    pub(super) async fn append_created(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    pub(super) async fn append_genesis(
+        &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
+    ) -> Result<()> {
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-        write.created_genesis = true;
+        write.genesis = Some(genesis);
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
@@ -2778,7 +2780,7 @@ impl Writes<'_> {
         }
         let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
-            created_genesis: false,
+            genesis: None,
             version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
@@ -2787,7 +2789,7 @@ impl Writes<'_> {
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record,
-                fork_filter_digest: None,
+                fork: None,
                 witnessed: Vec::new(),
                 coordinates: Default::default(),
             },
@@ -2887,7 +2889,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
         Decision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, record } => Planned::Append(Append {
-            created_genesis: false,
+            genesis: None,
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
             admit_before: None,
@@ -2896,7 +2898,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record: log_record(record)?,
-                fork_filter_digest: None,
+                fork: None,
                 witnessed: Vec::new(),
                 coordinates: Default::default(),
             },

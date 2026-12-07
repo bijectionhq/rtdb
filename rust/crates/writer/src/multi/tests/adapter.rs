@@ -360,6 +360,28 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
     assert_eq!(cell.reader(DATABASE).await.head().meta.census_aggregate(), census);
 }
 
+fn assert_filtered_genesis(
+    log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
+    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_value::lineage::ForkFilter,
+) {
+    use rtdb_format::schema::Schema;
+    use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
+    use rtdb_tx::log_entry::RecordLog;
+
+    let entry = log.decode(at, opened).unwrap();
+    assert_eq!(entry.record, rtdb_format::log_record::Record::Beacon);
+    let genesis = entry.fork.unwrap();
+    assert_eq!(genesis.parent(), rtdb_value::coord::DatabaseId::from(DATABASE));
+    assert_eq!(genesis.catalog(), ForkCatalog {
+        through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
+    });
+    let framed = rtdb_log::segment_log::unframe(opened).unwrap();
+    let body = Entry::try_decode(&framed.record).unwrap();
+    let opening: ForkFilterOpening = body.section(ForkFilterOpening::NAME).unwrap().decode().unwrap();
+    assert_eq!(opening.filter, filter);
+    assert!(opening.verifies(genesis.filter().unwrap()).unwrap());
+}
+
 #[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
     use rtdb_value::coord::TimedCut as Cut;
@@ -456,9 +478,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(*position, at);
     let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
-    assert_eq!(writer.db_log.decode(at, &opened).unwrap().record, rtdb_format::log_record::Record::Forked {
-        parent: DATABASE, at: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(range),
-    });
+    assert_filtered_genesis(&writer.db_log, at, &opened, &fork, range);
     assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
 }
 
@@ -535,9 +555,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     let [(_, frame)] = page.records.as_slice() else { panic!("expected the birth frame"); };
     let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
-    assert_eq!(writer.db_log.decode(at, &opened).unwrap().record, rtdb_format::log_record::Record::Forked {
-        parent: DATABASE, at: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(filter),
-    });
+    assert_filtered_genesis(&writer.db_log, at, &opened, &fork, filter);
     assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
 }
 

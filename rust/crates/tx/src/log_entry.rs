@@ -5,12 +5,26 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use {rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput}, rtdb_value::lineage::ForkFilter};
+use rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
 use rtdb_format::schema::Schema;
-use rtdb_history::{Entry as HistoryEntry, lineage::Birth};
+use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
+
+/// The sections a writer will append in its singleton genesis.
+pub enum GenesisAppend {
+    Created,
+    Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
+}
+
+/// The verified plaintext layout selected by the signed frame header.
+#[derive(Debug)]
+pub enum OpenedBody {
+    Created,
+    Forked { genesis: ForkGenesis, opening: Option<ForkFilterOpening> },
+    Continuing(Record),
+}
 
 /// A database log read and written in the writer's records.
 #[async_trait::async_trait]
@@ -30,8 +44,10 @@ pub trait RecordLog {
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame>;
 
-    /// Seals a created database's first frame. Its birth is in the header and its entry has no sections.
-    async fn encode_created(&self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>) -> Result<PreparedFrame>;
+    /// Seals the first frame and its lineage sections under the signed birth.
+    async fn encode_genesis(
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
+    ) -> Result<PreparedFrame>;
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
 
@@ -54,37 +70,41 @@ impl RecordLog for SegmentLog {
         coordinates.version(lsn)?;
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
-        let header = match &entry.record {
-            Record::Forked { filter, .. } => {
-                let fork = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
-                HeaderInput::Genesis { birth: Birth::Forked(fork), filter: filter.as_ref() }
-            }
-            record => match restored_control_fields(lsn.0, record) {
-                Some(restore) => HeaderInput::Restored(restore),
-                None => HeaderInput::Continuing(frame_time(record)?),
-            },
+        let header = match restored_control_fields(lsn.0, &entry.record) {
+            Some(restore) => HeaderInput::Restored(restore),
+            None => HeaderInput::Continuing(frame_time(&entry.record)?),
         };
         let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
-        entry.fork_filter_digest = frame.fork_filter_digest;
         Ok(frame)
     }
 
-    async fn encode_created(&self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>) -> Result<PreparedFrame> {
+    async fn encode_genesis(
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
+    ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
-        let header = HeaderInput::Genesis {
-            birth: Birth::Created { database: self.database.into(), writer_epoch: entry.epoch },
-            filter: None,
+        let (birth, fork, body, filter) = match genesis {
+            GenesisAppend::Created => (
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, HistoryEntry::default(), None,
+            ),
+            GenesisAppend::Forked { catalog, opening } => {
+                let birth = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
+                let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
+                (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
+            }
         };
-        if !matches!(entry.record, Record::Beacon) || lsn != Lsn(1) || coordinates.version(lsn)?.0 != 1
-            || self.database.is_nil() || entry.epoch.0 == 0
+        if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
+            || (birth.created().is_some() && (lsn != Lsn(1) || coordinates.version(lsn)?.0 != 1 || self.database.is_nil() || entry.epoch.0 == 0))
+            || (fork.is_some_and(|fork| fork.catalog().through.0.checked_add(1) != Some(lsn.0)))
         {
-            return Err(invalid_created());
+            return Err(invalid_genesis());
         }
-        let frame = self.frame(lsn, coordinates, entry.epoch, &HistoryEntry::default().encode()?, true, false, header).await?;
+        let header = HeaderInput::Genesis { birth, filter };
+        let frame = self.frame(lsn, coordinates, entry.epoch, &body.encode()?, true, false, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
+        entry.fork = fork;
         Ok(frame)
     }
 
@@ -92,13 +112,14 @@ impl RecordLog for SegmentLog {
         let framed = unframe(bytes)?;
         let header = StoredFrame::opening(bytes)?.header;
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
-            return Err(invalid_created());
+            return Err(invalid_genesis());
         }
-        let record = decode_body(&framed.record, &header)?;
-        let fork_filter_digest = if matches!(record, Record::Forked { .. }) {
-            header.birth().and_then(Birth::filter_digest).map(|digest| digest.0)
-        } else { None };
-        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest, coordinates: header.coordinates() })
+        let (record, fork) = match decode_body(&framed.record, &header)? {
+            OpenedBody::Continuing(record) => (record, None),
+            OpenedBody::Created => (Record::Beacon, None),
+            OpenedBody::Forked { genesis, .. } => (Record::Beacon, Some(genesis)),
+        };
+        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, coordinates: header.coordinates() })
     }
 }
 
@@ -117,20 +138,23 @@ fn frame_time(record: &Record) -> Result<ContinuingTime> {
     }
 }
 
-pub fn payload_record(plain: &[u8], header: &FrameHeader) -> Result<(WriterEpoch, Record)> {
+pub fn payload_body(plain: &[u8], header: &FrameHeader) -> Result<(WriterEpoch, OpenedBody)> {
     let framed = rtdb_log::segment_log::unframe_payload(plain)?;
     Ok((framed.epoch, decode_body(&framed.record, header)?))
 }
 
-fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<Record> {
-    if matches!(header.birth(), Some(Birth::Created { .. })) {
-        if !bytes.is_empty() {
-            return Err(invalid_created());
+fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
+    match header.birth() {
+        Some(Birth::Created { .. }) if bytes.is_empty() => Ok(OpenedBody::Created),
+        Some(Birth::Created { .. }) => Err(invalid_genesis()),
+        Some(Birth::Forked(birth)) => {
+            let (genesis, opening) = HistoryEntry::try_decode(bytes)
+                .and_then(|entry| ForkGenesis::decode(birth, &entry))
+                .map_err(|_| invalid_genesis())?;
+            Ok(OpenedBody::Forked { genesis, opening })
         }
-        // Both an empty genesis and a beacon fold only the witnessed bounds.
-        return Ok(Record::Beacon);
+        None => Record::decode(bytes).map(OpenedBody::Continuing),
     }
-    Record::decode(bytes)
 }
 
 fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, header: &FrameHeader) -> Result<bool> {
@@ -139,8 +163,8 @@ fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, hea
         && at == Lsn(1) && header.coordinates().version(at)?.0 == 1)
 }
 
-fn invalid_created() -> Anomaly {
-    Anomaly::fault("rtdb.log/plain-commitment", "A created genesis requires a matching first header and an empty entry")
+fn invalid_genesis() -> Anomaly {
+    Anomaly::fault("rtdb.log/plain-commitment", "The genesis entry disagrees with its signed birth")
 }
 
 pub fn restored_control_fields(
@@ -164,30 +188,25 @@ pub fn restored_control_fields(
 }
 
 pub fn agrees_with_header(
-    database: uuid::Uuid, at: u64, epoch: WriterEpoch, record: &Record, header: &FrameHeader,
-    filter_digest: impl FnOnce(&ForkFilter) -> Result<[u8; 32]>,
+    database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader,
+    fork_salt: impl FnOnce() -> [u8; 32],
     restore_digest: impl FnOnce(&rtdb_log::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
-    if let FrameHeader::Continuing(next) = header {
-        if next.time != frame_time(record)? { return Ok(false); }
-        if let Some(fields) = restored_control_fields(at, record) {
-            return Ok(next.restore_digest == Some(restore_digest(&fields)?));
+    match (body, header) {
+        (OpenedBody::Created, FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
+            created_header_matches(database, Lsn(at), epoch, header),
+        (OpenedBody::Forked { genesis, opening }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
+            *birth == genesis.origin() && birth.child().0 == database.into_bytes()
+                && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),
+        ),
+        (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => {
+            if next.time != frame_time(record)? { return Ok(false); }
+            if let Some(fields) = restored_control_fields(at, record) {
+                return Ok(next.restore_digest == Some(restore_digest(&fields)?));
+            }
+            Ok(next.restore_digest.is_none())
         }
-        if next.restore_digest.is_some() {
-            return Ok(false);
-        }
-    }
-    match (record, header.birth()) {
-        (Record::Beacon, Some(Birth::Created { .. })) => created_header_matches(database, Lsn(at), epoch, header),
-        (Record::Forked { parent, at, cap, filter, .. }, Some(Birth::Forked(birth))) => {
-            let Some(point) = birth.point() else { return Ok(false); };
-            Ok(birth.child().0 == database.into_bytes()
-                && point.cut.basis.database.0 == parent.into_bytes() && point.cut.basis.version.0 <= at.0
-                && cap.is_none_or(|cap| Some(cap) == point.time_micros())
-                && filter.as_ref().map(filter_digest).transpose()? == point.filter.map(|digest| digest.0))
-        }
-        (Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
-        (_, None) => Ok(true),
+        _ => Ok(false),
     }
 }
 
@@ -238,7 +257,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } => false,
-        Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
+        Record::Fork { .. } | Record::ForkReleased { .. } | Record::ForkMaterialized { .. } => false,
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
@@ -347,7 +366,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
         | Record::Settle { .. } | Record::Refuse { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
-        | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
+        | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
@@ -397,12 +416,34 @@ mod tests {
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
         };
-        assert_eq!(decode_body(&[], &header).unwrap(), Record::Beacon);
+        assert!(matches!(decode_body(&[], &header).unwrap(), OpenedBody::Created));
         let extra = Record::HistoryWindow { micros: 1 }.encode().unwrap();
         assert_eq!(decode_body(&extra, &header).unwrap_err().code, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
         assert!(!created_header_matches(database, Lsn(1), WriterEpoch(3), &header).unwrap());
         assert!(!created_header_matches(database, Lsn(2), epoch, &header).unwrap());
+    }
+
+    #[test]
+    fn opened_fork_requires_the_salt_derived_from_its_record() {
+        use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_digest};
+        use rtdb_value::{coord::{Cut, TimedCut}, lineage::ForkFilter, timestamp::Timestamp};
+
+        let database = uuid::Uuid::from_u128(1);
+        let filter = ForkFilter::prefix(b"orders/");
+        let opening = ForkFilterOpening { salt: [2; 32], filter };
+        let filtered = ForkedBirth::new(database.into(), ForkOrigin::Branch {
+            from: ForkPoint {
+                cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) },
+                filter: Some(FilterDigest(fork_filter_digest(&opening.salt, &opening.filter).unwrap())),
+            },
+        }).unwrap();
+        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
+        let (_, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
+        let header = FrameHeader::Genesis { birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
+        let body = decode_body(&entry.encode().unwrap(), &header).unwrap();
+        assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [2; 32], |_| unreachable!()).unwrap());
+        assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [9; 32], |_| unreachable!()).unwrap());
     }
 
     #[test]

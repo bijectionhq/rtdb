@@ -161,7 +161,8 @@ contract DomainCollection {
 
     @invariant ForkCutInTheGenesis
         -- A fork child's log genesis commits to its cut, the parent's root and position, and a log whose genesis names a cut is a fork child.
-        -- The child's first writer appends `Forked` with that cut when the log is empty, and opens the catalog named by its birth root until its own first publish.
+        -- The child's first writer signs the parent cut in the genesis header and appends the inherited catalog as a section of that entry.
+        -- The child opens the catalog named by its authenticated birth root until its own first publication.
         -- Fork adoption and the first wake match the immutable parent root to the root named by the child's `RootBasis::Fork`.
 
     @invariant ForkBirthEvidenceOutlivesHistory
@@ -1585,6 +1586,8 @@ rule ForkFilterOpening {
     -- A Forked receipt and a FORKED feed entry carry the signed birth header.
     -- The header carries the digest of the domain separator, derived opening salt and canonical encoding of the whole range set.
     -- A feed grant covering the child's immutable feed key or current read access to the child admits the exchange.
+    -- A genesis entry carries a ForkFilterOpening section exactly when the signed fork point carries a filter digest.
+    -- RTDB checks that the section opens that digest using the salt derived from the decrypted record salt.
     -- RTDB opens the child's original birth payload and returns the canonical filter and derived opening salt.
     -- The caller verifies the signed header and recomputes its filter digest from the opening.
     -- Once the birth payload is erased, the exchange refuses with CutUnsealable and the retained digest stays hiding.

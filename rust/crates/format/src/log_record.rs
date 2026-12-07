@@ -8,7 +8,6 @@ use rtdb_columnar::object_keys::{ObjectId, ObjectKind};
 use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
 use crate::log_record::shard::{RecordScope, ShardRecord};
-use rtdb_value::lineage::ForkFilter;
 use {rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis}, rtdb_budget::kernel};
 use uuid::Uuid;
 
@@ -77,16 +76,6 @@ pub enum Record {
     /// Drops the pin a `Fork` holds for `child`: the child has a registered root of its own, or has been disposed.
     ForkReleased {
         child: Uuid,
-    },
-    /// A fork child's first record: its basis is `parent`'s catalog root published at `at`, pinned by its digest `root`,
-    /// read as of the parent's system time `cap`, in microseconds, when the fork is at a cut below the root.
-    /// `at` is the log position the parent root covers; the child's own log starts right after it (engine audit A10).
-    Forked {
-        parent: Uuid,
-        at: Lsn,
-        root: [u8; 32],
-        cap: Option<i64>,
-        filter: Option<ForkFilter>,
     },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: the child has rewritten every file
     /// its caps named, so its reads skip nothing more. `at` is a cap, a cut, so a version (engine audit A11), unlike a
@@ -210,7 +199,7 @@ impl Record {
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
             | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
-            | Self::Forked { .. } | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
+            | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
             | Self::EraseRecorded { .. } | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }

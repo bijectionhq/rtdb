@@ -3,15 +3,15 @@ pub mod fork_pins;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_format::schema::{Framed, Schema, SchemaId};
 use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch},
+    coord::{Cut, DatabaseId, Lsn, TimedCut, Version, WriterEpoch},
     error::{Anomaly, Result},
     lineage::ForkFilter,
     timestamp::Timestamp,
 };
 
-use crate::{proto, schemas::{BIRTH_ID, BIRTH_NAME}};
+use crate::{Entry, proto, schemas::{BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME, FORK_FILTER_OPENING_ID, FORK_FILTER_OPENING_NAME}};
 
 /// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
 /// to, and the position `at` of its record.
@@ -62,6 +62,7 @@ impl From<[u8; 32]> for FilterDigest {
 }
 
 /// The clear filter and its derived opening salt for a signed fork point.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ForkFilterOpening {
     pub filter: ForkFilter,
     pub salt: [u8; 32],
@@ -70,6 +71,119 @@ pub struct ForkFilterOpening {
 impl ForkFilterOpening {
     pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
         Ok(digest == FilterDigest(fork_filter_digest(&self.salt, &self.filter)?))
+    }
+}
+
+impl Schema for ForkFilterOpening {
+    const NAME: &'static str = FORK_FILTER_OPENING_NAME;
+    const ID: SchemaId = FORK_FILTER_OPENING_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::ForkFilterOpening {
+            salt: Some(self.salt.to_vec()),
+            filter: Some(self.filter.split_bytes()?),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::ForkFilterOpening::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::ForkFilterOpening> for ForkFilterOpening {
+    type Error = Anomaly;
+
+    fn try_from(opening: proto::ForkFilterOpening) -> Result<Self> {
+        let salt = opening.salt.and_then(|salt| salt.try_into().ok())
+            .ok_or_else(|| invalid("A fork-filter opening requires a 32-byte derived salt"))?;
+        let filter = opening.filter.ok_or_else(|| invalid("A fork-filter opening requires its canonical filter"))?;
+        Ok(Self { salt, filter: ForkFilter::from_split_bytes(&filter)? })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkCatalog {
+    pub through: Lsn,
+    pub root: [u8; 32],
+    pub cap_time: Option<i64>,
+}
+
+impl Schema for ForkCatalog {
+    const NAME: &'static str = FORK_CATALOG_NAME;
+    const ID: SchemaId = FORK_CATALOG_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::ForkCatalog {
+            through: Some(self.through.0), root: Some(self.root.to_vec()), cap_time: self.cap_time,
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::ForkCatalog::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::ForkCatalog> for ForkCatalog {
+    type Error = Anomaly;
+
+    fn try_from(catalog: proto::ForkCatalog) -> Result<Self> {
+        let through = catalog.through.ok_or_else(|| invalid("A fork catalog requires the root's log position"))?;
+        let root = catalog.root.and_then(|root| root.try_into().ok())
+            .ok_or_else(|| invalid("A fork catalog requires a 32-byte root digest"))?;
+        Ok(Self { through: Lsn(through), root, cap_time: catalog.cap_time })
+    }
+}
+
+/// The signed origin and the catalog pinned by its genesis entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkGenesis {
+    origin: ForkedBirth,
+    catalog: ForkCatalog,
+    point: ForkPoint,
+}
+
+impl ForkGenesis {
+    pub fn origin(self) -> ForkedBirth { self.origin }
+
+    pub fn catalog(self) -> ForkCatalog { self.catalog }
+
+    pub fn parent(self) -> DatabaseId { self.point.cut.basis.database }
+
+    pub fn filter(self) -> Option<FilterDigest> { self.point.filter }
+
+    pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<(Self, Entry)> {
+        let genesis = Self::check(origin, catalog, opening)?;
+        let mut sections = vec![Framed::encode(&catalog)?.into_untyped()];
+        if let Some(opening) = opening {
+            sections.push(Framed::encode(opening)?.into_untyped());
+        }
+        Ok((genesis, Entry::new(sections)?))
+    }
+
+    pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<(Self, Option<ForkFilterOpening>)> {
+        let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
+        let opening: Option<ForkFilterOpening> = body.section(ForkFilterOpening::NAME).map(|section| section.decode()).transpose()?;
+        if body.sections().len() != 1 + usize::from(opening.is_some()) {
+            return Err(invalid("A fork genesis contains an unexpected section"));
+        }
+        let genesis = Self::check(origin, catalog, opening.as_ref())?;
+        Ok((genesis, opening))
+    }
+
+    fn check(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<Self> {
+        let point = origin.point().ok_or_else(|| invalid("A fork catalog requires a signed parent cut"))?;
+        if point.cut.basis.version.0 > catalog.through.0 || catalog.cap_time.is_some_and(|cap| Some(cap) != point.time_micros()) {
+            return Err(invalid("The fork cut is outside the pinned catalog"));
+        }
+        let opens_filter = match (point.filter, opening) {
+            (None, None) => true,
+            (Some(digest), Some(opening)) => opening.verifies(digest)?,
+            _ => false,
+        };
+        if !opens_filter {
+            return Err(invalid("The fork entry does not open its signed filter digest"));
+        }
+        Ok(Self { origin, catalog, point })
     }
 }
 
@@ -274,6 +388,37 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fork_genesis_decodes_only_its_catalog_and_the_signed_filter_opening() {
+        let salt = fork_filter_salt(&[1; 32]);
+        let filter = ForkFilter::prefix(b"orders/");
+        let opening = ForkFilterOpening { filter, salt };
+        let digest = FilterDigest(fork_filter_digest(&salt, &opening.filter).unwrap());
+        let cut = TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) };
+        let filtered = ForkedBirth::new(DatabaseId([3; 16]), ForkOrigin::Branch {
+            from: ForkPoint { cut, filter: Some(digest) },
+        }).unwrap();
+        let unfiltered = ForkedBirth::new(DatabaseId([3; 16]), ForkOrigin::Branch {
+            from: ForkPoint { cut, filter: None },
+        }).unwrap();
+        let catalog = ForkCatalog { through: Lsn(5), root: [4; 32], cap_time: Some(10) };
+        let (fork, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
+        let decoded = Entry::try_decode(&entry.encode().unwrap()).unwrap();
+        assert_eq!(ForkGenesis::decode(filtered, &decoded).unwrap(), (fork, Some(opening.clone())));
+        assert!(ForkGenesis::decode(unfiltered, &decoded).is_err());
+        let (_, empty_filter) = ForkGenesis::encode(unfiltered, catalog, None).unwrap();
+        assert!(ForkGenesis::decode(filtered, &empty_filter).is_err());
+        let mut sections = entry.sections().to_vec();
+        sections.push(Framed::encode(&Birth::Forked(filtered)).unwrap().into_untyped());
+        assert!(ForkGenesis::decode(filtered, &Entry::new(sections).unwrap()).is_err());
+        let wrong_salt = ForkFilterOpening { salt: [2; 32], ..opening.clone() };
+        assert!(ForkGenesis::encode(filtered, catalog, Some(&wrong_salt)).is_err());
+        let wrong_cut = ForkCatalog { cap_time: Some(11), ..catalog };
+        assert!(ForkGenesis::encode(filtered, wrong_cut, Some(&opening)).is_err());
+        let missing_salt = proto::ForkFilterOpening { salt: None, filter: Some(opening.filter.split_bytes().unwrap()) };
+        assert!(ForkFilterOpening::try_decode(&missing_salt.encode_to_vec()).is_err());
+    }
 
     #[test]
     fn birth_codec_preserves_branch_time_filter_and_loss_start() {

@@ -239,7 +239,7 @@ impl Drop for Polling<'_> {
 pub struct Entry<R> {
     pub epoch: WriterEpoch,
     pub record: R,
-    pub fork_filter_digest: Option<[u8; 32]>,
+    pub fork: Option<rtdb_history::lineage::ForkGenesis>,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
     pub witnessed: Vec<crate::FoldedWitness>,
@@ -256,7 +256,6 @@ pub struct PreparedFrame {
     pub accepted: Bytes,
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
-    pub fork_filter_digest: Option<[u8; 32]>,
     pub restore_opening: Option<crate::frame_header::RestoredRecordOpening>,
 }
 
@@ -534,13 +533,12 @@ impl SegmentLog {
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let staged = header.filter().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
         let (opening, ciphertext, restore_opening) = protection.seal(lsn, coordinates, header, staged, &plain).await?;
-        let fork_filter_digest = opening.header.birth().and_then(|birth| birth.filter_digest()).map(|digest| digest.0);
         let commit = opening.commitment()?;
         let digest = opening.header.digest();
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
         let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
         let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
-        Ok(PreparedFrame { record, accepted, digest, witnessed, fork_filter_digest, restore_opening })
+        Ok(PreparedFrame { record, accepted, digest, witnessed, restore_opening })
     }
 
     pub async fn open_restore_opening(

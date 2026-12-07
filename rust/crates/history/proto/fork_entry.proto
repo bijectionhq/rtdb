@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package rtdb.history;
+
+// The catalog publication a fork uses until it publishes a root of its own.
+message ForkCatalog {
+  optional uint64 through = 1;
+  optional bytes root = 2;
+  optional sint64 cap_time = 3;
+}
+
+// The derived salt and canonical bytes opening the digest on a signed fork point.
+message ForkFilterOpening {
+  optional bytes salt = 1;
+  optional bytes filter = 2;
+}
