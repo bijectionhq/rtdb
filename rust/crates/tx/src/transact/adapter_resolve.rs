@@ -12,7 +12,7 @@ use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 use super::candidate::Candidate;
 use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, Version, point, visible};
+use super::db_writer::{Effect, Version as HistoryVersion, point, visible};
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
@@ -169,7 +169,7 @@ fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> 
     let id = entity_id(&key.bytes);
     let erasures = view.head.snapshot.lineage_erasures();
     let history = current_generation(view.meta(), &key.table, view.reads.unmasked_history(&key.table, &id, erasures)?);
-    let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &Version| version.cells.as_ref()) else {
+    let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &HistoryVersion| version.cells.as_ref()) else {
         return Ok(None);
     };
     match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
