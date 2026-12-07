@@ -3754,7 +3754,22 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     use rtdb_maintenance::jobs::JobBuilder;
 
     let group = [5; 16];
-    let (cell, parent, mut child, sealed) = custody_after_a_fork().await;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    parent.token_authority().custody_vault().create(group).await.unwrap();
+    parent.apply_transaction(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let sealed = parent.token_authority().custody_vault().seal(group, [9; 32], b"protected").await.unwrap();
+    let mut protected = put(1, 1, "inherited");
+    let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: sealed.clone() });
+    parent.apply_transaction(&protected).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await.with_row_custody().unwrap();
     child.apply_transaction(&put(2, 2, "child")).await.unwrap();
     child.flush_writer().flush().await.unwrap().expect("live rows are due");
     let inventory_sha256 = child.head().meta.custody_inventory(group).unwrap().sha256;

@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(writer): put a protected row in the parent file inherited by the child revocation test` (fork-disposal). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leaves_the_parents_key`.
+
 - `fix(writer): promote the parked root in the root registry and keep owed-destroy and puncture-retry test setups exact` (fork-disposal). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_on_the_next a_disposal_with_an_owed_destroy_executes_it_before_the_lineage_key_goes_and_a_crash_between_them_leaves_it_due a_key_destroy_owed_by_a_database_that_never_wakes_again_is_executed_by_collection a_dropped_database_still_owing_a_key_destroy_has_it_executed_by_its_disposal`.
 - `refactor(cell,multi,testkit): delete cell::registers::member and cut over membership to ControlRecords and MembershipAgent` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format format_242_predates_control_member_register_cutover`, `cargo test --locked -p rtdb-cell records`, `cargo test --locked -p rtdb-cell membership`, `cargo test --locked -p rtdb-cell agent::member`, and `cargo check --locked -p rtdb-cell -p rtdb-multi -p rtdb-multi-cli -p rtdb-testkit --all-targets`.
 
