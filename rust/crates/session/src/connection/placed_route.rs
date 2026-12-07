@@ -4,7 +4,7 @@
 //! never against a giver's stale copy of a place it gave away ([`super::placed_write`]). Its request is anchored by the
 //! places its operations name, read from its statements against home's part of the write's read:
 //!
-//! - a scan of a placed table touches the places its `PLACE BY` predicates select (`scan_places`), and every place
+//! - a scan of a placed table touches the places its `PLACE BY` predicates select (`ScanKeys`), and every place
 //!   where none does;
 //! - an insert, or a patch by records, writes the places of its rows' locality values, where they are constants or
 //!   parameters; a document write the places of its documents';
@@ -36,7 +36,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::meta::ShardPlacement;
 use rtdb_keys::lineage::RowIids;
 use rtdb_plan::{Dml, Expr, Relation, RelationNode, Statement};
-use rtdb_query_scan::{IdentityParameters, scan_places};
+use rtdb_plan::access::{IdentityParameters, ScanKeys};
 use rtdb_tx::values::TxOp;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value};
 
@@ -115,14 +115,14 @@ pub(crate) fn operation_places(
             let mut places = Some(BTreeSet::new());
             match args {
                 None => for statement in &statements {
-                    name_statement(&mut places, statement, &NoParameters, &rows);
+                    name_statement(&mut places, statement, &NoParameters, &rows)?;
                 },
                 // Each argument row executes every statement once.
                 Some(args) => for row in args.rows() {
                     let row = row?;
                     let parameters = Arguments(&row);
                     for statement in &statements {
-                        name_statement(&mut places, statement, &parameters, &rows);
+                        name_statement(&mut places, statement, &parameters, &rows)?;
                     }
                 },
             }
@@ -131,7 +131,7 @@ pub(crate) fn operation_places(
         TxOp::SqlBytes { sql, .. } => {
             let mut places = Some(BTreeSet::new());
             for statement in &bound_statements(head, database, sql, memory)? {
-                name_statement(&mut places, statement, &NoParameters, &rows);
+                name_statement(&mut places, statement, &NoParameters, &rows)?;
             }
             Ok(places)
         }
@@ -156,14 +156,15 @@ pub(crate) fn operation_places(
 fn name_statement(
     places: &mut Option<BTreeSet<Place>>, statement: &Statement, parameters: &dyn IdentityParameters,
     rows: &dyn Fn(&TableRef) -> RowIids,
-) {
-    *places = match (places.take(), statement_places(statement, parameters, rows)) {
+) -> Result<()> {
+    *places = match (places.take(), statement_places(statement, parameters, rows)?) {
         (Some(mut named), Some(found)) => {
             named.extend(found);
             Some(named)
         }
         _ => None,
     };
+    Ok(())
 }
 
 /// The places a delete or an erase of the documents `ids` of a table keyed as `rows` keys it names: `Home` for a home
@@ -189,44 +190,37 @@ impl IdentityParameters for Arguments<'_> {
 /// The places one bound statement reads or writes; `None` where it cannot be bounded.
 fn statement_places(
     statement: &Statement, parameters: &dyn IdentityParameters, rows: &dyn Fn(&TableRef) -> RowIids,
-) -> Option<BTreeSet<Place>> {
+) -> Result<Option<BTreeSet<Place>>> {
     match statement {
         Statement::Query(relation) | Statement::Explain { relation, .. } => relation_places(relation, parameters, rows),
         Statement::Dml(dml) => match dml {
             Dml::Insert { table, input } | Dml::Patch { table, input, .. } => {
-                let mut places = relation_places(input, parameters, rows)?;
-                places.extend(written_places(&rows(&table.table), input, parameters)?);
-                Some(places)
+                Ok(combine_places(relation_places(input, parameters, rows)?, written_places(&rows(&table.table), input, parameters)))
             }
             Dml::Update { table, input, assignments, .. } => {
-                let mut places = relation_places(input, parameters, rows)?;
-                places.extend(assigned_places(&rows(&table.table), assignments, parameters)?);
-                Some(places)
+                Ok(combine_places(relation_places(input, parameters, rows)?, assigned_places(&rows(&table.table), assignments, parameters)))
             }
             Dml::Delete { input, .. } | Dml::Erase { input, .. } | Dml::Assert { input, .. } =>
                 relation_places(input, parameters, rows),
         },
-        Statement::Control(_) | Statement::Ddl(_) => Some(BTreeSet::from([Place::Home])),
+        Statement::Control(_) | Statement::Ddl(_) => Ok(Some(BTreeSet::from([Place::Home]))),
         Statement::Begin { .. } | Statement::Commit | Statement::Rollback | Statement::Set { .. } | Statement::Show { .. } =>
-            Some(BTreeSet::new()),
+            Ok(Some(BTreeSet::new())),
     }
 }
 
-/// The places every scan of `relation` reads, once planning pushed its predicates into its scans; `None` where a scan
-/// of a placed table is not bounded, or the relation does not plan here.
+fn combine_places(left: Option<BTreeSet<Place>>, right: Option<BTreeSet<Place>>) -> Option<BTreeSet<Place>> {
+    let mut places = left?;
+    places.extend(right?);
+    Some(places)
+}
+
+/// The places every scan reads, after predicate pushdown.
 fn relation_places(
     relation: &Arc<Relation>, parameters: &dyn IdentityParameters, rows: &dyn Fn(&TableRef) -> RowIids,
-) -> Option<BTreeSet<Place>> {
-    let planned = rtdb_plan::prepare(Arc::clone(relation), false).ok()?;
-    let mut places = BTreeSet::new();
-    let mut pending = vec![planned.as_ref()];
-    while let Some(relation) = pending.pop() {
-        if let RelationNode::Scan(scan) = relation.node() {
-            places.extend(scan_places(scan, parameters, &rows(&scan.table.name.table))?);
-        }
-        pending.extend(relation.children().into_iter().map(|child| child.as_ref()));
-    }
-    Some(places)
+) -> Result<Option<BTreeSet<Place>>> {
+    let planned = rtdb_plan::prepare(Arc::clone(relation), false)?;
+    Ok(ScanKeys::of(&planned, parameters, |name| Ok(rows(&name.table)))?.places())
 }
 
 /// The places of the rows `input` writes into a table keyed as `rows` keys it: `Home` for a home table, and for a

@@ -6186,10 +6186,13 @@ dependencies = [
 name = "rtdb-plan"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
  "async-trait",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-keys",
  "rtdb-observe",
  "rtdb-text",
  "rtdb-value",

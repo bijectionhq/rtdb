@@ -1,3 +1,4 @@
+pub mod access;
 mod function_id;
 mod function_signature;
 pub use function_id::{BuiltinFunction, FunctionId, canonical_function_name};

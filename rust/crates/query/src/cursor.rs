@@ -126,34 +126,28 @@ impl PreparedQuery {
     }
 
     pub fn claim_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>) -> ClaimFootprint {
-        self.read_footprint(context, arguments, false)
+        self.scan_claim_footprint(context, arguments, false)
     }
 
-    fn read_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
-        let mut regions = Vec::new();
+    fn scan_claim_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
         let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
-            if let rtdb_plan::RelationNode::Scan(scan) = relation.node() {
-                if scan.table.name.database != context.catalog.default_database
-                    || matches!(scan.table.name.table.schema.as_str(), "xt" | "information_schema" | "pg_catalog")
-                {
-                    return ClaimFootprint::default();
-                }
-                regions.extend(crate::scan::claim_regions(scan, context, arguments));
-            }
-            if matches!(relation.node(), rtdb_plan::RelationNode::Apply { .. } | rtdb_plan::RelationNode::Mark { .. })
+            if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
                 || (track_catalog && relation.expressions().into_iter().any(rtdb_expr::requires_pg_catalog))
             {
                 return ClaimFootprint::default();
             }
             pending.extend(relation.children());
         }
-        ClaimFootprint::from_regions(regions)
+        let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan::ScanParameters(arguments), |name| {
+            context.catalog.database(&name.database)?.row_iids(&name.table)
+        });
+        keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))
     }
 
     fn record_claim_reads(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>) {
         if let Some(reads) = &context.claim_reads {
-            reads.record(self.read_footprint(context, arguments, true));
+            reads.record(self.scan_claim_footprint(context, arguments, true));
         }
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.

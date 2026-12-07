@@ -1,0 +1,909 @@
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+
+use arrow_array::{Array, cast::AsArray};
+use arrow_schema::DataType;
+use rtdb_columnar::ArrowCell;
+use rtdb_keys::{
+    claims::{ClaimFootprint, ClaimRegion},
+    lineage::RowIids,
+};
+use rtdb_value::{
+    error::Result,
+    id::{EntityId, Iid, Place},
+    value::Value,
+};
+
+use crate::{Expr, QualifiedTable, Relation, RelationNode, Scan, SystemTable, TableSource};
+
+/// The bound parameter cells relevant to point access and routing.
+pub trait IdentityParameters {
+    fn known(&self, index: usize) -> Option<&Value>;
+    fn arrow_cell(&self, index: usize) -> Option<ArrowCell<'_>>;
+}
+
+/// Places and, when bounded, the row keys a table access can read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TableKeys {
+    Unbounded,
+    Places(BTreeSet<Place>),
+    Rows {
+        iids: BTreeSet<Iid>,
+        places: BTreeSet<Place>,
+    },
+}
+
+impl TableKeys {
+    pub fn places(&self) -> Option<&BTreeSet<Place>> {
+        match self {
+            Self::Unbounded => None,
+            Self::Places(places) | Self::Rows { places, .. } => Some(places),
+        }
+    }
+
+    pub fn into_iids(self) -> Option<BTreeSet<Iid>> {
+        match self {
+            Self::Rows { iids, .. } => Some(iids),
+            Self::Unbounded | Self::Places(_) => None,
+        }
+    }
+
+    pub fn for_scan(
+        scan: &Scan,
+        parameters: &(impl IdentityParameters + ?Sized),
+        rows: &RowIids,
+    ) -> Self {
+        let locality_column = rows.class().column();
+        if let Some(iids) = scan.access.points() {
+            let places = if locality_column.is_none() {
+                BTreeSet::from([Place::Home])
+            } else {
+                iids.iter()
+                    .map(|iid| {
+                        let [a, b, c, d, ..] = iid.0;
+                        Place::At([a, b, c, d])
+                    })
+                    .collect()
+            };
+            return Self::bounded(
+                (iids.len() <= SELECTION_LIMIT).then(|| iids.clone()),
+                places,
+            );
+        }
+
+        let ids = selected_ids(scan, parameters, "_id");
+        match locality_column {
+            None => Self::bounded(
+                ids.map(|ids| ids.iter().map(|id| rows.table_iids().of(id)).collect()),
+                BTreeSet::from([Place::Home]),
+            ),
+            Some("_id") => match ids {
+                Some(ids) => {
+                    let mut iids = BTreeSet::new();
+                    let mut places = BTreeSet::new();
+                    for id in &ids {
+                        let place = rows.place(id);
+                        iids.insert(rows.table_iids().at(place, id));
+                        places.insert(place);
+                    }
+                    Self::bounded(Some(iids), places)
+                }
+                None => Self::Unbounded,
+            },
+            Some(column) => {
+                let Some(localities) = selected_ids(scan, parameters, column) else {
+                    return Self::Unbounded;
+                };
+                let places: BTreeSet<_> = localities
+                    .iter()
+                    .map(|locality| rows.place(locality))
+                    .collect();
+                let iids = ids
+                    .filter(|ids| ids.len().saturating_mul(places.len()) <= SELECTION_LIMIT)
+                    .map(|ids| {
+                        ids.iter()
+                            .flat_map(|id| {
+                                places
+                                    .iter()
+                                    .map(move |&place| rows.table_iids().at(place, id))
+                            })
+                            .collect()
+                    });
+                Self::bounded(iids, places)
+            }
+        }
+    }
+
+    fn bounded(iids: Option<BTreeSet<Iid>>, places: BTreeSet<Place>) -> Self {
+        if places.len() > SELECTION_LIMIT {
+            return Self::Unbounded;
+        }
+        match iids {
+            Some(iids) if iids.len() <= SELECTION_LIMIT => Self::Rows { iids, places },
+            _ => Self::Places(places),
+        }
+    }
+
+    fn union(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unbounded, _) | (_, Self::Unbounded) => Self::Unbounded,
+            (
+                Self::Rows {
+                    mut iids,
+                    mut places,
+                },
+                Self::Rows {
+                    iids: more_iids,
+                    places: more_places,
+                },
+            ) => {
+                iids.extend(more_iids);
+                places.extend(more_places);
+                Self::bounded(Some(iids), places)
+            }
+            (Self::Places(mut places), Self::Places(more) | Self::Rows { places: more, .. })
+            | (Self::Rows { mut places, .. }, Self::Places(more)) => {
+                places.extend(more);
+                Self::bounded(None, places)
+            }
+        }
+    }
+}
+
+/// Access requirements of a bound relation after predicate pushdown.
+#[derive(Default)]
+pub struct ScanKeys {
+    stored: BTreeMap<QualifiedTable, TableKeys>,
+    virtual_places: Option<TableKeys>,
+}
+
+impl ScanKeys {
+    pub fn of(
+        relation: &Relation,
+        parameters: &(impl IdentityParameters + ?Sized),
+        keying: impl Fn(&QualifiedTable) -> Result<RowIids>,
+    ) -> Result<Self> {
+        let mut keys = Self::default();
+        let mut pending = vec![relation];
+        while let Some(relation) = pending.pop() {
+            if let RelationNode::Scan(scan) = relation.node() {
+                let name = &scan.table.name;
+                match scan.table.source() {
+                    TableSource::Stored | TableSource::Transactions => {
+                        let found = TableKeys::for_scan(scan, parameters, &keying(name)?);
+                        match keys.stored.entry(name.clone()) {
+                            Entry::Vacant(slot) => {
+                                slot.insert(found);
+                            }
+                            Entry::Occupied(mut slot) => {
+                                let prior = std::mem::replace(slot.get_mut(), TableKeys::Unbounded);
+                                slot.insert(prior.union(found));
+                            }
+                        }
+                    }
+                    TableSource::System(
+                        SystemTable::TrieStats
+                        | SystemTable::LiveTrieArtefacts
+                        | SystemTable::LiveOrderedIndexStorage,
+                    ) => {
+                        keys.virtual_places = Some(TableKeys::Unbounded);
+                    }
+                    TableSource::System(_) | TableSource::Inspection(_) => {
+                        keys.virtual_places.get_or_insert_with(|| {
+                            TableKeys::Places(BTreeSet::from([Place::Home]))
+                        });
+                    }
+                }
+            }
+            pending.extend(relation.children().into_iter().map(|child| child.as_ref()));
+        }
+        Ok(keys)
+    }
+
+    pub fn claim_footprint(&self, database: &str) -> ClaimFootprint {
+        let mut regions = Vec::new();
+        for (name, keys) in &self.stored {
+            if name.database != database {
+                return ClaimFootprint::default();
+            }
+            match keys {
+                TableKeys::Rows { iids, .. } => {
+                    regions.extend(iids.iter().map(|&iid| ClaimRegion::Row {
+                        table: name.table.clone(),
+                        iid,
+                    }))
+                }
+                TableKeys::Places(_) | TableKeys::Unbounded => {
+                    regions.push(ClaimRegion::Table(name.table.clone()))
+                }
+            }
+        }
+        ClaimFootprint::from_regions(regions)
+    }
+
+    pub fn places(&self) -> Option<BTreeSet<Place>> {
+        let mut places = BTreeSet::new();
+        for keys in self.stored.values().chain(self.virtual_places.as_ref()) {
+            places.extend(keys.places()?.iter().copied());
+        }
+        Some(places)
+    }
+}
+
+/// The maximum number of keys or places materialized by one table selection.
+const SELECTION_LIMIT: usize = 4096;
+
+/// The ids a predicate on the column `name` restricts it to: `name = v`, or an OR of such, with every `v` a literal or
+/// parameter of an ID type.
+fn selected_ids(
+    scan: &Scan,
+    parameters: &(impl IdentityParameters + ?Sized),
+    name: &str,
+) -> Option<Vec<EntityId>> {
+    let id = scan.columns.iter().find(|field| field.name == name)?.id;
+    let eid = |expr: &Expr| -> Option<EntityId> {
+        if let Some(uuid) = uuid_constant(expr, parameters) {
+            return Some(EntityId::Uuid(uuid));
+        }
+        let value = match expr {
+            Expr::Literal(value) => value,
+            Expr::Parameter { index, .. } => {
+                if let Some(cell) = parameters.arrow_cell(*index) {
+                    return arrow_parameter_id(cell);
+                }
+                parameters.known(*index)?
+            }
+            _ => return None,
+        };
+        value.entity_id().ok()
+    };
+    let equality = |expr: &Expr| {
+        let Expr::Binary {
+            op: crate::BinaryOp::Eq,
+            left,
+            right,
+        } = expr
+        else {
+            return None;
+        };
+        match (left.as_ref(), right.as_ref()) {
+            (Expr::Column { id: column, .. }, value) | (value, Expr::Column { id: column, .. })
+                if *column == id =>
+            {
+                eid(value)
+            }
+            _ => None,
+        }
+    };
+    fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
+        match expr {
+            Expr::Binary {
+                op: crate::BinaryOp::Or,
+                left,
+                right,
+            } => {
+                disjuncts(left, out);
+                disjuncts(right, out);
+            }
+            other => out.push(other),
+        }
+    }
+    scan.predicates
+        .iter()
+        .filter(|predicate| {
+            predicate.referenced_columns() == std::collections::BTreeSet::from([id])
+        })
+        .find_map(|predicate| {
+            let mut clauses = Vec::new();
+            disjuncts(predicate, &mut clauses);
+            let mut ids = Vec::new();
+            for clause in clauses {
+                if let Expr::Call { name, args, .. } = clause
+                    && name.is(crate::BuiltinFunction::IdEqAny)
+                    && let [
+                        Expr::Column { id: column, .. },
+                        Expr::Parameter { index, .. },
+                    ] = args.as_slice()
+                    && *column == id
+                {
+                    collect_array_ids(parameters, *index, &mut ids)?;
+                    continue;
+                }
+                if ids.len() == SELECTION_LIMIT {
+                    return None;
+                }
+                ids.push(equality(clause)?);
+            }
+            Some(ids)
+        })
+}
+
+fn collect_array_ids(
+    parameters: &(impl IdentityParameters + ?Sized),
+    index: usize,
+    ids: &mut Vec<EntityId>,
+) -> Option<()> {
+    if let Some(array) = parameters.arrow_cell(index) {
+        if array.is_null().ok()? {
+            return Some(());
+        }
+        let cells = array.list()?;
+        if cells.len().saturating_add(ids.len()) > SELECTION_LIMIT {
+            return None;
+        }
+        for cell in cells {
+            let cell = cell.physical().ok()?;
+            if !cell.is_null().ok()? {
+                ids.push(arrow_parameter_id(cell)?);
+            }
+        }
+    } else {
+        let parameter = parameters.known(index)?;
+        if matches!(parameter, Value::Null | Value::Undefined) {
+            return Some(());
+        }
+        let Value::List(_) = parameter else {
+            return None;
+        };
+        let values = parameter.list_view()?;
+        if values.len().saturating_add(ids.len()) > SELECTION_LIMIT {
+            return None;
+        }
+        for value in values.iter() {
+            if !matches!(value.as_ref(), Value::Null | Value::Undefined) {
+                ids.push(value.entity_id().ok()?);
+            }
+        }
+    }
+    Some(())
+}
+/// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
+fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<[u8; 16]> {
+    fn constant<'v>(
+        expr: &'v Expr,
+        parameters: &'v (impl IdentityParameters + ?Sized),
+    ) -> Option<&'v Value> {
+        match expr {
+            Expr::Literal(value) => Some(value),
+            Expr::Parameter { index, .. } => parameters.known(*index),
+            _ => None,
+        }
+    }
+    let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
+    let (operand, cast) = match expr {
+        Expr::Cast {
+            expr,
+            target: crate::CastTarget::Fixed(target),
+        } if *target == uuid => (expr.as_ref(), true),
+        _ => (expr, false),
+    };
+    if let Expr::Parameter { index, .. } = operand
+        && let Some(cell) = parameters.arrow_cell(*index)
+    {
+        let cell = identity_parameter_cell(cell)?;
+        if cell.array.is_null(cell.row) {
+            return None;
+        }
+        let extension = cell
+            .field
+            .metadata()
+            .get(rtdb_columnar::EXTENSION_NAME_KEY)
+            .map(String::as_str);
+        return match (cell.field.data_type(), extension, cast) {
+            (DataType::FixedSizeBinary(16), Some("uuid"), _) => cell
+                .array
+                .as_fixed_size_binary()
+                .value(cell.row)
+                .try_into()
+                .ok(),
+            (DataType::Utf8, None, true) => {
+                match EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok()? {
+                    EntityId::Uuid(bytes) => Some(bytes),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+    }
+    let value = match expr {
+        Expr::Cast {
+            expr,
+            target: crate::CastTarget::Fixed(target),
+        } if *target == uuid => match constant(expr, parameters)? {
+            Value::Utf8(text) => {
+                return match EntityId::uuid(text).ok()? {
+                    EntityId::Uuid(bytes) => Some(bytes),
+                    _ => None,
+                };
+            }
+            value => value,
+        },
+        expr => constant(expr, parameters)?,
+    };
+    match value {
+        Value::Uuid(bytes) => Some(*bytes),
+        _ => None,
+    }
+}
+
+fn identity_parameter_cell(cell: ArrowCell<'_>) -> Option<ArrowCell<'_>> {
+    if let DataType::RunEndEncoded(_, child) = cell.field.data_type()
+        && child.data_type() == &DataType::Utf8
+        && cell.field.metadata().is_empty()
+        && child.metadata().is_empty()
+    {
+        return cell.physical().ok();
+    }
+    Some(cell)
+}
+
+fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
+    let cell = identity_parameter_cell(cell)?;
+    if cell.array.is_null(cell.row) {
+        return None;
+    }
+    let extension = cell
+        .field
+        .metadata()
+        .get(rtdb_columnar::EXTENSION_NAME_KEY)
+        .map(String::as_str);
+    match (cell.field.data_type(), extension) {
+        (DataType::FixedSizeBinary(16), Some("uuid")) => Some(EntityId::Uuid(
+            cell.array
+                .as_fixed_size_binary()
+                .value(cell.row)
+                .try_into()
+                .ok()?,
+        )),
+        (DataType::Utf8, None) => Some(EntityId::String(
+            cell.array.as_string::<i32>().value(cell.row).to_owned(),
+        )),
+        (DataType::Utf8, Some("xt/clj-keyword")) => Some(EntityId::Keyword(
+            rtdb_value::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)),
+        )),
+        _ => cell.signed_integer().map(EntityId::Integer),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    impl IdentityParameters for [Value] {
+        fn known(&self, index: usize) -> Option<&Value> {
+            self.get(index)
+        }
+        fn arrow_cell(&self, _: usize) -> Option<ArrowCell<'_>> {
+            None
+        }
+    }
+    use crate::{ColumnId, Field, QualifiedTable, TemporalFilter};
+    use rtdb_value::{
+        id::TableRef,
+        logical::{LogicalType, ScalarType},
+    };
+
+    #[test]
+    fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {
+        let id = Field {
+            id: ColumnId(0),
+            name: "_id".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let table = crate::TableBinding::new(
+            QualifiedTable {
+                database: "xtdb".into(),
+                table: TableRef::new("public", "docs"),
+            },
+            None,
+            Default::default(),
+        );
+        let iids = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32])
+            .unwrap()
+            .table(&table.name.table);
+        let scan = |predicate: Expr| Scan {
+            table: table.clone(),
+            columns: vec![id.clone()],
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            access: crate::ScanAccess::default(),
+            predicates: vec![predicate],
+            nullness: Default::default(),
+        };
+        let equals = |value: Expr| Expr::binary(crate::BinaryOp::Eq, id.expression(), value);
+        let parameter = Expr::Parameter {
+            index: 0,
+            data_type: LogicalType::Scalar(ScalarType::Utf8),
+        };
+        let iid = |value: Value| iids.of(&value.entity_id().unwrap());
+        let rows = RowIids::new(iids.clone(), Default::default());
+        let select = |scan: &Scan, parameters: &[Value]| {
+            TableKeys::for_scan(scan, parameters, &rows).into_iids()
+        };
+        assert_eq!(
+            select(&scan(equals(Expr::Literal(Value::I64(7)))), &[]),
+            Some([iid(Value::I64(7))].into())
+        );
+        let either = Expr::binary(
+            crate::BinaryOp::Or,
+            equals(Expr::Literal(Value::I64(7))),
+            Expr::binary(crate::BinaryOp::Eq, parameter.clone(), id.expression()),
+        );
+        assert_eq!(
+            select(&scan(either.clone()), &[Value::Utf8("seven".into())]),
+            Some([iid(Value::I64(7)), iid(Value::Utf8("seven".into()))].into())
+        );
+        assert_eq!(
+            select(&scan(equals(Expr::Literal(Value::F64(7.0)))), &[]),
+            None,
+            "7.0 still matches the integer ID 7"
+        );
+        assert_eq!(select(&scan(either), &[Value::Null]), None);
+        let range = Expr::binary(
+            crate::BinaryOp::Lt,
+            id.expression(),
+            Expr::Literal(Value::I64(7)),
+        );
+        assert_eq!(select(&scan(range), &[]), None);
+
+        let any = scan(Expr::Call {
+            name: "_id_eq_any".into(),
+            args: vec![id.expression(), parameter],
+            return_type: LogicalType::Scalar(ScalarType::Bool).maybe(),
+        });
+        let select_any = |values| select(&any, &[Value::list(values)]);
+        assert_eq!(
+            select_any(vec![
+                Value::I64(7),
+                Value::Null,
+                Value::I64(7),
+                Value::I64(9)
+            ]),
+            Some([iid(Value::I64(7)), iid(Value::I64(9))].into())
+        );
+        assert_eq!(select_any(vec![Value::Null]), Some(BTreeSet::new()));
+        assert_eq!(select_any(vec![Value::F64(7.0)]), None);
+    }
+
+    #[test]
+    fn a_placed_scan_touches_the_places_of_the_locality_values_its_predicates_select() {
+        let tenant = Field {
+            id: ColumnId(1),
+            name: "tenant".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Utf8),
+        };
+        let table = crate::TableBinding::new(
+            QualifiedTable {
+                database: "xtdb".into(),
+                table: TableRef::new("public", "docs"),
+            },
+            None,
+            Default::default(),
+        );
+        let iids = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32])
+            .unwrap()
+            .table(&table.name.table);
+        let placed = RowIids::new(
+            iids.clone(),
+            rtdb_value::id::PlacementClass::PlaceBy {
+                column: "tenant".into(),
+            },
+        );
+        let home = RowIids::new(iids, rtdb_value::id::PlacementClass::Home);
+        let scan = |predicates: Vec<Expr>| Scan {
+            table: table.clone(),
+            columns: vec![tenant.clone()],
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            access: crate::ScanAccess::default(),
+            predicates,
+            nullness: Default::default(),
+        };
+        let equals = |value: &str| {
+            Expr::binary(
+                crate::BinaryOp::Eq,
+                tenant.expression(),
+                Expr::Literal(Value::Utf8(value.into())),
+            )
+        };
+        let place = |value: &str| placed.place(&Value::Utf8(value.into()).entity_id().unwrap());
+        let either = Expr::binary(crate::BinaryOp::Or, equals("a"), equals("b"));
+        assert_eq!(
+            TableKeys::for_scan(&scan(vec![either]), &[] as &[Value], &placed)
+                .places()
+                .cloned(),
+            Some(BTreeSet::from([place("a"), place("b")]))
+        );
+        assert_eq!(
+            TableKeys::for_scan(&scan(Vec::new()), &[] as &[Value], &placed)
+                .places()
+                .cloned(),
+            None,
+            "an unbounded scan touches every place"
+        );
+        assert_eq!(
+            TableKeys::for_scan(&scan(Vec::new()), &[] as &[Value], &home)
+                .places()
+                .cloned(),
+            Some(BTreeSet::from([Place::Home]))
+        );
+    }
+
+    #[test]
+    fn keyword_and_uuid_id_equalities_select_the_one_keyed_iid_their_table_writes() {
+        let table = crate::TableBinding::new(
+            QualifiedTable {
+                database: "xtdb".into(),
+                table: TableRef::new("public", "docs"),
+            },
+            None,
+            Default::default(),
+        );
+        let iids = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32])
+            .unwrap()
+            .table(&table.name.table);
+        let scan = |data_type: ScalarType, value: Expr| {
+            let id = Field {
+                id: ColumnId(0),
+                name: "_id".into(),
+                qualifier: None,
+                qualified_only: false,
+                unnamed: false,
+                data_type: LogicalType::Scalar(data_type),
+            };
+            Scan {
+                table: table.clone(),
+                columns: vec![id.clone()],
+                valid_time: TemporalFilter::Default,
+                system_time: TemporalFilter::Default,
+                clamp_valid_time: false,
+                access: crate::ScanAccess::default(),
+                predicates: vec![Expr::binary(crate::BinaryOp::Eq, id.expression(), value)],
+                nullness: Default::default(),
+            }
+        };
+        let solo = iids.of(&EntityId::Keyword(rtdb_value::id::Keyword::from_name(
+            "solo",
+        )));
+        let keyword = scan(
+            ScalarType::Keyword,
+            Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name("solo"))),
+        );
+        let rows = RowIids::new(iids.clone(), Default::default());
+        assert_eq!(
+            TableKeys::for_scan(&keyword, &[] as &[Value], &rows).into_iids(),
+            Some([solo].into())
+        );
+
+        let field = arrow_schema::Field::new("?_0", DataType::Utf8, false).with_metadata(
+            [(
+                rtdb_columnar::EXTENSION_NAME_KEY.into(),
+                "xt/clj-keyword".into(),
+            )]
+            .into(),
+        );
+        let array = arrow_array::StringArray::from(vec!["solo"]);
+        let cell = ArrowCell {
+            field: &field,
+            array: &array,
+            row: 0,
+        };
+        assert_eq!(arrow_parameter_id(cell).map(|id| iids.of(&id)), Some(solo));
+
+        let uuid = LogicalType::Scalar(ScalarType::Uuid);
+        let typed = Expr::Cast {
+            expr: Box::new(Expr::Literal(Value::Utf8(
+                "00000000-0000-0000-0000-00000000000a".into(),
+            ))),
+            target: crate::CastTarget::Fixed(uuid),
+        };
+        let selected = iids.of(&EntityId::Uuid(10u128.to_be_bytes()));
+        assert_eq!(
+            TableKeys::for_scan(&scan(ScalarType::Uuid, typed), &[] as &[Value], &rows).into_iids(),
+            Some([selected].into())
+        );
+        assert_ne!(
+            selected,
+            Iid(10u128.to_be_bytes()),
+            "a UUID is hashed like every other ID"
+        );
+    }
+
+    #[test]
+    fn a_placed_table_is_read_by_point_once_its_predicates_bind_the_id_and_the_locality_value() {
+        use rtdb_value::id::PlacementClass;
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
+        let table = crate::TableBinding::new(
+            QualifiedTable {
+                database: "xtdb".into(),
+                table: TableRef::new("public", "orders"),
+            },
+            None,
+            Default::default(),
+        );
+        let iids = keys.table(&table.name.table);
+        let field = |id: u32, name: &str, scalar: ScalarType| Field {
+            id: ColumnId(id),
+            name: name.into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(scalar),
+        };
+        let (id, customer) = (
+            field(0, "_id", ScalarType::I64),
+            field(1, "customer", ScalarType::Utf8),
+        );
+        let scan = |predicates: Vec<Expr>| Scan {
+            table: table.clone(),
+            columns: vec![id.clone(), customer.clone()],
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            access: crate::ScanAccess::default(),
+            predicates,
+            nullness: Default::default(),
+        };
+        let equals = |column: &Field, value: Value| {
+            Expr::binary(
+                crate::BinaryOp::Eq,
+                column.expression(),
+                Expr::Literal(value),
+            )
+        };
+        let by_id_and_customer = scan(vec![
+            equals(&id, Value::I64(7)),
+            equals(&customer, Value::Utf8("acme".into())),
+        ]);
+        let by_id = scan(vec![equals(&id, Value::I64(7))]);
+
+        let home = RowIids::new(iids.clone(), PlacementClass::Home);
+        assert_eq!(
+            TableKeys::for_scan(&by_id, &[] as &[Value], &home),
+            TableKeys::Rows {
+                iids: BTreeSet::from([iids.of(&EntityId::Integer(7))]),
+                places: BTreeSet::from([Place::Home]),
+            }
+        );
+
+        let class = PlacementClass::PlaceBy {
+            column: "customer".into(),
+        };
+        let placed = RowIids::new(iids.clone(), class.clone());
+        let acme = keys.place_of(&class, &EntityId::String("acme".into()));
+        assert_eq!(
+            TableKeys::for_scan(&by_id_and_customer, &[] as &[Value], &placed).into_iids(),
+            Some([iids.at(acme, &EntityId::Integer(7))].into())
+        );
+        assert_eq!(
+            TableKeys::for_scan(&by_id, &[] as &[Value], &placed).into_iids(),
+            None,
+            "an _id alone does not name a placed row, so the scan reads every iid"
+        );
+        assert_eq!(
+            TableKeys::for_scan(
+                &scan(vec![equals(&customer, Value::Utf8("acme".into()))]),
+                &[] as &[Value],
+                &placed
+            )
+            .into_iids(),
+            None
+        );
+        let either = Expr::binary(
+            crate::BinaryOp::Or,
+            equals(&customer, Value::Utf8("acme".into())),
+            equals(&customer, Value::Utf8("zeta".into())),
+        );
+        let zeta = keys.place_of(&class, &EntityId::String("zeta".into()));
+        assert_eq!(
+            TableKeys::for_scan(
+                &scan(vec![equals(&id, Value::I64(7)), either]),
+                &[] as &[Value],
+                &placed
+            )
+            .into_iids(),
+            Some(
+                [
+                    iids.at(acme, &EntityId::Integer(7)),
+                    iids.at(zeta, &EntityId::Integer(7))
+                ]
+                .into()
+            )
+        );
+
+        let by_id_class = PlacementClass::PlaceBy {
+            column: "_id".into(),
+        };
+        let placed_by_id = RowIids::new(iids.clone(), by_id_class.clone());
+        let seven = EntityId::Integer(7);
+        assert_eq!(
+            TableKeys::for_scan(&by_id, &[] as &[Value], &placed_by_id).into_iids(),
+            Some([iids.at(keys.place_of(&by_id_class, &seven), &seven)].into())
+        );
+    }
+
+    #[test]
+    fn an_oversized_id_locality_product_preserves_the_locality_places() {
+        let id = Field {
+            id: ColumnId(0),
+            name: "_id".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let tenant = Field {
+            id: ColumnId(1),
+            name: "tenant".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Utf8),
+        };
+        let table = crate::TableBinding::new(
+            QualifiedTable {
+                database: "xtdb".into(),
+                table: TableRef::new("public", "docs"),
+            },
+            None,
+            Default::default(),
+        );
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
+        let rows = RowIids::new(
+            keys.table(&table.name.table),
+            rtdb_value::id::PlacementClass::PlaceBy {
+                column: "tenant".into(),
+            },
+        );
+        let ids = Expr::Call {
+            name: "_id_eq_any".into(),
+            args: vec![
+                id.expression(),
+                Expr::Parameter {
+                    index: 0,
+                    data_type: LogicalType::list(id.data_type.clone()),
+                },
+            ],
+            return_type: LogicalType::Scalar(ScalarType::Bool),
+        };
+        let localities = Expr::binary(
+            crate::BinaryOp::Or,
+            Expr::binary(
+                crate::BinaryOp::Eq,
+                tenant.expression(),
+                Expr::Literal(Value::Utf8("north".into())),
+            ),
+            Expr::binary(
+                crate::BinaryOp::Eq,
+                tenant.expression(),
+                Expr::Literal(Value::Utf8("south".into())),
+            ),
+        );
+        let scan = Scan {
+            table,
+            columns: vec![id, tenant],
+            valid_time: TemporalFilter::Default,
+            system_time: TemporalFilter::Default,
+            clamp_valid_time: false,
+            access: crate::ScanAccess::default(),
+            predicates: vec![ids, localities],
+            nullness: Default::default(),
+        };
+        let places = BTreeSet::from([
+            rows.place(&EntityId::String("north".into())),
+            rows.place(&EntityId::String("south".into())),
+        ]);
+        let ids = Value::list((0..=SELECTION_LIMIT as i64 / 2).map(Value::I64).collect());
+        assert_eq!(
+            TableKeys::for_scan(&scan, &[ids][..], &rows),
+            TableKeys::Places(places)
+        );
+    }
+}

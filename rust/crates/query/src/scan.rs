@@ -11,7 +11,8 @@ use open::open_primary_partition;
 
 use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
 use rtdb_query_scan::{CandidateIids, IidScope, OrderedBatches, OrderedCandidates, OrderedScan};
-use rtdb_query_scan::{PointPages, PointRead as PointEventRead, ScanPage, row_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
+use rtdb_plan::access::IdentityParameters;
+use rtdb_query_scan::{PointPages, PointRead as PointEventRead, ScanPage, Head, PageRange, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -151,30 +152,11 @@ impl ScanFilter {
 use rtdb_plan::ScanCounts;
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
-struct ScanParameters<'a>(rtdb_expr::Parameters<'a>);
+pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_expr::Parameters<'a>);
 
 impl IdentityParameters for ScanParameters<'_> {
     fn known(&self, index: usize) -> Option<&Value> { self.0.known(index) }
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
-}
-
-pub(crate) fn catalog_id_selection(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Option<std::collections::BTreeSet<Iid>> {
-    let rows = context.catalog.database(&scan.table.name.database).ok()?.row_iids(&scan.table.name.table).ok()?;
-    row_selection(scan, &ScanParameters(parameters), &rows)
-}
-
-pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Vec<rtdb_keys::claims::ClaimRegion> {
-    use rtdb_keys::claims::{ClaimRegion, MAX_REGIONS_PER_TABLE};
-
-    let table = &scan.table.name.table;
-    let inferred = scan.access.points().is_none().then(|| catalog_id_selection(scan, context, parameters)).flatten();
-    if let Some(iids) = scan.access.points().or(inferred.as_ref()) {
-        if iids.is_empty() || iids.len() > MAX_REGIONS_PER_TABLE {
-            return vec![ClaimRegion::Table(table.clone())];
-        }
-        return iids.iter().map(|&iid| ClaimRegion::Row { table: table.clone(), iid }).collect();
-    }
-    vec![ClaimRegion::Table(table.clone())]
 }
 
 /// The bytes of persisted tries the snapshot's database holds across its tables.

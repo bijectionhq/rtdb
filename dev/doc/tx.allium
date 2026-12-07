@@ -249,6 +249,9 @@
 -- EXPLAIN retains the bound symbols of direct SQL character-length projections, including after a prepared statement rebinds.
 -- EXPLAIN lists equi-join key mappings and residual predicates in condition order.
 -- EXPLAIN reports each scan access path selected by physical lowering.
+-- Scan key analysis derives both the row identities and their places from bound predicates.
+-- A scan with a bounded locality and too many row identities to enumerate still routes to those places.
+-- A planning failure refuses the request before routing.
 -- A selected index path can fall back to a table scan when the execution snapshot cannot serve it.
 -- EXPLAIN ANALYZE measures the opened Arrow operators when the query uses Arrow execution.
 -- EXPLAIN cursors share their preparation's report values.

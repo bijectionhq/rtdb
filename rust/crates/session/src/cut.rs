@@ -5,7 +5,8 @@ use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_query_scan::{IdentityParameters, read_route};
+use rtdb_plan::access::IdentityParameters;
+use rtdb_query_scan::read_route;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Cut as Basis}, rtdb_log::selection::At};
 
 use rtdb_value::coord::PageToken;
@@ -69,10 +70,8 @@ pub fn route(head: &CapturedHead, reads: &Reads, every: &BTreeSet<ShardId>, memo
             for statement in rtdb_sql::parse_in(sql, memory)? {
                 let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
                 let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
-                // Planning pushes each `PLACE BY` predicate into its scan, where the route reads it; a statement that
-                // does not plan here is routed to every shard, and fails as it would at one.
-                let Ok(relation) = rtdb_plan::prepare(Arc::clone(relation), false) else { return Ok(every.clone()) };
-                shards.extend(read_route(&relation, &NoParameters, &|table| head.row_iids(table), placement).shards());
+                let relation = rtdb_plan::prepare(Arc::clone(relation), false)?;
+                shards.extend(read_route(&relation, &NoParameters, &|table| head.row_iids(table), placement)?.shards());
             }
             shards
         }

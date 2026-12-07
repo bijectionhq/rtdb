@@ -1,5 +1,5 @@
 //! Where a read goes at N > 1 (SHARD-v1 §4, §7): the shards owning the places a query touches. A scan of a placed
-//! table is bounded to places by its `PLACE BY` predicates ([`scan_places`]); a scan no predicate bounds touches every
+//! table is bounded to places by its `PLACE BY` predicates ([`ScanKeys`]); a scan no predicate bounds touches every
 //! place, so the read goes to every shard. At N = 1 every read is home's.
 //!
 //! A read of several shards reads each shard's state as partitions of one database: a shard's
@@ -11,10 +11,8 @@ use std::collections::BTreeSet;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::meta::ShardPlacement;
 use rtdb_keys::lineage::RowIids;
-use rtdb_plan::{Relation, RelationNode};
-use rtdb_value::id::{Place, TableRef};
-
-use crate::identity::{IdentityParameters, scan_places};
+use rtdb_plan::{Relation, access::{IdentityParameters, ScanKeys}};
+use rtdb_value::{error::Result, id::{Place, TableRef}};
 
 /// The shards a read touches.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,19 +67,9 @@ fn every_shard(placement: &ShardPlacement) -> BTreeSet<ShardId> {
 pub fn read_route(
     relation: &Relation, parameters: &(impl IdentityParameters + ?Sized), rows_of: &dyn Fn(&TableRef) -> RowIids,
     placement: &ShardPlacement,
-) -> ReadRoute {
-    if placement.is_absent() {
-        return ReadRoute::One(ShardId::HOME);
-    }
-    let mut scans = Vec::new();
-    let mut pending = vec![relation];
-    while let Some(relation) = pending.pop() {
-        if let RelationNode::Scan(scan) = relation.node() {
-            scans.push(scan_places(scan, parameters, &rows_of(&scan.table.name.table)));
-        }
-        pending.extend(relation.children().into_iter().map(|child| child.as_ref()));
-    }
-    ReadRoute::of(scans, placement)
+) -> Result<ReadRoute> {
+    let keys = ScanKeys::of(relation, parameters, |name| Ok(rows_of(&name.table)))?;
+    Ok(ReadRoute::of([keys.places()], placement))
 }
 
 #[cfg(test)]
