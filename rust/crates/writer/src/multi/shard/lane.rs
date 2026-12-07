@@ -73,6 +73,9 @@ pub(crate) struct Routes {
 impl Routes {
     pub(crate) fn new(home: Arc<Home>) -> Self { Self { home, queues: Mutex::new(BTreeMap::new()) } }
 
+    /// Home, whose placement map routes into the queues.
+    pub(crate) fn home(&self) -> &Arc<Home> { &self.home }
+
     /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME`, for every operation only home
     /// runs and for a workload request, otherwise the owner of its anchor place by home's committed placement map.
     pub(crate) fn owner(&self, request: &ShardRequest) -> ShardId {
@@ -152,6 +155,9 @@ async fn drive(
     let mut cover_due = tokio::time::interval(IDLE_MARK);
     cover_due.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     cover_due.reset();
+    // Home appends a cross-shard Slot and its ending on a participant's behalf (SHARD-v1 §6.8); an idle writer folds
+    // them at once, so its fresh reads and the coordinators reading it see its stream's head.
+    let mut pushed = routes.home().pushed();
     loop {
         let first = tokio::select! {
             biased;
@@ -162,6 +168,18 @@ async fn drive(
             },
             _ = cover_due.tick() => {
                 cover(&mut writer).await;
+                continue;
+            }
+            changed = pushed.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let shard = writer.shard();
+                if routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through())
+                    && let Err(error) = writer.catch_up().await
+                {
+                    tracing::warn!(code = %error.code, shard = shard.0, "A shard writer did not fold the frames home appended on its behalf");
+                }
                 continue;
             }
         };

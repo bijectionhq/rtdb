@@ -101,9 +101,7 @@ impl ShardWriter {
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
-        for global in &granted.globals {
-            self.apply_global(global)?;
-        }
+        self.take_granted(&granted)?;
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;

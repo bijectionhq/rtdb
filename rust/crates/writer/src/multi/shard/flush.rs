@@ -215,6 +215,12 @@ impl ShardPort for TrimGate {
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
+
+    async fn grant_slot(&self, ask: super::SlotAsk) -> Result<Granted> { self.port.grant_slot(ask).await }
+
+    async fn slot_durable(&self, slot: Version) -> Result<()> { self.port.slot_durable(slot).await }
+
+    async fn slot_end(&self, slot: Version) -> Result<super::SlotEnd> { self.port.slot_end(slot).await }
 }
 
 #[cfg(test)]

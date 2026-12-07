@@ -489,9 +489,7 @@ impl ShardWriter {
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
-        for global in &granted.globals {
-            self.apply_global(global)?;
-        }
+        self.take_granted(&granted)?;
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
@@ -517,6 +515,42 @@ impl ShardWriter {
             },
         }
     }
+
+    /// Folds what a grant ships before anything is decided at it (V6, SHARD-v1 §6.8): the frames home appended on this
+    /// shard's stream on its behalf, a cross-shard `Slot` and its ending, interleaved by version with the global
+    /// records, each of which applies before any later version. A share folds at its slot's version, below every
+    /// decision this writer makes at the grant.
+    fn take_granted(&mut self, granted: &Granted) -> Result<()> {
+        let mut globals = granted.globals.iter().peekable();
+        let mut folded = false;
+        for frame in &granted.stream {
+            if frame.version <= self.stream_applied() {
+                continue;
+            }
+            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+                self.apply_global(global)?;
+            }
+            if !folded {
+                self.pipeline.withdraw();
+                folded = true;
+            }
+            self.note_frame(frame.version, frame.lsn);
+            if let Some((at, record)) = stream_record(frame.version, &frame.record)? {
+                self.pipeline.durable_mut().apply(at.0, record)?;
+            }
+        }
+        for global in globals {
+            self.apply_global(global)?;
+        }
+        if folded {
+            self.settle_live();
+        }
+        Ok(())
+    }
+
+    /// The last version of this writer's own stream it has applied or noted, which home's stream head for this shard
+    /// passes once home appended a frame on its behalf that it has not folded (SHARD-v1 §6.8).
+    pub(crate) fn stream_through(&self) -> Version { self.stream_applied() }
 
     /// The last version of this writer's own stream it has applied or noted: a pending timed original leaves the cut
     /// below it, and the last frame noted covers it.
@@ -643,9 +677,7 @@ impl ShardWriter {
         if granted.grants.len() != admitted.len() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
         }
-        for global in &granted.globals {
-            self.apply_global(global)?;
-        }
+        self.take_granted(&granted)?;
         let buffers = Arc::clone(&self.buffers);
         // Checked at the head the batch decides at, after the globals the grant shipped moved any place.
         let claims = placed(opened, requests.iter().filter(|ready| ready.kind.claims().is_none())

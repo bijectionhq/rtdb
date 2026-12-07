@@ -2,8 +2,10 @@
 //! committed frames. Its one implementation today is home in the same process ([`super::Home`]); the same calls can go
 //! over the network later.
 
+use std::collections::BTreeMap;
+
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{Record, shard::{Hold, ShardId}};
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
@@ -121,11 +123,30 @@ pub struct GlobalRecord {
     pub record: Record,
 }
 
-/// A grant, with every global record committed since the shard's `globals_through`, in version order.
+/// A grant, with every global record committed since the shard's `globals_through`, in version order, and the frames
+/// home appended on the shard's own stream on its behalf (SHARD-v1 §6.8: its cross-shard Slots and their endings) above
+/// its `applied_through`, which it folds before it decides at the grant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
     pub grants: Vec<ShardGrant>,
     pub globals: Vec<GlobalRecord>,
+    pub stream: Vec<CommittedFrame>,
+}
+
+/// A coordinator's ask for a cross-shard transaction's grant (SHARD-v1 §6.3 step 1): a framed grant `(v, v + 1)`, `v`
+/// the transaction's and `v + 1` its `Settle`'s, before which home owes each participant its `Slot` at `v`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotAsk {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: Epoch,
+    pub globals_through: Version,
+    pub applied_through: Version,
+    /// The transaction's own ask; a slot is always framed.
+    pub ask: Ask,
+    pub transaction: [u8; 32],
+    /// Each predicted participant's footprint `Ĥ_p`, the coordinator's included.
+    pub participants: BTreeMap<ShardId, Hold>,
 }
 
 /// A frame a shard decided at its granted version.
@@ -252,5 +273,26 @@ pub trait ShardPort: Send + Sync {
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         let _ = (shard, epoch, home_epoch, after, owed);
         Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
+    }
+
+    /// Grants a cross-shard transaction `(v, v + 1)` and opens its slot at `v` (SHARD-v1 §6.3 step 1): home owes each
+    /// participant its `Slot`. Refused [`SHARD_STALE`] when the coordinator's or a participant's epoch is not current.
+    /// The grant waits while the coordinator is a participant of an open slot, and on the V6 gate as any grant does.
+    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
+        let _ = ask;
+        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+    }
+
+    /// Waits until every participant's `Slot` of `slot` is durable (§6.3 step 5; in stage 1, in home's log), or
+    /// refuses [`SHARD_STALE`] once one never will be.
+    async fn slot_durable(&self, slot: Version) -> Result<()> {
+        let _ = slot;
+        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+    }
+
+    /// Waits for the definite end of `slot` (§6.6): its coordinator's `Settle`, or the installed end (O-M2).
+    async fn slot_end(&self, slot: Version) -> Result<super::SlotEnd> {
+        let _ = slot;
+        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 }
