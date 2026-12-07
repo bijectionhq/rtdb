@@ -14,6 +14,7 @@ pub enum ForkFrom {
     Head,
     AsOf(Timestamp),
     Position(u64),
+    Exact { position: u64, time: Timestamp },
 }
 
 /// The system times a database can be forked or restored at, `from` its history floor `through` its head.
@@ -49,7 +50,7 @@ pub async fn fork_cap(
 ) -> Result<Option<Timestamp>> {
     let time = match from {
         ForkFrom::Head => return Ok(None),
-        ForkFrom::AsOf(time) => time,
+        ForkFrom::AsOf(time) | ForkFrom::Exact { time, .. } => time,
         ForkFrom::Position(position) if position >= head.cut().basis.position() => return Ok(None),
         ForkFrom::Position(position) => batch_time(head, storage, position).await?,
     };

@@ -42,7 +42,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 16;
+const FORMAT: u8 = 17;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -134,7 +134,11 @@ impl ForkRoot {
     }
 
     fn check_catalog(&self) -> Result<()> {
-        match (&self.filtered, &self.shared, self.as_of()) {
+        let time = match self.cut {
+            ForkCut::Exact { time, .. } => Some(time),
+            _ => self.as_of(),
+        };
+        match (&self.filtered, &self.shared, time) {
             (None, Some(image), Some(time)) if image.time == time && image.owner != self.parent => Ok(()),
             (Some(_), None, _) | (None, None, None) => Ok(()),
             _ => Err(malformed("a capped shared fork must name its recorded catalog at the cap")),
@@ -942,6 +946,11 @@ mod tests {
         for format in [8, 9, 10, 12, 13] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
+    }
+
+    #[test]
+    fn cold_root_refuses_the_format_without_an_exact_fork_census() {
+        assert_eq!(ColdRoot::decode(&[16, FORK]).unwrap_err().code, "rtdb/root-format");
     }
 
     #[test]

@@ -1182,6 +1182,34 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
 }
 
 #[tokio::test]
+async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_reads() {
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "before the register edit")).await.unwrap();
+    let expected = writer.head().meta.census_aggregate().clone();
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), prefix: Vec::new() }]).unwrap();
+    writer.edit_census_register(replacement).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let mut cold_parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let (image, basis) = cold_parent.forks().fork_cold(
+        CHILD, ForkFrom::Exact { position: first.basis.position(), time: first.system_time }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+    ).await.unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &image).await.unwrap();
+    let child = parent.sibling(CHILD);
+    let observed = child.adopt_fork(image.root, basis).await.unwrap();
+    cell.store.disable_row_reads();
+
+    let reader = cell.storage.recorded_reader_at_head(child, observed).await.unwrap();
+    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+}
+
+#[tokio::test]
 async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
     let cell = Cell::new();
     let log = Mem::new();

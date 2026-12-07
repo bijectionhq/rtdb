@@ -620,7 +620,7 @@ impl Committed {
         // after that root's position.
         let forked = match decoded.first().map(|first| (first.at, &first.entry.0.record)) {
             Some((first, Record::Forked { parent, at, root, cap, .. })) if first == floor && at.0.checked_add(1) == Some(first.0) => {
-                Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp) }))
+                Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp), exact: None }))
             }
             _ => None,
         };
@@ -1246,7 +1246,7 @@ impl Committed {
                     return Err(invalid("The first fork record carries another birth filter"));
                 }
                 self.expected_fork_filter_digest = None;
-                self.forked = Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp) }));
+                self.forked = Some((*parent, ForkPin { at: at.0, root: *root, cap: cap.map(Timestamp), exact: None }));
             }
             Record::ForkMaterialized { at } => {
                 if !self.rooted(frame_version) {

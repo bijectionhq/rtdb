@@ -65,6 +65,7 @@ pub struct ForkPin {
     pub at: u64,
     pub root: [u8; 32],
     pub cap: Option<Timestamp>,
+    pub exact: Option<(u64, Timestamp)>,
 }
 
 /// The head of a database no flush has published yet.
@@ -179,9 +180,15 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
     }
     let parent_meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
     FormatFloor::require(parent_meta.format_floor().into())?;
-    let cut = match pin.cap {
-        Some(time) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
-        None => None,
+    let cut = match (pin.exact, pin.cap) {
+        (Some((position, time)), _) => {
+            if time < catalog.fold().read_floor() || position < parent_meta.store().history_floor() {
+                return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's exact cut is below the parent's history floor"));
+            }
+            Some(Cut { basis: Basis::new(*parent.as_bytes(), position), system_time: time })
+        }
+        (None, Some(time)) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
+        (None, None) => None,
     };
     let catalog = catalog.reincarnate(database_id(database), Pos(pin.at))
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
@@ -197,20 +204,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
 
 pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     if fork.filtered.is_none() && fork.shared.is_none() {
-        let mut head = open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None }, catalogs).await?;
-        if let crate::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
-            && position < fork.at
-        {
-            let truncated = head.meta.as_ref().clone().truncate_census_registers(position);
-            if truncated.census_register() != head.meta.census_register() {
-                head.meta = Arc::new(truncated);
-                let cut = Cut { basis: Basis::new(*database.as_bytes(), position), system_time: time };
-                let buffers = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, catalogs.clock));
-                let census = crate::persisted::rebuild_census(&head, &buffers, &catalogs.memory, cut, head.meta.census_register().clone()).await?;
-                return Ok(head.with_census(census));
-            }
-        }
-        return Ok(head);
+        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None, exact: None }, catalogs).await;
     }
     let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
@@ -375,7 +369,7 @@ mod tests {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, rtdb_value::position::Lsn(at), &catalogs.store).await.unwrap();
-        ForkPin { at, root: root.digest, cap: None }
+        ForkPin { at, root: root.digest, cap: None, exact: None }
     }
 
     #[tokio::test]

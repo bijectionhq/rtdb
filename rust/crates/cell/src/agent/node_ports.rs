@@ -48,7 +48,8 @@ fn fork_from(at: ForkAt) -> ForkFrom {
     match at {
         ForkAt::Head => ForkFrom::Head,
         ForkAt::AsOf(micros) => ForkFrom::AsOf(Timestamp(micros)),
-        ForkAt::Position(position) | ForkAt::Exact { position, .. } => ForkFrom::Position(position),
+        ForkAt::Position(position) => ForkFrom::Position(position),
+        ForkAt::Exact { position, time_micros } => ForkFrom::Exact { position, time: Timestamp(time_micros) },
     }
 }
 
@@ -80,13 +81,8 @@ fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_log::applied_cut
 
 async fn publish_fork_birth(
     storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, cold: ColdImage,
-    at: ForkAt, selection: Option<ForkSelection>,
+    selection: Option<ForkSelection>,
 ) -> Result<ForkPoint> {
-    let cold = if let ForkAt::Exact { position, time_micros } = at {
-        let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(rtdb_log::seal_pack::malformed()); };
-        fork.cut = rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time: Timestamp(time_micros), cap: fork.as_of() };
-        rtdb_fold_persisted::placed_roots::ColdImage::of(&ColdRoot::Fork(fork), cold.basis)?
-    } else { cold };
     let buffers = storage.buffers();
     match rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await {
         Ok(()) => Ok(ForkPoint { fork_root: cold.root, basis: cold.basis }),
@@ -189,7 +185,7 @@ impl ForkStorage for NodeStorage {
                 Some(selection) => database.forks().filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
                 None => database.forks().shared_birth(child.0, &origin, window).await?,
             };
-            publish_fork_birth(self.databases.storage(), parent, child, cold, at, selection).await
+            publish_fork_birth(self.databases.storage(), parent, child, cold, selection).await
         })
     }
 
@@ -460,7 +456,7 @@ impl ForkWriter for NodeWriter {
         Box::pin(async move {
             let filter = selection.as_ref().map(|selection| (selection.filter.clone(), selection_cut(Db(self.db_id.0), selection)));
             let cold = self.serving.writer().fork_image(child.0, fork_from(at), window.asked, window.cap, filter).await?;
-            publish_fork_birth(&self.storage, Db(self.db_id.0), child, cold, at, selection).await
+            publish_fork_birth(&self.storage, Db(self.db_id.0), child, cold, selection).await
         })
     }
 }
