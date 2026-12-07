@@ -435,6 +435,11 @@ impl MemoryShardDatabases {
         self.database(database).ok().map(|database| database.log.frames())
     }
 
+    /// A reader of `database`'s log, as a follower opens one: it reads the stream back, and appends nothing.
+    pub fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
+        Ok(Arc::new(MemorySeat { database: self.database(database)?, seat: 0 }))
+    }
+
     /// Whether `database` exists and has not been disposed of.
     pub fn live(&self, database: Uuid) -> bool {
         self.database(database).is_ok_and(|database| !*database.disposed.lock().unwrap_or_else(|error| error.into_inner()))

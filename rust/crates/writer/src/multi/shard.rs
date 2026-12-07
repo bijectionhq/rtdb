@@ -38,6 +38,7 @@ mod read;
 mod runtime;
 mod sharded;
 mod slots;
+mod stream_merge;
 mod topology;
 mod writer;
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub use port::{
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, SlotAsk, StreamRound, is_definite, is_stale,
 };
 pub use slots::SlotEnd;
+pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};

@@ -1625,3 +1625,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (a) a copied `Adopted` folds exactly the giver frames at or below its `Place` that a live merge applied, at the same versions, restricted to the receiver's places, as a referenced one does (V8); (b) the tail read across home's log through `Stream` and the own log above it misses no frame of the giver's stream and repeats none; (c) the giver's database is disposed of only after the receiver's `Adopted` and the `Stream{nil}` are durable; (d) a failover takes the own database over before home's fence, so the installed end home reads is final (§6.6); (e) only a prepared database no `Stream` names is disposed of.
 - maps-to: SHARD-v1 §8 steps 2 and 4, §9 split step 1 and "A shard writer dies" stage 2, §6.6, V8, V9.
 - mutation-controls: fold a copied frame above the `Place`; read the own log from the giver's root frontier rather than from `Stream`; dispose before `Stream{nil}` commits; fence before the takeover; dispose of a database a `Stream` names.
+
+## SHARD-v1 V5 stage 2: the follower's merge across logs
+
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/stream_merge.rs` (`merge_streams`, `fences`, `StreamRead::complete_through`).
+- obligation: (a) the merged frontier is at most the version through which every stream is complete by its own frames or a fence of its epoch (V5, V9); (b) every frame at or below the frontier and above `after` is delivered exactly once, in version order; (c) a stream out of version order, or two streams at one version, is refused, never merged (V1); (d) only a `Place` that raises a shard's epoch counts as its fence.
+- maps-to: SHARD-v1 §4, V1, V5, V7 (the beacon covers the lease's void), V9.
+- mutation-controls: take the frontier as the maximum rather than the minimum; count a same-epoch `Place` as a fence; deliver a frame above the frontier; merge two frames at one version.
