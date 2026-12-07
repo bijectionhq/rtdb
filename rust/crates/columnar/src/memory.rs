@@ -22,6 +22,10 @@ impl BatchBuilder {
         Ok(Self { reservation: memory.reserve(metadata)? })
     }
 
+    pub fn budget(&self) -> &Arc<MemoryBudget> {
+        self.reservation.budget()
+    }
+
     pub fn reserve_scratch(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
         self.reservation.budget().reserve(bytes)
     }

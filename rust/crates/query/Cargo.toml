@@ -37,7 +37,6 @@ arrow-buffer.workspace = true
 arrow-data.workspace = true
 bytes.workspace = true
 arrow-schema.workspace = true
-arrow-select.workspace = true
 chrono.workspace = true
 async-trait.workspace = true
 futures.workspace = true

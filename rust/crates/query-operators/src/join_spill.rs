@@ -210,7 +210,7 @@ impl BlockWriter {
                     self.writer.write_frame(&[3])?;
                     self.writer.write_spanned_record(&spans)?;
                 } else {
-                    write_compacted_records(&self.schema, &mut self.writer, &records, self.queued_bytes, context)?;
+                    write_compacted_records(&self.schema, &mut self.writer, &records, context)?;
                 }
             }
         }
@@ -239,17 +239,18 @@ fn finish_file(mut writer: SpillWriter, total: Option<&mut u64>) -> Result<Arc<S
 }
 
 fn write_compacted_records(
-    schema: &SpillSchema, writer: &mut SpillWriter, records: &[&RecordBatch], queued_bytes: usize, context: &dyn JoinWork,
+    schema: &SpillSchema, writer: &mut SpillWriter, records: &[&RecordBatch], context: &dyn JoinWork,
 ) -> Result<()> {
-    let bytes = queued_bytes.checked_mul(4).and_then(|bytes| bytes.checked_add(8192)).ok_or_else(size_error)?;
-    let _compact = context.memory().reserve(bytes)?;
-    let batch = arrow_select::concat::concat_batches(&schema.physical, records.iter().copied())
-        .map_err(|error| match error {
-            arrow_schema::ArrowError::OffsetOverflowError(_) => layout_error(),
-            error => invalid("join-spill", error),
+    let batch = rtdb_columnar::kernel::concat_from_batches(&schema.physical, records, context.memory())
+        .map_err(|error| {
+            if error.kind == Some(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) {
+                layout_error()
+            } else {
+                error
+            }
         })?;
     writer.write_frame(&[3])?;
-    writer.write_record(&batch, context.memory())
+    writer.write_record(batch.as_record_batch(), context.memory())
 }
 
 pub struct SpilledBlocks {

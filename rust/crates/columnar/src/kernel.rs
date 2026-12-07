@@ -287,6 +287,88 @@ pub fn take_from_array(
     })
 }
 
+/// Computes a pre-call allocation bound for `arrow_select::take::take` on `array` with any
+/// integer `indices` array (nullable or non-nullable).
+pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<usize> {
+    let data = array.to_data();
+    let overhead = buffer_alignment_overhead(&data)?;
+    let mut bound = overhead;
+    if matches!(data.data_type(), DataType::RunEndEncoded(..)) {
+        let ree_scratch = indices
+            .len()
+            .checked_mul(2 * std::mem::size_of::<usize>())
+            .ok_or_else(builder_overflow)?;
+        bound = sum_bound(bound, ree_scratch)?;
+    }
+    let dense_union = array
+        .as_any()
+        .downcast_ref::<UnionArray>()
+        .filter(|union| union.offsets().is_some());
+    let mut visit_index = |row_opt: Option<usize>| -> Result<()> {
+        let Some(row) = row_opt else {
+            bound = sum_bound(bound, overhead)?;
+            return Ok(());
+        };
+        if row >= array.len() {
+            return Err(Anomaly::incorrect(
+                "rtdb/row-index",
+                "Take index exceeds column length",
+            ));
+        }
+        let (target, row, union_bytes) = match dense_union {
+            Some(union) => (
+                union.child(union.type_id(row)).as_ref(),
+                union.value_offset(row),
+                std::mem::size_of::<i8>() + std::mem::size_of::<i32>(),
+            ),
+            None => (array, row, 0),
+        };
+        let slice = target.slice(row, 1).to_data();
+        let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
+        bound = sum_bound(sum_bound(bound, sum_bound(bytes, union_bytes)?)?, overhead)?;
+        Ok(())
+    };
+    arrow_array::downcast_integer_array!(
+        indices => {
+            for opt in indices.iter() {
+                let idx = match opt {
+                    Some(v) => Some(usize::try_from(v).map_err(|_| {
+                        Anomaly::incorrect("rtdb/row-index", "Take index must be non-negative")
+                    })?),
+                    None => None,
+                };
+                visit_index(idx)?;
+            }
+        }
+        other => {
+            return Err(Anomaly::incorrect(
+                "rtdb/row-index",
+                format!("Unsupported take index type {other}"),
+            ));
+        }
+    );
+    let null_bytes = indices.len().div_ceil(8).saturating_add(64);
+    let offset_bytes = indices
+        .len()
+        .saturating_add(1)
+        .saturating_mul(std::mem::size_of::<i64>())
+        .saturating_add(64);
+    mul_bound(sum_bound(sum_bound(bound, null_bytes)?, offset_bytes)?, 2)
+}
+
+/// Takes rows from a borrowed Arrow array using any integer index array (nullable or non-nullable).
+/// Any backing shared with the input is admitted as part of this call's retained output.
+pub fn take_from_any_indices(
+    array: &dyn Array,
+    indices: &dyn Array,
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let bound = sum_bound(take_any_indices_bound(array, indices)?, array.get_buffer_memory_size())?;
+    run_bounded_array(&[], bound, budget, || {
+        arrow_select::take::take(array, indices, None).map_err(super::arrow_error)
+    })
+}
+
 /// Bounded wrapper around `arrow_select::take::take_record_batch`.
 pub fn take_batch(
     batch: &FundedBatch,
@@ -696,6 +778,19 @@ pub fn filter(
     })
 }
 
+/// Filters a borrowed Arrow array at a boundary without funded input columns.
+/// Any backing shared with the input is admitted as part of this call's retained output.
+pub fn filter_from_array(
+    array: &dyn Array,
+    mask: &BooleanArray,
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    let bound = sum_bound(filter_array_bound(array)?, array.get_buffer_memory_size())?;
+    run_bounded_array(&[], bound, budget, || {
+        arrow_select::filter::filter(array, mask).map_err(super::arrow_error)
+    })
+}
+
 /// Bounded wrapper around `arrow_select::filter::filter_record_batch`.
 pub fn filter_batch(
     batch: &FundedBatch,
@@ -723,6 +818,22 @@ pub fn mutable_array_data_copy(
 ) -> Result<FundedColumn> {
     let data = sources.iter().map(|col| col.array().to_data()).collect::<Vec<_>>();
     run_bounded_array(sources, bound, budget, || build(&data).map(make_array))
+}
+
+/// Routes a borrowed `arrow_data::transform::MutableArrayData` copy through the bounded kernel
+/// boundary with an explicit pre-computed `bound`.
+pub fn mutable_array_data_copy_from_arrays(
+    sources: &[&dyn Array],
+    bound: usize,
+    budget: &Arc<MemoryBudget>,
+    build: impl FnOnce(&[ArrayData]) -> Result<ArrayData>,
+) -> Result<FundedColumn> {
+    let shared = sources.iter().try_fold(0usize, |acc, array| {
+        sum_bound(acc, array.get_buffer_memory_size())
+    })?;
+    let total_bound = sum_bound(bound, shared)?;
+    let data = sources.iter().map(|array| array.to_data()).collect::<Vec<_>>();
+    run_bounded_array(&[], total_bound, budget, || build(&data).map(make_array))
 }
 
 fn run_take_bound<R: RunEndIndexType>(
@@ -818,6 +929,30 @@ mod tests {
         let budget = MemoryBudget::new(0);
         let error = take_from_array(&input, &rows, &budget).unwrap_err();
         assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn borrowed_nullable_take_and_filter_charge_and_release_on_drop() {
+        let input = Int32Array::from(vec![10, 20, 30]);
+        let indices = Int32Array::from(vec![Some(2), None, Some(0)]);
+        let budget = MemoryBudget::new(1 << 20);
+        let taken = take_from_any_indices(&input, &indices, &budget).unwrap();
+        let taken_arr = taken.array().as_any().downcast_ref::<Int32Array>().unwrap();
+        assert_eq!(taken_arr.len(), 3);
+        assert_eq!(taken_arr.value(0), 30);
+        assert!(taken_arr.is_null(1));
+        assert_eq!(taken_arr.value(2), 10);
+        assert_eq!(budget.used_bytes(), taken.retained_bytes());
+        drop(taken);
+        assert_eq!(budget.used_bytes(), 0);
+
+        let mask = BooleanArray::from(vec![true, false, true]);
+        let filtered = filter_from_array(&input, &mask, &budget).unwrap();
+        let filtered_arr = filtered.array().as_any().downcast_ref::<Int32Array>().unwrap();
+        assert_eq!(filtered_arr.values().as_ref(), &[10, 30]);
+        assert_eq!(budget.used_bytes(), filtered.retained_bytes());
+        drop(filtered);
         assert_eq!(budget.used_bytes(), 0);
     }
 }

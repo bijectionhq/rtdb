@@ -67,7 +67,14 @@ pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, 
 use rtdb_value::error::Anomaly;
 
 pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-arrow", error.to_string())
+    match error {
+        arrow_schema::ArrowError::OffsetOverflowError(offset) => Anomaly::incorrect(
+            "rtdb/invalid-arrow",
+            format!("Offset overflow error: {offset}"),
+        )
+        .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded),
+        other => Anomaly::incorrect("rtdb/invalid-arrow", other.to_string()),
+    }
 }
 
 pub(crate) fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
