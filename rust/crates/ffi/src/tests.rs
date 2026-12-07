@@ -1452,40 +1452,6 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
 }
 
 #[test]
-fn jvm_arrow_logical_query_reuses_schema_and_preserves_semantic_pages() {
-    use arrow_array::Float32Array;
-
-    let mut native = Native::open();
-    let operation = native.operation();
-    let memory = Arc::clone(handles::database(native.database).unwrap().0.memory());
-    let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("parameter", DataType::Float32, false)])),
-        vec![Arc::new(Float32Array::from(vec![-0.0]))]).unwrap();
-    let (mut input, mut schema) = arrow::export_batch(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
-    let plan = b"[:project {:projections [{v ?parameter}]} [:literal-pages {:pages [[{:a 1}] [] [{:a 2} {:a 3}]]}]]";
-    let (mut cursor, mut error) = (0, 0);
-    ok(unsafe { rtdb_v1_session_query_ra_arrow(native.session, operation, plan.as_ptr(), plan.len(), &mut input, &mut schema, &mut cursor, &mut error) }, error);
-    native.retained.push(cursor);
-    assert!(input.release.is_none());
-    assert!(schema.release.is_none());
-    let mut result_schema = FFI_ArrowSchema::empty();
-    ok(unsafe { rtdb_v1_cursor_schema(cursor, &mut result_schema, &mut error) }, error);
-    assert_eq!(Field::try_from(result_schema.child(0)).unwrap().data_type(), &DataType::Float32);
-    for expected in [1, 0, 2] {
-        let mut array = FFI_ArrowArray::empty();
-        let mut present = 0;
-        ok(unsafe { rtdb_v1_cursor_next_array(cursor, &mut array, &mut present, &mut error) }, error);
-        assert_eq!(present, 1);
-        let rows = StructArray::from(unsafe { from_ffi(array, &result_schema) }.unwrap());
-        assert_eq!(rows.len(), expected);
-        let values = rows.column(0).as_any().downcast_ref::<Float32Array>().unwrap();
-        assert!(values.values().iter().all(|value| value.to_bits() == (-0.0f32).to_bits()));
-    }
-    let mut present = 1;
-    ok(unsafe { rtdb_v1_cursor_next_array(cursor, &mut input, &mut present, &mut error) }, error);
-    assert_eq!(present, 0);
-}
-
-#[test]
 fn jvm_row_bytes_borrow_the_owned_legacy_transit_encoding() {
     let mut native = Native::open();
     let operation = native.operation();
@@ -1636,32 +1602,6 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             ok(unsafe { rtdb_v1_release(cursor, &mut error) }, error);
             ok(unsafe { rtdb_v1_close(statement, &mut error) }, error);
             ok(unsafe { rtdb_v1_release(statement, &mut error) }, error);
-
-            let memory = Arc::clone(handles::database(database).unwrap().0.memory());
-            let batch = RecordBatch::try_new(
-                Arc::new(Schema::new(vec![Field::new("parameter", DataType::Int64, false)])),
-                vec![Arc::new(Int64Array::from(vec![7]))],
-            ).unwrap();
-            let (mut input, mut schema) = arrow::export_batch(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
-            let plan = b"[:project {:projections [{v ?parameter}]} [:literal-pages {:pages [[{:a 1}]]}]]";
-            let mut ra_cursor = 0;
-            ok(unsafe {
-                rtdb_v1_session_query_ra_arrow(session, operation, plan.as_ptr(), plan.len(), &mut input, &mut schema, &mut ra_cursor, &mut error)
-            }, error);
-            assert!(input.release.is_none() && schema.release.is_none());
-            let mut ra_schema = FFI_ArrowSchema::empty();
-            ok(unsafe { rtdb_v1_cursor_schema(ra_cursor, &mut ra_schema, &mut error) }, error);
-            let mut ra_array = FFI_ArrowArray::empty();
-            let mut present = 0;
-            ok(unsafe { rtdb_v1_cursor_next_array(ra_cursor, &mut ra_array, &mut present, &mut error) }, error);
-            assert_eq!(present, 1);
-            let rows = StructArray::from(unsafe { from_ffi(ra_array, &ra_schema) }.unwrap());
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows.column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0), 7);
-            drop(rows);
-            drop(ra_schema);
-            ok(unsafe { rtdb_v1_close(ra_cursor, &mut error) }, error);
-            ok(unsafe { rtdb_v1_release(ra_cursor, &mut error) }, error);
 
             ok(unsafe { rtdb_v1_release(operation, &mut error) }, error);
             ok(unsafe { rtdb_v1_close(session, &mut error) }, error);

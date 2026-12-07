@@ -40,14 +40,9 @@ fn tagged_timestamp_readers_use_sql_fields_and_full_microsecond_calendar_range()
 }
 
 #[test]
-fn legacy_inst_reader_keeps_partial_fields_millisecond_truncation_and_calendar_cutover() {
-    for (literal,normalized) in [
-        ("1970","1970-01-01T00:00:00.000Z"), ("1970-01-01T00","1970-01-01T00:00:00.000Z"),
-        ("1970-01-01T00:00:00.123456789123Z","1970-01-01T00:00:00.123Z"),
-        ("1970-01-01T00:59:60Z","1970-01-01T01:00:00Z"),
-        ("1970-01:00","1970-01-01T01:00:00Z"),
-        ("1582-10-05","1582-10-15T00:00:00Z"),
-    ] { assert_eq!(project(&format!("#inst {literal:?}")).1,project(&format!("#xt/instant {normalized:?}")).1); }
+fn inst_reader_uses_proleptic_gregorian_calendar() {
+    assert_eq!(project("#inst \"1582-10-05T00:00:00Z\"").1, project("#xt/instant \"1582-10-05T00:00:00Z\"").1);
+    assert_eq!(project("#inst \"1970-01-01T00:00:00.123456Z\"").1, project("#xt/instant \"1970-01-01T00:00:00.123456Z\"").1);
 }
 
 #[test]

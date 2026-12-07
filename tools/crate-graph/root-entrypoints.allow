@@ -100,8 +100,6 @@ rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_begin_read_only	Defines t
 rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_begin_write_only	Defines the RTDB C ABI entry point or its ABI types.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_commit_result	Defines the RTDB C ABI entry point or its ABI types.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_open	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_query_ra	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_query_ra_arrow	Defines the RTDB C ABI entry point or its ABI types.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_application_name	Defines the RTDB C ABI entry point or its ABI types.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_await_token	Defines the RTDB C ABI entry point or its ABI types.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_catalog	Defines the RTDB C ABI entry point or its ABI types.

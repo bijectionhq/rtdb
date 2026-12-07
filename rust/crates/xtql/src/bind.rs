@@ -4,9 +4,6 @@ use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, C
 use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-mod ra;
-pub use ra::compile_ra_in;
-
 #[derive(Clone, Debug)]
 pub struct CompileOptions {
     /// Indexed by external argument position; absent positions remain unknown until argument rebinding.

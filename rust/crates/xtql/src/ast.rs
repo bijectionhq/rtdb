@@ -68,18 +68,10 @@ pub fn parse_query_in(form: &Edn, memory: &std::sync::Arc<MemoryBudget>) -> Resu
 }
 
 pub(crate) fn parse_query_with(form: &Edn, forms: FormAllocation<'_>) -> Result<Query> {
-    Syntax { forms, dialect: Dialect::Xtql, anonymous: false }.parse_query(form)
+    Syntax { forms, anonymous: false }.parse_query(form)
 }
 
-/// Parses a logical-plan scalar expression, under the reference expression parser's rules rather than XTQL's.
-pub(crate) fn parse_expr_in(form: &Edn, memory: &std::sync::Arc<MemoryBudget>) -> Result<Expr> {
-    Syntax { forms: FormAllocation::Tracked(memory), dialect: Dialect::Ra, anonymous: false }.parse_expr(form)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Dialect { Xtql, Ra }
-
-struct Syntax<'a> { forms: FormAllocation<'a>, dialect: Dialect, anonymous: bool }
+struct Syntax<'a> { forms: FormAllocation<'a>, anonymous: bool }
 
 #[derive(Clone, Copy)]
 enum BindingSpec { Output, Column, Variable }
@@ -159,11 +151,6 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
                     let target = if matches!(op,"cast-tstz" | "cast_tstz") { crate::cast::session_timestamp(args.get(1))? } else { crate::cast::interval_alias(args.get(1))? };
                     Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target }
                 }
-                "." if self.dialect == Dialect::Ra => {
-                    if args.len() != 2 { return Err(error("xtdb.expression/arity-error", "'.' expects 2 args")); }
-                    let field = args[1].symbol().or_else(|| args[1].keyword()).ok_or_else(|| error("xtdb.expression/arity-error", "'.' expects symbol or keyword fields"))?;
-                    Expr::Get { object: Box::new(self.parse_expr(&args[0])?), field: field.into() }
-                }
                 "." => {
                     if args.len() != 2 || matches!(args[0].kind,EdnKind::Nil | EdnKind::Bool(false)) || args[1].symbol().is_none() { return Err(error("xtql/malformed-get", "Malformed get")); }
                     Expr::Get { object: Box::new(self.parse_expr(&args[0])?), field: args[1].symbol().unwrap_or_default().into() }
@@ -184,11 +171,7 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
         EdnKind::Map(entries) => {
             let mut fields = Vec::<(String, Expr)>::new();
             for (key, value) in entries {
-                let name = if self.dialect == Dialect::Xtql {
-                    expression_map_key(key)?
-                } else {
-                    keyword(key, "xtql/malformed-col-spec")?.into()
-                };
+                let name = expression_map_key(key)?;
                 let value = self.parse_expr(value)?;
                 if let Some((_, previous)) = fields.iter_mut().find(|(key, _)| key.as_str() == name.as_str()) {
                     *previous = value;

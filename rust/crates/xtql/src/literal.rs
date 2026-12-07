@@ -65,13 +65,15 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "inst" | "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;
-            let (timestamp, timezone) = if tag == "inst" { (crate::legacy_inst::parse(text)?, "UTC".into()) }
-                else {
-                    let (instant, zone) = rtdb_java_date::parse_sql_zoned_datetime(text)?;
-                    let timezone = if matches!(tag, "xt/offset-date-time" | "xt/odt") { zone.offset_at(instant.seconds())?.to_string() } else { zone.to_string() };
-                    (instant.as_micros()?.0, timezone)
-                };
-            Ok(Value::Timestamp { value: timestamp, unit: TimeUnit::Microsecond, timezone: Some(if tag == "inst" || tag == "xt/instant" { "UTC".into() } else { timezone }) })
+            let (instant, zone) = rtdb_java_date::parse_sql_zoned_datetime(text)?;
+            let timezone = if matches!(tag, "inst" | "xt/instant") {
+                "UTC".into()
+            } else if matches!(tag, "xt/offset-date-time" | "xt/odt") {
+                zone.offset_at(instant.seconds())?.to_string()
+            } else {
+                zone.to_string()
+            };
+            Ok(Value::Timestamp { value: instant.as_micros()?.0, unit: TimeUnit::Microsecond, timezone: Some(timezone) })
         }
         "xt/duration" => {
             let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;
