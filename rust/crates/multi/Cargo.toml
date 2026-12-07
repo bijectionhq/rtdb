@@ -37,7 +37,6 @@ logkeeper-proto = { workspace = true, optional = true }
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-ordered-index.workspace = true
-rtdb-maintenance.workspace = true
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
 chrono-tz.workspace = true

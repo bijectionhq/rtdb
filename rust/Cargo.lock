@@ -5635,7 +5635,6 @@ dependencies = [
  "rtdb-kafka-connect",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-native-api",
  "rtdb-observe",

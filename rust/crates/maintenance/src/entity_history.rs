@@ -18,22 +18,18 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_fold_persisted::io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
-use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactKind};
-use rtdb_fold_persisted::artefact::ArtefactDatabase;
+use rtdb_fold_persisted::derived::ArtefactBuilder;
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
-pub struct EntityHistoryArtefacts;
-
-impl ArtefactKind<PartitionValue> for EntityHistoryArtefacts {
-    fn name(&self) -> &str { rtdb_columnar::object_keys::ENTITY_HISTORY_KIND }
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
-        Ok(Arc::new(EntityHistoryPublication { store: database.store, memory: database.memory }))
-    }
-}
-
-struct EntityHistoryPublication {
+pub struct EntityHistoryPublication {
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
+}
+
+impl EntityHistoryPublication {
+    pub fn new(store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
+        Self { store, memory }
+    }
 }
 
 fn definition(table: TableRef) -> ArtefactDefinition {

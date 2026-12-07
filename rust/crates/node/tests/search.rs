@@ -50,12 +50,32 @@ fn options() -> NodeOptions { Placed::options() }
 
 async fn placed(options: NodeOptions, services: SearchServices) -> Placed {
     let clock = TestClock::starting_at(1_000_000);
-    let SearchServices { mut node, artefacts: mut kinds } = services;
+    let SearchServices { mut node, artefacts: kinds } = services;
     node.write_event_origins = kinds.iter().any(|kind| kind.enables_event_history());
-    if node.write_event_origins {
-        kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
-    }
     Placed::start_building(options, Placed::services(clock.clone(), node), clock, kinds).await
+}
+
+#[tokio::test]
+async fn a_database_without_side_index_plugins_builds_entity_history() {
+    let mut services = services();
+    services.artefacts.clear();
+    services.node.indexes.clear();
+    let placed = placed(options(), services).await;
+    let table = TableRef::new("public", "docs");
+    assert!(committed(&placed.transact("xtdb", vec![
+        put("docs", vec![doc(1, [("body", text("primary event"))])], None),
+    ]).await));
+    placed.flush("xtdb").await;
+    placed.compact_all("xtdb").await;
+    let catalog = placed.trie_catalog("xtdb").await;
+    let tries = catalog.current_tries(&table);
+    assert!(!tries.is_empty());
+    assert!(tries.iter().all(|trie| trie.artefact(
+        rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
+        &rtdb_columnar::object_keys::entity_history_id(),
+        rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION,
+    ).is_some()));
+    placed.stop().await;
 }
 async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();

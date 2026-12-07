@@ -18,18 +18,13 @@ pub enum SearchFileFormat {
     Logical,
 }
 
-/// The derived artefacts a node builds by default: search in `format`, spatial, vector and ordered indexes, and entity
-/// history when any of them reads it.
+/// The side-index plug-ins a node installs by default.
 pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>> {
-    let mut kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>> = default_search(format).artefact_kinds.into_iter().chain([
+    default_search(format).artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager, ordered_index_runtime::RUNTIME)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-    ]).collect();
-    if kinds.iter().any(|kind| kind.enables_event_history()) {
-        kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
-    }
-    kinds
+    ]).collect()
 }
 
 fn default_search(format: SearchFileFormat) -> SearchServices {

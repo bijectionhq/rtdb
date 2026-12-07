@@ -104,7 +104,7 @@ pub fn collection_fixture(
         buffer_bytes: 1 << 20,
         clock,
         disposal_pace: Duration::from_secs(60),
-        artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
+        artefact_kinds: Vec::new(),
         search_audit: Arc::new(rtdb_search::SearchRunAudit),
         read_cache: None,
         plaintext_cache: None,

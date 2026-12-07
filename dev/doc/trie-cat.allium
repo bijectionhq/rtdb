@@ -568,6 +568,7 @@ rule FollowerRefreshes {
 -- It submits a derived `PublishRecord` to the database's writer, which appends it only when the catalog decides it applies, and every node folds it on replay (db.allium: WriterPublishesDerived, FoldPublish).
 -- Publication and retirement are both carried by that one record.
 -- A recorded entity history authenticates event headers and their Arrow locations within its primary trie.
+-- Every database plans entity history for every table independently of which side-index plug-ins it has installed.
 -- The builder in fold-persisted/src/derived/entity_history.rs takes the owner's event pages and writes one object with its receipt.
 -- A history reader authenticates the selected range before decoding Arrow from its retained bytes.
 -- The history and its optional field witnesses are released with that trie's derived files.

@@ -13,7 +13,7 @@ mod rewrite;
 
 pub use artefact::{ArtefactDriver, ArtefactHandle, available_artefact_jobs, retired_artefacts, stray_artefacts};
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
-pub use entity_history::EntityHistoryArtefacts;
+pub use entity_history::EntityHistoryPublication;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::CollectionObserver;
 pub use erase_mask::{EraseMask, MaskCursor, ScopedErase};

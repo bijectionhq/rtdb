@@ -23,7 +23,8 @@ use rtdb_fold_core::erase_mask::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
-use rtdb_maintenance::{available_artefact_jobs, retired_artefacts};
+use rtdb_maintenance::{EntityHistoryPublication, available_artefact_jobs, retired_artefacts};
+use rtdb_columnar::object_keys::ENTITY_HISTORY_KIND;
 use rtdb_fold_persisted::derived::ArtefactSource;
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_unit_store::keyrings::PublicationKeys;
@@ -225,16 +226,18 @@ impl DomainStorage {
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
-    /// One builder of each artefact kind the domain registers, for database `db_id`, sealing what it builds through
-    /// `store`.
+    /// The intrinsic history builder and each registered plug-in builder for this database.
     fn artefact_builders(&self, db_id: Uuid, store: &Arc<dyn ObjectStore>) -> Result<Vec<(String, Arc<dyn ArtefactBuilder<PartitionValue>>)>> {
+        let history: Arc<dyn ArtefactBuilder<PartitionValue>> = Arc::new(EntityHistoryPublication::new(
+            Arc::clone(store), Arc::clone(&self.options.memory),
+        ));
         self.options.artefact_kinds.iter().map(|kind| {
             let builder = kind.builder(ArtefactDatabase {
                 name: db_id.to_string(), store: Arc::clone(store), storage: Arc::clone(&self.buffers),
                 memory: Arc::clone(&self.options.memory), history: None, clock: Arc::clone(&self.options.clock),
             })?;
             Ok((kind.name().to_owned(), builder))
-        }).collect()
+        }).chain(std::iter::once(Ok((ENTITY_HISTORY_KIND.to_owned(), history)))).collect()
     }
 
     /// The artefact builds and passes `root` of `db_id` offers, as requests a worker can build.
@@ -248,7 +251,9 @@ impl DomainStorage {
             let mut jobs = builder.repairs(&value, cancellation).await?;
             jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
             requests.extend(jobs.iter().map(|job| JobRequest::artefact(*db_id.as_bytes(), root, ledger.clone(), job)));
-            requests.push(JobRequest { database_id: *db_id.as_bytes(), root, ledger: ledger.clone(), job: JobKind::Pass { kind } });
+            if kind != ENTITY_HISTORY_KIND {
+                requests.push(JobRequest { database_id: *db_id.as_bytes(), root, ledger: ledger.clone(), job: JobKind::Pass { kind } });
+            }
         }
         Ok(requests)
     }
