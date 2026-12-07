@@ -1329,6 +1329,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(verification): enforce current shell mutation controls` (eg-s8/selftest-fix). Built: no. Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` with `--logkeeper-root` at the final pin.
 - `fix(verification): rebind controls to pinned Logkeeper` (eg-s8/selftest-fix). Built: no. Repeat the shell checks and their selftest with `--logkeeper-root` at the final pin.
 - `fix(verification): rebind collection laws after staging drains` (eg-s8/collection-shells). Built: no. Run `bash dev/lint-vocabulary.sh` for the collection shell bindings and mutation controls.
+- `fix(erasure,shard): collect a database the log never bore as one with no head` (verify-n1; N = 1 cluster `rtdb.multi/log NotFound`, 14 writer lib tests). Built and run: `cargo test -p rtdb-writer --lib a_tag_goes_once_a_root_reaches_its_object` passes. Pre-existing, not SHARD: `Reclamation::collect_db` compared the code of `log_error(NotFound)` with `rtdb/unknown-database`, which only `log_anomaly` gives. 8c5c9a253b (2026-12-05) wrote that check, and it is identical at the pre-SHARD baseline 1a6f6bab45.
 
 ## Regressions
 

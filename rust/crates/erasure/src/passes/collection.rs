@@ -580,13 +580,10 @@ impl Reclamation<'_> {
     pub async fn collect_db(&self, log: &DatabaseLog) -> Result<Collected> {
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(error) => {
-                let error = rtdb_log::log_error(error);
-                if error.code == "rtdb/unknown-database" {
-                    return self.collect_after_head(log.database(), false, None, None).await;
-                }
-                return Err(error);
+            Err(logkeeper_contract::Refusal::NotFound) => {
+                return self.collect_after_head(log.database(), false, None, None).await;
             }
+            Err(error) => return Err(rtdb_log::log_error(error)),
         };
         let db = log.database();
         log.check_head(&observed.head.value).map_err(rtdb_log::log_error)?;
