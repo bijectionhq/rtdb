@@ -1208,7 +1208,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F1: `may_acknowledge` names one coordinate
 
-- status: claimed RT-A 2026-12-07T20:00
+- status: written cdec057960, 83187ceb2c
 - files: `rust/crates/fold-core/src/ack.rs` (`may_acknowledge`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/fold/Equivalences.lean`.
 - obligation: `at`, `durable_through` and `applied_through` must be the same kind of coordinate. Acknowledgement is of a record, so state them as log positions (`durable_through` is the log's durable Lsn), and add the version form a receipt reads, `may_acknowledge(stream.lsn(v)?, ..)`, which refuses a version with no record (`None`). The function has no production caller yet. Prove that with `d = 0` both forms equal the existing spec.
 - maps-to: SHARD-v1 §11 F1.
