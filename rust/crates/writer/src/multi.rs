@@ -240,7 +240,7 @@ impl Speculation {
             return Err(Anomaly::fault("rtdb/transaction-order", "A witnessed decision must follow earlier reservations"));
         }
         Ok(Grant {
-            version, terminal: None, time: self.pipeline.assign_witnessed_time(witnessed), fallback: None,
+            version, terminal: None, time: self.pipeline.assign_witnessed_time(witnessed),
             shard: rtdb_format::log_record::shard::ShardId::HOME,
             epoch: self.writer_epoch.epoch.0, home_epoch: self.writer_epoch.epoch,
         })
