@@ -9,7 +9,6 @@ use prost::Message;
 use rtdb_cell::control::RETRY_KEY_REUSED;
 use rtdb_cell::decide::CLAIMED_ID_TAKEN;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_auth::SessionIdentity;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request_fingerprint};
 

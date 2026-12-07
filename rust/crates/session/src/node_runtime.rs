@@ -29,7 +29,7 @@ pub use runtime::build_auth_batches;
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, PlacedServingAttachment};
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::Principal;
 use rtdb_effects::WallClock;
 
 
@@ -163,36 +163,36 @@ impl Node {
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
 
-    pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
-        NativeSessionService::open(self.clone(), database.into(), identity)
+    pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<NativeSession<NativeSessionService<Self>>> {
+        NativeSessionService::open(self.clone(), database.into(), principal)
     }
     pub async fn admit_retained_statement(
-        &self, read: &crate::StatementRead, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+        &self, read: &crate::StatementRead, principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<()> {
-        PlacedSessionHost::admit_retained_catalog(self, &read.0.catalog, identity, cancellation).await
+        PlacedSessionHost::admit_retained_catalog(self, &read.0.catalog, principal, cancellation).await
     }
 
     pub async fn query_context(
         &self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>,
-        identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+        principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        PlacedSessionHost::query_context(self, database, basis, identity, cancellation).await
+        PlacedSessionHost::query_context(self, database, basis, principal, cancellation).await
     }
 
     pub fn shared_plans(&self) -> &Arc<crate::SharedPlans> { &self.shared_plans }
 
     pub async fn wire_query_context(
-        &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
+        &self, database: &str, principal: &Principal, linearizable: bool,
         cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
-        PlacedSessionHost::wire_query_context(self, database, identity, linearizable, cancellation).await.map(crate::StatementRead)
+        PlacedSessionHost::wire_query_context(self, database, principal, linearizable, cancellation).await.map(crate::StatementRead)
     }
 
     pub async fn wire_await_time(
-        &self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration,
+        &self, database: &str, principal: &Principal, time: Timestamp, timeout: Duration,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        PlacedSessionHost::wire_await_time(self, database, identity, time, timeout, cancellation).await
+        PlacedSessionHost::wire_await_time(self, database, principal, time, timeout, cancellation).await
     }
 
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
@@ -307,8 +307,8 @@ impl crate::connection::NativeSessionHost for Node {
     fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog().database(database) }
     fn database_id(&self, database: &str) -> Result<[u8; 16]> { self.catalog().database(database).map(|db| db.database_id()) }
 
-    fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
-        self.session(database, identity)
+    fn open_session(&self, database: &str, principal: Arc<Principal>) -> Result<NativeSession<NativeSessionService<Self>>> {
+        self.session(database, principal)
     }
 
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await; }

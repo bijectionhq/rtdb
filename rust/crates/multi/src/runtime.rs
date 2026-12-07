@@ -94,7 +94,8 @@ impl ServerDriver {
         let auth = Authenticator::open_native(
             config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.wall()), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;
-        let authority: Arc<dyn TransactionAuthorization> = auth.clone();
+        let authority: Arc<dyn TransactionAuthorization> =
+            Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let PlacedOptions {
             flight_peer, exact_replicas,

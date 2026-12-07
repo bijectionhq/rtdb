@@ -1,7 +1,6 @@
 //! Native authentication, rights-based authorization, and capability admission.
 
 mod http;
-mod identity;
 mod oidc;
 mod password;
 
@@ -19,7 +18,6 @@ use rtdb_trust::{
     rights::{Right, RightSet},
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Code, ForbiddenKind, IncorrectKind, Kind, Result},
     labels::LabelScope,
@@ -31,7 +29,6 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 pub use http::{HttpRequest, HttpResponse, HttpTransport, NativeHttp};
-pub use identity::{DatabaseAccess, SessionIdentity};
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use rtdb_trust::{
@@ -728,19 +725,8 @@ impl Authenticator {
             )),
         }
     }
-}
 
-fn decode_chain(raw: &[u8]) -> Result<Chain> {
-    if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
-        return Err(invalid_capability());
-    }
-    Chain::decode_cbor(raw)
-        .or_else(|_| Chain::decode_base64url(raw))
-        .map_err(|_| invalid_capability())
-}
-
-impl TransactionAuthorization for Authenticator {
-    fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
+    pub fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
         if database != "xtdb" {
             return Err(Anomaly::incorrect(
                 "xtdb/role-membership-non-primary",
@@ -758,6 +744,15 @@ impl TransactionAuthorization for Authenticator {
             .with_context("user", principal.map_or(serde_json::Value::Null, Into::into)))
         }
     }
+}
+
+fn decode_chain(raw: &[u8]) -> Result<Chain> {
+    if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+        return Err(invalid_capability());
+    }
+    Chain::decode_cbor(raw)
+        .or_else(|_| Chain::decode_base64url(raw))
+        .map_err(|_| invalid_capability())
 }
 
 /// Configured user identity exposed to virtual catalog queries without credentials.
@@ -1221,15 +1216,8 @@ impl Principal {
         }
         Ok(capability)
     }
-}
 
-#[async_trait]
-impl SessionIdentity for Principal {
-    fn user(&self) -> Option<&str> {
-        self.user_id()
-    }
-
-    async fn revalidate(&self, now: Timestamp) -> Result<()> {
+    pub async fn revalidate(&self, now: Timestamp) -> Result<()> {
         match &self.authority {
             Authority::Configured { refresh: None, .. } => Ok(()),
             Authority::Configured { account, refresh: Some(credentials), .. } => {
@@ -1237,18 +1225,6 @@ impl SessionIdentity for Principal {
             }
             Authority::Capability { capability, .. } => capability.check(WallTime::from_micros(now.0)),
         }
-    }
-
-    fn delegable(&self) -> bool {
-        matches!(self.authority, Authority::Configured { account: AccountIdentity::Local(_), .. })
-    }
-
-    fn authorize_database(&self, database: &str, access: DatabaseAccess) -> Result<()> {
-        let right = match access {
-            DatabaseAccess::Read => Right::Read,
-            DatabaseAccess::Write => Right::Write,
-        };
-        self.authorize_right(database, right)
     }
 }
 

@@ -6,7 +6,7 @@ use rtdb_tx::scheduled_operation::ScheduledOperation;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::SessionIdentity;
+use rtdb_auth::Principal;
 use crate::connection::{NativeSession, NativeSessionBackend, SessionCapture, TransactionWrite};
 
 /// Connects a wire listener to the host's session backend and attachment catalog.
@@ -22,7 +22,7 @@ pub trait NativeSessionHost: Clone + Send + Sync + 'static {
 
     fn attachment(&self, database: &str) -> Result<Arc<Self::Attachment>>;
     fn database_id(&self, database: &str) -> Result<[u8; 16]>;
-    fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<Self::Backend>>;
+    fn open_session(&self, database: &str, principal: Arc<Principal>) -> Result<NativeSession<Self::Backend>>;
     async fn reopen_settled(&self, database: &str);
 
     fn memory(&self) -> &Arc<MemoryBudget>;

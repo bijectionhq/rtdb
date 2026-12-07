@@ -8,7 +8,7 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_auth::{ChainBearer, Right, SessionIdentity};
+use rtdb_auth::{ChainBearer, Right};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
 use rtdb_effects::WallClock;

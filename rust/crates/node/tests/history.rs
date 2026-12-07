@@ -3,7 +3,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{NodeServices};
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
@@ -18,12 +17,6 @@ use placed::Placed;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-#[async_trait]
-impl SessionIdentity for Authority {
-    fn user(&self) -> Option<&str> { Some("xtdb") }
-    async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
-}
 struct CatalogFixtures;
 impl AuthUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -53,7 +46,7 @@ fn valid_from(micros: i64) -> Option<ValidTime> {
 #[tokio::test]
 async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_splits_them_by_recency() {
     let placed = placed().await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     let docs = TableRef::new("public", "docs");
     let put = |value: &str, from: i64| Op::Put {
         table: docs.clone(), rows: vec![placed::row(document(1, [("v", Value::Utf8(value.into()))]), valid_from(from))], if_absent: false,
@@ -79,7 +72,7 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
 #[tokio::test]
 async fn compaction_merges_a_column_holding_text_numbers_and_nothing() {
     let placed = placed().await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     for (id, column, value) in [(0, "body", Value::Utf8("text".into())), (1, "body", Value::I64(42)), (2, "title", Value::Utf8("untitled".into())), (3, "body", Value::Utf8("more text".into()))] {
         let receipt = placed.put("xtdb", "docs", vec![document(id, [(column, value)])]).await;
         assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);

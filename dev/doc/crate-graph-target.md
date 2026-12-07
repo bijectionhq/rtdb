@@ -200,14 +200,14 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 
 **Crates.** `rtdb-auth`, `rtdb-session`.
 
-**Owns.** `rtdb-auth` owns native credentials, OIDC, workload permission and current capability trust roots.
-The cell supplies names, rotations, root sets and signing keys through its read contracts.
+**Owns.** `rtdb-auth` owns native credentials, OIDC authentication, `Principal`, rights-based authorization, and capability admission against `rtdb-trust`.
+The cell implements `rtdb-trust`'s root-register and custody ports, supplying rotations, root sets, and pool signing keys.
 `rtdb-session` owns connections, session state, transactions and reads through acquired database handles.
 The session uses the cell for database lookup, attachment and lifecycle.
 A placed attachment shares its database handle, files, memory, read tokens and clock across concrete query, write, feed, Store, custody, lifecycle and health ports.
-Session admission binds a permitted verb to the current attachment and selects its unscoped, labelled or managed workload route.
+Session admission binds a required right to the current attachment and selects its unscoped or labelled route.
 The session sends buffered SQL and document writes to the injected resolver against a captured view.
-Capability proofs and protected-read bindings come from their defining identity, log, Store and fold modules.
+Capability proofs and protected-read bindings come from their defining trust, log, Store and fold modules.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.
 Prepared statements keep a weak reference to the cache for rebinding and hand the executor a plan and captured context.
 Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
@@ -215,7 +215,7 @@ Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
 **Forbidden knowledge.** Keep client framing, concrete backends and side-index implementations out of the session.
 Database lifecycle, placement and kernel access go through the cell's contracts.
 
-**Allowed dependencies.** `rtdb-auth` may use Foundation and its named storage/log/index/write contracts.
+**Allowed dependencies.** `rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`) and `rtdb-trust` only.
 `rtdb-session` uses Foundation and the query engine for SQL and query execution, the cell and auth for lifecycle and admission, and the defining contracts in keys, log, Store, fold and transaction crates.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 

@@ -2,8 +2,7 @@ use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
 use rtdb_auth::{
     AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, ChainBearer,
-    MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal, SessionIdentity,
-    TrustRootLookup,
+    MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal, TrustRootLookup,
 };
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
@@ -150,7 +149,7 @@ impl Authentication {
             },
             Credentials::Client { id, secret, .. } => {
                 let principal = self.authenticator.verify_client_credentials(id, secret).await.map_err(auth_error)?;
-                if self.authenticator.method_for(principal.user(), peer) != Some(Method::ClientCredentials) { return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str()))); }
+                if self.authenticator.method_for(principal.user_id(), peer) != Some(Method::ClientCredentials) { return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str()))); }
                 principal
             }
         };

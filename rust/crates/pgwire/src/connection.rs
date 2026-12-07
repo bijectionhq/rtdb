@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod, SessionIdentity};
+use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod};
 use rtdb_crypto::ConnectionProof;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::connection::{NativeSession, NativeSessionBackend, NativeSessionHost};
@@ -336,8 +336,7 @@ async fn startup<N: NativeSessionHost>(
                     (None, Some(principal)) => principal,
                     (chain, _) => auth.admit_login(outcome, chain, proof, None, node.wall_now()).await?,
                 };
-                let identity: Arc<dyn SessionIdentity> = principal;
-                let mut session = node.open_session(database, identity)?;
+                let mut session = node.open_session(database, principal)?;
                 let mut startup_params = parsed.opaque_gucs;
                 if let Some(app_name) = parsed.application_name {
                     startup_params.insert("application_name".into(), app_name);

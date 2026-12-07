@@ -5,7 +5,6 @@ use rtdb_columnar::read_value;
 use rtdb_host::node_assembly::SearchFileFormat;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::connection::NativeSessionService;
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_auth::{AuthUser, AuthUsers};
@@ -22,12 +21,6 @@ use placed::{Placed, TestClock};
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-#[async_trait]
-impl SessionIdentity for Authority {
-    fn user(&self) -> Option<&str> { Some("xtdb") }
-    async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
-}
 struct CatalogFixtures;
 impl AuthUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -76,7 +69,7 @@ fn nearest(label: &str, approximate: bool) -> String {
 #[tokio::test]
 async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;
     }
@@ -91,7 +84,7 @@ async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
 #[tokio::test]
 async fn vector_index_definitions_require_their_options_and_show_in_the_catalog() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', embedding: [1.0, 0.0]}").await;
     for statement in [
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding)",

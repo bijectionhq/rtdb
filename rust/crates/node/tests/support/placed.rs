@@ -34,6 +34,16 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+/// A configured local `xtdb` principal with default read-write policy for node integration tests.
+pub fn principal() -> Arc<rtdb_auth::Principal> {
+    rtdb_auth::Principal::configured(
+        rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("xtdb").unwrap()),
+        rtdb_auth::AccessPolicy::from_config(None),
+        &rtdb_budget::memory::MemoryBudget::new(1 << 20),
+    )
+    .unwrap()
+}
+
 /// A clock that moves on a millisecond at every reading unless held, and by whole durations when a test moves it.
 pub struct TestClock {
     micros: AtomicI64,

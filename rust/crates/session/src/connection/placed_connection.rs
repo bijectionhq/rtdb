@@ -17,7 +17,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{Principal, Right};
 use crate::{CatalogReadCut, LogQueryCapture, connection::{NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite, PlacedWriteHost, QueryBasis, SessionService}, QueryCapture, QueryHead, serving::ServingAttachment};
 
 /// The placement, clocks, and query and transaction ports used by a placed connection.
@@ -40,15 +40,15 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
     async fn reopen_settled(&self, database: &str);
 
-    async fn admit(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<()> {
-        self.admit_attached(database, access, identity, cancellation).await.map(|_| ())
+    async fn admit(&self, database: &str, right: Right, principal: &Principal, cancellation: &CancellationToken) -> Result<()> {
+        self.admit_attached(database, right, principal, cancellation).await.map(|_| ())
     }
 
     /// Admits as `admit` does, returning the database attached under that name when admission looked it up.
-    async fn admit_attached(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Option<Arc<Self::Attachment>>> {
+    async fn admit_attached(&self, database: &str, right: Right, principal: &Principal, cancellation: &CancellationToken) -> Result<Option<Arc<Self::Attachment>>> {
         self.ensure_open()?;
         // Revalidation is usually ready at once; only a pending one waits under the node's and the caller's cancellation.
-        let mut revalidation = std::pin::pin!(identity.revalidate(self.now()));
+        let mut revalidation = std::pin::pin!(principal.revalidate(self.now()));
         match futures::poll!(revalidation.as_mut()) {
             std::task::Poll::Ready(outcome) => outcome?,
             std::task::Poll::Pending => self.cancellation().run_until_cancelled(cancellation.run_until_cancelled(revalidation)).await.flatten().ok_or_else(cancelled)??,
@@ -63,15 +63,15 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             }
             if local.is_none() { return Err(lost_placement(database)); }
         }
-        identity.authorize_database(database, access)?;
-        if let Some(local) = &local { local.serving().authorize_provisioned(identity.user())?; }
+        principal.authorize_right(database, right)?;
+        if let Some(local) = &local { local.serving().authorize_provisioned(principal.user_id())?; }
         Ok(local)
     }
 
     async fn await_durable_source(
-        &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
+        &self, database: &str, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+        self.admit(database, Right::Read, principal, cancellation).await?;
         self.attached_database(database, placement)?;
         Ok(())
     }
@@ -103,10 +103,10 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
 
     /// Re-admit access to the databases of an already held catalog.
     async fn admit_retained_catalog(
-        &self, catalog: &CatalogSnapshot, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+        &self, catalog: &CatalogSnapshot, principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<()> {
         for name in catalog.database_names() {
-            self.admit(name, DatabaseAccess::Read, identity, cancellation).await?;
+            self.admit(name, Right::Read, principal, cancellation).await?;
             let current = self.catalog().database(name)?;
             if !catalog.belongs_to_storage(name, Self::attachment_storage(&current).engine_files())? {
                 return Err(lost_placement(name));
@@ -118,21 +118,21 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         Ok(())
     }
 
-    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_in_placement(database, basis, identity, None, CatalogReadCut::Current, cancellation).await
+    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, principal: &Principal, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.query_context_in_placement(database, basis, principal, None, CatalogReadCut::Current, cancellation).await
     }
 
     /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
     /// An attachment change during the read invalidates the capture.
     async fn wire_query_context(
-        &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
+        &self, database: &str, principal: &Principal, linearizable: bool,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let current_time = self.query_instant();
         let local = self.catalog().database(database)?;
         let placement = Arc::downgrade(&local);
         let capture = if linearizable {
-            self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+            self.admit(database, Right::Read, principal, cancellation).await?;
             Some(QueryCapture::Log(Arc::new(open_log_sql(&local, ReadSelector::linearizable(), current_time.as_micros()?, cancellation).await?)))
         } else { None };
         let basis = QueryBasis {
@@ -140,13 +140,13 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             has_await_floor: false, snapshot_time: None, current_time,
             timezone: self.default_timezone().to_owned(),
         };
-        self.query_context_in_placement(database, &basis, identity, Some(&placement), CatalogReadCut::Single, cancellation).await
+        self.query_context_in_placement(database, &basis, principal, Some(&placement), CatalogReadCut::Single, cancellation).await
     }
 
     /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
     /// The caller captures its read context separately.
-    async fn wire_await_time(&self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+    async fn wire_await_time(&self, database: &str, principal: &Principal, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
+        self.admit(database, Right::Read, principal, cancellation).await?;
         let database = self.catalog().database(database)?;
         let now = self.now();
         let monotonic = self.monotonic();
@@ -161,8 +161,8 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
 
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the cut `cut` asks for.
-    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
+    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |read: DatabaseRead| {
             basis.require_applied(database, read.tx_basis())?;
@@ -187,21 +187,21 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
     /// ([`crate::connection::submit_placed_write`]).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
+    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.admit(database, Right::Write, principal, cancellation).await?;
         let database = self.writable_database(database, placement)?;
-        options.user = identity.user().map(str::to_owned);
+        options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let result = crate::connection::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
         Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
     }
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
-    async fn open_write(&self, database: &str, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<Self::Attachment>>> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
+    async fn open_write(&self, database: &str, mut options: SubmitOptions, principal: &Principal, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<Self::Attachment>>> {
+        self.admit(database, Right::Read, principal, cancellation).await?;
+        self.admit(database, Right::Write, principal, cancellation).await?;
         let database = self.writable_database(database, placement)?;
-        options.user = identity.user().map(str::to_owned);
+        options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         crate::connection::open_placed_write(&database, options, self.now(), cancellation).await
     }
@@ -215,18 +215,18 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
 
 pub struct NativeSessionService<H: PlacedSessionHost> {
     node: H,
-    identity: Arc<dyn SessionIdentity>,
+    identity: Arc<Principal>,
     database: String,
     placement: PlacedSession<H::Attachment, PlacementToken>,
     memory: Arc<MemoryBudget>,
 }
 
 impl<H: PlacedSessionHost> NativeSessionService<H> {
-    pub fn open(node: H, database: String, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<Self>> {
+    pub fn open(node: H, database: String, identity: Arc<Principal>) -> Result<NativeSession<Self>> {
         node.ensure_open()?;
-        identity.authorize_database(&database, DatabaseAccess::Read)?;
+        identity.authorize_right(&database, Right::Read)?;
         let local = node.catalog().database(&database)?;
-        local.serving().authorize_provisioned(identity.user())?;
+        local.serving().authorize_provisioned(identity.user_id())?;
         let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(node.memory());
         let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });
@@ -267,7 +267,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
         self.node.ensure_open()?;
         let database = self.database()?;
         let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
-        let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
+        let admitted = self.node.admit_attached(&self.database, Right::Read, self.identity.as_ref(), cancellation).await?;
         let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
         let capture = open_log_sql(&attachment, ReadSelector::linearizable(), clock.as_micros()?, cancellation).await?;
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
@@ -315,7 +315,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.node.entropy() }
     fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { Some(self.node.monotonic()) }
-    fn user(&self) -> Option<&str> { self.identity.user() }
+    fn user(&self) -> Option<&str> { self.identity.user_id() }
     fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;
         // A reopen of the session's own placement leaves it open: its reads wait for the replacement.

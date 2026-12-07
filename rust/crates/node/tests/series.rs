@@ -6,7 +6,6 @@ use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::connection::NativeSessionService;
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_effects::WallClock;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::PreparedSql;
@@ -25,12 +24,6 @@ use placed::{Placed, TestClock};
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-#[async_trait]
-impl SessionIdentity for Authority {
-    fn user(&self) -> Option<&str> { Some("xtdb") }
-    async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
-}
 struct CatalogFixtures;
 impl AuthUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -46,7 +39,7 @@ impl Fixture {
         let clock = TestClock::starting_at(now);
         let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
-        let session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+        let session = placed.node.session("xtdb", placed::principal()).unwrap();
         Self { placed, session }
     }
     async fn close(self) {

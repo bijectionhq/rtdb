@@ -16,7 +16,6 @@ use rtdb_adapter_server::{AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, 
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
-use rtdb_auth::SessionIdentity;
 use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
 use tonic::Code;
 
@@ -35,7 +34,7 @@ impl AdapterRoute<Database> for SurvivingRead {
 
     async fn read(&self, call: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
-        assert_eq!(call.principal.user(), Some("xtdb"));
+        assert_eq!(call.principal.user_id(), Some("xtdb"));
         assert_eq!(request.at, Some(11));
         Err(proto::refusal::Reason::LogRegressed(
             proto::refusal::LogRegressed {
@@ -293,7 +292,7 @@ struct OrderedSubmit {
 impl AdapterSubmitRoute<Database> for OrderedSubmit {
     async fn bind_writer(&self, call: &AdapterWriteCall<Database>) -> Outcome<WriterBinding> {
         assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
-        assert_eq!(call.principal.user(), Some("xtdb"));
+        assert_eq!(call.principal.user_id(), Some("xtdb"));
         self.bindings.fetch_add(1, Ordering::Relaxed);
         Ok(WriterBinding {
             database: TENANT,

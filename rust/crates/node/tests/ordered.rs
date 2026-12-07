@@ -10,7 +10,6 @@ use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::connection::NativeSessionService;
 use rtdb_session::serving::Attachment;
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -28,12 +27,6 @@ use placed::Placed;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-#[async_trait]
-impl SessionIdentity for Authority {
-    fn user(&self) -> Option<&str> { Some("xtdb") }
-    async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
-}
 struct CatalogFixtures;
 impl AuthUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -89,7 +82,7 @@ async fn indexed_orders(placed: &Placed, session: &mut NativeSession<NativeSessi
 #[tokio::test]
 async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(packs(&placed, "xtdb").await > 0, "the pass published a pack through the writer");
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
@@ -105,7 +98,7 @@ async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
 #[tokio::test]
 async fn ordered_packs_extend_across_repeated_l0_compaction() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     let mut previous = pack_names(&placed, "xtdb").await;
     assert!(!previous.is_empty());
@@ -130,7 +123,7 @@ async fn ordered_packs_extend_across_repeated_l0_compaction() {
 #[tokio::test]
 async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     let previous = pack_names(&placed, "xtdb").await;
     assert!(!previous.is_empty());
@@ -165,7 +158,7 @@ async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() 
 #[tokio::test]
 async fn an_erased_indexed_row_never_appears_through_the_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert_eq!(ids(session.query_sql(ORDERED, vec![]).await.unwrap()).await, [10, 11, 12]);
 
@@ -183,7 +176,7 @@ async fn an_erased_indexed_row_never_appears_through_the_index() {
 #[tokio::test]
 async fn a_fork_child_reads_its_parents_ordered_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(packs(&placed, "xtdb").await > 0);
 
@@ -204,7 +197,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
         .any(|(record, _)| record.kind() == ORDERED_KIND);
     assert!(inherited, "the child's root records its parent's packs");
-    let mut child = placed.node.session("child", Arc::new(Authority)).unwrap();
+    let mut child = placed.node.session("child", placed::principal()).unwrap();
     assert_eq!(ids(child.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
     drop((session, child));
     serving.handle().shutdown_writer().await.unwrap();
@@ -214,7 +207,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 #[tokio::test]
 async fn dropping_an_ordered_index_retires_its_packs() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(packs(&placed, "xtdb").await > 0);
 

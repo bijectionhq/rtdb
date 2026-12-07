@@ -4,9 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_auth::SessionIdentity;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 struct NoHttp;
@@ -84,8 +82,8 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let principal = auth.verify_password("xtdb", "root-password").await.unwrap();
     assert_eq!(principal.user_id(), Some("xtdb"));
     principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
-    auth.check_role_membership("xtdb", principal.user()).unwrap();
-    assert_eq!(auth.check_role_membership("other", principal.user()).unwrap_err().code, "xtdb/role-membership-non-primary");
+    auth.check_role_membership("xtdb", principal.user_id()).unwrap();
+    assert_eq!(auth.check_role_membership("other", principal.user_id()).unwrap_err().code, "xtdb/role-membership-non-primary");
     assert_eq!(auth.check_role_membership("xtdb", None).unwrap_err().code, "xtdb/not-authorized");
     assert_eq!(auth.check_role_membership("xtdb", Some("alice")).unwrap_err().code, "xtdb/not-authorized");
     let trust = open(AuthConfig::SingleRootUser { password: None }).await;

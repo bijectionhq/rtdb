@@ -6,7 +6,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_host::health::HealthChecks;
 use rtdb_session::node_runtime::{NodeServices};
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -19,12 +18,6 @@ use placed::Placed;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-#[async_trait]
-impl SessionIdentity for Authority {
-    fn user(&self) -> Option<&str> { Some("xtdb") }
-    async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
-}
 struct CatalogFixtures;
 impl AuthUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }

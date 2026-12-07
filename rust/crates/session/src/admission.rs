@@ -8,7 +8,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{Coverage, LabelCoverage, Principal, Right, SessionIdentity};
+use rtdb_auth::{Coverage, LabelCoverage, Principal, Right};
 use crate::{
     NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,

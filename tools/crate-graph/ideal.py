@@ -82,7 +82,7 @@ USES = {
     'query-scan': 'blob eval unit-store plan store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
-    'auth': 'fold-persisted trust log store tx',
+    'auth': 'trust',
     'session': 'auth blob cell fold-persisted keys log store tx',
     'adapter-server': 'blob fold-persisted trust log store tx',
     'flight-sql': 'blob fold-persisted trust keys log store tx',

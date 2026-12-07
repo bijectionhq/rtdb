@@ -11,8 +11,6 @@ rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-trust.workspace = true
-rtdb-tx.workspace = true
-rtdb-log.workspace = true
 rtdb-value.workspace = true
 argon2 = "=0.5.3"
 async-trait.workspace = true

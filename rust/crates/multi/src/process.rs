@@ -237,7 +237,6 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
-        use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.residency().adapter_reader(db_id).await?, Arc::clone(&self.memory))))
@@ -247,7 +246,6 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin,
         purpose: rtdb_adapter_server::WriterPurpose,
     ) -> Result<rtdb_adapter_server::WriterTarget> {
-        use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         use rtdb_adapter_server::{WriterPurpose, WriterTarget};
@@ -269,7 +267,6 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     async fn erase_preflight(
         &self, name: &str, principal: &rtdb_auth::Principal, request: &rtdb_tx::adapter_erase::EraseRows,
     ) -> Result<(rtdb_value::coord::DatabaseId, Result<rtdb_adapter_server::ErasePreflight>)> {
-        use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         Ok((db_id, agent.residency().preflight_erase(db_id, request).await))
@@ -278,13 +275,13 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     async fn resident_reader(
         &self, database_id: uuid::Uuid, principal: &rtdb_auth::Principal,
     ) -> Result<rtdb_adapter_server::ResidentAttachment> {
-        use rtdb_auth::{DatabaseAccess, SessionIdentity};
+        use rtdb_auth::Right;
         use rtdb_cell::agent::residency::ResidentReader;
         let agent = self.agent()?;
         let resident = agent.residency().resident_adapter_reader(
             rtdb_value::lineage::LineageDbId(database_id),
             principal.user_id(),
-            |name| principal.authorize_database(name, DatabaseAccess::Read).is_ok(),
+            |name| principal.authorize_right(name, Right::Read).is_ok(),
         ).await?;
         Ok(match resident {
             ResidentReader::Local(handle) => rtdb_adapter_server::ResidentAttachment::Local(

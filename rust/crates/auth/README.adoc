@@ -1,6 +1,6 @@
 = Native authentication
 
-Owns native credentials, password and OIDC authentication, workload permits and trust-root following.
+Owns native credentials, password and OIDC authentication, `Principal`, rights-based authorization, and capability admission against `rtdb-trust`.
 Its band is `serve`.
 
 This crate implements the pinned `Authenticator`, `PasswordHash`, and `Principal` contracts using native Rust password hashing and HTTP.
@@ -27,8 +27,7 @@ Trusted embedded callers may construct principals independently of network rules
 A login without a user can select the default root account only when the root authenticator is configured for trust.
 
 GRANT and REVOKE require the primary database and a principal recognized as a superuser by the configured authenticator.
-Other database reads and writes have no database-specific role gate in the pinned implementation.
-The native `SessionIdentity` hook remains available for an explicitly supplied application policy.
+Other database reads and writes check the authenticated `Principal`'s rights directly via `authorize_right` and `authorize_capability`.
 Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.

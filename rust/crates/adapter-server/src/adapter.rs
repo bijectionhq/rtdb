@@ -22,7 +22,7 @@ use crate::protocol::{
 };
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
-use rtdb_auth::{Coverage, Principal, Right, SessionIdentity, TrustRootLookup};
+use rtdb_auth::{Coverage, Principal, Right, TrustRootLookup};
 use rtdb_effects::WallTime;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};

@@ -4,7 +4,6 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{NodeOptions, NodeServices};
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -22,12 +21,6 @@ use placed::{Placed, TestClock};
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-#[async_trait]
-impl SessionIdentity for Authority {
-    fn user(&self) -> Option<&str> { Some("xtdb") }
-    async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
-}
 struct CatalogFixtures;
 impl AuthUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -128,7 +121,7 @@ fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Op 
 async fn match_selects_the_version_visible_at_the_queried_valid_time() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     for (document, from) in [
         (doc(1, [("body", text("The invoice is OVERDUE"))]), instant(2024, 1, 1, 0)),
         (doc(2, [("body", text("An overdue library book"))]), instant(2024, 1, 1, 0)),
@@ -150,7 +143,7 @@ async fn match_selects_the_version_visible_at_the_queried_valid_time() {
 async fn search_index_definitions_are_documents_as_of_their_transaction() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let created = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_text ON docs (title, body)").into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(created.committed());
     let definitions = "SELECT _id, schema_name, table_name, columns, analyzer FROM xt.search_indexes";
@@ -231,7 +224,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     services.node.indexes = vec![counting.clone()];
     let placed = placed(options, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "library", "red", "blue", "green", "late", "early", "lost", "found", "open", "closed", "spare", "sharp"];
     let mut systems = Vec::new();
@@ -316,7 +309,7 @@ async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let writes = vec![
         search_index("docs", "docs_body", &["body"], true),
         put("docs", vec![doc(100, [("body", text("common rare words"))])], None),
@@ -351,7 +344,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..20 {
         assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(if id % 2 == 0 { "note overdue" } else { "note paid" }))])]).await));
@@ -379,7 +372,7 @@ async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..10 {
         assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(if id % 2 == 0 { "note overdue" } else { "note paid" }))])]).await));
@@ -407,7 +400,7 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..10 {
         assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(&format!("note {id}")))])]).await));
@@ -437,7 +430,7 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
 async fn live_rows_written_between_queries_are_found_as_the_live_index_grows() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let accelerated = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
     let oracle = "SELECT _id FROM docs WHERE MATCH(body, 'overdue') OR _id < -1";
@@ -461,7 +454,7 @@ async fn plain_match_scans_when_the_index_build_cannot_fit() {
     options.execution_memory_bytes = 16 << 20;
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     assert!(committed(&placed.put("xtdb", "docs", vec![doc(1, [("body", text("invoice overdue"))]), doc(2, [("body", text("paid"))])]).await));
     placed.flush("xtdb").await;
@@ -479,7 +472,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
 
     let mut entities: Vec<i64> = (0..24).collect();
@@ -521,7 +514,7 @@ async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let operations = vec![
         search_index("docs", "docs_headline", &["headline"], true),
         put("docs", vec![doc(1, [("headline", text("invoice priority")), ("status", text("unpaid"))])], None),
@@ -545,7 +538,7 @@ async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
 async fn explicit_search_statistics_rank_the_admitted_corpus() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![
         search_index("docs", "docs_body", &["body"], true),
         put("docs", vec![doc(1, [("body", text("invoice paid invoice")), ("admitted", Value::Bool(true))])], None),
@@ -614,7 +607,7 @@ async fn a_ranked_limit_returns_the_same_rows_as_ranking_everything_and_keeping_
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
     let mut seed = 11u64;
@@ -704,7 +697,7 @@ async fn verify_ranked_integer_ties(tree: bool) {
     services.artefacts = vec![runtime.artefacts()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let transactions = [-2048..0, 0..2048].into_iter().map(|ids| {
         let documents = ids.map(|id| doc(id, [("body", text(if id % 2 == 0 { "invoice audit audit" } else { "invoice about a library book audit" }))])).collect();
         put("docs", documents, valid(Timestamp(0), None))
@@ -754,7 +747,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     services.artefacts = vec![runtime.artefacts()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let body = (0..96).map(|term| format!("token{term:03}")).collect::<Vec<_>>().join(" ");
     let created = placed.transact("xtdb", vec![
         search_index("docs", "docs_body", &["body"], true),
@@ -820,7 +813,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let table = TableRef::new("public", "docs");
     let cancellation = tokio_util::sync::CancellationToken::new();
     let mut older = std::collections::BTreeSet::new();
@@ -879,7 +872,7 @@ async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page
     services.artefacts = vec![runtime.artefacts()];
     let placed = placed(options, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("uuid_docs", "docs_body", &["body"], true)]).await));
     let rows = (0..900u128).rev().map(|id| uuid_row(id, [("body", text("invoice"))])).collect();
     assert!(committed(&placed.transact("xtdb", vec![Op::Put { table: TableRef::new("public", "uuid_docs"), rows, if_absent: false }]).await));
@@ -1040,7 +1033,7 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
     services.node.indexes = vec![answering.clone()];
     let placed = placed(options, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
     let mut seed = 5u64;
@@ -1095,7 +1088,7 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], false)]).await));
     let words = ["invoice", "overdue", "paid", "book"];
     let mut systems = Vec::new();
@@ -1134,7 +1127,7 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
     let mut seed = 41u64;
@@ -1175,7 +1168,7 @@ async fn same_transaction_writes_score_only_the_visible_document() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
 
     let operations = vec![
         search_index("docs", "docs_body", &["body"], true),
@@ -1215,7 +1208,7 @@ async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart
     let placed = placed(settings, services).await;
     for restart in [false, true] {
         if restart { placed.restart("xtdb").await; }
-        let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+        let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
         if !restart {
             for operation in [
                 search_index("docs", "docs_body", &["body"], true),
@@ -1260,7 +1253,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
     let placed = placed(settings, services).await;
     for restart in [false, true] {
         if restart { placed.restart("xtdb").await; }
-        let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+        let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
         if !restart {
             for operation in [
                 search_index("docs", "docs_body", &["body"], true),
@@ -1353,7 +1346,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for document in [doc(1, [("body", text("audit report report"))]), doc(2, [("body", text("audit report"))])] {
         assert!(committed(&placed.put("xtdb", "docs", vec![document]).await));
@@ -1412,7 +1405,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     assert!(committed(&placed.transact("xtdb", vec![
         put("docs", vec![doc(1, [("body", text("oldrevision"))])], None),
@@ -1468,7 +1461,7 @@ async fn check_missing_logical_run_repair() {
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let mut session = node.session("xtdb", placed::principal()).unwrap();
     let table = TableRef::new("public", "docs");
     assert!(committed(&placed.transact("xtdb", vec![
         search_index("docs", "docs_body", &["body"], true),
