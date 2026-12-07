@@ -208,7 +208,16 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             false => Vec::new(),
         };
         let preparation = request.preparation_estimate.then(|| preparation(&request, &read.work));
-        let page = proto::ReadPage { cut: Some(cut), pages, complete: true, evidence, origins, preparation };
+        let page = proto::ReadPage {
+            cut: Some(cut),
+            pages,
+            complete: true,
+            evidence,
+            origins,
+            preparation,
+            register_version: read.register.version(),
+            register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
+        };
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok((page, rows))]));
         Ok(AdapterRead { chunks, delivery: view })
     }
@@ -1665,5 +1674,112 @@ mod tests {
         assert_eq!((row.key, row.value, row.counter), (b"k".as_slice(), None, None));
         let full = read_rows(&[(b"k".to_vec(), Value::Counter(3), origin)], false).unwrap();
         assert_eq!(full.get(0).unwrap().counter, Some(3));
+    }
+
+    #[tokio::test]
+    async fn node_read_page_carries_the_observed_census_register_version_and_digest() {
+        use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, SystemClock};
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+        use rtdb_log::applied_cut::Cut;
+        use rtdb_session::feeds::{
+            AdapterChanges, AdapterChangesRequest, AdapterRange, AdapterReadEvidence, AdapterReader, AdapterRows,
+        };
+        use rtdb_value::{position::WireBasis as Basis, timestamp::Timestamp};
+
+        struct NoHttp;
+        #[async_trait::async_trait]
+        impl HttpTransport for NoHttp {
+            async fn request(&self, _: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
+                Err(Anomaly::fault("test/http", "Unexpected HTTP request"))
+            }
+        }
+
+        struct NoDelivery;
+        #[async_trait::async_trait]
+        impl AdapterReadDelivery for NoDelivery {
+            async fn grant(&self, _: &CancellationToken) -> rtdb_value::error::Result<AdapterReadGrant> {
+                unreachable!()
+            }
+        }
+
+        struct FixedRegister {
+            database: [u8; 16],
+            register: CensusRegister,
+        }
+
+        #[async_trait::async_trait]
+        impl AdapterReader for FixedRegister {
+            async fn adapter_read(
+                &self, _: Vec<AdapterRange>, _: Option<u64>, _: AdapterReadEvidence, _: &CancellationToken,
+            ) -> rtdb_value::error::Result<(AdapterRows, Arc<dyn AdapterReadDelivery>)> {
+                let rows = AdapterRows {
+                    cut: Cut { basis: Basis::new(self.database, 4), system_time: Timestamp(400) },
+                    register: self.register.clone(),
+                    ranges: Vec::new(),
+                    frame_digest: None,
+                    exact_seal: None,
+                    work: BTreeMap::new(),
+                };
+                Ok((rows, Arc::new(NoDelivery)))
+            }
+
+            async fn adapter_changes(&self, _: AdapterChangesRequest, _: &CancellationToken) -> rtdb_value::error::Result<AdapterChanges> {
+                unreachable!()
+            }
+
+            async fn adapter_wait_applied(&self, _: u64, _: &CancellationToken) -> rtdb_value::error::Result<()> {
+                unreachable!()
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl Adapter for FixedRegister {
+            async fn adapter_writer(&self, _: &CancellationToken) -> rtdb_value::error::Result<rtdb_tx::adapter_request::AdapterWriter> {
+                unreachable!()
+            }
+            async fn adapter_submit(
+                &self, _: u64, _: [u8; 32], _: rtdb_tx::adapter_request::Submit, _: rtdb_tx::adapter_request::SubmitSeal,
+                _: Option<Timestamp>, _: &CancellationToken,
+            ) -> rtdb_value::error::Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
+                unreachable!()
+            }
+            async fn adapter_handoff(&self, _: Option<u64>, _: &CancellationToken) -> rtdb_value::error::Result<rtdb_tx::adapter_request::AdapterHandoff> {
+                unreachable!()
+            }
+            async fn adapter_tip_seal(&self, _: &CancellationToken) -> rtdb_value::error::Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+                Ok(None)
+            }
+            async fn adapter_exact_seal(&self, _: u64, _: &CancellationToken) -> rtdb_value::error::Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+                Ok(None)
+            }
+            async fn adapter_scope(&self, _: u64, _: Option<&str>) -> rtdb_value::error::Result<()> {
+                Ok(())
+            }
+        }
+
+        impl AdapterAttachment for FixedRegister {
+            fn database_id(&self) -> [u8; 16] { self.database }
+            fn adapter(&self) -> &dyn Adapter { self }
+        }
+
+        let register = CensusRegister::new(5, vec![
+            CensusGroup { name: "alpha".into(), prefix: b"a/".to_vec() },
+            CensusGroup { name: "beta".into(), prefix: b"b/".to_vec() },
+        ]).unwrap();
+        let auth = Authenticator::open(
+            AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+        ).await.unwrap();
+        let call = AdapterCall {
+            clock: &rtdb_testkit::TestHostClock,
+            database: ReadAttachment::Catalog(Arc::new(FixedRegister { database: [9; 16], register: register.clone() })),
+            principal: auth.authenticate_trusted("reader").unwrap(),
+            cancellation: CancellationToken::new(),
+            serving_admission: None,
+            writer_epoch: None,
+        };
+        let mut read = NodeRead.read(&call, ReadRequest::default()).await.unwrap();
+        let (page, _) = read.chunks.next().await.unwrap().unwrap();
+        assert_eq!(page.register_version, register.version());
+        assert_eq!(page.register_digest.as_ref(), &register.digest());
     }
 }

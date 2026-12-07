@@ -100,7 +100,8 @@ impl Forks<'_> {
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
         let memory = &self.database.catalogs.memory;
-        let mut birth_census = census::MaterializedCensus::new(&head.meta, cut);
+        let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
+        let mut birth_census = census::MaterializedCensus::new(&meta, cut);
         for table in head.catalog.tables() {
             if *table == rtdb_fold_core::temporal::time_map::receipts_table() || rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table) {
                 continue;
@@ -116,8 +117,7 @@ impl Forks<'_> {
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
         let (census, birth_census) = birth_census.finish()?;
-        let meta = head.meta.materialized_through(fork.at)
-            .with_census_fold(census).with_filtered_birth_census(birth_census);
+        let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
         let catalog = catalog.with_fold_meta(&meta)?;
         let (keys, output) = self.database.options.units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, rtdb_value::position::Lsn(fork.at), &output).await?;

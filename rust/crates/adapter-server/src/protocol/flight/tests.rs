@@ -11,6 +11,11 @@ use super::*;
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
 
+fn ungrouped_register() -> (u32, Bytes) {
+    let register = rtdb_format::census::CensusRegister::ungrouped();
+    (register.version(), Bytes::copy_from_slice(&register.digest()))
+}
+
 fn schema(verb: &'static str) -> FlightData {
     let mut frame: FlightData = SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();
     frame.flight_descriptor = Some(FlightDescriptor::new_cmd(verb));
@@ -195,6 +200,7 @@ impl Backend for TestBackend {
                     } else {
                         1
                     };
+                    let (register_version, register_digest) = ungrouped_register();
                     Ok((
                         proto::ReadPage {
                             cut: Some(cut(position)),
@@ -203,6 +209,8 @@ impl Backend for TestBackend {
                                 resume: None,
                             }],
                             complete,
+                            register_version,
+                            register_digest,
                             ..Default::default()
                         },
                         Rows(rows.0.slice(index, 1)),
@@ -210,11 +218,14 @@ impl Backend for TestBackend {
                 })
                 .collect()
         } else {
+            let (register_version, register_digest) = ungrouped_register();
             vec![Ok((
                 proto::ReadPage {
                     cut: Some(cut(1)),
                     pages: vec![],
                     complete: true,
+                    register_version,
+                    register_digest,
                     ..Default::default()
                 },
                 Rows::empty(),
@@ -1045,6 +1056,7 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
 
 #[test]
 fn adapter_contract_keys_only_pages_refuse_payload_buffers() {
+    let (register_version, register_digest) = ungrouped_register();
     let page = proto::ReadPage {
         cut: Some(cut(1)),
         pages: vec![proto::RangePage {
@@ -1052,10 +1064,79 @@ fn adapter_contract_keys_only_pages_refuse_payload_buffers() {
             resume: None,
         }],
         complete: true,
+        register_version,
+        register_digest,
         ..Default::default()
     };
     assert!(validate::read_page(&page, &opaque_rows(), 1, false).is_ok());
     assert!(validate::read_page(&page, &opaque_rows(), 1, true).is_err());
+}
+
+#[tokio::test]
+async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_it_across_chunks() {
+    let (register_version, register_digest) = ungrouped_register();
+    let valid = proto::ReadPage {
+        cut: Some(cut(1)),
+        pages: vec![],
+        complete: true,
+        register_version,
+        register_digest: register_digest.clone(),
+        ..Default::default()
+    };
+    assert!(validate::read_page(&valid, &Rows::empty(), 0, false).is_ok());
+    assert!(validate::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, &Rows::empty(), 0, false).is_err());
+    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, &Rows::empty(), 0, false).is_err());
+    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, &Rows::empty(), 0, false).is_err());
+
+    let edited = rtdb_format::census::CensusRegister::new(2, vec![
+        rtdb_format::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
+    ]).unwrap();
+    let second_version = edited.version();
+    let second_digest = Bytes::copy_from_slice(&edited.digest());
+    let first_digest = register_digest.clone();
+    let reader = move |_: proto::ReadRequest| async move {
+        let chunks = [
+            Ok((
+                proto::ReadPage {
+                    cut: Some(cut(8)),
+                    complete: false,
+                    register_version,
+                    register_digest: first_digest,
+                    ..Default::default()
+                },
+                Rows::empty(),
+            )),
+            Ok((
+                proto::ReadPage {
+                    cut: Some(cut(8)),
+                    complete: true,
+                    register_version: second_version,
+                    register_digest: second_digest,
+                    ..Default::default()
+                },
+                Rows::empty(),
+            )),
+        ];
+        Ok(stream::iter(chunks).boxed() as ReadStream)
+    };
+    let mut output = read_exchange(
+        BOUND,
+        reader,
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(proto::ReadRequest { stream_all: true, ..Default::default() }, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::read_reply::Outcome::Page(page))
+            if page.register_version == register_version && page.register_digest == register_digest
+    ));
+    let error = output.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(error.message(), "adapter read changed its admitted cut or evidence");
+    assert!(output.next().await.is_none());
 }
 
 fn streamed_read() -> proto::ReadRequest {
@@ -1764,11 +1845,14 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
         let chunks = [(false, first), (true, second)]
             .into_iter()
             .map(|(complete, evidence)| {
+                let (register_version, register_digest) = ungrouped_register();
                 Ok((
                     proto::ReadPage {
                         cut: Some(cut(8)),
                         complete,
                         evidence: Some(evidence),
+                        register_version,
+                        register_digest,
                         ..Default::default()
                     },
                     Rows::empty(),
@@ -1809,10 +1893,13 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
             ..Default::default()
         };
         let reader = move |_: proto::ReadRequest| async move {
+            let (register_version, register_digest) = ungrouped_register();
             let chunks = [
                 Ok((
                     proto::ReadPage {
                         cut: Some(cut(8)),
+                        register_version,
+                        register_digest,
                         ..Default::default()
                     },
                     Rows::empty(),

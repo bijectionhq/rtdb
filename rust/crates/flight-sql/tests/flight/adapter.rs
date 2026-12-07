@@ -212,6 +212,8 @@ impl AdapterRoute<Database> for HeldRead {
                 time_micros: Some(51),
             }),
             complete: true,
+            register_version: rtdb_format::census::CensusRegister::ungrouped().version(),
+            register_digest: Bytes::copy_from_slice(&rtdb_format::census::CensusRegister::ungrouped().digest()),
             ..Default::default()
         };
         Ok(AdapterRead {
@@ -255,6 +257,9 @@ async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
     };
     assert!(page.complete);
     assert_eq!(page.cut.unwrap().position, 11);
+    let expected = rtdb_format::census::CensusRegister::ungrouped();
+    assert_eq!(page.register_version, expected.version());
+    assert_eq!(page.register_digest.as_ref(), &expected.digest());
     let mut status = running.server.watch_status();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while status.borrow_and_update().active_calls != 0 {

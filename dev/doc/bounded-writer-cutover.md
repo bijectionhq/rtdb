@@ -677,6 +677,7 @@ The register of formats:
 | 205 | The LogicalCensus exchange takes a batch of expected head versions and returns exact grouped and ungrouped totals. Each census or HeadChanged carries its register version and digest. Readers refuse format 204 stores and servers refuse the retired unary request. Upgrade Adapter clients and servers together. |
 | 206 | Catalog top pages use format 17. Census totals stay with fold metadata and a single reference binds the copy-on-write pages holding row continuations. Readers refuse format 205 stores and format 16 top pages. Reset histories under the new format. |
 | 207 | Cold roots use format 16. A capped shared fork binds a child catalog with the census at its cap and shared references to the parent's tables. Readers refuse format 206 stores and format 15 cold roots. Reset histories under the new format. |
+| 208 | Catalog top pages use format 18 and record the database's census-register history across edits, forks and restores. Adapter `ReadPage` carries `register_version` (field 7) and `register_digest` (field 8) from the `CensusRegister` in force at the selected cut, invariant across streamed chunks. Readers refuse format 207 stores, format 17 top pages and `ReadPage` messages without a positive register version and 32-byte digest. Upgrade Adapter clients and servers together and reset histories under the new format. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

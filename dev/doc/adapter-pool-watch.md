@@ -69,6 +69,7 @@ An omitted register selects version 1 with all keys ungrouped.
 The register is part of the database's birth and is carried across pool moves, forks and restores.
 Its digest is SHA-256 over `rtdb/census-register/v1` followed by a zero byte, the big-endian 32-bit version, and the big-endian 64-bit group count.
 The digest then takes each group in UTF-8 name order, with the name bytes and the prefix bytes each preceded by a big-endian 64-bit byte length.
+Authenticated `ReadPage` replies carry `register_version` and `register_digest` for the `CensusRegister` in force at the selected database and cut, reflecting the Create declaration at genesis, the inherited register at a fork cut, the restored source's register after a restore, and the version in force at historical cuts before or after register edits.
 
 Use the unary `rtdb.adapter.v1.logical_census` command with a database id and the expected head version.
 It uses the same grants as retained footprint and returns aggregate counts without row access.

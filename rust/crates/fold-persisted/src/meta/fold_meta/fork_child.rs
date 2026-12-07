@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_budget::kernel::ForkEdge};
 
-use super::{Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
+use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
@@ -82,6 +82,7 @@ impl FoldMeta {
             source, // (1): its owner stays the parent, so the child runs none of it
             shard_placement: _, // (2): the child is born at one shard (SHARD-v1 §8)
             census, // (1)
+            census_registers, // (1)
             filtered_birth_census: _, // (2)
             limits: _, // (2)
             read_masks: _, // (2)
@@ -115,6 +116,22 @@ impl FoldMeta {
             };
             Some((*group, Arc::new(record)))
         }).collect::<Map<_, _>>();
+        let census_cutoff = cut.map_or(at, |cut| cut.basis.position());
+        let mut census_registers: Vec<_> = census_registers.iter()
+            .filter(|entry| entry.at <= census_cutoff)
+            .cloned()
+            .collect();
+        if census_registers.is_empty() {
+            census_registers.push(CensusRegisterAt {
+                at: 0, time: rtdb_value::timestamp::Timestamp::MIN, register: parent.census_register_at(census_cutoff).clone(),
+            });
+        }
+        let active_register = &census_registers.last().expect("nonempty").register;
+        let census = if census.aggregate().register() == active_register {
+            Arc::clone(census)
+        } else {
+            Arc::new(crate::census::CensusFold::empty(active_register.clone()))
+        };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
         let fresh = FoldMeta::new(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
         let meta = FoldMeta {
@@ -125,7 +142,8 @@ impl FoldMeta {
             format_floor: FormatFloor(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.clone(),
-            census: Arc::clone(census),
+            census,
+            census_registers: Arc::new(census_registers),
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
@@ -343,6 +361,30 @@ mod tests {
             let refused = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), FoldMetaLimits::default()).unwrap_err();
             assert_eq!(refused.code, "rtdb/fork-past-root");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_child_inherits_the_census_register_in_force_at_its_fork_cut() -> Result<()> {
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }])?;
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }])?;
+        let parent = FoldMeta::new(PARENT)
+            .with_census_register(r1.clone())
+            .advance(timed(1, 100))?
+            .with_edited_census(2, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
+            .advance(timed(3, 300))?;
+
+        let at_head = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(at_head.census_register(), &r2);
+        assert_eq!(at_head.census_register_at(1), &r1);
+        assert_eq!(at_head.census_register_at(2), &r2);
+
+        let before_edit = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(before_edit.census_register(), &r1);
+        assert_eq!(before_edit.census_register().digest(), r1.digest());
+        assert_eq!(before_edit.census_register_at(1), &r1);
         Ok(())
     }
 

@@ -857,6 +857,10 @@ impl AdapterReader for Attachment {
             let (rows, view) = cancellation.run_until_cancelled(
                 self.handle.protected_answer(Arc::clone(&self.memory), |head| async move {
                     let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &self.storage, at).await?;
+                    let register = match at {
+                        Some(position) => head.census_register_at(position).clone(),
+                        None => head.census_register().clone(),
+                    };
                     let position = cut.basis.position();
                     let (frame_digest, exact_seal) = if position == 0 {
                         (None, None)
@@ -868,7 +872,7 @@ impl AdapterReader for Attachment {
                                 .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
                         }
                     };
-                    let rows = read_adapter_ranges_at(&head, &self.storage, &ranges, cut).await?;
+                    let rows = read_adapter_ranges_at(&head, &self.storage, &ranges, cut, register).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }),
             ).await.ok_or_else(interrupted)??;
@@ -3519,6 +3523,206 @@ mod tests {
             vec![(kept_put, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec()))],
             "both the put and delete of an erased key are masked even when the erase lies past through",
         );
+    }
+
+    #[tokio::test]
+    async fn adapter_read_reports_genesis_census_register_identity() {
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+        let id = Uuid::from_u128(101);
+        let register = CensusRegister::new(3, vec![
+            CensusGroup { name: "data".into(), prefix: b"d/".to_vec() },
+            CensusGroup { name: "search".into(), prefix: b"s/".to_vec() },
+        ]).unwrap();
+        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+        cell.logs().bear(id, &birth).await.unwrap();
+
+        let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+        for at in [None, Some(0)] {
+            let (read, _) = reader.adapter_read(vec![], at, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+            assert_eq!(read.cut.basis.position(), 0);
+            assert_eq!(read.register.version(), register.version());
+            assert_eq!(read.register.digest(), register.digest());
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_read_tracks_census_register_identity_across_edits_and_historical_cuts() {
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(102);
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }]).unwrap();
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }]).unwrap();
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }]).unwrap();
+        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
+        cell.logs().bear(id, &birth).await.unwrap();
+
+        let mut writer = cell.writer(id, 1).await;
+        let cut1 = writer.apply_transaction(&note(1, 1, "before-edit")).await.unwrap();
+        let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+
+        // Reader before the first edit observes R1 at head.
+        let (before, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!(before.cut.basis.position(), cut1.basis.position());
+        assert_eq!((before.register.version(), before.register.digest()), (r1.version(), r1.digest()));
+
+        // Edit to R2: the same reader now sees R2 at head, and R1 at the pre-edit cut.
+        writer.edit_census_register(r2.clone()).await.unwrap();
+        let (after_edit_head, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((after_edit_head.register.version(), after_edit_head.register.digest()), (r2.version(), r2.digest()));
+        let (at_cut1_before_tx2, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((at_cut1_before_tx2.register.version(), at_cut1_before_tx2.register.digest()), (r1.version(), r1.digest()));
+
+        // Commit tx2 under R2, then edit to R3 and commit tx3 under R3.
+        clock.store(200, Ordering::SeqCst);
+        let cut2 = writer.apply_transaction(&note(2, 2, "under-r2")).await.unwrap();
+        writer.edit_census_register(r3.clone()).await.unwrap();
+        clock.store(300, Ordering::SeqCst);
+        let cut3 = writer.apply_transaction(&note(3, 3, "under-r3")).await.unwrap();
+
+        for (at, expected) in [
+            (Some(cut1.basis.position()), &r1),
+            (Some(cut2.basis.position()), &r2),
+            (Some(cut3.basis.position()), &r3),
+            (None, &r3),
+        ] {
+            let (read, _) = reader.adapter_read(vec![], at, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+            assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_forks() {
+        use rtdb_fold_persisted::{
+            meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root},
+        };
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+        use rtdb_value::lineage::ForkFilter;
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let parent_id = Uuid::from_u128(103);
+        let native_before_edit = Uuid::from_u128(104);
+        let native_at_head = Uuid::from_u128(105);
+        let filtered_before_edit = Uuid::from_u128(106);
+        let filtered_after_edit = Uuid::from_u128(107);
+
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }]).unwrap();
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }]).unwrap();
+        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
+        cell.logs().bear(parent_id, &birth).await.unwrap();
+
+        let mut parent = cell.writer(parent_id, 1).await;
+        let cut1 = parent.apply_transaction(&note(1, 1, "first")).await.unwrap();
+        parent.edit_census_register(r2.clone()).await.unwrap();
+        clock.store(200, Ordering::SeqCst);
+        let cut2 = parent.apply_transaction(&note(2, 2, "second")).await.unwrap();
+        let parked = parent.seat_lifecycle().park_cold().await.unwrap();
+        parent.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+        let mut parent_reader = cell.storage().reader_database(parent_id).await.unwrap();
+        let cancel = CancellationToken::new();
+
+        // Native fork at the pre-edit cut inherits R1.
+        let origin = parent_reader.forks().cold_fork_point(native_before_edit, ForkFrom::Position(cut1.basis.position())).await.unwrap();
+        let cold = parent_reader.forks().shared_birth(native_before_edit, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+        put_birth_root(cell.storage().store().as_ref(), native_before_edit, &cold).await.unwrap();
+        cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_before_edit)
+            .adopt_fork(cold.root, cold.basis).await.unwrap();
+        let reader = Attachment::new(DatabaseHandle::open(cell.reader(native_before_edit).await), Arc::clone(&cell.memory));
+        let (read, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
+
+        // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
+        let origin = parent_reader.forks().cold_fork_point(native_at_head, ForkFrom::Head).await.unwrap();
+        let cold = parent_reader.forks().shared_birth(native_at_head, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+        put_birth_root(cell.storage().store().as_ref(), native_at_head, &cold).await.unwrap();
+        cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_at_head)
+            .adopt_fork(cold.root, cold.basis).await.unwrap();
+        let reader = Attachment::new(DatabaseHandle::open(cell.reader(native_at_head).await), Arc::clone(&cell.memory));
+        let (head_read, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((head_read.register.version(), head_read.register.digest()), (r2.version(), r2.digest()));
+        let (past_read, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((past_read.register.version(), past_read.register.digest()), (r1.version(), r1.digest()));
+
+        // Filtered fork at the pre-edit cut inherits R1; filtered fork at the post-edit cut inherits R2.
+        let filter = ForkFilter::range(b"a/".to_vec(), Some(b"z/".to_vec())).unwrap();
+        for (child, cut, expected) in [
+            (filtered_before_edit, cut1, &r1),
+            (filtered_after_edit, cut2, &r2),
+        ] {
+            let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
+            let birth = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+            put_birth_root(cell.storage().store().as_ref(), child, &birth).await.unwrap();
+            cell.logs().database_log(Arc::new(cell.logs().handle(1)), child)
+                .adopt_fork(birth.root, birth.basis).await.unwrap();
+            let reader = Attachment::new(DatabaseHandle::open(cell.reader(child).await), Arc::clone(&cell.memory));
+            let (read, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+            assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_read_restores_census_register_identity_from_the_restored_source() {
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(108);
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }]).unwrap();
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }]).unwrap();
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }]).unwrap();
+        let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, r1.clone()).unwrap();
+        cell.logs().bear(id, &birth).await.unwrap();
+
+        let mut writer = cell.writer(id, 1).await;
+        let cut1 = writer.apply_transaction(&note(1, 1, "first")).await.unwrap();
+        writer.edit_census_register(r2.clone()).await.unwrap();
+        clock.store(200, Ordering::SeqCst);
+        let cut2 = writer.apply_transaction(&note(2, 2, "second")).await.unwrap();
+        writer.edit_census_register(r3.clone()).await.unwrap();
+        clock.store(300, Ordering::SeqCst);
+        writer.apply_transaction(&note(3, 3, "third")).await.unwrap();
+
+        let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+
+        // Awake restore back to cut2 rolls the active register back from R3 to R2 while preserving R1 at cut1.
+        writer.forks().restore_to(cut2.system_time, None).await.unwrap();
+        let (head_after_first, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((head_after_first.register.version(), head_after_first.register.digest()), (r2.version(), r2.digest()));
+        let (at_cut1, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        assert_eq!((at_cut1.register.version(), at_cut1.register.digest()), (r1.version(), r1.digest()));
+
+        // Cold restore back to cut1 rolls the active register back to R1 at both head and restore marker.
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
+        let mut restorer = cell.storage().reader_database(id).await.unwrap();
+        let (restored, _) = restorer.forks().restore_cold(&log, cut1.system_time, cold.version).await.unwrap();
+        let marker = restored.value.recorded().0;
+        let cold_reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
+        for at in [None, Some(marker), Some(cut1.basis.position())] {
+            let (read, _) = cold_reader.adapter_read(vec![], at, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+            assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
+        }
     }
 
 }

@@ -1132,7 +1132,9 @@ impl Committed {
     }
 
     fn install_edited_census(&mut self, version: Version) -> Result<()> {
-        self.install_restore_census(version, self.transactions.head().clone())
+        let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
+            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
+        self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
     }
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.

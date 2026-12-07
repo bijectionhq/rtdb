@@ -429,7 +429,9 @@ pub(super) fn read_page(
     let row_count = page.pages.iter().try_fold(0usize, |total, range| {
         total.checked_add(range.rows as usize)
     });
-    if page.pages.len() != range_count || row_count != Some(rows.len()) {
+    if page.pages.len() != range_count || row_count != Some(rows.len())
+        || page.register_version == 0 || page.register_digest.len() != 32
+    {
         return Err(Status::internal("invalid adapter read page"));
     }
     if keys_only && (0..rows.len()).any(|index| !key_only(rows, index)) {

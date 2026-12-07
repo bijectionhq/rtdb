@@ -25,7 +25,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta/fork_child.rs"
       ],
       "require": {
-        "a fork inherits the parent's source owner": "source: source\\.clone\\(\\),\\s*census: Arc::clone\\(census\\),\\s*\\.\\.fresh"
+        "a fork inherits the parent's source owner": "source: source\\.clone\\(\\),\\s*census,\\s*census_registers: Arc::new\\(census_registers\\),\\s*\\.\\.fresh"
       }
     },
     {

@@ -80,12 +80,13 @@ pub struct AdapterScanWork {
     pub versions: Option<u64>,
 }
 
-/// The page of each requested range at one cut, and when asked for, the SHA-256 of the stored frame committed at the
-/// cut's position (none at position zero, whose anchor is the genesis).
+/// The page of each requested range at one cut, with the census register in force there, and when asked for, the SHA-256
+/// of the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
 /// `work` is read off the same view as the pages, for each requested table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRows {
     pub cut: Cut,
+    pub register: rtdb_format::census::CensusRegister,
     pub ranges: Vec<AdapterPage>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
@@ -100,11 +101,16 @@ pub async fn read_adapter_ranges(
     head: &CapturedHead, storage: &DatabaseFiles, ranges: &[AdapterRange], at: Option<u64>,
 ) -> Result<AdapterRows> {
     let cut = adapter_read_cut(head, storage, at).await?;
-    read_adapter_ranges_at(head, storage, ranges, cut).await
+    let register = match at {
+        Some(position) => head.census_register_at(position).clone(),
+        None => head.census_register().clone(),
+    };
+    read_adapter_ranges_at(head, storage, ranges, cut, register).await
 }
 
 pub(crate) async fn read_adapter_ranges_at(
     head: &CapturedHead, storage: &DatabaseFiles, ranges: &[AdapterRange], cut: Cut,
+    register: rtdb_format::census::CensusRegister,
 ) -> Result<AdapterRows> {
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
     let captured = OrderedRanges::open(head, storage, cut, &tables).await?;
@@ -144,7 +150,7 @@ pub(crate) async fn read_adapter_ranges_at(
         }
         read.push(page(rows, range.limit));
     }
-    Ok(AdapterRows { cut, ranges: read, frame_digest: None, exact_seal: None, work })
+    Ok(AdapterRows { cut, register, ranges: read, frame_digest: None, exact_seal: None, work })
 }
 
 /// The page of `rows`, which hold at most one row past `limit`: that row says the range continues past the page.

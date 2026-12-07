@@ -629,6 +629,10 @@ message ReadPage {
   // Present on the first chunk when the request asks for it; a later chunk
   // either omits it or repeats it unchanged.
   PhysicalReadEstimate preparation = 6;
+  // Census register identity in force at cut: version and canonical SHA-256
+  // digest of CensusRegister. Both stay the same on every chunk.
+  uint32 register_version = 7;
+  bytes register_digest = 8;
 }
 
 message ReadReply {

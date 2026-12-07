@@ -1585,6 +1585,8 @@ rule HeadsReadNeverWakes {
     -- EditCensusRegister rebuilds against each owned cut and orders a declaration with a version higher than the active version.
     -- The prior declaration and its totals remain active during the rebuild.
     -- The writer installs the replacement declaration and its totals together.
+    -- Fold metadata retains the history of census registers across edits, rolling back to the cut's register on historical forks and restores.
+    -- Adapter ReadPage carries the register_version and canonical CensusRegister::digest of the register in force at the selected database and cut, unchanged across chunks of a streamed read.
     -- Read access to a database's Heads also admits LogicalCensus.
     -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database (with Moved on a pool-moved source head).
     -- HeadChanged carries the current head version and its recorded cut.

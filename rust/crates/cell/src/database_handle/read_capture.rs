@@ -28,6 +28,14 @@ impl CapturedHead {
         self.0.cut()
     }
 
+    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
+        self.0.meta.census_register()
+    }
+
+    pub fn census_register_at(&self, position: u64) -> &rtdb_format::census::CensusRegister {
+        self.0.meta.census_register_at(position)
+    }
+
     pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
         exact(self, storage, basis).await
     }

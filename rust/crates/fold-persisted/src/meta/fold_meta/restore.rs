@@ -19,7 +19,7 @@ use rtdb_format::source::SourceBinding;
 use crate::custody_release::CustodyGroupId;
 
 use super::{
-    Defined, Definitions, FoldMeta, ForkCap, Head, Map, custody::{Custody, CustodyGroup}, lineage::Lineage, source::Source,
+    CensusRegisterAt, Defined, Definitions, FoldMeta, ForkCap, Head, Map, custody::{Custody, CustodyGroup}, lineage::Lineage, source::Source,
 };
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
@@ -107,6 +107,7 @@ impl FoldMeta {
             source,
             shard_placement,
             census,
+            census_registers,
             filtered_birth_census,
             limits,
             read_masks: _,
@@ -131,6 +132,21 @@ impl FoldMeta {
         if let Some(KeptFork { child, name }) = kept {
             kept_names.insert(child, name);
         }
+        let mut census_registers: Vec<_> = census_registers.iter()
+            .filter(|entry| entry.at <= position)
+            .cloned()
+            .collect();
+        if census_registers.is_empty() {
+            census_registers.push(CensusRegisterAt {
+                at: 0, time: Timestamp::MIN, register: self.census_register_at(position).clone(),
+            });
+        }
+        let active_register = &census_registers.last().expect("nonempty").register;
+        let census = if census.aggregate().register() == active_register {
+            census
+        } else {
+            Arc::new(crate::census::CensusFold::empty(active_register.clone()))
+        };
         fork_caps.push(ForkCap { at, position, system_time: cap });
         Ok(Self {
             head: Head { cut: head, witnessed_lo },
@@ -146,6 +162,7 @@ impl FoldMeta {
             read_masks: super::ReadMaskMemo::default(),
             shard_placement,
             census,
+            census_registers: Arc::new(census_registers),
             filtered_birth_census,
         })
     }
@@ -155,8 +172,8 @@ impl FoldMeta {
     /// [`FoldMeta::restored`] takes them back, and everything else stays. It is the restore of a shard whose own head is
     /// at or below the cap: the shard has no row or file to undo, yet it applied home's global records after the cap,
     /// each stamped at home's time ([`FoldMeta::apply_global`]).
-    pub fn restored_global_replica(&self, position: u64, cap: Timestamp) -> Self {
-        let mut restored = self.clone();
+    pub fn restored_global_replica(&self, position: u64, restore_position: u64, cap: Timestamp) -> Self {
+        let mut restored = self.clone().truncate_census_registers(restore_position);
         let definitions = definitions_set_by(&self.definitions.tables, cap);
         if definitions != self.definitions.tables {
             restored.definitions = Definitions { tables: definitions, changed: Some(self.head.cut.basis) };
@@ -269,6 +286,39 @@ mod tests {
         let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), prefix: vec![1] }])?;
         let restored = at(9, 900).with_census_register(register.clone()).restored(restore(300))?;
         assert_eq!(restored.census_register(), &register);
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_rolls_back_the_census_register_to_the_restored_cut() -> Result<()> {
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }])?;
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }])?;
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }])?;
+        let meta = FoldMeta::new([1; 16])
+            .with_census_register(r1.clone())
+            .advance(Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(200) })?
+            .with_edited_census(3, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
+            .advance(Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(500) })?
+            .with_edited_census(6, Timestamp::MIN, crate::census::CensusFold::empty(r3))
+            .advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) })?;
+
+        let to_five = meta.restored(Restore {
+            position: 5, cap: Timestamp(500), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None,
+        })?;
+        assert_eq!(to_five.census_register(), &r2);
+        assert_eq!(to_five.census_register_at(2), &r1);
+        assert_eq!(to_five.census_register_at(5), &r2);
+
+        let to_two = meta.restored(Restore {
+            position: 2, cap: Timestamp(200), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None,
+        })?;
+        assert_eq!(to_two.census_register(), &r1);
+        assert_eq!(to_two.census_register_at(2), &r1);
+
+        assert_eq!(meta.restored_global_replica(0, 2, Timestamp(200)).census_register(), &r1);
+        assert_eq!(meta.restored_global_replica(0, 5, Timestamp(500)).census_register(), &r2);
         Ok(())
     }
 

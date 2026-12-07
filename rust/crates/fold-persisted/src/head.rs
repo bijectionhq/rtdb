@@ -227,7 +227,7 @@ impl HeadState {
         let cut = self.cut();
         let position = restore.position.min(cut.basis.position());
         if cut.basis.position() == 0 || cut.system_time <= restore.cap {
-            let meta = Arc::new(self.meta.restored_global_replica(position, restore.cap));
+            let meta = Arc::new(self.meta.restored_global_replica(position, restore.position, restore.cap));
             return Ok(Self { meta, ..self.clone() });
         }
         self.restored(RestoreRecord { position, ..restore })
@@ -235,6 +235,12 @@ impl HeadState {
 
     pub fn with_census(mut self, census: crate::census::CensusFold) -> Self {
         self.meta = Arc::new(self.meta.as_ref().clone().with_census_fold(census));
+        self
+    }
+
+    pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Self {
+        let floor = self.catalog.fold().read_floor();
+        self.meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, floor, census));
         self
     }
 

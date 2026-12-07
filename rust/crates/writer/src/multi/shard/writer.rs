@@ -871,7 +871,7 @@ impl ShardWriter {
                 let census = durable.head().rebuild_census_register(
                     *previous, declaration.clone(), &self.buffers, durable.memory(), Some(self.shard),
                 ).await?;
-                self.rebase(durable.head().clone().with_census(census))?;
+                self.rebase(durable.head().clone().with_edited_census(global.version.0, census))?;
             }
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {

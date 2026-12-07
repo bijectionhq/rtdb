@@ -494,10 +494,18 @@ impl Head {
     }
 }
 
+/// One census register installed in this database's history, in force from log position `at` onward.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CensusRegisterAt {
+    pub at: u64,
+    pub time: Timestamp,
+    pub register: rtdb_format::census::CensusRegister,
+}
+
 /// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer epoch,
 /// scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(from = "FoldMetaWire", into = "FoldMetaWire")]
+#[serde(try_from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
     head: Head,
     lineage: Lineage,
@@ -510,6 +518,7 @@ pub struct FoldMeta {
     source: Source,
     shard_placement: ShardPlacement,
     census: Arc<crate::census::CensusFold>,
+    census_registers: Arc<Vec<CensusRegisterAt>>,
     filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -574,20 +583,30 @@ struct FoldMetaWire {
     #[serde(default, skip_serializing_if = "ShardPlacement::is_absent")]
     shard_placement: ShardPlacement,
     census: crate::census::CensusSummary,
+    census_registers: Arc<Vec<CensusRegisterAt>>,
     filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
 }
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, filtered_birth_census, .. } = meta;
-        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census: census.summary(), filtered_birth_census }
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census }
     }
 }
 
-impl From<FoldMetaWire> for FoldMeta {
-    fn from(wire: FoldMetaWire) -> Self {
-        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census, filtered_birth_census } = wire;
-        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census.into()), filtered_birth_census, limits: Default::default(), read_masks: Default::default() }
+impl TryFrom<FoldMetaWire> for FoldMeta {
+    type Error = Anomaly;
+
+    fn try_from(wire: FoldMetaWire) -> Result<Self> {
+        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census, census_registers, filtered_birth_census } = wire;
+        let census: crate::census::CensusFold = census.into();
+        if census_registers.is_empty()
+            || !census_registers.windows(2).all(|pair| pair[0].at < pair[1].at)
+            || census_registers.last().is_none_or(|last| &last.register != census.aggregate().register())
+        {
+            return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
+        }
+        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
     }
 }
 
@@ -615,6 +634,7 @@ impl FoldMeta {
     }
 
     pub fn new(database_id: [u8; 16]) -> Self {
+        let register = rtdb_format::census::CensusRegister::ungrouped();
         Self {
             head: Head { cut: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN }, witnessed_lo: None },
             lineage: Lineage::genesis(database_id), store: StoreFence::default(),
@@ -622,7 +642,8 @@ impl FoldMeta {
             retention: Retention::default(),
             format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
             shard_placement: ShardPlacement::default(),
-            census: Arc::new(crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped())),
+            census: Arc::new(crate::census::CensusFold::empty(register.clone())),
+            census_registers: Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register }]),
             filtered_birth_census: None,
             limits: FoldMetaLimits::default(), read_masks: ReadMaskMemo::default(),
         }
@@ -668,6 +689,13 @@ impl FoldMeta {
 
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census.aggregate().register() }
 
+    pub fn census_register_at(&self, position: u64) -> &rtdb_format::census::CensusRegister {
+        self.census_registers.iter().rev()
+            .find(|entry| entry.at <= position)
+            .map(|entry| &entry.register)
+            .unwrap_or_else(|| self.census_register())
+    }
+
     pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census.aggregate() }
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { &self.census }
@@ -679,8 +707,44 @@ impl FoldMeta {
         self
     }
 
+    pub fn with_edited_census(mut self, at: u64, floor: Timestamp, census: crate::census::CensusFold) -> Self {
+        let register = census.aggregate().register().clone();
+        let time = self.head.cut.system_time;
+        self.census = Arc::new(census);
+        let history = Arc::make_mut(&mut self.census_registers);
+        let evicted = history.windows(2).take_while(|pair| pair[1].time < floor).count();
+        if evicted > 0 {
+            history.drain(..evicted);
+        }
+        if history.last().is_some_and(|last| last.at == at) {
+            history.last_mut().expect("nonempty").register = register;
+        } else {
+            history.push(CensusRegisterAt { at, time, register });
+        }
+        self
+    }
+
+    pub fn truncate_census_registers(mut self, position: u64) -> Self {
+        let kept: Vec<_> = self.census_registers.iter()
+            .filter(|entry| entry.at <= position)
+            .cloned()
+            .collect();
+        let kept = if kept.is_empty() {
+            vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: self.census_register_at(position).clone() }]
+        } else {
+            kept
+        };
+        let active = kept.last().expect("nonempty").register.clone();
+        if self.census.aggregate().register() != &active {
+            self.census = Arc::new(crate::census::CensusFold::empty(active));
+        }
+        self.census_registers = Arc::new(kept);
+        self
+    }
+
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
-        self.census = Arc::new(crate::census::CensusFold::empty(census));
+        self.census = Arc::new(crate::census::CensusFold::empty(census.clone()));
+        self.census_registers = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
         self
     }
 
@@ -1231,6 +1295,46 @@ mod tests {
         for needle in ["patient-4711-record", "release-2026-ward-b", "patient_secrets", "press_releases"] {
             assert!(!holds(needle), "the encoded fold metadata holds {needle}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn census_register_history_tracks_edits_evicts_below_floor_and_validates_decode() -> Result<()> {
+        use rtdb_format::census::{CensusGroup, CensusRegister};
+
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), prefix: b"a/".to_vec() }])?;
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), prefix: b"b/".to_vec() }])?;
+        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), prefix: b"c/".to_vec() }])?;
+
+        let meta = FoldMeta::new([1; 16]).with_census_register(r1.clone())
+            .advance(timed(2, 100))?
+            .with_edited_census(3, Timestamp::MIN, crate::census::CensusFold::empty(r2.clone()))
+            .advance(timed(5, 200))?;
+        assert_eq!(meta.census_register(), &r2);
+        assert_eq!(meta.census_register_at(0), &r1);
+        assert_eq!(meta.census_register_at(2), &r1);
+        assert_eq!(meta.census_register_at(3), &r2);
+        assert_eq!(meta.census_register_at(5), &r2);
+
+        let mut encoded = Vec::new();
+        ciborium::into_writer(&meta, &mut encoded).unwrap();
+        let decoded: FoldMeta = ciborium::from_reader(encoded.as_slice()).unwrap();
+        assert_eq!(decoded.census_register_at(2), &r1);
+        assert_eq!(decoded.census_register_at(3), &r2);
+
+        let evicted = meta.with_edited_census(6, Timestamp(150), crate::census::CensusFold::empty(r3.clone()));
+        assert_eq!(evicted.census_registers.len(), 2);
+        assert_eq!(evicted.census_register_at(3), &r2);
+        assert_eq!(evicted.census_register_at(5), &r2);
+        assert_eq!(evicted.census_register_at(6), &r3);
+
+        let mut wire: FoldMetaWire = evicted.clone().into();
+        wire.census_registers = Arc::new(Vec::new());
+        assert_eq!(FoldMeta::try_from(wire).unwrap_err().code, "rtdb.census/register-mismatch");
+
+        let mut wire: FoldMetaWire = evicted.into();
+        wire.census_registers = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: r1 }]);
+        assert_eq!(FoldMeta::try_from(wire).unwrap_err().code, "rtdb.census/register-mismatch");
         Ok(())
     }
 }

@@ -161,7 +161,7 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
         Record::CensusRegister { previous, declaration } => {
             let head = state.head();
             let census = head.rebuild_census_register(*previous, declaration.clone(), buffers, state.memory(), Some(own)).await?;
-            state.rebase(head.clone().with_census(census))
+            state.rebase(head.clone().with_edited_census(global.version.0, census))
         }
         record => fold_table_free_meta(state, record),
     }

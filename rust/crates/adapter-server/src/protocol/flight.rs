@@ -976,7 +976,7 @@ where
                 return;
             }
         };
-        let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>)> = None;
+        let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>, u32, bytes::Bytes)> = None;
         let mut preparation: Option<proto::PhysicalReadEstimate> = None;
         loop {
             let response = responses.next().await
@@ -1001,11 +1001,15 @@ where
             if preparation.is_none() {
                 preparation = page.preparation.clone();
             }
-            let admitted = basis.get_or_insert_with(|| (cut.clone(), evidence.cloned()));
+            let admitted = basis.get_or_insert_with(|| {
+                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone())
+            });
             if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)
                 || &admitted.0 != cut
                 || admitted.1.as_ref() != evidence
+                || admitted.2 != page.register_version
+                || admitted.3 != page.register_digest
             {
                 Err(Status::internal("adapter read changed its admitted cut or evidence"))?;
             }

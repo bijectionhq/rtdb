@@ -1,5 +1,5 @@
 {
- "format_version": 207,
+ "format_version": 208,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -2194,6 +2194,8 @@
    "rtdb.adapter.v1.ReadPage.origins=5",
    "rtdb.adapter.v1.ReadPage.pages=2",
    "rtdb.adapter.v1.ReadPage.preparation=6",
+   "rtdb.adapter.v1.ReadPage.register_digest=8",
+   "rtdb.adapter.v1.ReadPage.register_version=7",
    "rtdb.adapter.v1.ReadRange.after=2",
    "rtdb.adapter.v1.ReadRange.limit=4",
    "rtdb.adapter.v1.ReadRange.range=1",
