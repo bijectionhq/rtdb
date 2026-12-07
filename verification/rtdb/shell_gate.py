@@ -628,6 +628,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_global_record_is_stamped_at_home_s_version_on_every_shard(self):
+        shell = "global-stamp"
+        for law, original, replacement in (
+            ("a global effect is applied at home's version and time and the shard's cut is put back",
+             "next.head.cut = Cut { basis: Basis::new(self.head.cut.basis.database_id(), version), system_time: time };",
+             "next.head.cut = self.head.cut;"),
+            ("a global effect is applied at home's version and time and the shard's cut is put back",
+             "        next.head.cut = self.head.cut;\n        next.require_limits()?;", "        next.require_limits()?;"),
+            ("a lookup at the head reads unbounded and any other basis reads at itself",
+             "if basis == self.head.cut.basis { Basis::new", "if basis >= self.head.cut.basis { Basis::new"),
+            ("the head's table lookup goes through lookup_basis",
+             "self.definitions.definition(table, self.lookup_basis(self.head.cut.basis))",
+             "self.definitions.definition(table, self.head.cut.basis)"),
+            ("positional definition, table and custody lookups go through lookup_basis",
+             "self.definitions.tables(self.lookup_basis(basis))", "self.definitions.tables(basis)"),
+            ("a replica restore takes custody back to home's position and cap and changes the catalog at the restore's version",
+             "custody_restored_at(&self.custody.groups, position, cap)",
+             "custody_restored_at(&self.custody.groups, position.min(self.head.cut.basis.position()), cap)"),
+            ("the speculative head folds a global effect at home's version and time, durable and staged",
+             "let mut next = meta.apply_global(effect.clone(), version, time)?;", "let mut next = meta.apply(effect.clone())?;"),
+            ("a replay folds a global transaction's table-free effects at its version and the time it took",
+             "self.transactions.fold_global(change.clone(), version.0, time, commit_ts)?;",
+             "self.transactions.fold_global(change.clone(), self.transactions.head().cut().basis.position(), time, commit_ts)?;"),
+            ("an exact image folds a global transaction's table-free effects at its version and the time it took",
+             "state.fold_global(change.clone(), version.0, time, commit_ts)?;",
+             "state.fold_global(change.clone(), state.head().cut().basis.position(), time, commit_ts)?;"),
+            ("a live shard writer folds a global transaction's table-free effects at its version and the time it took",
+             "self.pipeline.fold_global(change.clone(), global.version.0, time, commit_ts)?;",
+             "self.pipeline.fold_global(change.clone(), self.pipeline.durable().head().cut().basis.position(), time, commit_ts)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
