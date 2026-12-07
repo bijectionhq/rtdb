@@ -300,7 +300,7 @@ No other upward test dependency exists.
 
 ## Review checks
 
-- Ambient std/tokio clocks and the effect behavior of external libraries are **not machine-checked**.
+- Purity beyond the zero-allowance source patterns in `tools/crate-graph/purity.py`, ambient std/tokio clocks, and the effect behavior of external libraries are **not machine-checked**.
   Review call paths for ambient clocks, I/O, randomness and task creation, and trace each effect to the narrow `rtdb-effects` port and its root-supplied implementation.
 - Ownership within a crate, including traits-only observation and the use of plan and result-schema types as contracts, is **not machine-checked**.
   Review public signatures and their implementations for policy in the wrong layer and for access that bypasses the intended ports.

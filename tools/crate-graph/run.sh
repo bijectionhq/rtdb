@@ -26,6 +26,7 @@ if ((self_test)); then
   py "$here/tools/test_cyclegate.py"
   py "$here/tools/test_ideal.py"
   py "$here/tools/test_stalerefs.py"
+  py "$here/purity.py" --selftest
   py "$here/tools/test_features.py"
   py "$here/tools/test_concepts.py"
   py "$here/tools/test_trend.py"
@@ -52,6 +53,7 @@ step ideal "$here/ideal.py" "$out"
 step whatif "$here/whatif.py" "$out"
 step modgraph "$here/modgraph.py" "$out/meta.json" "$out" --json
 step stalerefs "$here/stalerefs.py" --meta "$out/meta.json" --print
+step purity "$here/purity.py" --meta "$out/meta.json" --print
 step features "$here/features.py" "$out/meta.json" "$out"
 step concepts "$here/concepts.py" "$out/meta.json" "$out"
 step deadmods "$here/tools/deadmods.py" "$out/meta.json" --json "$out/deadmods.json"

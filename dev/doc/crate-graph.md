@@ -562,11 +562,12 @@ After fixing references, use `stalerefs.py --count` to record the lower total in
 
 ### 9.4 Purity and host effects
 
-Pass G replaced the source-pattern purity and runtime-clock ratchets with typed boundaries.
+Pass G replaced the node-clock and runtime-clock ratchets with typed boundaries.
 Decision time is a keeper-witnessed interval (`rtdb_log::Witnessed`, minted only by `KeeperTime`) judging `WitnessedDeadline` three-valued.
 Append system time is `rtdb_tx::time::SystemTime`, produced only by `rtdb_tx::time::assign(predecessor, &Witnessed)`.
 Host monotonic waits (`Tick`), civil wall readings (`WallTime`), randomness (`Entropy`), and thread CPU (`CpuMeter`) enter through narrow injected `rtdb-effects` ports built by `rtdb-host` or `rtdb_effects::deterministic::DeterministicEffects`.
 The `rtdb-observe` ports carry no clock and no budget edge, and owners hold their registered metric and incident handles directly.
+Because no Rust type stops a pure crate from reaching ambient OS or runtime APIs directly, `tools/crate-graph/purity.py --check` enforces a zero-allowance ban on ambient runtime (`tokio`/`async_std`/`smol`), filesystem (`std::fs`/`File`), network (`std::net`), thread sleep/spawn, process environment (`std::env`), child process (`std::process`), and ambient randomness (`rand`/`OsRng`/`getrandom`) in production code of the `Foundation`, `Index`, and `Query engine` bands (excluding `rtdb-effects`); test code and test-only features are exempt, and `purity.py --selftest` checks built-in mutants and controls in `dev/lint-vocabulary.sh`.
 
 ### 9.4a Raw writes of a sealed family
 
