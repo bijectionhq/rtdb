@@ -1,0 +1,1108 @@
+use std::collections::HashMap;
+use std::marker::PhantomData;
+use std::panic::RefUnwindSafe;
+use std::sync::Arc;
+
+use arrow_array::{
+    ArrowPrimitiveType, BooleanArray, DictionaryArray, FixedSizeBinaryArray, FixedSizeListArray,
+    GenericByteArray, GenericListArray, MapArray, NullArray, OffsetSizeTrait, PrimitiveArray,
+    RunArray, StructArray,
+    types::{
+        ArrowDictionaryKeyType, BinaryType, ByteArrayType, Date32Type, Date64Type,
+        Decimal32Type, Decimal64Type, Decimal128Type, Decimal256Type, DurationMicrosecondType,
+        DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type,
+        Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
+        IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType, LargeBinaryType,
+        LargeUtf8Type, RunEndIndexType, Time32MillisecondType, Time32SecondType,
+        Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType,
+        TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType, UInt8Type,
+        UInt16Type, UInt32Type, UInt64Type, Utf8Type,
+    },
+};
+use arrow_buffer::{
+    ArrowNativeType, BooleanBuffer, Buffer, MutableBuffer, NullBuffer, OffsetBuffer, ScalarBuffer,
+};
+use arrow_schema::{DataType, FieldRef, Fields, UnionFields};
+use rtdb_budget::credit::{
+    Credit, FundedVec, try_extend_from_slice, try_funded_vec_with_capacity, try_push, try_reserve,
+    try_resize,
+};
+use rtdb_value::error::{Anomaly, Result};
+
+use crate::funded::{FundedAllocation, FundedColumn, builder_overflow};
+
+/// Common interface implemented by RTDB-owned funded Arrow column builders.
+pub trait FundedColumnBuilder {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    fn finish(self) -> Result<FundedColumn>;
+}
+
+/// Typed growable buffer backed by `Vec<T, BudgetAlloc>` on a [`Credit`].
+/// Every growth step charges via fallible `try_reserve` before allocation, and freezing moves
+/// the vector directly into an `Arc<FundedAllocation>` with native alignment for `T`.
+pub struct FundedBufferBuilder<T: ArrowNativeType + Send + Sync + RefUnwindSafe + 'static> {
+    values: FundedVec<T>,
+}
+
+impl<T: ArrowNativeType + Send + Sync + RefUnwindSafe + 'static> FundedBufferBuilder<T> {
+    pub fn new(credit: &Credit) -> Self {
+        Self {
+            values: FundedVec::new_in(credit.allocator()),
+        }
+    }
+
+    pub fn with_capacity(credit: &Credit, capacity: usize) -> Result<Self> {
+        Ok(Self {
+            values: try_funded_vec_with_capacity(capacity, credit.allocator())?,
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.values.capacity()
+    }
+
+    pub fn as_slice(&self) -> &[T] {
+        &self.values
+    }
+
+    pub fn reserve(&mut self, additional: usize) -> Result<()> {
+        try_reserve(&mut self.values, additional)
+    }
+
+    pub fn append(&mut self, value: T) -> Result<()> {
+        try_push(&mut self.values, value)
+    }
+
+    pub fn append_slice(&mut self, slice: &[T]) -> Result<()> {
+        try_extend_from_slice(&mut self.values, slice)
+    }
+
+    pub fn append_n(&mut self, count: usize, value: T) -> Result<()> {
+        let new_len = self.values.len().checked_add(count).ok_or_else(builder_overflow)?;
+        try_resize(&mut self.values, new_len, value)
+    }
+
+    /// Freezes the accumulated values into an Arrow [`Buffer`] and its sole [`FundedAllocation`] owner.
+    pub fn finish(self) -> (Buffer, Option<Arc<FundedAllocation>>) {
+        FundedAllocation::from_vec(self.values)
+    }
+
+    /// Freezes the accumulated values into a natively aligned [`ScalarBuffer<T>`] and its owner.
+    pub fn finish_scalar(self) -> (ScalarBuffer<T>, Option<Arc<FundedAllocation>>) {
+        let len = self.values.len();
+        let (buffer, owner) = self.finish();
+        (ScalarBuffer::new(buffer, 0, len), owner)
+    }
+}
+
+/// Bit-packed growable bitmap backed by `Vec<u8, BudgetAlloc>` on a [`Credit`].
+/// Serves both boolean value buffers and Arrow null validity bitmaps.
+pub struct FundedBitmapBuilder {
+    bytes: FundedVec<u8>,
+    len: usize,
+    false_count: usize,
+}
+
+pub type FundedNullBufferBuilder = FundedBitmapBuilder;
+pub type FundedBooleanBufferBuilder = FundedBitmapBuilder;
+
+impl FundedBitmapBuilder {
+    pub fn new(credit: &Credit) -> Self {
+        Self {
+            bytes: FundedVec::new_in(credit.allocator()),
+            len: 0,
+            false_count: 0,
+        }
+    }
+
+    pub fn with_capacity(credit: &Credit, bits: usize) -> Result<Self> {
+        let byte_cap = bits.div_ceil(8);
+        Ok(Self {
+            bytes: try_funded_vec_with_capacity(byte_cap, credit.allocator())?,
+            len: 0,
+            false_count: 0,
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn false_count(&self) -> usize {
+        self.false_count
+    }
+
+    pub fn append(&mut self, value: bool) -> Result<()> {
+        let byte_index = self.len >> 3;
+        let bit_offset = self.len & 7;
+        if bit_offset == 0 {
+            try_push(&mut self.bytes, 0)?;
+        }
+        if value {
+            self.bytes[byte_index] |= 1u8 << bit_offset;
+        } else {
+            self.false_count += 1;
+        }
+        self.len = self.len.checked_add(1).ok_or_else(builder_overflow)?;
+        Ok(())
+    }
+
+    pub fn append_n(&mut self, count: usize, value: bool) -> Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        let new_len = self.len.checked_add(count).ok_or_else(builder_overflow)?;
+        let needed_bytes = new_len.div_ceil(8);
+        if needed_bytes > self.bytes.len() {
+            try_resize(&mut self.bytes, needed_bytes, 0)?;
+        }
+        if value {
+            let mut pos = self.len;
+            while pos < new_len && (pos & 7) != 0 {
+                self.bytes[pos >> 3] |= 1u8 << (pos & 7);
+                pos += 1;
+            }
+            let full_start = pos >> 3;
+            let full_end = new_len >> 3;
+            if full_end > full_start {
+                self.bytes[full_start..full_end].fill(0xFF);
+                pos = full_end << 3;
+            }
+            while pos < new_len {
+                self.bytes[pos >> 3] |= 1u8 << (pos & 7);
+                pos += 1;
+            }
+        } else {
+            self.false_count += count;
+        }
+        self.len = new_len;
+        Ok(())
+    }
+
+    pub fn append_slice(&mut self, bits: &[bool]) -> Result<()> {
+        if bits.is_empty() {
+            return Ok(());
+        }
+        let new_len = self.len.checked_add(bits.len()).ok_or_else(builder_overflow)?;
+        let needed_bytes = new_len.div_ceil(8);
+        if needed_bytes > self.bytes.len() {
+            try_resize(&mut self.bytes, needed_bytes, 0)?;
+        }
+        for &bit in bits {
+            if bit {
+                self.bytes[self.len >> 3] |= 1u8 << (self.len & 7);
+            } else {
+                self.false_count += 1;
+            }
+            self.len += 1;
+        }
+        Ok(())
+    }
+
+    pub fn finish_boolean_buffer(self) -> (BooleanBuffer, Option<Arc<FundedAllocation>>) {
+        if self.len == 0 {
+            drop(self.bytes);
+            return (BooleanBuffer::new(MutableBuffer::new(0).into_buffer(), 0, 0), None);
+        }
+        let (buffer, owner) = FundedAllocation::from_vec(self.bytes);
+        (BooleanBuffer::new(buffer, 0, self.len), owner)
+    }
+
+    /// Freezes the validity bitmap into an optional Arrow [`NullBuffer`].
+    /// When every appended slot is valid (`false_count == 0`), drops the bitmap immediately and returns `(None, None)`.
+    pub fn finish_null_buffer(self) -> (Option<NullBuffer>, Option<Arc<FundedAllocation>>) {
+        if self.false_count == 0 {
+            drop(self.bytes);
+            return (None, None);
+        }
+        let (bools, owner) = self.finish_boolean_buffer();
+        (Some(NullBuffer::new(bools)), owner)
+    }
+}
+
+/// Funded builder for Arrow `NullArray`.
+#[derive(Default)]
+pub struct FundedNullBuilder {
+    len: usize,
+}
+
+impl FundedNullBuilder {
+    pub fn new() -> Self {
+        Self { len: 0 }
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        self.len = self.len.checked_add(1).ok_or_else(builder_overflow)?;
+        Ok(())
+    }
+
+    pub fn append_nulls(&mut self, count: usize) -> Result<()> {
+        self.len = self.len.checked_add(count).ok_or_else(builder_overflow)?;
+        Ok(())
+    }
+}
+
+impl FundedColumnBuilder for FundedNullBuilder {
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn finish(self) -> Result<FundedColumn> {
+        Ok(FundedColumn::from_parts(Arc::new(NullArray::new(self.len)), []))
+    }
+}
+
+/// Funded builder for Arrow `BooleanArray`.
+pub struct FundedBooleanBuilder {
+    values: FundedBitmapBuilder,
+    nulls: FundedBitmapBuilder,
+}
+
+impl FundedBooleanBuilder {
+    pub fn new(credit: &Credit) -> Self {
+        Self {
+            values: FundedBitmapBuilder::new(credit),
+            nulls: FundedBitmapBuilder::new(credit),
+        }
+    }
+
+    pub fn with_capacity(credit: &Credit, capacity: usize) -> Result<Self> {
+        Ok(Self {
+            values: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+            nulls: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+        })
+    }
+
+    pub fn append_value(&mut self, value: bool) -> Result<()> {
+        self.values.append(value)?;
+        self.nulls.append(true)
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        self.values.append(false)?;
+        self.nulls.append(false)
+    }
+
+    pub fn append_nulls(&mut self, count: usize) -> Result<()> {
+        self.values.append_n(count, false)?;
+        self.nulls.append_n(count, false)
+    }
+
+    pub fn append_option(&mut self, value: Option<bool>) -> Result<()> {
+        match value {
+            Some(v) => self.append_value(v),
+            None => self.append_null(),
+        }
+    }
+
+    pub fn append_slice(&mut self, values: &[bool]) -> Result<()> {
+        self.values.append_slice(values)?;
+        self.nulls.append_n(values.len(), true)
+    }
+}
+
+impl FundedColumnBuilder for FundedBooleanBuilder {
+    fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    fn finish(self) -> Result<FundedColumn> {
+        let (values, values_owner) = self.values.finish_boolean_buffer();
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = BooleanArray::new(values, nulls);
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            values_owner.into_iter().chain(nulls_owner),
+        ))
+    }
+}
+
+/// Funded builder for every Arrow [`PrimitiveArray<T>`] layout.
+pub struct FundedPrimitiveBuilder<T: ArrowPrimitiveType>
+where
+    T::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    values: FundedBufferBuilder<T::Native>,
+    nulls: FundedBitmapBuilder,
+    data_type: DataType,
+}
+
+impl<T: ArrowPrimitiveType> FundedPrimitiveBuilder<T>
+where
+    T::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    pub fn new(credit: &Credit) -> Self {
+        Self {
+            values: FundedBufferBuilder::new(credit),
+            nulls: FundedBitmapBuilder::new(credit),
+            data_type: T::DATA_TYPE,
+        }
+    }
+
+    pub fn with_capacity(credit: &Credit, capacity: usize) -> Result<Self> {
+        Ok(Self {
+            values: FundedBufferBuilder::with_capacity(credit, capacity)?,
+            nulls: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+            data_type: T::DATA_TYPE,
+        })
+    }
+
+    pub fn with_data_type(mut self, data_type: DataType) -> Self {
+        self.data_type = data_type;
+        self
+    }
+
+    pub fn append_value(&mut self, value: T::Native) -> Result<()> {
+        self.values.append(value)?;
+        self.nulls.append(true)
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        self.values.append(T::default_value())?;
+        self.nulls.append(false)
+    }
+
+    pub fn append_nulls(&mut self, count: usize) -> Result<()> {
+        self.values.append_n(count, T::default_value())?;
+        self.nulls.append_n(count, false)
+    }
+
+    pub fn append_option(&mut self, value: Option<T::Native>) -> Result<()> {
+        match value {
+            Some(v) => self.append_value(v),
+            None => self.append_null(),
+        }
+    }
+
+    pub fn append_slice(&mut self, values: &[T::Native]) -> Result<()> {
+        self.values.append_slice(values)?;
+        self.nulls.append_n(values.len(), true)
+    }
+
+    pub fn finish_primitive(self) -> Result<(PrimitiveArray<T>, Vec<Arc<FundedAllocation>>)> {
+        let (values, values_owner) = self.values.finish_scalar();
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = PrimitiveArray::<T>::try_new(values, nulls)
+            .map_err(super::arrow_error)?
+            .with_data_type(self.data_type);
+        let owners = values_owner.into_iter().chain(nulls_owner).collect();
+        Ok((array, owners))
+    }
+}
+
+impl<T: ArrowPrimitiveType> FundedColumnBuilder for FundedPrimitiveBuilder<T>
+where
+    T::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    fn finish(self) -> Result<FundedColumn> {
+        let (array, owners) = self.finish_primitive()?;
+        Ok(FundedColumn::from_parts(Arc::new(array), owners))
+    }
+}
+
+pub type FundedInt8Builder = FundedPrimitiveBuilder<Int8Type>;
+pub type FundedInt16Builder = FundedPrimitiveBuilder<Int16Type>;
+pub type FundedInt32Builder = FundedPrimitiveBuilder<Int32Type>;
+pub type FundedInt64Builder = FundedPrimitiveBuilder<Int64Type>;
+pub type FundedUInt8Builder = FundedPrimitiveBuilder<UInt8Type>;
+pub type FundedUInt16Builder = FundedPrimitiveBuilder<UInt16Type>;
+pub type FundedUInt32Builder = FundedPrimitiveBuilder<UInt32Type>;
+pub type FundedUInt64Builder = FundedPrimitiveBuilder<UInt64Type>;
+pub type FundedFloat16Builder = FundedPrimitiveBuilder<Float16Type>;
+pub type FundedFloat32Builder = FundedPrimitiveBuilder<Float32Type>;
+pub type FundedFloat64Builder = FundedPrimitiveBuilder<Float64Type>;
+pub type FundedDate32Builder = FundedPrimitiveBuilder<Date32Type>;
+pub type FundedDate64Builder = FundedPrimitiveBuilder<Date64Type>;
+pub type FundedTime32SecondBuilder = FundedPrimitiveBuilder<Time32SecondType>;
+pub type FundedTime32MillisecondBuilder = FundedPrimitiveBuilder<Time32MillisecondType>;
+pub type FundedTime64MicrosecondBuilder = FundedPrimitiveBuilder<Time64MicrosecondType>;
+pub type FundedTime64NanosecondBuilder = FundedPrimitiveBuilder<Time64NanosecondType>;
+pub type FundedTimestampSecondBuilder = FundedPrimitiveBuilder<TimestampSecondType>;
+pub type FundedTimestampMillisecondBuilder = FundedPrimitiveBuilder<TimestampMillisecondType>;
+pub type FundedTimestampMicrosecondBuilder = FundedPrimitiveBuilder<TimestampMicrosecondType>;
+pub type FundedTimestampNanosecondBuilder = FundedPrimitiveBuilder<TimestampNanosecondType>;
+pub type FundedDurationSecondBuilder = FundedPrimitiveBuilder<DurationSecondType>;
+pub type FundedDurationMillisecondBuilder = FundedPrimitiveBuilder<DurationMillisecondType>;
+pub type FundedDurationMicrosecondBuilder = FundedPrimitiveBuilder<DurationMicrosecondType>;
+pub type FundedDurationNanosecondBuilder = FundedPrimitiveBuilder<DurationNanosecondType>;
+pub type FundedIntervalYearMonthBuilder = FundedPrimitiveBuilder<IntervalYearMonthType>;
+pub type FundedIntervalDayTimeBuilder = FundedPrimitiveBuilder<IntervalDayTimeType>;
+pub type FundedIntervalMonthDayNanoBuilder = FundedPrimitiveBuilder<IntervalMonthDayNanoType>;
+pub type FundedDecimal32Builder = FundedPrimitiveBuilder<Decimal32Type>;
+pub type FundedDecimal64Builder = FundedPrimitiveBuilder<Decimal64Type>;
+pub type FundedDecimal128Builder = FundedPrimitiveBuilder<Decimal128Type>;
+pub type FundedDecimal256Builder = FundedPrimitiveBuilder<Decimal256Type>;
+
+/// Funded builder for variable-width string and binary Arrow arrays (`Utf8`, `LargeUtf8`, `Binary`, `LargeBinary`).
+pub struct FundedGenericByteBuilder<T: ByteArrayType>
+where
+    T::Offset: Send + Sync + RefUnwindSafe + 'static,
+{
+    offsets: FundedVec<T::Offset>,
+    values: FundedVec<u8>,
+    nulls: FundedBitmapBuilder,
+    _marker: PhantomData<T>,
+}
+
+impl<T: ByteArrayType> FundedGenericByteBuilder<T>
+where
+    T::Offset: Send + Sync + RefUnwindSafe + 'static,
+{
+    pub fn new(credit: &Credit) -> Self {
+        Self {
+            offsets: FundedVec::new_in(credit.allocator()),
+            values: FundedVec::new_in(credit.allocator()),
+            nulls: FundedBitmapBuilder::new(credit),
+            _marker: PhantomData,
+        }
+    }
+
+    pub fn with_capacity(credit: &Credit, item_capacity: usize, data_capacity: usize) -> Result<Self> {
+        let offset_cap = item_capacity.checked_add(1).ok_or_else(builder_overflow)?;
+        let mut offsets = try_funded_vec_with_capacity(offset_cap, credit.allocator())?;
+        try_push(&mut offsets, T::Offset::usize_as(0))?;
+        Ok(Self {
+            offsets,
+            values: try_funded_vec_with_capacity(data_capacity, credit.allocator())?,
+            nulls: FundedBitmapBuilder::with_capacity(credit, item_capacity)?,
+            _marker: PhantomData,
+        })
+    }
+
+    fn ensure_initial_offset(&mut self) -> Result<()> {
+        if self.offsets.is_empty() {
+            try_push(&mut self.offsets, T::Offset::usize_as(0))?;
+        }
+        Ok(())
+    }
+
+    pub fn append_value(&mut self, value: impl AsRef<T::Native>) -> Result<()> {
+        let bytes: &[u8] = value.as_ref().as_ref();
+        let next_len = self.values.len().checked_add(bytes.len()).ok_or_else(builder_overflow)?;
+        let next_offset = T::Offset::from_usize(next_len).ok_or_else(builder_overflow)?;
+        self.ensure_initial_offset()?;
+        try_extend_from_slice(&mut self.values, bytes)?;
+        try_push(&mut self.offsets, next_offset)?;
+        self.nulls.append(true)
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        self.ensure_initial_offset()?;
+        let current = *self.offsets.last().expect("offsets initialized with zero");
+        try_push(&mut self.offsets, current)?;
+        self.nulls.append(false)
+    }
+
+    pub fn append_nulls(&mut self, count: usize) -> Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        self.ensure_initial_offset()?;
+        let current = *self.offsets.last().expect("offsets initialized with zero");
+        let new_len = self.offsets.len().checked_add(count).ok_or_else(builder_overflow)?;
+        try_resize(&mut self.offsets, new_len, current)?;
+        self.nulls.append_n(count, false)
+    }
+
+    pub fn append_option(&mut self, value: Option<impl AsRef<T::Native>>) -> Result<()> {
+        match value {
+            Some(v) => self.append_value(v),
+            None => self.append_null(),
+        }
+    }
+}
+
+impl<T: ByteArrayType> FundedColumnBuilder for FundedGenericByteBuilder<T>
+where
+    T::Offset: Send + Sync + RefUnwindSafe + 'static,
+{
+    fn len(&self) -> usize {
+        self.nulls.len()
+    }
+
+    fn finish(mut self) -> Result<FundedColumn> {
+        self.ensure_initial_offset()?;
+        let offset_len = self.offsets.len();
+        let (offsets_buf, offsets_owner) = FundedAllocation::from_vec(self.offsets);
+        let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_len));
+        let (values_buf, values_owner) = FundedAllocation::from_vec(self.values);
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = GenericByteArray::<T>::try_new(offsets, values_buf, nulls)
+            .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            offsets_owner
+                .into_iter()
+                .chain(values_owner)
+                .chain(nulls_owner),
+        ))
+    }
+}
+
+pub type FundedStringBuilder = FundedGenericByteBuilder<Utf8Type>;
+pub type FundedLargeStringBuilder = FundedGenericByteBuilder<LargeUtf8Type>;
+pub type FundedBinaryBuilder = FundedGenericByteBuilder<BinaryType>;
+pub type FundedLargeBinaryBuilder = FundedGenericByteBuilder<LargeBinaryType>;
+
+/// Funded builder for Arrow `FixedSizeBinaryArray`.
+pub struct FundedFixedSizeBinaryBuilder {
+    byte_width: i32,
+    values: FundedVec<u8>,
+    nulls: FundedBitmapBuilder,
+}
+
+impl FundedFixedSizeBinaryBuilder {
+    pub fn new(credit: &Credit, byte_width: i32) -> Result<Self> {
+        if byte_width < 0 {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                "FixedSizeBinary width must be non-negative",
+            ));
+        }
+        Ok(Self {
+            byte_width,
+            values: FundedVec::new_in(credit.allocator()),
+            nulls: FundedBitmapBuilder::new(credit),
+        })
+    }
+
+    pub fn with_capacity(credit: &Credit, capacity: usize, byte_width: i32) -> Result<Self> {
+        let width = usize::try_from(byte_width).map_err(|_| {
+            Anomaly::incorrect("rtdb/invalid-arrow", "FixedSizeBinary width must be non-negative")
+        })?;
+        let byte_cap = capacity.checked_mul(width).ok_or_else(builder_overflow)?;
+        Ok(Self {
+            byte_width,
+            values: try_funded_vec_with_capacity(byte_cap, credit.allocator())?,
+            nulls: FundedBitmapBuilder::with_capacity(credit, capacity)?,
+        })
+    }
+
+    pub fn append_value(&mut self, value: &[u8]) -> Result<()> {
+        let width = self.byte_width as usize;
+        if value.len() != width {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                format!("FixedSizeBinary expected {width} bytes, got {}", value.len()),
+            ));
+        }
+        try_extend_from_slice(&mut self.values, value)?;
+        self.nulls.append(true)
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        let width = self.byte_width as usize;
+        let new_len = self.values.len().checked_add(width).ok_or_else(builder_overflow)?;
+        try_resize(&mut self.values, new_len, 0)?;
+        self.nulls.append(false)
+    }
+
+    pub fn append_nulls(&mut self, count: usize) -> Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        let width = self.byte_width as usize;
+        let add = count.checked_mul(width).ok_or_else(builder_overflow)?;
+        let new_len = self.values.len().checked_add(add).ok_or_else(builder_overflow)?;
+        try_resize(&mut self.values, new_len, 0)?;
+        self.nulls.append_n(count, false)
+    }
+
+    pub fn append_option(&mut self, value: Option<&[u8]>) -> Result<()> {
+        match value {
+            Some(bytes) => self.append_value(bytes),
+            None => self.append_null(),
+        }
+    }
+}
+
+impl FundedColumnBuilder for FundedFixedSizeBinaryBuilder {
+    fn len(&self) -> usize {
+        self.nulls.len()
+    }
+
+    fn finish(self) -> Result<FundedColumn> {
+        let (values_buf, values_owner) = FundedAllocation::from_vec(self.values);
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = FixedSizeBinaryArray::try_new(self.byte_width, values_buf, nulls)
+            .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            values_owner.into_iter().chain(nulls_owner),
+        ))
+    }
+}
+
+/// Funded builder for Arrow `ListArray` (`O = i32`) and `LargeListArray` (`O = i64`).
+pub struct FundedListBuilder<O, B>
+where
+    O: OffsetSizeTrait + Send + Sync + RefUnwindSafe + 'static,
+    B: FundedColumnBuilder,
+{
+    field: FieldRef,
+    offsets: FundedVec<O>,
+    values: B,
+    nulls: FundedBitmapBuilder,
+}
+
+pub type FundedList32Builder<B> = FundedListBuilder<i32, B>;
+pub type FundedLargeListBuilder<B> = FundedListBuilder<i64, B>;
+
+impl<O, B> FundedListBuilder<O, B>
+where
+    O: OffsetSizeTrait + Send + Sync + RefUnwindSafe + 'static,
+    B: FundedColumnBuilder,
+{
+    pub fn new(credit: &Credit, field: FieldRef, values: B) -> Self {
+        Self {
+            field,
+            offsets: FundedVec::new_in(credit.allocator()),
+            values,
+            nulls: FundedBitmapBuilder::new(credit),
+        }
+    }
+
+    pub fn values(&mut self) -> &mut B {
+        &mut self.values
+    }
+
+    fn ensure_initial_offset(&mut self) -> Result<()> {
+        if self.offsets.is_empty() {
+            try_push(&mut self.offsets, O::usize_as(0))?;
+        }
+        Ok(())
+    }
+
+    pub fn append(&mut self, is_valid: bool) -> Result<()> {
+        let next_offset = O::from_usize(self.values.len()).ok_or_else(builder_overflow)?;
+        self.ensure_initial_offset()?;
+        try_push(&mut self.offsets, next_offset)?;
+        self.nulls.append(is_valid)
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        self.append(false)
+    }
+}
+
+impl<O, B> FundedColumnBuilder for FundedListBuilder<O, B>
+where
+    O: OffsetSizeTrait + Send + Sync + RefUnwindSafe + 'static,
+    B: FundedColumnBuilder,
+{
+    fn len(&self) -> usize {
+        self.nulls.len()
+    }
+
+    fn finish(mut self) -> Result<FundedColumn> {
+        self.ensure_initial_offset()?;
+        let offset_len = self.offsets.len();
+        let (offsets_buf, offsets_owner) = FundedAllocation::from_vec(self.offsets);
+        let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_len));
+        let values = self.values.finish()?;
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = GenericListArray::<O>::try_new(
+            self.field,
+            offsets,
+            Arc::clone(values.array()),
+            nulls,
+        )
+        .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            offsets_owner
+                .into_iter()
+                .chain(values.owners().iter().cloned())
+                .chain(nulls_owner),
+        ))
+    }
+}
+
+/// Funded builder for Arrow `FixedSizeListArray`.
+pub struct FundedFixedSizeListBuilder<B: FundedColumnBuilder> {
+    field: FieldRef,
+    size: i32,
+    values: B,
+    nulls: FundedBitmapBuilder,
+}
+
+impl<B: FundedColumnBuilder> FundedFixedSizeListBuilder<B> {
+    pub fn new(credit: &Credit, field: FieldRef, size: i32, values: B) -> Result<Self> {
+        if size < 0 {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                "FixedSizeList length must be non-negative",
+            ));
+        }
+        Ok(Self {
+            field,
+            size,
+            values,
+            nulls: FundedBitmapBuilder::new(credit),
+        })
+    }
+
+    pub fn values(&mut self) -> &mut B {
+        &mut self.values
+    }
+
+    pub fn append(&mut self, is_valid: bool) -> Result<()> {
+        self.nulls.append(is_valid)
+    }
+}
+
+impl<B: FundedColumnBuilder> FundedColumnBuilder for FundedFixedSizeListBuilder<B> {
+    fn len(&self) -> usize {
+        self.nulls.len()
+    }
+
+    fn finish(self) -> Result<FundedColumn> {
+        let values = self.values.finish()?;
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = FixedSizeListArray::try_new(
+            self.field,
+            self.size,
+            Arc::clone(values.array()),
+            nulls,
+        )
+        .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            values.owners().iter().cloned().chain(nulls_owner),
+        ))
+    }
+}
+
+/// Funded builder for Arrow `MapArray`.
+pub struct FundedMapBuilder<K: FundedColumnBuilder, V: FundedColumnBuilder> {
+    field: FieldRef,
+    entry_fields: Fields,
+    ordered: bool,
+    offsets: FundedVec<i32>,
+    keys: K,
+    values: V,
+    nulls: FundedBitmapBuilder,
+}
+
+impl<K: FundedColumnBuilder, V: FundedColumnBuilder> FundedMapBuilder<K, V> {
+    pub fn new(
+        credit: &Credit,
+        field: FieldRef,
+        ordered: bool,
+        keys: K,
+        values: V,
+    ) -> Result<Self> {
+        let DataType::Struct(entry_fields) = field.data_type() else {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                "Map entries field must have a Struct data type",
+            ));
+        };
+        Ok(Self {
+            entry_fields: entry_fields.clone(),
+            field,
+            ordered,
+            offsets: FundedVec::new_in(credit.allocator()),
+            keys,
+            values,
+            nulls: FundedBitmapBuilder::new(credit),
+        })
+    }
+
+    pub fn keys(&mut self) -> &mut K {
+        &mut self.keys
+    }
+
+    pub fn values(&mut self) -> &mut V {
+        &mut self.values
+    }
+
+    fn ensure_initial_offset(&mut self) -> Result<()> {
+        if self.offsets.is_empty() {
+            try_push(&mut self.offsets, 0)?;
+        }
+        Ok(())
+    }
+
+    pub fn append(&mut self, is_valid: bool) -> Result<()> {
+        if self.keys.len() != self.values.len() {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                "Map keys and values builders must have equal length",
+            ));
+        }
+        let next_offset = i32::try_from(self.keys.len()).map_err(|_| builder_overflow())?;
+        self.ensure_initial_offset()?;
+        try_push(&mut self.offsets, next_offset)?;
+        self.nulls.append(is_valid)
+    }
+}
+
+impl<K: FundedColumnBuilder, V: FundedColumnBuilder> FundedColumnBuilder for FundedMapBuilder<K, V> {
+    fn len(&self) -> usize {
+        self.nulls.len()
+    }
+
+    fn finish(mut self) -> Result<FundedColumn> {
+        self.ensure_initial_offset()?;
+        let offset_len = self.offsets.len();
+        let (offsets_buf, offsets_owner) = FundedAllocation::from_vec(self.offsets);
+        let offsets = OffsetBuffer::new(ScalarBuffer::new(offsets_buf, 0, offset_len));
+        let keys = self.keys.finish()?;
+        let values = self.values.finish()?;
+        let entries = StructArray::try_new(
+            self.entry_fields,
+            vec![Arc::clone(keys.array()), Arc::clone(values.array())],
+            None,
+        )
+        .map_err(super::arrow_error)?;
+        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
+        let array = MapArray::try_new(self.field, offsets, entries, nulls, self.ordered)
+            .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            offsets_owner
+                .into_iter()
+                .chain(keys.owners().iter().cloned())
+                .chain(values.owners().iter().cloned())
+                .chain(nulls_owner),
+        ))
+    }
+}
+
+/// Funded builder for Arrow dense or sparse `UnionArray`.
+pub struct FundedUnionBuilder {
+    fields: UnionFields,
+    type_ids: FundedBufferBuilder<i8>,
+    offsets: Option<FundedBufferBuilder<i32>>,
+}
+
+impl FundedUnionBuilder {
+    pub fn dense(credit: &Credit, fields: UnionFields) -> Self {
+        Self {
+            fields,
+            type_ids: FundedBufferBuilder::new(credit),
+            offsets: Some(FundedBufferBuilder::new(credit)),
+        }
+    }
+
+    pub fn sparse(credit: &Credit, fields: UnionFields) -> Self {
+        Self {
+            fields,
+            type_ids: FundedBufferBuilder::new(credit),
+            offsets: None,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.type_ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.type_ids.is_empty()
+    }
+
+    pub fn append_dense(&mut self, type_id: i8, offset: i32) -> Result<()> {
+        let offsets = self.offsets.as_mut().ok_or_else(|| {
+            Anomaly::incorrect("rtdb/invalid-arrow", "Cannot append dense offset to sparse union")
+        })?;
+        self.type_ids.append(type_id)?;
+        offsets.append(offset)
+    }
+
+    pub fn append_sparse(&mut self, type_id: i8) -> Result<()> {
+        if self.offsets.is_some() {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                "Cannot append sparse entry to dense union",
+            ));
+        }
+        self.type_ids.append(type_id)
+    }
+
+    pub fn finish(self, children: Vec<FundedColumn>) -> Result<FundedColumn> {
+        let type_ids = self.type_ids.finish_scalar();
+        let offsets = self.offsets.map(FundedBufferBuilder::finish_scalar);
+        FundedColumn::from_union(self.fields, type_ids, offsets, children)
+    }
+}
+
+/// Funded builder for Arrow `RunArray<R>`.
+pub struct FundedRunBuilder<R: RunEndIndexType, V: FundedColumnBuilder>
+where
+    R::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    run_ends: FundedPrimitiveBuilder<R>,
+    values: V,
+    logical_len: usize,
+}
+
+impl<R: RunEndIndexType, V: FundedColumnBuilder> FundedRunBuilder<R, V>
+where
+    R::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    pub fn new(credit: &Credit, values: V) -> Self {
+        Self {
+            run_ends: FundedPrimitiveBuilder::new(credit),
+            values,
+            logical_len: 0,
+        }
+    }
+
+    pub fn values(&mut self) -> &mut V {
+        &mut self.values
+    }
+
+    /// Closes a run of `run_length` logical rows corresponding to the value just appended to `values()`.
+    pub fn append_run(&mut self, run_length: usize) -> Result<()> {
+        if run_length == 0 {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-arrow",
+                "Run-end run length must be positive",
+            ));
+        }
+        let next = self.logical_len.checked_add(run_length).ok_or_else(builder_overflow)?;
+        let end = R::Native::from_usize(next).ok_or_else(builder_overflow)?;
+        self.run_ends.append_value(end)?;
+        self.logical_len = next;
+        Ok(())
+    }
+}
+
+impl<R: RunEndIndexType, V: FundedColumnBuilder> FundedColumnBuilder for FundedRunBuilder<R, V>
+where
+    R::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    fn len(&self) -> usize {
+        self.logical_len
+    }
+
+    fn finish(self) -> Result<FundedColumn> {
+        let (run_ends, run_owners) = self.run_ends.finish_primitive()?;
+        let values = self.values.finish()?;
+        let array = RunArray::<R>::try_new(&run_ends, values.array().as_ref())
+            .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            run_owners.into_iter().chain(values.owners().iter().cloned()),
+        ))
+    }
+}
+
+/// Funded builder for Arrow string-valued `DictionaryArray<K>`.
+pub struct FundedStringDictionaryBuilder<K: ArrowDictionaryKeyType>
+where
+    K::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    keys: FundedPrimitiveBuilder<K>,
+    values: FundedStringBuilder,
+    interned: HashMap<String, K::Native>,
+    credit: Credit,
+    interner_bytes: usize,
+}
+
+impl<K: ArrowDictionaryKeyType> FundedStringDictionaryBuilder<K>
+where
+    K::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    pub fn new(credit: &Credit) -> Self {
+        Self {
+            keys: FundedPrimitiveBuilder::new(credit),
+            values: FundedStringBuilder::new(credit),
+            interned: HashMap::new(),
+            credit: credit.clone(),
+            interner_bytes: 0,
+        }
+    }
+
+    pub fn append_value(&mut self, value: &str) -> Result<K::Native> {
+        if let Some(&key) = self.interned.get(value) {
+            self.keys.append_value(key)?;
+            return Ok(key);
+        }
+        let next_index = self.values.len();
+        let key = K::Native::from_usize(next_index).ok_or_else(builder_overflow)?;
+        let entry_bytes = value.len()
+            .checked_add(std::mem::size_of::<(String, K::Native)>() * 2)
+            .ok_or_else(builder_overflow)?;
+        self.credit.charge(entry_bytes)?;
+        self.interner_bytes = self.interner_bytes.saturating_add(entry_bytes);
+        self.values.append_value(value)?;
+        self.interned.insert(value.to_owned(), key);
+        self.keys.append_value(key)?;
+        Ok(key)
+    }
+
+    pub fn append_null(&mut self) -> Result<()> {
+        self.keys.append_null()
+    }
+
+    pub fn append_option(&mut self, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(v) => {
+                self.append_value(v)?;
+                Ok(())
+            }
+            None => self.append_null(),
+        }
+    }
+}
+
+impl<K: ArrowDictionaryKeyType> Drop for FundedStringDictionaryBuilder<K>
+where
+    K::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    fn drop(&mut self) {
+        if self.interner_bytes != 0 {
+            self.credit.release(self.interner_bytes);
+            self.interner_bytes = 0;
+        }
+    }
+}
+
+impl<K: ArrowDictionaryKeyType> FundedColumnBuilder for FundedStringDictionaryBuilder<K>
+where
+    K::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    fn finish(mut self) -> Result<FundedColumn> {
+        let credit = self.credit.clone();
+        let released = std::mem::take(&mut self.interner_bytes);
+        self.interned.clear();
+        if released != 0 {
+            credit.release(released);
+        }
+        let keys = std::mem::replace(&mut self.keys, FundedPrimitiveBuilder::new(&credit));
+        let values = std::mem::replace(&mut self.values, FundedStringBuilder::new(&credit));
+        let (keys_array, key_owners) = keys.finish_primitive()?;
+        let values_col = values.finish()?;
+        let array = DictionaryArray::<K>::try_new(keys_array, Arc::clone(values_col.array()))
+            .map_err(super::arrow_error)?;
+        Ok(FundedColumn::from_parts(
+            Arc::new(array),
+            key_owners.into_iter().chain(values_col.owners().iter().cloned()),
+        ))
+    }
+}

@@ -1,0 +1,247 @@
+use std::panic::RefUnwindSafe;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+use arrow_array::{
+    Array, Int64Array, ListArray, StringArray, StructArray,
+    types::{Int32Type, Int64Type},
+};
+use arrow_schema::{DataType, Field, Fields, Schema, UnionFields};
+use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+use rtdb_columnar::{
+    FundedAllocation, FundedBatch, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder,
+    FundedFixedSizeBinaryBuilder, FundedInt64Builder, FundedList32Builder, FundedMapBuilder,
+    FundedNullBuilder, FundedRunBuilder, FundedStringBuilder, FundedStringDictionaryBuilder,
+    FundedUnionBuilder,
+};
+
+fn assert_allocation_traits<T: Send + Sync + RefUnwindSafe>() {}
+
+#[derive(Debug)]
+struct DropPermit(Arc<AtomicBool>);
+
+impl Drop for DropPermit {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn funded_allocation_and_currency_satisfy_arrow_unwind_and_thread_traits() {
+    assert_allocation_traits::<FundedAllocation>();
+    assert_allocation_traits::<FundedColumn>();
+    assert_allocation_traits::<FundedBatch>();
+}
+
+#[test]
+fn funded_builders_charge_on_growth_freeze_zero_copy_and_release_on_drop() {
+    let budget = MemoryBudget::new(1 << 20);
+    let credit = Credit::with_chunk(&budget, 0);
+
+    let mut ints = FundedInt64Builder::new(&credit);
+    for i in 0..64i64 {
+        ints.append_value(i).unwrap();
+    }
+    let int_col = ints.finish().unwrap();
+    assert_eq!(int_col.len(), 64);
+    assert!(int_col.retained_bytes() >= 64 * std::mem::size_of::<i64>());
+
+    let mut strings = FundedStringBuilder::new(&credit);
+    for i in 0..64 {
+        if i % 8 == 0 {
+            strings.append_null().unwrap();
+        } else {
+            strings.append_value(format!("row-{i}")).unwrap();
+        }
+    }
+    let str_col = strings.finish().unwrap();
+    assert_eq!(str_col.len(), 64);
+    assert_eq!(str_col.array().null_count(), 8);
+
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]));
+    let batch = FundedBatch::from_columns(schema, vec![int_col.clone(), str_col.clone()], 64).unwrap();
+    let total_retained = batch.retained_bytes();
+    assert_eq!(total_retained, int_col.retained_bytes() + str_col.retained_bytes());
+    assert_eq!(budget.used_bytes(), total_retained);
+
+    // Projection drops unselected column's owners.
+    let projected = batch.project(&[0]).unwrap();
+    assert_eq!(projected.num_columns(), 1);
+    assert_eq!(projected.retained_bytes(), int_col.retained_bytes());
+
+    // Slicing keeps owners.
+    let sliced = projected.slice(10, 5).unwrap();
+    assert_eq!(sliced.num_rows(), 5);
+    assert_eq!(sliced.retained_bytes(), int_col.retained_bytes());
+    let values = sliced.as_record_batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+    assert_eq!(values.value(0), 10);
+    assert_eq!(values.value(4), 14);
+
+    drop(batch);
+    drop(str_col);
+    assert_eq!(budget.used_bytes(), int_col.retained_bytes());
+
+    drop(int_col);
+    drop(projected);
+    assert_eq!(budget.used_bytes(), sliced.retained_bytes());
+
+    drop(sliced);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn funded_builder_refuses_growth_before_allocating() {
+    let budget = MemoryBudget::new(128);
+    let credit = Credit::with_chunk(&budget, 0);
+    let mut strings = FundedStringBuilder::new(&credit);
+    let err = strings.append_value("x".repeat(256)).unwrap_err();
+    assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+    drop(strings);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn funded_nested_and_special_builders_freeze_and_release_cleanly() {
+    let budget = MemoryBudget::new(1 << 20);
+    let credit = Credit::with_chunk(&budget, 0);
+
+    let mut nulls = FundedNullBuilder::new();
+    nulls.append_nulls(3).unwrap();
+    let null_col = nulls.finish().unwrap();
+    assert_eq!(null_col.retained_bytes(), 0);
+
+    let mut bools = FundedBooleanBuilder::new(&credit);
+    bools.append_slice(&[true, false, true]).unwrap();
+    let bool_col = bools.finish().unwrap();
+    assert_eq!(bool_col.len(), 3);
+
+    let mut fsb = FundedFixedSizeBinaryBuilder::new(&credit, 4).unwrap();
+    fsb.append_value(b"abcd").unwrap();
+    fsb.append_null().unwrap();
+    fsb.append_value(b"efgh").unwrap();
+    let fsb_col = fsb.finish().unwrap();
+    assert_eq!(fsb_col.array().null_count(), 1);
+
+    let item_field = Arc::new(Field::new("item", DataType::Int64, false));
+    let mut list_builder = FundedList32Builder::new(&credit, item_field, FundedInt64Builder::new(&credit));
+    list_builder.values().append_slice(&[1, 2]).unwrap();
+    list_builder.append(true).unwrap();
+    list_builder.append_null().unwrap();
+    list_builder.values().append_value(3).unwrap();
+    list_builder.append(true).unwrap();
+    let list_col = list_builder.finish().unwrap();
+    let list_arr = list_col.array().as_any().downcast_ref::<ListArray>().unwrap();
+    assert_eq!(list_arr.len(), 3);
+    assert!(list_arr.is_null(1));
+
+    let entry_fields = Fields::from(vec![
+        Field::new("key", DataType::Utf8, false),
+        Field::new("value", DataType::Int64, true),
+    ]);
+    let entries_field = Arc::new(Field::new("entries", DataType::Struct(entry_fields), false));
+    let mut map_builder = FundedMapBuilder::new(
+        &credit,
+        entries_field,
+        false,
+        FundedStringBuilder::new(&credit),
+        FundedInt64Builder::new(&credit),
+    )
+    .unwrap();
+    map_builder.keys().append_value("k1").unwrap();
+    map_builder.values().append_value(42).unwrap();
+    map_builder.append(true).unwrap();
+    let map_col = map_builder.finish().unwrap();
+    assert_eq!(map_col.len(), 1);
+
+    let struct_col = FundedColumn::from_struct(
+        Fields::from(vec![
+            Field::new("b", DataType::Boolean, false),
+            Field::new("f", DataType::FixedSizeBinary(4), true),
+        ]),
+        vec![bool_col, fsb_col],
+        None,
+        3,
+    )
+    .unwrap();
+    assert_eq!(struct_col.array().as_any().downcast_ref::<StructArray>().unwrap().len(), 3);
+
+    let union_fields = UnionFields::try_new(
+        vec![0, 1],
+        vec![
+            Field::new("i", DataType::Int64, false),
+            Field::new("s", DataType::Utf8, false),
+        ],
+    )
+    .unwrap();
+    let mut union_builder = FundedUnionBuilder::dense(&credit, union_fields);
+    let mut u_ints = FundedInt64Builder::new(&credit);
+    let mut u_strs = FundedStringBuilder::new(&credit);
+    u_ints.append_value(7).unwrap();
+    union_builder.append_dense(0, 0).unwrap();
+    u_strs.append_value("hi").unwrap();
+    union_builder.append_dense(1, 0).unwrap();
+    let union_col = union_builder.finish(vec![u_ints.finish().unwrap(), u_strs.finish().unwrap()]).unwrap();
+    assert_eq!(union_col.len(), 2);
+
+    let mut run_builder = FundedRunBuilder::<Int32Type, _>::new(&credit, FundedStringBuilder::new(&credit));
+    run_builder.values().append_value("a").unwrap();
+    run_builder.append_run(3).unwrap();
+    run_builder.values().append_value("b").unwrap();
+    run_builder.append_run(2).unwrap();
+    let run_col = run_builder.finish().unwrap();
+    assert_eq!(run_col.len(), 5);
+
+    let mut dict_builder = FundedStringDictionaryBuilder::<Int32Type>::new(&credit);
+    dict_builder.append_value("alpha").unwrap();
+    dict_builder.append_value("beta").unwrap();
+    dict_builder.append_value("alpha").unwrap();
+    let dict_col = dict_builder.finish().unwrap();
+    assert_eq!(dict_col.len(), 3);
+
+    drop((null_col, list_col, map_col, struct_col, union_col, run_col, dict_col));
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn transport_admission_retains_typed_custody_and_counts_shared_reservation_once() {
+    let budget = MemoryBudget::new(1 << 20);
+    let dropped = Arc::new(AtomicBool::new(false));
+    let custody = Arc::new(DropPermit(Arc::clone(&dropped)));
+
+    let arr1 = Arc::new(Int64Array::from(vec![1i64, 2, 3]));
+    let arr2 = Arc::new(StringArray::from(vec!["a", "b", "c"]));
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("a", DataType::Int64, false),
+        Field::new("b", DataType::Utf8, false),
+    ]));
+    let raw = arrow_array::RecordBatch::try_new(schema, vec![arr1, arr2]).unwrap();
+    let reservation = budget.reserve(512).unwrap();
+    let funded = FundedBatch::admit_transport(raw, reservation, Some(custody)).unwrap();
+
+    assert_eq!(funded.retained_bytes(), 512);
+    assert!(!dropped.load(Ordering::SeqCst));
+    let exported_col = Arc::clone(funded.as_record_batch().column(0));
+    drop(funded);
+    assert!(!dropped.load(Ordering::SeqCst));
+    assert_eq!(budget.used_bytes(), 512);
+
+    drop(exported_col);
+    assert!(dropped.load(Ordering::SeqCst));
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn funded_primitive_builder_supports_non_default_data_types_and_64bit_run_ends() {
+    let budget = MemoryBudget::new(1 << 20);
+    let credit = Credit::with_chunk(&budget, 0);
+
+    let mut run_builder = FundedRunBuilder::<Int64Type, _>::new(&credit, FundedInt64Builder::new(&credit));
+    run_builder.values().append_value(100).unwrap();
+    run_builder.append_run(4).unwrap();
+    let run_col = run_builder.finish().unwrap();
+    assert_eq!(run_col.len(), 4);
+    drop(run_col);
+    assert_eq!(budget.used_bytes(), 0);
+}

@@ -2,12 +2,14 @@ pub mod page_layout;
 mod allocation;
 #[doc(hidden)]
 pub mod arrow_flow;
+pub mod builders;
 mod cell;
 pub mod conform;
 mod decimal;
 pub mod documents;
 mod entity_id;
 mod execution;
+pub mod funded;
 mod iid;
 mod interleave;
 mod hash;
@@ -31,6 +33,27 @@ pub use read_check::{CellReadCheck, ColumnPresence, validate_readable_cell, vali
 pub use iid::{IidView, build_iids, iid_data_type};
 pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};
 pub use hash::{decimal_cell_as_f64, hash_cell, hash_float_components, hash_value, hash_value_murmur3, xxhash32};
+pub use builders::{
+    FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBufferBuilder, FundedBooleanBuilder,
+    FundedBufferBuilder, FundedColumnBuilder, FundedDate32Builder, FundedDate64Builder,
+    FundedDecimal32Builder, FundedDecimal64Builder, FundedDecimal128Builder,
+    FundedDecimal256Builder, FundedDurationMicrosecondBuilder, FundedDurationMillisecondBuilder,
+    FundedDurationNanosecondBuilder, FundedDurationSecondBuilder, FundedFixedSizeBinaryBuilder,
+    FundedFixedSizeListBuilder, FundedFloat16Builder, FundedFloat32Builder, FundedFloat64Builder,
+    FundedGenericByteBuilder, FundedInt8Builder, FundedInt16Builder, FundedInt32Builder,
+    FundedInt64Builder, FundedIntervalDayTimeBuilder, FundedIntervalMonthDayNanoBuilder,
+    FundedIntervalYearMonthBuilder, FundedLargeBinaryBuilder, FundedLargeListBuilder,
+    FundedLargeStringBuilder, FundedList32Builder, FundedListBuilder, FundedMapBuilder,
+    FundedNullBufferBuilder, FundedNullBuilder, FundedPrimitiveBuilder, FundedRunBuilder,
+    FundedStringBuilder, FundedStringDictionaryBuilder, FundedTime32MillisecondBuilder,
+    FundedTime32SecondBuilder, FundedTime64MicrosecondBuilder, FundedTime64NanosecondBuilder,
+    FundedTimestampMicrosecondBuilder, FundedTimestampMillisecondBuilder,
+    FundedTimestampNanosecondBuilder, FundedTimestampSecondBuilder, FundedUInt8Builder,
+    FundedUInt16Builder, FundedUInt32Builder, FundedUInt64Builder, FundedUnionBuilder,
+};
+pub use funded::{
+    FundedAllocation, FundedBatch, FundedColumn, FundedCustody, dedup_owners, retained_bytes_of,
+};
 pub use memory::{BatchBuilder, BufferIdentity, ColumnBuildOutcome, OwnedBatch, OwnedColumn,
     ResultArrayFunding, RetainedArray, Selection, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,
     shared_allocation_size_excluding, shared_allocation_size_with_backing, shared_batches_allocation_size, new_buffer_backing_bytes, visible_buffer_bytes};
