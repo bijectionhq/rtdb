@@ -300,6 +300,14 @@ pub trait ShardPort: Send + Sync {
         false
     }
 
+    /// Whether `version` is the version of a marker frame home appended (SHARD-v1 §13 A7): it folds nothing and names no
+    /// state of its own, so no version a client sees is a marker's. `false` from a port that tracks no frame, and for a
+    /// marker home no longer remembers.
+    fn is_marker(&self, version: Version) -> bool {
+        let _ = version;
+        false
+    }
+
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
     /// with a `Place`, so nothing of the old epoch lands after it (home's own stream needs no fence, home being the one

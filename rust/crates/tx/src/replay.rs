@@ -1,6 +1,6 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 
-use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
@@ -117,12 +117,50 @@ impl StreamIndex {
         let below = self.frames.partition_point(|&(at, _)| at < floor).min(self.frames.len().saturating_sub(1));
         self.frames.drain(..below);
     }
+
+    /// The version of the stream's last frame below `version` that is not one of `markers`.
+    fn real_below(&self, version: Version, markers: &BTreeSet<Version>) -> Option<Version> {
+        let end = self.frames.partition_point(|&(_, held)| held < version);
+        self.frames[..end].iter().rev().map(|&(_, held)| held).find(|held| !markers.contains(held))
+    }
+}
+
+/// How many of a stream's newest marker frames a [`MarkerMap`] remembers.
+const MARKERS_KEPT: usize = 4096;
+
+/// The last real (non-marker) version at or below each recent idle marker's version (SHARD-v1 §13 A7). A marker is a
+/// frame an idle shard's writer appends so a follower can prove it complete (V5); it folds nothing and names no state
+/// of its own, so no version a client sees is a marker's: a basis at one reads at the real version below it, and a
+/// version a read would answer at, if a marker's, answers at that. A version no marker holds maps to itself, and so
+/// does a marker the map no longer remembers or whose lower frames the log trimmed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MarkerMap {
+    below: BTreeMap<Version, Version>,
+}
+
+impl MarkerMap {
+    /// The map of the markers `below` pairs with the last real version below each.
+    pub fn new(below: impl IntoIterator<Item = (Version, Version)>) -> Self {
+        Self { below: below.into_iter().collect() }
+    }
+
+    /// The last real version at or below `version`: `version` itself unless it is a marker's.
+    pub fn real(&self, version: Version) -> Version {
+        self.below.get(&version).copied().unwrap_or(version)
+    }
+
+    /// Whether `version` is the version of a marker this map remembers.
+    pub fn is_marker(&self, version: Version) -> bool {
+        self.below.contains_key(&version)
+    }
 }
 
 /// The per-stream maps of a multiplexed log, by stream ordinal (0 for home).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StreamIndexes {
     streams: BTreeMap<u32, StreamIndex>,
+    /// The versions of the newest idle marker frames (those holding the `IdleMarker` section) any stream holds.
+    markers: BTreeSet<Version>,
 }
 
 impl StreamIndexes {
@@ -135,6 +173,23 @@ impl StreamIndexes {
         let version = coordinates.version(lsn)?;
         self.streams.entry(coordinates.stream.ordinal()).or_default().push(lsn, version)?;
         Ok(version)
+    }
+
+    /// Records that the frame at `version`, already pushed, is an idle marker (SHARD-v1 §13 A7, `is_idle_marker`).
+    pub fn mark(&mut self, version: Version) {
+        self.markers.insert(version);
+        while self.markers.len() > MARKERS_KEPT {
+            self.markers.pop_first();
+        }
+    }
+
+    /// The last real version below each marker this index remembers.
+    pub fn marker_map(&self) -> MarkerMap {
+        let below = self.markers.iter().map(|&marker| {
+            let real = self.streams.values().filter_map(|stream| stream.real_below(marker, &self.markers)).max();
+            (marker, real.unwrap_or(Version(0)))
+        }).collect();
+        MarkerMap { below }
     }
 
     /// The map of the stream with `ordinal`, once it has a frame.
@@ -1152,6 +1207,9 @@ impl Committed {
                 None
             };
             let version = self.streams.push(lsn, coordinates)?;
+            if rtdb_fold_persisted::sections::is_idle_marker(&entry.record, &entry.sections) {
+                self.streams.mark(version);
+            }
             if let Some(aligned) = hand_back {
                 self.stream = aligned;
             }
@@ -1738,5 +1796,37 @@ mod stream_index_tests {
         streams.trim_below(Lsn(7));
         assert_eq!(streams.stream(1).unwrap().lsn(Version(6)), None);
         assert_eq!(streams.stream(0).unwrap().last(), Some((Lsn(6), Version(10))), "a stream keeps its last frame");
+    }
+
+    #[test]
+    fn an_idle_marker_maps_down_to_the_last_real_version_below_it() {
+        use rtdb_log::frame_header::FrameStream;
+        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
+        let frames = [(4, FrameStream::Home, 9), (5, shard(1), 6), (6, FrameStream::Home, 10), (7, shard(1), 8), (8, shard(2), 7)];
+        let mut streams = StreamIndexes::default();
+        for (at, stream, version) in frames {
+            let offset = i64::try_from(version).unwrap() - i64::try_from(at).unwrap();
+            streams.push(Lsn(at), &FrameCoordinates { stream, offset, ordinal: 0 }).unwrap();
+        }
+        assert_eq!(streams.marker_map(), MarkerMap::default(), "no marker, so every version is its own");
+        // Home's frames 9 and 10 are idle markers: the last real frame below either is shard 1's 8.
+        streams.mark(Version(9));
+        streams.mark(Version(10));
+        let map = streams.marker_map();
+        assert_eq!([10, 9, 8, 7, 6].map(|version| map.real(Version(version))), [Version(8), Version(8), Version(8), Version(7), Version(6)]);
+        assert!(map.is_marker(Version(10)) && map.is_marker(Version(9)) && !map.is_marker(Version(8)));
+        assert_eq!(map.real(Version(11)), Version(11), "a version no marker holds maps to itself");
+        // A marker above every real frame of the others maps below the real frame under it.
+        streams.mark(Version(8));
+        assert_eq!(streams.marker_map().real(Version(10)), Version(7), "shard 1's 8 is a marker now, shard 2's 7 the last real frame");
+    }
+
+    #[test]
+    fn only_the_idle_marker_section_makes_a_frame_a_marker_never_the_beacon_shape() {
+        use rtdb_fold_persisted::sections::{TxBatch, idle_marker, is_idle_marker};
+        let batch = rtdb_history::Entry::single(&TxBatch { payload: vec![1], objects: Vec::new() }).unwrap();
+        assert!(is_idle_marker(&Record::Beacon, &idle_marker()));
+        assert!(!is_idle_marker(&Record::Beacon, &rtdb_history::Entry::default()), "the park, tip-seal and lease beacons are bare Beacons");
+        assert!(!is_idle_marker(&Record::Beacon, &batch), "a transaction batch is a sections-only Beacon frame");
     }
 }

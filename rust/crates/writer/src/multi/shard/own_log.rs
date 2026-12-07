@@ -309,6 +309,7 @@ impl ShardPort for OwnLogPort {
     fn witnessed_lower(&self) -> Timestamp { self.log().witnessed_lower() }
 
     fn lags(&self, shard: ShardId) -> bool { self.home().lags(shard) }
+    fn is_marker(&self, version: Version) -> bool { self.home().is_marker(version) }
 
     /// Takes the shard's own database over, so nothing appended through the old seat lands after this, reads its
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.

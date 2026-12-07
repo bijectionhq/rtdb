@@ -519,10 +519,11 @@ impl WriterCore {
     ///
     /// Beside each head, the last version of that shard's own stream the follower read through its prefix, a marker
     /// frame's included (`ShardWriter::mark_idle`), 0 for a stream it holds no frame of: by V5 the shard is complete
-    /// through it, which the follower proves from the log alone.
+    /// through it, which the follower proves from the log alone. Beside the heads, the last real version below each
+    /// recent marker's: no version a client sees is a marker's (SHARD-v1 §13 A7), so the follower answers at that.
     pub async fn follower_shard_heads(
         &mut self, owner: &Arc<()>,
-    ) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>> {
+    ) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)> {
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_tx::replay::FoldScope;
         let state = self.follower_state(owner)?;
@@ -530,6 +531,7 @@ impl WriterCore {
         // Home's replay reads every frame of the multiplexed log, so it knows each stream's last version; a stream's
         // ordinal is its shard's number.
         let streamed: std::collections::BTreeMap<u32, Version> = state.streams.heads().collect();
+        let markers = state.streams.marker_map();
         let streamed = |shard: ShardId| streamed.get(&shard.0).copied().unwrap_or(Version(0));
         let placement = home.meta.shard_placement().clone();
         let shards: Vec<ShardId> = placement.shards()
@@ -552,7 +554,7 @@ impl WriterCore {
             heads.push((shard, self.erasure().masked(replayed.transactions.head()), streamed(shard)));
             self.seat.follower_shards.insert(shard, replayed);
         }
-        Ok(heads)
+        Ok((heads, markers))
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {

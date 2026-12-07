@@ -111,6 +111,9 @@ pub struct ShardWriter {
     /// The version and log position of the last frame of this shard's own stream it has applied or appended: where a
     /// root of its state resumes its replay (SHARD-v1 §8).
     last_frame: Option<(Version, logkeeper_contract::Lsn)>,
+    /// The version of the last frame of this shard's own stream that is not a marker (SHARD-v1 §13 A7): a marker names
+    /// no state of its own, so no read this writer answers and no head it reports is a marker's version.
+    last_real: Version,
     /// Whether the last submission's outcome is unknown: it may have landed or not, so the writer takes what home holds
     /// of its stream before it decides again. Home keeps its versions outstanding until this shard's next frame lands
     /// above them, or a fence (V5).
@@ -138,11 +141,11 @@ impl ShardWriter {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through } = parts;
         let applied = Version(durable.cut().basis.position());
         let progress = ShardProgress::new(applied, epoch);
-        progress.publish(durable.head(), applied);
+        progress.publish(durable.head(), applied, applied);
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline: SpeculativeHead::new(durable, BATCH)?,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None, last_real: Version(0),
             uncertain: false,
             peers: None,
         })
@@ -224,9 +227,33 @@ impl ShardWriter {
 
     /// Records that the frame at `version` of this shard's own stream lies at `lsn`.
     pub(crate) fn note_frame(&mut self, version: Version, lsn: logkeeper_contract::Lsn) {
+        self.note_marker(version, lsn);
+        self.last_real = self.last_real.max(version);
+    }
+
+    /// [`Self::note_frame`] for a frame of this shard's own stream whose record is `record`: a marker `Beacon` is the
+    /// stream's last frame, but not a version any read answers at.
+    pub(crate) fn note_stream_frame(
+        &mut self, version: Version, lsn: logkeeper_contract::Lsn, record: &Record, sections: &rtdb_history::Entry,
+    ) {
+        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {
+            self.note_marker(version, lsn);
+        } else {
+            self.note_frame(version, lsn);
+        }
+    }
+
+    /// Records a marker frame at `version`: the stream's last frame, below which a follower proves it complete (V5),
+    /// and no state of its own.
+    fn note_marker(&mut self, version: Version, lsn: logkeeper_contract::Lsn) {
         if self.last_frame.is_none_or(|(last, _)| version > last) {
             self.last_frame = Some((version, lsn));
         }
+    }
+
+    /// The last version this writer applied that is not a marker's: the head a client sees (SHARD-v1 §13 A7).
+    fn real_applied(&self) -> Version {
+        Version(self.pipeline.durable().cut().basis.position()).max(self.last_real)
     }
 
     /// Whether the placement map this shard applied names another epoch for it: its writer was fenced (V9).
@@ -247,7 +274,7 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
                 self.apply_global(&global).await?;
             }
-            self.note_frame(frame.version, frame.lsn);
+            self.note_stream_frame(frame.version, frame.lsn, &frame.record, &frame.sections);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
@@ -432,7 +459,7 @@ impl ShardWriter {
         if !self.uncertain {
             return Ok(());
         }
-        self.append_control(Record::Beacon).await
+        self.append_idle_marker().await
     }
 
     /// Covers this writer's stream while it is idle (V5, SHARD-v1 §4): where its stream lies below a frame home
@@ -451,14 +478,16 @@ impl ShardWriter {
         if !(uncertain || self.port.lags(self.shard)) {
             return Ok(false);
         }
-        self.append_control(Record::Beacon).await?;
+        self.append_idle_marker().await?;
         Ok(true)
     }
 
-    /// Appends `record`, a control record that takes no time and folds into no shard's rows (a marker `Beacon`), as one
-    /// frame of this writer's stream at a fresh grant, after catching up where an outcome is unknown.
-    pub async fn append_control(&mut self, record: Record) -> Result<()> {
-        self.append_control_frame(record, rtdb_history::Entry::default()).await
+    /// Appends an idle marker (SHARD-v1 A7), a `Beacon` holding the `IdleMarker` section, as one frame of this writer's
+    /// stream at a fresh grant, after catching up where an outcome is unknown. It takes no time and folds into no shard's
+    /// rows, and no version a client sees is its frame's. The only writer of the `IdleMarker` section: `mark_idle` and
+    /// `close_holes` call it, and no other frame, a park, tip-seal or lease beacon included, carries the section.
+    async fn append_idle_marker(&mut self) -> Result<()> {
+        self.append_control_frame(Record::Beacon, rtdb_fold_persisted::sections::idle_marker()).await
     }
 
     /// Appends `sections`, a Pass B control entry such as `Punctured`, as one frame of this writer's stream at a fresh
@@ -484,6 +513,7 @@ impl ShardWriter {
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
+        let marker = rtdb_fold_persisted::sections::is_idle_marker(&record, &sections);
         let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame { version: grant.version, record, sections }], released: Vec::new(),
@@ -491,7 +521,7 @@ impl ShardWriter {
         let before = self.stream_applied();
         match self.port.submit(batch).await {
             Ok(Some(bound)) => {
-                self.note_frame(bound.through, bound.lsn);
+                if marker { self.note_marker(bound.through, bound.lsn) } else { self.note_frame(bound.through, bound.lsn) }
                 // The frame folds nothing, but it is the stream's head now: a fresh read waits for the writer's
                 // acknowledged head to reach it (SHARD-v1 §4), so the writer acknowledges it.
                 self.settle_live();
@@ -531,7 +561,7 @@ impl ShardWriter {
                 self.pipeline.withdraw();
                 folded = true;
             }
-            self.note_frame(frame.version, frame.lsn);
+            self.note_stream_frame(frame.version, frame.lsn, &frame.record, &frame.sections);
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.pipeline.durable_mut().apply(at.0, record)?;
             }
@@ -568,7 +598,7 @@ impl ShardWriter {
         self.uncertain = false;
         let mut receipts = Vec::new();
         for frame in reopened.landed {
-            self.note_frame(frame.version, frame.lsn);
+            self.note_stream_frame(frame.version, frame.lsn, &frame.record, &frame.sections);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
@@ -806,7 +836,7 @@ impl ShardWriter {
         let durable = self.pipeline.durable();
         self.unpublished.set_live(durable.head().live().live_batch_bytes());
         let applied = Version(durable.cut().basis.position()).max(self.last_frame.map_or(Version(0), |(version, _)| version));
-        self.progress.publish(durable.head(), applied);
+        self.progress.publish(durable.head(), applied, self.real_applied());
     }
 }
 

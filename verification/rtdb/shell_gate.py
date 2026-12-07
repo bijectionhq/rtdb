@@ -1383,6 +1383,58 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_only_the_a7_marker_writes_the_idle_marker_section(self):
+        shell = "idle-marker"
+        law = "only the A7 marker writes the IdleMarker section"
+        for original, replacement in (
+            ("        self.append_idle_marker().await?;\n        Ok(true)",
+             "        self.append_control_frame(Record::Beacon, rtdb_history::Entry::default()).await?;\n        Ok(true)"),
+            ("        self.append_control_frame(Record::Beacon, rtdb_fold_persisted::sections::idle_marker()).await",
+             "        self.append_control_frame(Record::Beacon, rtdb_history::Entry::default()).await"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        close_holes = "        self.append_idle_marker().await\n    }"
+        self.check_forbidden_replacements(
+            shell, law + ": the shard writer makes it in append_idle_marker alone", close_holes,
+            (close_holes.replace("self.append_idle_marker()", "self.append_control_frame(Record::Beacon, rtdb_fold_persisted::sections::idle_marker())"),),
+        )
+        park = "                self.database.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await?;"
+        self.check_forbidden_replacements(
+            shell, law + ": no park, tip-seal, lease or catalog path makes it", park,
+            ("                drop(rtdb_fold_persisted::sections::idle_marker());\n" + park,),
+        )
+
+    def test_no_client_visible_version_is_an_idle_marker_version(self):
+        shell = "idle-marker"
+        law = "no client-visible version is an IdleMarker version"
+        for rule, original, replacement in (
+            (": a fresh read answers at the shard's last real version",
+             "return Ok::<Version, Anomaly>(real);", "return Ok::<Version, Anomaly>(head);"),
+            (": a basis that is a marker's maps to the last real version below it",
+             "while real.0 > 0 && reader.is_marker(real) {", "while false && reader.is_marker(real) {"),
+            (": a follower's complete version and basis map down to a real version",
+             "let complete = markers.real(Version(complete)).0;", "let complete = complete;"),
+            (": a follower's complete version and basis map down to a real version",
+             "let selector = real_selector(selector, |version| markers.real(version));", "let selector = selector;"),
+            (": a writer's read maps a marker basis down and reports the provable time",
+             "let selector = real_selector(selector, |version| reads.real_below(version));", "let selector = selector;"),
+            (": a writer's read maps a marker basis down and reports the provable time",
+             "cuts_at(heads, storage, version, provable, selector).await", "cuts_at(heads, storage, version, u64::MAX, selector).await"),
+        ):
+            self.check_rejected_replacements(shell, law + rule, original, (replacement,))
+
+    def test_is_idle_marker_reads_the_section_and_never_the_beacon_shape(self):
+        shell = "idle-marker"
+        law = "is_idle_marker reads the section, never the Beacon shape"
+        self.check_rejected_replacements(
+            shell, law, "sections.section(IdleMarker::NAME).is_some()", ("sections.is_empty()", "!sections.is_empty()"),
+        )
+        classify = "        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {\n                            state.mark(*version);"
+        self.check_forbidden_replacements(
+            shell, law, classify,
+            (classify.replace("rtdb_fold_persisted::sections::is_idle_marker(record, sections)", "matches!(record, Record::Beacon) && sections.is_empty()"),),
+        )
+
     def test_the_follower_s_merge_across_logs(self):
         shell = "stream-merge"
         for law, original, replacement in (

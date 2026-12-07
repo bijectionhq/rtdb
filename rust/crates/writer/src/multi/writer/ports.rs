@@ -45,7 +45,7 @@ pub(super) enum WriterControl {
     FollowerHead { owner: Arc<()>, reply: Reply<HeadState> },
     FollowerShardHeads {
         owner: Arc<()>,
-        reply: Reply<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>>,
+        reply: Reply<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)>,
     },
     FollowerProgress { owner: Arc<()>, reply: Reply<(Basis, u64)> },
     EraseInflight {
@@ -610,7 +610,7 @@ impl WriterHandle {
     }
 
     /// [`WriterCore::follower_shard_heads`](crate::multi::WriterCore::follower_shard_heads).
-    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>> {
+    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)> {
         let owner = Arc::clone(owner);
         self.call_control(|reply| WriterControl::FollowerShardHeads { owner, reply }).await
     }

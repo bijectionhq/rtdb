@@ -56,6 +56,13 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.HistoryWindow"
   },
+  "rtdb.fold.IdleMarker": {
+   "crate": "rtdb-fold-persisted",
+   "type": "IdleMarker",
+   "schema_id": "proto:004b7b94648a796941c261401e97033a825b8d9750b03619b563c9f62e845204",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.IdleMarker"
+  },
   "rtdb.fold.IndexHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "IndexHeadSnapshot",
@@ -3638,6 +3645,7 @@
    "rtdb.fold.HistoryPin",
    "rtdb.fold.HistoryPinReleased",
    "rtdb.fold.HistoryWindow",
+   "rtdb.fold.IdleMarker",
    "rtdb.fold.IndexHeadSnapshot",
    "rtdb.fold.LineageMask",
    "rtdb.fold.LineageMaskEntry",

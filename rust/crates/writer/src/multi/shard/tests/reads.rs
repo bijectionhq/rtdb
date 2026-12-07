@@ -174,10 +174,12 @@ async fn a_fenced_writer_answers_no_fresh_read_and_its_unwritten_grant_is_voided
     assert!(is_stale(&one.reader().fresh(None).await.unwrap_err()), "only a current (shard, epoch) answers (V9)");
 }
 
-/// An idle shard's marker frame (V5, SHARD-v1 §13 A7) is its stream's head, so its writer acknowledges it: a fresh read
-/// on the shard answers at the marker at once, rather than waiting for a fold that never comes.
+/// An idle shard's marker frame (V5, SHARD-v1 §13 A7) is its stream's head, so its writer acknowledges it, and a fresh
+/// read on the shard answers at once rather than waiting for a fold that never comes. The marker names no state, so no
+/// version a client sees is its: the read answers at the last real version below it, a basis that is the marker's does too,
+/// and a follower can prove every shard complete through what the read answers at.
 #[tokio::test]
-async fn a_fresh_read_on_an_idle_shard_that_covered_its_stream_with_a_marker_answers_at_the_marker() {
+async fn a_fresh_read_on_an_idle_shard_that_covered_its_stream_with_a_marker_answers_below_the_marker() {
     let database = Database::new();
     two_placed_shards(&database).await;
     let mut a = database.writer(ShardId(1), 1).await;
@@ -185,6 +187,33 @@ async fn a_fresh_read_on_an_idle_shard_that_covered_its_stream_with_a_marker_ans
     a.transact(&[delete(b"ten", ONE)]).await.remove(0).unwrap();
     assert!(b.mark_idle().await.unwrap(), "B lags A's write and covers its stream");
     let marker = database.home.stream_head(ShardId(2)).expect("B's stream holds its marker");
+    assert!(database.home.is_marker(marker), "home knows the frame as an idle marker");
     let at = tokio::time::timeout(PENDING, b.reader().fresh(None)).await.expect("the read waits for nothing").unwrap();
-    assert_eq!(at, marker, "the read answers at the marker");
+    assert!(at < marker && !database.home.is_marker(at), "the read answers at a real version below the marker, not at it");
+    let at_basis = tokio::time::timeout(PENDING, b.reader().fresh(Some(marker))).await.expect("the marker is covered").unwrap();
+    assert_eq!(at_basis, at, "a basis that is the marker's answers at the last real version below it");
+}
+
+/// A reported time never exceeds what a follower can prove (SHARD-v1 §13 A7): the version every touched shard holds a
+/// frame of its stream at or above, a marker's included, bounds it; and a basis that is a marker's maps to a real version.
+#[tokio::test]
+async fn a_reported_time_never_exceeds_what_a_follower_can_prove() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let mut a = database.writer(ShardId(1), 1).await;
+    let mut b = database.writer(ShardId(2), 1).await;
+    let ten = Version(version(&a.transact(&[delete(b"ten", ONE)]).await[0]));
+    let reads = crate::multi::shard::ShardReads {
+        readers: std::collections::BTreeMap::from([(ShardId(1), a.reader().clone()), (ShardId(2), b.reader().clone())]),
+        placement: Default::default(), born: Default::default(),
+    };
+    let both = reads.every_shard();
+    assert!(reads.provable_through(&both) < ten, "B holds no frame at or above A's write: a follower cannot prove it complete through it");
+    assert_eq!(reads.real_below(ten), ten, "a real version maps to itself");
+
+    assert!(b.mark_idle().await.unwrap(), "B lags A's write and covers its stream");
+    let marker = database.home.stream_head(ShardId(2)).expect("B's stream holds its marker");
+    assert!(reads.provable_through(&both) >= ten, "B's marker lets a follower prove it complete through A's write");
+    let below = reads.real_below(marker);
+    assert!(below < marker && !database.home.is_marker(below), "a marker maps down to a version no marker holds");
 }

@@ -48,7 +48,7 @@ use crate::{
     schemas::{INDEX_HEAD_SNAPSHOT_ID, INDEX_HEAD_SNAPSHOT_NAME},
     sections::{
         CatalogPublish, CensusHostSnapshot, CensusRegisterEdit, CensusSnapshot, FlushCut,
-        HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, PersistedCensus,
+        HistoryPin, HistoryPinReleased, HistoryWindow, IdleMarker, LineageMask, PersistedCensus,
         Punctured, Removed, RootPublish, SketchesDropped, TxBatch,
     },
 };
@@ -98,6 +98,7 @@ enum IndexFamily {
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
     TxBatch(TxBatch),
+    IdleMarker(IdleMarker),
 }
 
 impl IndexFamily {
@@ -119,6 +120,7 @@ impl IndexFamily {
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
             SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
             TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
+            IdleMarker::NAME => Ok(Some(Self::IdleMarker(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -142,6 +144,7 @@ impl IndexHead {
         FlushCut::NAME,
         SketchesDropped::NAME,
         TxBatch::NAME,
+        IdleMarker::NAME,
     ];
     const SNAPSHOTS: &[&str] = &[
         <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT,
@@ -243,7 +246,7 @@ impl IndexHead {
                 }
             }
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::TxBatch(_) => {}
+            | IndexFamily::TxBatch(_) | IndexFamily::IdleMarker(_) => {}
             IndexFamily::FlushCut(cut) => {
                 self.pending_flush_cut = Some(cut);
             }

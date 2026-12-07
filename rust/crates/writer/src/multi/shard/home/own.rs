@@ -289,7 +289,9 @@ impl Home {
             }
             for frame in frames {
                 state.appended = state.appended.max(frame.version);
-                if !matches!(frame.record, Record::Beacon) {
+                if rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections) {
+                    state.mark(frame.version);
+                } else {
                     state.content = state.content.max(frame.version);
                 }
                 let head = state.streams.entry(shard).or_insert(frame.version);

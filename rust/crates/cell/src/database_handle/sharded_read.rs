@@ -88,7 +88,14 @@ impl ShardCut {
 /// ([`ShardReads::fresh`]), `AtLeast` and `Exactly` waiting until every shard is complete through their basis; an
 /// `Exactly` read at its basis, and an `AsOf` read at the last version at or below its time that none of the shards
 /// passed. Each part reads at its own last batch at or below the version, refused `rtdb/history-window` below its floor.
+///
+/// No version a client sees is an idle marker's (SHARD-v1 §13 A7): a floor or an `Exact` basis that is a marker's is mapped
+/// down to the last real version below it, the head answers at a real version, and the cut's system time is that of the
+/// last version every shard it touches has a frame of its stream at or above, a marker's included, which is the last one a
+/// follower can prove them complete through.
 pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ShardCuts> {
+    let selector = real_selector(selector, |version| reads.real_below(version));
+    let provable = reads.provable_through(shards).0;
     let basis = selector.required_version();
     let fresh = reads.fresh(shards, basis).await?;
     let heads: Vec<(ShardId, CapturedHead)> = fresh.heads.into_iter()
@@ -105,7 +112,7 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
         }
         ReadPoint::Head | ReadPoint::Linearizable => fresh.version.0,
     };
-    cuts_at(heads, storage, version, selector).await
+    cuts_at(heads, storage, version, provable, selector).await
 }
 
 /// One shard as a follower folded it from home's multiplexed log: its head, and the last version of its own stream the
@@ -115,6 +122,8 @@ pub struct FollowerPart {
     pub shard: ShardId,
     pub head: CapturedHead,
     pub streamed: u64,
+    /// The last real version below each recent marker frame, the same for every part of one read.
+    pub markers: std::sync::Arc<rtdb_tx::replay::MarkerMap>,
 }
 
 impl FollowerPart {
@@ -132,9 +141,18 @@ impl FollowerPart {
 /// at `v_c`, `Exactly` at its basis, and `AsOf` at the last version at or below its time and `v_c`. A basis above `v_c`
 /// is refused [`SHARD_INCOMPLETE`] (Busy) until the follower has read a frame at or above it on every touched shard,
 /// which an idle shard's marker gives within a bounded delay; a linearizable read is the writer's.
+///
+/// No version a client sees is an idle marker's (SHARD-v1 §13 A7): a marker frame proves a shard complete through its
+/// version, and names no state of its own. The follower maps `complete`, the selector's floor and an `Exact` basis down
+/// to the last real (non-marker) version at or below each, so a basis that is a marker's answers at the last real
+/// version below it, and a head answers at a real version, never at the marker an idle shard's stream ends in. Every
+/// shard is proven complete through the version it answers at, so its system time is provable.
 pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ShardCuts> {
+    let markers = parts.first().map(|part| std::sync::Arc::clone(&part.markers)).unwrap_or_default();
     let complete = parts.iter().map(FollowerPart::complete_through).min()
         .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
+    let complete = markers.real(Version(complete)).0;
+    let selector = real_selector(selector, |version| markers.real(version));
     let heads: Vec<(ShardId, CapturedHead)> = parts.into_iter().map(|part| (part.shard, part.head)).collect();
     if selector.is_linearizable() {
         return Err(Anomaly::unsupported("rtdb/follower-source", "A linearizable read is the writer's"));
@@ -155,7 +173,21 @@ pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, se
             latest.min(complete)
         }
     };
-    cuts_at(heads, storage, version, selector).await
+    cuts_at(heads, storage, version, complete, selector).await
+}
+
+/// `selector` with its floor and `Exact` basis mapped by `real` to the last real version at or below each: no version a
+/// client sees is a marker's (SHARD-v1 §13 A7).
+fn real_selector(selector: ReadSelector, real: impl Fn(Version) -> Version) -> ReadSelector {
+    let down = |basis: Basis| Basis::new(basis.database_id(), real(Version(basis.position())).0);
+    ReadSelector {
+        floor: selector.floor.map(down),
+        point: match selector.point {
+            ReadPoint::Exact(basis) => ReadPoint::Exact(down(basis)),
+            point => point,
+        },
+        cap: selector.cap,
+    }
 }
 
 fn incomplete(complete: u64) -> Anomaly {
@@ -164,8 +196,12 @@ fn incomplete(complete: u64) -> Anomaly {
         .with_context("complete-through", complete.into())
 }
 
-/// Each of `heads` at its own last batch at or below `version`, refused `rtdb/history-window` below its floor.
-async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, version: u64, selector: ReadSelector) -> Result<ShardCuts> {
+/// Each of `heads` at its own last batch at or below `version`, refused `rtdb/history-window` below its floor. The cut's
+/// system time is reported only as far as a follower can prove every shard complete: through `provable`, so a `version`
+/// above it reports the time of the last version at or below `provable`, which no shard can still change.
+async fn cuts_at(
+    heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, version: u64, provable: u64, selector: ReadSelector,
+) -> Result<ShardCuts> {
     let mut parts = Vec::with_capacity(heads.len());
     let check_undone = matches!(selector.point, ReadPoint::Exact(_) | ReadPoint::AsOf(_));
     for (shard, head) in heads {
@@ -192,6 +228,34 @@ async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, v
     if let Some(floor) = selector.floor && floor.position() > version {
         return Err(rtdb_fold_persisted::persisted::basis_ahead());
     }
-    let system_time = parts.iter().map(|part| part.cut.system_time).max().unwrap_or(first.system_time);
+    let system_time = if provable >= version {
+        parts.iter().map(|part| part.cut.system_time).max().unwrap_or(first.system_time)
+    } else {
+        let mut latest = None;
+        for part in &parts {
+            let cut = if part.cut.basis.position() <= provable { part.cut }
+                else { exact(&part.head, storage, Basis::new(part.cut.basis.database_id(), provable)).await? };
+            latest = latest.max(Some(cut.system_time));
+        }
+        latest.unwrap_or(first.system_time)
+    };
     Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_marker_basis_maps_down_while_a_park_or_lease_beacon_version_is_a_real_one() {
+        let basis = |position| Basis::new([1; 16], position);
+        // 10 and 11 are idle markers above the real version 9, a park (or lease) beacon, a real and visible frame.
+        let markers = rtdb_tx::replay::MarkerMap::new([(Version(10), Version(9)), (Version(11), Version(9))]);
+        let down = |selector| real_selector(selector, |version| markers.real(version));
+        assert_eq!(down(ReadSelector::exact(basis(11))).exact_basis(), Some(basis(9)), "an Exact marker basis reads at the real version below");
+        assert_eq!(down(ReadSelector::at_least(basis(10))).floor, Some(basis(9)), "a marker floor is the real version below");
+        assert_eq!(down(ReadSelector::exact(basis(9))).exact_basis(), Some(basis(9)), "the park beacon's version is real and visible");
+        assert_eq!(down(ReadSelector::latest()), ReadSelector::latest());
+        assert_eq!(markers.real(Version(11)), Version(9));
+    }
 }

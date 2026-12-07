@@ -837,6 +837,9 @@ async fn an_idle_shard_covers_its_stream_with_a_marker_above_another_shard_s_lat
     assert!(marker > written, "the marker lies above every version granted, so home is complete through shard 1's frame");
     let (lsn, frame) = database.log.frames().last().cloned().unwrap();
     assert!(matches!(frame.record, Record::Beacon));
+    assert!(rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections), "the A7 marker holds the IdleMarker section");
+    assert!(database.log.frames().iter().rev().skip(1).all(|(_, other)| !rtdb_fold_persisted::sections::is_idle_marker(&other.record, &other.sections)),
+        "no other frame, a transaction's TxBatch entry included, is taken for a marker");
     assert!(matches!(frame.coordinates.stream, FrameStream::Home));
     assert_eq!(frame.version(lsn).unwrap(), marker);
 
@@ -859,6 +862,7 @@ async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame
     assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)), "the marker frame lands above the lost versions");
     let (lsn, frame) = database.log.frames().last().cloned().unwrap();
     assert!(matches!(frame.record, Record::Beacon));
+    assert!(rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections), "the hole-closing marker holds the IdleMarker section");
     assert!(matches!(frame.coordinates.stream, FrameStream::Shard { shard, epoch: 1, .. } if shard.get() == 1));
     assert_eq!(one.last_frame(), Some((frame.version(lsn).unwrap(), lsn)));
 

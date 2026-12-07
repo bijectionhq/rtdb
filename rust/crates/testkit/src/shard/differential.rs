@@ -511,15 +511,11 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///   - `flush.rs` `seal_tip`, when the writer has appended nothing to its own segment yet;
 ///   - `writer.rs` `append_control` / `append_group`, the paths those two use.
 ///
-/// An A7 idle marker (`ShardWriter::mark_idle` / `close_holes` in `multi/shard/writer.rs`) is also a bare untimed
-/// `Beacon` with no sections, on its shard's stream. Home's own marker is on home's stream, where it is byte-for-byte the
-/// shape of the park and seal-tip beacons. So a frame alone cannot tell an A7 marker from those control beacons. At N = 1
-/// no shard runtime runs, so none can be written there. This check rules markers out only on another shard's stream.
-/// The design partner ruled (2026-12-08) that an A7 marker gets a dedicated `IdleMarker` section. The SHARD design
-/// session's marker-basis lane owns that section, `is_idle_marker`, its persisted/cutover row and its shell rules.
-///
-/// TODO(marker-basis): once marker-basis lands `is_idle_marker`, also assert that no N = 1 frame carries an
-/// `IdleMarker` section (zero A7 markers on any stream).
+/// An A7 idle marker (`ShardWriter::mark_idle` / `close_holes` in `multi/shard/writer.rs`) is a `Beacon` holding the
+/// `IdleMarker` section (the design partner's ruling, 2026-12-08), which only those two write, so it is told from the
+/// bare park, tip-seal and lease beacons, and from every other sections entry, by that section alone
+/// (`rtdb_fold_persisted::sections::is_idle_marker`). At N = 1 no shard runtime runs, so no frame on any stream carries
+/// it: this check asserts zero idle markers.
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
@@ -565,6 +561,9 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));
             }
             OpenedBody::Sections(sections) => {
+                if rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, &sections) {
+                    broken.push(format!("frame at {position}: an IdleMarker section at N = 1"));
+                }
                 if let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = sections.decode_section()? {
                     let root = rtdb_fold_persisted::catalog::roots::root(DATABASE, &publish);
                     let head = rtdb_fold_persisted::head::HeadState::install(
@@ -580,6 +579,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             OpenedBody::Created | OpenedBody::EmptyLoss(_) | OpenedBody::Forked { .. } => {}
             // A bare control Beacon: untimed, with no sections, on home's stream (the coordinates were checked above).
             OpenedBody::Continuing(Record::Beacon) => {
+                // The park, tip-seal and lease beacons are real frames, never idle markers.
+                debug_assert!(!rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, &rtdb_history::Entry::default()));
                 let untimed = matches!(header, rtdb_log::frame_header::FrameHeader::Continuing(next)
                     if next.time == rtdb_log::frame_header::ContinuingTime::Untimed);
                 if !untimed || coordinates.stream != FrameStream::Home {
