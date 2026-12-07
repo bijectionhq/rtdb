@@ -1681,7 +1681,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §8 stage 2: the copied adopted tail and the merge back
 
-- status: claimed RT-B 2026-12-07 23:58
+- status: written 5793630237 (the copied body's codec round trip is a premise; no `rtdb-tx` unit test pins it)
 - files: `rust/crates/tx/src/replay.rs` (`fold_adopted`, `adopted_frame`), `rust/crates/tx/src/log_entry.rs` (`copied_frame`, `decode_copied`), `rust/crates/writer/src/multi/shard/own_log.rs` (`merge_own_into_home`, `tail_across`, `copied`, `fail_over_own`, `dispose_prepared`).
 - obligation: (a) a copied `Adopted` folds exactly the giver frames at or below its `Place` that a live merge applied, at the same versions, restricted to the receiver's places, as a referenced one does (V8); (b) the tail read across home's log through `Stream` and the own log above it misses no frame of the giver's stream and repeats none; (c) the giver's database is disposed of only after the receiver's `Adopted` and the `Stream{nil}` are durable; (d) a failover takes the own database over before home's fence, so the installed end home reads is final (§6.6); (e) only a prepared database no `Stream` names is disposed of.
 - maps-to: SHARD-v1 §8 steps 2 and 4, §9 split step 1 and "A shard writer dies" stage 2, §6.6, V8, V9.
