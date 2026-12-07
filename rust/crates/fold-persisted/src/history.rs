@@ -1,0 +1,304 @@
+//! The database generation produced by folding owner records in one history entry.
+
+use std::sync::Arc;
+
+use rtdb_format::schema::Schema;
+use rtdb_history::{
+    Entry, Register, RegisterSet, Section,
+    admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
+};
+use rtdb_value::{
+    coord::{Cut, TimedCut},
+    error::{Anomaly, Result},
+    timestamp::Timestamp,
+};
+use event_listener::Event;
+use parking_lot::RwLock;
+
+#[derive(Clone, Debug)]
+pub struct IndexHead {
+    cut: TimedCut,
+    admitted: AdmittedSchemas,
+}
+
+#[derive(Clone, Debug)]
+pub struct Head<R: RegisterSet<IndexHead>> {
+    index: Arc<IndexHead>,
+    rest: R,
+}
+
+enum IndexFamily {
+    SchemaAdmitted(SchemaAdmitted),
+}
+
+impl IndexFamily {
+    fn decode(section: &Section) -> Result<Option<Self>> {
+        match section.family() {
+            SchemaAdmitted::NAME => Ok(Some(Self::SchemaAdmitted(section.decode()?))),
+            _ => Ok(None),
+        }
+    }
+}
+
+impl IndexHead {
+    const FAMILIES: &[&str] = <AdmittedSchemas as Register<SchemaInventory>>::FAMILIES;
+    const SNAPSHOTS: &[&str] = &[<AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT];
+
+    pub fn cut(&self) -> TimedCut { self.cut }
+
+    pub fn admitted(&self) -> &AdmittedSchemas { &self.admitted }
+
+    fn fold(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
+        match record {
+            IndexFamily::SchemaAdmitted(record) => self.admitted = self.admitted.apply(record, inventory)?,
+        }
+        Ok(())
+    }
+
+    fn snapshots(&self) -> Result<Vec<Section>> { Ok(vec![self.admitted.snapshot()?]) }
+
+    fn restore(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
+        let snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
+        Ok(Self { cut, admitted: AdmittedSchemas::restore(snapshot, inventory)? })
+    }
+}
+
+impl<R: RegisterSet<IndexHead>> Head<R> {
+    pub fn new(cut: TimedCut, rest: R) -> Result<Self> {
+        Self::validate_claims()?;
+        let index = Arc::new(IndexHead { cut, admitted: AdmittedSchemas::default() });
+        Ok(Self { index, rest })
+    }
+
+    pub fn index(&self) -> &Arc<IndexHead> { &self.index }
+
+    pub fn rest(&self) -> &R { &self.rest }
+
+    pub fn fold(&self, cut: Cut, system_time: Option<Timestamp>, entry: &Entry, inventory: &SchemaInventory) -> Result<Self>
+    where R: Clone {
+        let current = self.index.cut;
+        if current.basis.database != cut.database || current.basis.version >= cut.version {
+            return Err(invalid("The entry must advance the version of the same database"));
+        }
+        let system_time = system_time.unwrap_or(current.system_time);
+        if system_time < current.system_time {
+            return Err(invalid("The entry's system time regressed"));
+        }
+        let mut index = (*self.index).clone();
+        index.cut = TimedCut { basis: cut, system_time };
+        let mut remaining = Vec::new();
+        for section in entry.sections() {
+            match IndexFamily::decode(section)? {
+                Some(record) => index.fold(record, inventory)?,
+                None => remaining.push(section),
+            }
+        }
+        let mut rest = self.rest.clone();
+        for section in remaining {
+            rest = rest.fold(section, &index)?.ok_or_else(|| invalid(format!(
+                "No register claims section family {}", section.family(),
+            )))?;
+        }
+        Ok(Self { index: Arc::new(index), rest })
+    }
+
+    pub fn snapshots(&self) -> Result<Entry> {
+        let mut sections = self.index.snapshots()?;
+        sections.extend(self.rest.snapshots()?);
+        Entry::new(sections)
+    }
+
+    pub fn restore(cut: TimedCut, snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        Self::validate_claims()?;
+        let rest_families = R::snapshot_families()?;
+        for section in snapshots.sections() {
+            if !IndexHead::SNAPSHOTS.contains(&section.family()) && !rest_families.contains(section.family()) {
+                return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
+            }
+        }
+        let index = Arc::new(IndexHead::restore(cut, snapshots, inventory)?);
+        let rest = R::restore(snapshots, &index)?;
+        Ok(Self { index, rest })
+    }
+
+    fn validate_claims() -> Result<()> {
+        let families = R::families()?;
+        let snapshots = R::snapshot_families()?;
+        if IndexHead::FAMILIES.iter().any(|family| families.contains(family))
+            || IndexHead::SNAPSHOTS.iter().any(|family| snapshots.contains(family))
+        {
+            return Err(invalid("A host register duplicates a claim made by the index"));
+        }
+        Ok(())
+    }
+}
+
+pub struct HeadWatch<R: RegisterSet<IndexHead>> {
+    publication: Arc<Publication<R>>,
+}
+
+pub struct HeadReader<R: RegisterSet<IndexHead>> {
+    publication: Arc<Publication<R>>,
+}
+
+struct Publication<R: RegisterSet<IndexHead>> {
+    state: RwLock<PublishedHead<R>>,
+    changed: Event,
+}
+
+struct PublishedHead<R: RegisterSet<IndexHead>> {
+    head: Arc<Head<R>>,
+    closed: bool,
+}
+
+impl<R: RegisterSet<IndexHead>> HeadWatch<R> {
+    pub fn new(initial: Head<R>) -> Self {
+        let state = PublishedHead { head: Arc::new(initial), closed: false };
+        let publication = Arc::new(Publication { state: RwLock::new(state), changed: Event::new() });
+        Self { publication }
+    }
+
+    pub fn head(&self) -> Arc<Head<R>> { Arc::clone(&self.publication.state.read().head) }
+
+    pub fn reader(&self) -> HeadReader<R> { HeadReader { publication: Arc::clone(&self.publication) } }
+
+    pub fn publish(&mut self, head: Head<R>) -> Result<()> {
+        {
+            let mut state = self.publication.state.write();
+            let previous = state.head.index.cut.basis;
+            let next = head.index.cut.basis;
+            if previous.database != next.database || previous.version >= next.version {
+                return Err(invalid("A head publication must advance the version of the same database"));
+            }
+            state.head = Arc::new(head);
+        }
+        self.publication.changed.notify(usize::MAX);
+        Ok(())
+    }
+}
+
+impl<R: RegisterSet<IndexHead>> Drop for HeadWatch<R> {
+    fn drop(&mut self) {
+        self.publication.state.write().closed = true;
+        self.publication.changed.notify(usize::MAX);
+    }
+}
+
+impl<R: RegisterSet<IndexHead>> HeadReader<R> {
+    pub fn capture(&self) -> (TimedCut, Arc<IndexHead>) {
+        let state = self.publication.state.read();
+        let index = &state.head.index;
+        (index.cut, Arc::clone(index))
+    }
+
+    pub async fn wait_for_cut(&self, cut: Cut) -> Result<(TimedCut, Arc<IndexHead>)> {
+        loop {
+            let changed = self.publication.changed.listen();
+            {
+                let state = self.publication.state.read();
+                let index = &state.head.index;
+                if index.cut.basis.database != cut.database {
+                    return Err(invalid("The requested cut belongs to another database"));
+                }
+                if index.cut.basis.version >= cut.version {
+                    return Ok((index.cut, Arc::clone(index)));
+                }
+                if state.closed {
+                    return Err(Anomaly::fault("rtdb.history/watch-closed", "The database head publisher closed"));
+                }
+            }
+            changed.await;
+        }
+    }
+}
+
+impl<R: RegisterSet<IndexHead>> Clone for HeadReader<R> {
+    fn clone(&self) -> Self { Self { publication: Arc::clone(&self.publication) } }
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.history/invalid-fold", message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::schema::{Framed, SchemaId};
+
+    fn initial<R: RegisterSet<IndexHead>>(rest: R) -> Head<R> {
+        Head::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rest).unwrap()
+    }
+
+    #[test]
+    fn an_unclaimed_section_refuses_the_whole_generation() {
+        let head = initial(());
+        let mut inventory = SchemaInventory::default();
+        inventory.add::<Entry>().unwrap();
+        let admission = head.index.admitted().admissions(&inventory).unwrap().unwrap();
+        let entry = Entry::new(vec![
+            Framed::encode(&admission).unwrap().into_untyped(),
+            Section::from_parts("rtdb.test.Unclaimed".into(), SchemaId([1; 32]), Vec::new()),
+        ]).unwrap();
+        assert_eq!(head.fold(Cut::new([1; 16], 1), None, &entry, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert!(head.index.admitted().schemas().next().is_none());
+        assert_eq!(head.index.cut().basis, Cut::new([1; 16], 0));
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct SeesAdmission(bool);
+
+    impl Register<IndexHead> for SeesAdmission {
+        const FAMILIES: &'static [&'static str] = &[Entry::NAME];
+        const SNAPSHOT: &'static str = "rtdb.test.SeenAdmission";
+
+        fn fold(&self, _: &Section, index: &IndexHead) -> Result<Self> {
+            Ok(Self(index.admitted().schemas().any(|(family, id)| family == Entry::NAME && id == Entry::ID)))
+        }
+
+        fn snapshot(&self) -> Result<Section> {
+            Ok(Section::from_parts(Self::SNAPSHOT.into(), Entry::ID, vec![u8::from(self.0)]))
+        }
+
+        fn restore(snapshot: &Section, _: &IndexHead) -> Result<Self> {
+            match snapshot.bytes() {
+                [0] => Ok(Self(false)),
+                [1] => Ok(Self(true)),
+                _ => Err(invalid("Invalid test snapshot")),
+            }
+        }
+    }
+
+    #[test]
+    fn host_registers_see_the_index_folds_of_the_same_entry() {
+        let head = initial((SeesAdmission(false),));
+        let mut inventory = SchemaInventory::default();
+        inventory.add::<Entry>().unwrap();
+        let admission = head.index.admitted().admissions(&inventory).unwrap().unwrap();
+        let entry = Entry::new(vec![
+            Framed::encode(&Entry::default()).unwrap().into_untyped(),
+            Framed::encode(&admission).unwrap().into_untyped(),
+        ]).unwrap();
+        let folded = head.fold(Cut::new([1; 16], 1), None, &entry, &inventory).unwrap();
+        assert_eq!(folded.rest(), &(SeesAdmission(true),));
+        assert_eq!(head.rest(), &(SeesAdmission(false),));
+        let snapshots = folded.snapshots().unwrap();
+        let restored = Head::<(SeesAdmission,)>::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
+        assert_eq!(restored.rest(), folded.rest());
+    }
+
+    #[tokio::test]
+    async fn a_beacon_advances_the_reader_generation_without_advancing_time() {
+        let mut watch = HeadWatch::new(initial(()));
+        let reader = watch.reader();
+        let cut = Cut::new([1; 16], 1);
+        let folded = watch.head().fold(cut, None, &Entry::default(), &SchemaInventory::default()).unwrap();
+        let waiting = reader.wait_for_cut(cut);
+        futures::pin_mut!(waiting);
+        assert!(futures::poll!(&mut waiting).is_pending());
+        watch.publish(folded).unwrap();
+        let (reached, index) = waiting.await.unwrap();
+        assert_eq!(reached, TimedCut { basis: cut, system_time: Timestamp(10) });
+        assert_eq!(index.cut(), reached);
+    }
+}

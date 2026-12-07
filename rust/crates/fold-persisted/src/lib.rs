@@ -10,6 +10,7 @@ pub mod census;
 pub mod cow_tree;
 pub mod exact_mirror;
 pub mod head;
+pub mod history;
 pub mod inventory;
 pub mod io;
 pub mod ledger;

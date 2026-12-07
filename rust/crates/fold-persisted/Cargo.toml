@@ -21,6 +21,7 @@ arrow-select.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true
 rtdb-format.workspace = true
+rtdb-history.workspace = true
 rtdb-columnar.workspace = true
 parking_lot.workspace = true
 async-trait.workspace = true
@@ -38,6 +39,7 @@ bincode.workspace = true
 ciborium.workspace = true
 chrono.workspace = true
 futures.workspace = true
+event-listener = "5.4.2"
 prost.workspace = true
 
 [dev-dependencies]
