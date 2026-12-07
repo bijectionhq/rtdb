@@ -112,6 +112,53 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
     Ok(def)
 }
 
+pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
+    use proto::index_def::{Kind, Ordered};
+    proto::TableDef {
+        table: Some(table_to_wire(&def.table)),
+        columns: def.columns.iter().map(|column| proto::ColumnDef {
+            name: column.name.clone(),
+            r#type: Some(column_type_to_wire(&column.ty)),
+            nullable: column.nullable,
+        }).collect(),
+        indexes: def.indexes.iter().map(|index| proto::IndexDef {
+            name: index.name.clone(),
+            kind: Some(match &index.kind {
+                IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+                IndexKind::Text { column } => Kind::Text(column.clone()),
+                IndexKind::Vector { column } => Kind::Vector(column.clone()),
+                IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
+            }),
+        }).collect(),
+        valid_time: def.valid_time,
+        expires: def.expires,
+    }
+}
+
+fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
+    use proto::column_type::{Fields, Type, Vector};
+    let ty = match ty {
+        ColumnType::Bool => Type::Bool(proto::Empty {}),
+        ColumnType::Int64 => Type::Int64(proto::Empty {}),
+        ColumnType::Float64 => Type::Float64(proto::Empty {}),
+        ColumnType::Utf8 => Type::Utf8(proto::Empty {}),
+        ColumnType::Binary => Type::Binary(proto::Empty {}),
+        ColumnType::Timestamp => Type::Timestamp(proto::Empty {}),
+        ColumnType::Id => Type::Id(proto::Empty {}),
+        ColumnType::Vector { dims } => Type::Vector(Vector { dims: u32::from(*dims) }),
+        ColumnType::Point => Type::Point(proto::Empty {}),
+        ColumnType::List(element) => Type::List(Box::new(column_type_to_wire(element))),
+        ColumnType::Struct(fields) => Type::Struct(Fields {
+            fields: fields.iter().map(|field| proto::FieldType {
+                name: field.name.clone(),
+                r#type: Some(column_type_to_wire(&field.ty)),
+                nullable: field.nullable,
+            }).collect(),
+        }),
+    };
+    proto::ColumnType { r#type: Some(ty) }
+}
+
 fn column(column: Option<&proto::Column>) -> Result<Column, Status> {
     use proto::column::Column as Wire;
     Ok(match column.and_then(|column| column.column.as_ref()).ok_or_else(|| invalid("missing typed column"))? {

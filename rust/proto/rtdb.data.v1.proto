@@ -937,6 +937,10 @@ message ReadPage {
   // digest of CensusRegister.
   uint32 register_version = 7;
   bytes register_digest = 8;
+  // The definition at cut of each table a query names, once each, in the
+  // order the queries first name them. A client that ranks the rows a query
+  // selected finds its index's column here.
+  repeated TableDef definitions = 9;
 }
 
 message ReadReply {

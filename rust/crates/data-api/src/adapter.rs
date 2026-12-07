@@ -184,6 +184,11 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             AdapterReadEvidence::None => None,
         };
         let preparation = request.preparation_estimate.then(|| preparation(&tables, &read.work));
+        let mut defined = std::collections::BTreeSet::new();
+        let definitions = read.answers.iter()
+            .filter(|answer| defined.insert(answer.def.table.clone()))
+            .map(|answer| typed_wire::definition_to_wire(&answer.def))
+            .collect();
         let page = proto::ReadPage {
             cut: Some(cut),
             answers,
@@ -192,6 +197,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             preparation,
             register_version: read.register.version(),
             register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
+            definitions,
         };
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
