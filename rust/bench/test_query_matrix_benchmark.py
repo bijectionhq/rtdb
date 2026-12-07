@@ -1,7 +1,6 @@
 import unittest
 
-from budget_benchmark import ENGINES, REPETITIONS, expected_limits
-from clients.performance import rows
+from budget_benchmark import ROLES, REPETITIONS, expected_limits, rows
 from query_matrix_benchmark import (
     compare_case, cpu_ticks, matches, paired_rows, sqlstate_probe_matches, summarize, timing_metrics,
 )
@@ -131,20 +130,20 @@ class QueryMatrixBenchmarkTest(unittest.TestCase):
     def test_a_failed_or_partial_pair_cannot_publish_ratios(self):
         case = {**self.cases[10_000]["sql_temporal_diff_join"], "warmups": 1, "samples": 1}
         good = observation(case, attempt_probe(case, 0))
-        reports = {engine: {"cases": {case["id"]: {"warmups": [good], "samples": [good]}}} for engine in ENGINES}
+        reports = {role: {"cases": {case["id"]: {"warmups": [good], "samples": [good]}}} for role in ROLES}
         self.assertTrue(paired_rows(case, reports))
-        reports["rtdb"]["cases"][case["id"]]["samples"][0] = {"error": {"sqlstate": "08P01"}}
+        reports["candidate"]["cases"][case["id"]]["samples"][0] = {"error": {"sqlstate": "08P01"}}
         self.assertFalse(paired_rows(case, reports))
         summary = {"qualifies": True, "p50_ms": 10, "p99_ms": 25, "server_cpu_ms_per_op": 0}
-        repeat = {engine: dict(summary) for engine in ENGINES}
+        repeat = {role: dict(summary) for role in ROLES}
         repeat["rows_and_types_match"] = True
         complete = compare_case([dict(repeat) for _ in range(REPETITIONS)])
         self.assertTrue(complete["qualifies"])
-        self.assertEqual(complete["repetitions"][0]["rtdb_to_xtdb"], {"p50_ms": 1, "p99_ms": 1})
+        self.assertEqual(complete["repetitions"][0]["candidate_to_baseline"], {"p50_ms": 1, "p99_ms": 1})
         for repetitions in ([dict(repeat)], [dict(repeat), {**repeat, "rows_and_types_match": False}]):
             result = compare_case(repetitions)
             self.assertFalse(result["qualifies"])
-            self.assertTrue(all("rtdb_to_xtdb" not in item for item in result["repetitions"]))
+            self.assertTrue(all("candidate_to_baseline" not in item for item in result["repetitions"]))
 
 
 if __name__ == "__main__":

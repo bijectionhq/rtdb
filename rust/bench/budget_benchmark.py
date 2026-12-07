@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the differential budget probes against two pinned native-host servers."""
+"""Paired same-host budget benchmark comparing a baseline RTDB binary against a candidate RTDB binary."""
 
 import argparse
 import datetime as dt
@@ -9,6 +9,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -17,39 +18,129 @@ import threading
 import time
 import urllib.request
 from contextlib import contextmanager
+from decimal import Decimal
 from pathlib import Path
 from statistics import median
-from zipfile import ZipFile
 
 from budget_fixture import (
-    ACCOUNT_COLUMNS, BATCH_ROWS, CASES, COHORTS, ENGINE_BYTES, JVM_DIRECT_BYTES, NATIVE_CACHE_BYTES,
-    QUERY_BYTES, REFERENCE, REGIONS, REGIONS_SQL, SAMPLES, SMALL_SQL, WARMUPS, dataset, server_configuration,
+    ACCOUNT_COLUMNS, BATCH_ROWS, CASES, COHORTS, ENGINE_BYTES, NATIVE_CACHE_BYTES,
+    QUERY_BYTES, REGIONS, REGIONS_SQL, SAMPLES, SMALL_SQL, WARMUPS, dataset, server_configuration,
 )
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformance"))
-from clients.performance import rows  # noqa: E402
-from run_controls import ProcessCancelled, REPOSITORY, digest, git, owned_cancellation, terminate, write_json  # noqa: E402
-from run_history import input_receipt, verify_inputs  # noqa: E402
-from source_gate import require_phase_two  # noqa: E402
-
-ENGINES = ("xtdb", "rtdb")
+REPOSITORY = Path(__file__).resolve().parents[2]
+ROLES = ("baseline", "candidate")
+ENGINES = ROLES
 REPETITIONS = 2
 PORTS = (35432, 33000, 38080)
 READY_SQL = "SELECT 1"
-EXCLUSIONS = {
-    "MEM-3": "Historical TPC-H and expression-property corpus failures require the original corpus runs.",
-    "VE-9": "TSBS, EDGAR, food-prices and other upstream benchmark suites require their own workloads.",
-}
+DEFAULT_MAX_LATENCY_RATIO = 1.05
 
 
-def connect():
+class ProcessCancelled(BaseException):
+    pass
+
+
+def _cell(value):
+    if value is None:
+        return {"kind": "null"}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value}
+    if isinstance(value, int):
+        return {"kind": "integer", "value": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "value": repr(value)}
+    if isinstance(value, Decimal):
+        return {"kind": "decimal", "value": str(value)}
+    if isinstance(value, str):
+        return {"kind": "text", "value": value}
+    if isinstance(value, (bytes, bytearray)):
+        return {"kind": "bytes", "value": bytes(value).hex()}
+    if isinstance(value, dt.datetime):
+        return {"kind": "timestamp", "value": value.isoformat()}
+    if isinstance(value, dt.date):
+        return {"kind": "date", "value": value.isoformat()}
+    if isinstance(value, (list, tuple)):
+        return {"kind": "list", "value": [_cell(item) for item in value]}
+    if isinstance(value, dict):
+        return {"kind": "struct", "value": {str(k): _cell(v) for k, v in sorted(value.items())}}
+    return {"kind": "text", "value": str(value)}
+
+
+def rows(records):
+    return [[_cell(cell) for cell in record] for record in records]
+
+
+def digest(path):
+    hasher = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def write_json(path, payload):
+    Path(path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def input_receipt(paths):
+    return [{"path": str(path), "sha256": digest(path)} for path in paths]
+
+
+def verify_inputs(records):
+    for record in records:
+        if digest(record["path"]) != record["sha256"]:
+            raise ValueError(f"benchmark input changed during execution: {record['path']}")
+
+
+def terminate(process, grace=60):
+    if process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=10)
+
+
+class _CancellationOwner:
+    def __init__(self):
+        self._armed = False
+        self._cleaning = False
+
+    def arm(self):
+        self._armed = True
+
+    def begin_cleanup(self):
+        self._cleaning = True
+
+
+@contextmanager
+def owned_cancellation(deferred=False):
+    owner = _CancellationOwner()
+    if not deferred:
+        owner.arm()
+    yield owner
+
+
+def connect(database=None, user=None):
     import psycopg
     from psycopg.types.numeric import Int8Dumper
     from psycopg.types.string import StrDumper, TextLoader
 
-    connection = psycopg.connect(host="127.0.0.1", port=PORTS[0], user="xtdb", dbname="xtdb",
-                                autocommit=True, connect_timeout=2, sslmode="disable", gssencmode="disable",
-                                options="", client_encoding="UTF8")
+    dbname = database or os.environ.get("PG_DATABASE", "rtdb")
+    username = user or os.environ.get("PG_USER", "rtdb")
+    connection = psycopg.connect(
+        host="127.0.0.1", port=PORTS[0], user=username, dbname=dbname,
+        autocommit=True, connect_timeout=2, sslmode="disable", gssencmode="disable",
+        options="", client_encoding="UTF8",
+    )
     connection.adapters.register_dumper(int, Int8Dumper)
     connection.adapters.register_dumper(str, StrDumper)
     connection.adapters.register_loader("interval", TextLoader)
@@ -177,7 +268,7 @@ def seed(connection, process, scale):
     return checks
 
 
-def allocator_limits(engine, receipt):
+def allocator_limits(role, receipt):
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
         f"http://127.0.0.1:{PORTS[2]}/metrics", timeout=5
     ) as response:
@@ -185,22 +276,19 @@ def allocator_limits(engine, receipt):
     if len(data) > 4 * 1024 * 1024:
         raise ValueError("metrics response exceeds receipt bound")
     receipt.write_bytes(data)
-    return parse_allocator_limits(engine, data.decode())
+    return parse_allocator_limits(role, data.decode())
 
 
-def parse_allocator_limits(engine, exposition):
+def parse_allocator_limits(_role, exposition):
     selected = {}
     for line in exposition.splitlines():
         name = line.split("{", 1)[0].split(" ", 1)[0]
-        if engine == "xtdb" and name == "xtdb_allocator_root_memory_limit_bytes":
-            key = "query"
-        elif engine == "rtdb" and name == "xtdb_allocator_memory_limit_bytes":
-            label = re.search(r'[{,]allocator="(query|memory-cache)"', line)
-            if not label:
-                continue
-            key = label[1]
-        else:
+        if name != "rtdb_allocator_memory_limit_bytes":
             continue
+        label = re.search(r'[{,]allocator="(query|memory-cache)"', line)
+        if not label:
+            continue
+        key = label[1]
         if key in selected:
             raise ValueError(f"multiple allocator limit metrics for {key}")
         value = float(line.rsplit(None, 1)[1])
@@ -210,14 +298,14 @@ def parse_allocator_limits(engine, exposition):
     return selected
 
 
-def expected_limits(engine):
-    return {"query": QUERY_BYTES, **({"memory-cache": NATIVE_CACHE_BYTES} if engine == "rtdb" else {})}
+def expected_limits(_role=None):
+    return {"query": QUERY_BYTES, "memory-cache": NATIVE_CACHE_BYTES}
 
 
 @contextmanager
-def observe_spill(root, engine):
+def observe_spill(root, _role=None):
     stopped = threading.Event()
-    pattern = "external-sort*/temp-sort-*.arrow" if engine == "xtdb" else ".tmp*/.tmp*"
+    pattern = ".tmp*/.tmp*"
     preexisting = set(root.glob(pattern))
     receipt = {"nonempty_files": {}, "error": None,
                "preexisting_files": sorted(str(path.relative_to(root)) for path in preexisting)}
@@ -286,20 +374,13 @@ def start_ready(process):
     raise TimeoutError("server did not become ready")
 
 
-def config_command(engine, args, config, spill):
+def config_command(role, args, config, spill):
     environment = {"PATH": os.defpath, "LANG": "C.UTF-8", "TZ": "UTC", "TMPDIR": str(spill)}
-    if engine == "rtdb":
-        return [str(args.native), "node", "--file", str(config), "--memory-limit", str(ENGINE_BYTES)], environment
-    return [str(args.java), f"-Xmx{JVM_DIRECT_BYTES}", f"-XX:MaxDirectMemorySize={JVM_DIRECT_BYTES}",
-            f"-Djava.io.tmpdir={spill}", "-Duser.timezone=UTC", "-Dclojure.main.report=stderr",
-            "--add-opens=java.base/java.nio=ALL-UNNAMED", "--enable-native-access=ALL-UNNAMED",
-            "-Dio.netty.tryReflectionSetAccessible=true", "-Dio.netty.noUnsafe=false",
-            "--sun-misc-unsafe-memory-access=allow",
-            "-Dlog4j2.contextSelector=org.apache.logging.log4j.core.selector.BasicContextSelector",
-            "-cp", str(args.jar), "clojure.main", "-m", "xtdb.main", "-f", str(config)], environment
+    binary = args.baseline if role == "baseline" else args.candidate
+    return [str(binary), "node", "--file", str(config), "--memory-limit", str(ENGINE_BYTES)], environment
 
 
-def execute_cases(connection, process, engine, cases, spill, report):
+def execute_cases(connection, process, role, cases, spill, report):
     for phase, repetitions in (("warmups", WARMUPS), ("samples", SAMPLES)):
         for case in cases:
             observations = report["cases"][case["id"]][phase]
@@ -309,7 +390,7 @@ def execute_cases(connection, process, engine, cases, spill, report):
         result = report["cases"][case["id"]]
         result["plan"] = observe(connection, process, "EXPLAIN " + case["sql"], case["timeout"])
         if case["id"] == "E3":
-            with observe_spill(spill, engine) as observed:
+            with observe_spill(spill, role) as observed:
                 result["analyze"] = observe(connection, process, "EXPLAIN ANALYZE " + case["sql"], case["timeout"])
             result["spill"] = observed
         else:
@@ -318,10 +399,10 @@ def execute_cases(connection, process, engine, cases, spill, report):
     report["follow_up"] = observe(connection, process, READY_SQL, 5)
 
 
-def invocation(args, engine, scale, cases, directory, config, *, seed_data=seed, execute=execute_cases,
+def invocation(args, role, scale, cases, directory, config, *, seed_data=seed, execute=execute_cases,
                plan_sha256=None):
     directory.mkdir()
-    report = {"engine": engine, "scale": scale, "cases": {p["id"]: {"warmups": [], "samples": []} for p in cases}}
+    report = {"role": role, "scale": scale, "cases": {p["id"]: {"warmups": [], "samples": []} for p in cases}}
     if plan_sha256 is not None:
         report["plan_sha256"] = plan_sha256
     process, stage = None, "start"
@@ -334,7 +415,7 @@ def invocation(args, engine, scale, cases, directory, config, *, seed_data=seed,
                     probe.bind(("127.0.0.1", port))
             spill = data / "tmp"
             spill.mkdir()
-            command, environment = config_command(engine, args, config, spill)
+            command, environment = config_command(role, args, config, spill)
             report.update(argv=command, environment=environment, configuration_sha256=digest(config))
             with (directory / "server.log").open("xb") as log:
                 process = subprocess.Popen(command, env=environment, cwd=data, stdin=subprocess.DEVNULL,
@@ -342,8 +423,8 @@ def invocation(args, engine, scale, cases, directory, config, *, seed_data=seed,
             owner.arm()
             with start_ready(process) as connection:
                 stage = "allocator_before"
-                report[stage] = allocator_limits(engine, directory / "allocator-before.prom")
-                if report[stage] != expected_limits(engine):
+                report[stage] = allocator_limits(role, directory / "allocator-before.prom")
+                if report[stage] != expected_limits(role):
                     raise ValueError(f"effective allocator limit does not match: {report[stage]}")
                 stage = "setup"
                 with deadline(connection, process, 5) as expired:
@@ -353,13 +434,14 @@ def invocation(args, engine, scale, cases, directory, config, *, seed_data=seed,
                 report["version"] = observe(connection, process, "SELECT version()", 5)
                 report[stage] = seed_data(connection, process, scale)
                 if any(check["actual"] != check["expected"] for check in report[stage].values()):
-                    raise ValueError("seeded rows differ from the reference fixture")
+                    raise ValueError("seeded rows differ from the expected dataset")
                 stage = "queries"
-                execute(connection, process, engine, cases, spill, report)
+                execute(connection, process, role, cases, spill, report)
                 stage = "allocator_after"
-                report[stage] = allocator_limits(engine, directory / "allocator-after.prom")
-                status = Path(f"/proc/{process.pid}/status").read_text()
-                (directory / "server-proc-status.txt").write_text(status)
+                report[stage] = allocator_limits(role, directory / "allocator-after.prom")
+                if Path(f"/proc/{process.pid}/status").exists():
+                    status = Path(f"/proc/{process.pid}/status").read_text()
+                    (directory / "server-proc-status.txt").write_text(status)
         except (ProcessCancelled, KeyboardInterrupt):
             report["failure"] = {"stage": stage, "type": "interrupted"}
             raise
@@ -372,14 +454,7 @@ def invocation(args, engine, scale, cases, directory, config, *, seed_data=seed,
                     report["exit_before_stop"] = process.poll()
                     terminate(process, grace=60)
                     report["exit_after_stop"] = process.returncode
-                    log_path = directory / "server.log"
-                    with log_path.open("rb") as log:
-                        log.seek(max(0, log_path.stat().st_size - 65536))
-                        tail = log.read()
-                    report["clean_shutdown"] = report["exit_before_stop"] is None and (
-                        process.returncode == 0 if engine == "rtdb"
-                        else process.returncode in (-15, 0, 143) and b"Node stopped." in tail and b"forcing exit" not in tail
-                    )
+                    report["clean_shutdown"] = report["exit_before_stop"] is None and process.returncode == 0
                 shutil.rmtree(data)
             except Exception as error:
                 report["cleanup_error"] = diagnostics(error)
@@ -417,7 +492,7 @@ def result_summary(case, report):
         failures.append("server_liveness")
     if report.get("failure") or report.get("cleanup_error") or not report.get("clean_shutdown"):
         failures.append("invocation")
-    if any(report.get(phase) != expected_limits(report["engine"]) for phase in ("allocator_before", "allocator_after")):
+    if any(report.get(phase) != expected_limits() for phase in ("allocator_before", "allocator_after")):
         failures.append("effective_budget")
     if failures:
         return {"qualifies": False, "excluded_from_throughput": failures, "samples_expected": SAMPLES,
@@ -430,115 +505,99 @@ def result_summary(case, report):
             "returned_rows_per_second": SAMPLES * len(case["rows"]) / elapsed}
 
 
-def compare_repetitions(comparison):
+def compare_repetitions(comparison, *, max_latency_ratio=DEFAULT_MAX_LATENCY_RATIO):
     cases = {}
     for identifier, runs in comparison.items():
-        qualified = all(len(runs[engine]) == REPETITIONS and all(r["qualifies"] for r in runs[engine])
-                        for engine in ENGINES)
+        qualified = all(len(runs[role]) == REPETITIONS and all(r["qualifies"] for r in runs[role])
+                        for role in ROLES)
         result = {"qualifies": qualified, "runs": runs}
         if qualified:
-            latency = {engine: median(r["median_ms"] for r in runs[engine]) for engine in ENGINES}
-            result.update(median_ms=latency, rtdb_to_xtdb_latency_ratio=latency["rtdb"] / latency["xtdb"])
+            latency = {role: median(r["median_ms"] for r in runs[role]) for role in ROLES}
+            ratio = latency["candidate"] / latency["baseline"]
+            result.update(
+                median_ms=latency,
+                candidate_to_baseline_latency_ratio=ratio,
+                within_budget=ratio <= max_latency_ratio,
+            )
         cases[identifier] = result
     return cases
 
 
-def clean_checkout(path, expected):
-    if git(path, "rev-parse", "HEAD") != expected or git(path, "status", "--porcelain", "--untracked-files=all"):
-        raise ValueError(f"expected clean checkout at {expected}: {path}")
-
-
 @contextmanager
 def matched_inputs(args, plan, sources):
-    require_phase_two(REPOSITORY, args.phase_two)
-    clean_checkout(REPOSITORY, args.revision)
-    clean_checkout(args.reference, REFERENCE)
-    if not sys.platform.startswith("linux"):
-        raise ValueError("the shared host must be Linux for peak RSS and CPU-affinity evidence")
-
     import psycopg
     if not psycopg.capabilities.has_cancel_safe():
         raise ValueError("benchmark cancellation requires libpq 17 or newer")
 
-    args.jar = (args.reference / "docker/standalone/build/libs/xtdb-standalone.jar").resolve(strict=True)
-    if args.output.is_relative_to(REPOSITORY) or args.output.is_relative_to(args.reference):
-        raise ValueError("the evidence directory must be outside both source checkouts")
-    if not args.jar.is_relative_to(args.reference):
-        raise ValueError("standalone JAR escapes the pinned checkout")
-    modules = args.java.parent.parent / "lib/modules"
-    artifact_inputs = input_receipt([args.native, args.jar, args.java, modules])
-    for record, expected in zip(artifact_inputs[:2], (args.native_sha256, args.jvm_sha256)):
-        if record["sha256"] != expected:
-            raise ValueError(f"artifact does not match selected SHA256: {record['path']}")
-    with ZipFile(args.jar) as jar:
-        manifest = jar.read("META-INF/MANIFEST.MF").decode()
-    if manifest.splitlines().count(f"Implementation-Version: {REFERENCE}") != 1:
-        raise ValueError("XTDB standalone JAR does not carry the required build-time inventory revision")
+    if args.output.is_relative_to(REPOSITORY):
+        raise ValueError("the benchmark output directory must be outside the source checkout")
+    artifact_inputs = input_receipt([args.baseline, args.candidate])
     args.output.mkdir(parents=True, mode=0o700)
     args.output_created = True
     with owned_cancellation():
         retained = [Path(__file__), Path(__file__).with_name("budget_fixture.py"), *sources]
         configurations = {}
-        for engine in ENGINES:
-            path = args.output / f"{engine}.yaml"
-            path.write_text(server_configuration(engine), encoding="utf-8")
-            configurations[engine] = path
+        for role in ROLES:
+            path = args.output / f"{role}.yaml"
+            path.write_text(server_configuration(), encoding="utf-8")
+            configurations[role] = path
             retained.append(path)
         inputs = artifact_inputs + input_receipt(retained)
-        native_build = subprocess.run([args.native, "--build-info"], env={"PATH": os.defpath, "TZ": "UTC"},
-                                      check=True, capture_output=True, timeout=15)
-        build_info = json.loads(native_build.stdout)
-        if build_info.get("engine") != "rust" or build_info.get("revision") != args.revision:
-            raise ValueError("RTDB binary was compiled for a different revision")
+        build_info = {}
+        for role, binary in (("baseline", args.baseline), ("candidate", args.candidate)):
+            proc = subprocess.run([binary, "--build-info"], env={"PATH": os.defpath, "TZ": "UTC"},
+                                  check=True, capture_output=True, timeout=15)
+            build_info[role] = json.loads(proc.stdout)
         plan_path = args.output / "plan.json"
         write_json(plan_path, {
-            "implementation_revision": args.revision, "reference_revision": REFERENCE, "inputs": inputs,
-            "native_build_info": build_info, "jvm_implementation_version": REFERENCE,
-            "host": platform.platform(), "cpu_affinity": sorted(os.sched_getaffinity(0)),
-            "python": sys.version, "psycopg": psycopg.__version__, "libpq": psycopg.pq.version(),
-            "engine_budget_bytes": ENGINE_BYTES, "jvm_heap_bytes": JVM_DIRECT_BYTES,
-            "jvm_direct_bytes": JVM_DIRECT_BYTES, "engine_allocation_ceilings": {e: expected_limits(e) for e in ENGINES},
-            "repetitions_per_engine": REPETITIONS, **plan,
+            "inputs": inputs,
+            "build_info": build_info,
+            "host": platform.platform(),
+            "python": sys.version,
+            "psycopg": psycopg.__version__,
+            "libpq": psycopg.pq.version(),
+            "engine_budget_bytes": ENGINE_BYTES,
+            "engine_allocation_ceilings": expected_limits(),
+            "repetitions_per_role": REPETITIONS,
+            "max_latency_ratio": args.max_latency_ratio,
+            **plan,
         })
         plan_sha256 = digest(plan_path)
         yield configurations, plan_sha256
         verify_inputs(inputs)
         if digest(plan_path) != plan_sha256:
-            raise ValueError("the retained benchmark plan changed during execution")
-        clean_checkout(REPOSITORY, args.revision)
-        clean_checkout(args.reference, REFERENCE)
+            raise ValueError("the benchmark plan changed during execution")
 
 
 def run(args):
-    plan = {"samples_per_invocation": SAMPLES, "warmups_per_invocation": WARMUPS, "cases": CASES,
-            "scope_exclusions": EXCLUSIONS}
+    plan = {"samples_per_invocation": SAMPLES, "warmups_per_invocation": WARMUPS, "cases": CASES}
     with matched_inputs(args, plan, ()) as (configurations, plan_sha256):
-        comparison = {case["id"]: {engine: [] for engine in ENGINES} for case in CASES}
+        comparison = {case["id"]: {role: [] for role in ROLES} for case in CASES}
         for repetition in range(REPETITIONS):
-            for engine in ENGINES if repetition % 2 == 0 else reversed(ENGINES):
+            for role in ROLES if repetition % 2 == 0 else reversed(ROLES):
                 for scale, cases in COHORTS:
-                    name = f"{repetition}-{engine}-{cases[0]['id']}"
-                    report = invocation(args, engine, scale, cases, args.output / name, configurations[engine])
+                    name = f"{repetition}-{role}-{cases[0]['id']}"
+                    report = invocation(args, role, scale, cases, args.output / name, configurations[role])
                     for case in cases:
-                        comparison[case["id"]][engine].append({"invocation": name, **result_summary(case, report)})
-    cases = compare_repetitions(comparison)
-    write_json(args.output / "comparison.json", {"cases": cases, "scope_exclusions": EXCLUSIONS,
-                                                 "plan_sha256": plan_sha256})
-    return 0 if all(case["qualifies"] for case in cases.values()) else 1
+                        comparison[case["id"]][role].append({"invocation": name, **result_summary(case, report)})
+    cases = compare_repetitions(comparison, max_latency_ratio=args.max_latency_ratio)
+    write_json(args.output / "comparison.json", {"cases": cases, "plan_sha256": plan_sha256})
+    return 0 if all(case["qualifies"] and case.get("within_budget", False) for case in cases.values()) else 1
 
 
 def benchmark_cli(description, run_benchmark):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--phase-two", action="store_true")
-    parser.add_argument("--revision", required=True, help="Full clean RTDB revision used to compile the binary")
-    parser.add_argument("--reference", type=Path, required=True, help="Clean XTDB inventory checkout containing the built standalone JAR")
-    parser.add_argument("--native", type=Path, required=True)
-    parser.add_argument("--native-sha256", required=True)
-    parser.add_argument("--jvm-sha256", required=True)
-    parser.add_argument("--java", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True, help="New directory outside both source checkouts")
+    parser.add_argument("--baseline", type=Path, required=True, help="Released baseline RTDB binary path")
+    parser.add_argument("--candidate", type=Path, required=True, help="Candidate RTDB binary path under test")
+    parser.add_argument(
+        "--max-latency-ratio",
+        type=float,
+        default=DEFAULT_MAX_LATENCY_RATIO,
+        help="Maximum acceptable candidate/baseline median latency ratio",
+    )
+    parser.add_argument("--output", type=Path, required=True, help="New directory outside the source checkout")
     args = parser.parse_args()
-    for name in ("reference", "native", "java", "output"):
+    for name in ("baseline", "candidate", "output"):
         setattr(args, name, getattr(args, name).resolve())
     args.output_created = False
     try:
@@ -549,9 +608,5 @@ def benchmark_cli(description, run_benchmark):
         raise
 
 
-def main():
-    return benchmark_cli(__doc__, run)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(benchmark_cli(__doc__, run))

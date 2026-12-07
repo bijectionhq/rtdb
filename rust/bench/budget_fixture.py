@@ -1,13 +1,11 @@
-"""Inputs retained from the pgwire differential runner's load, mem and lat probes."""
+"""Workload inputs and memory budget constants for paired RTDB budget benchmarks."""
 
 import datetime as dt
 import random
 
 
-REFERENCE = "0b9fa440f23d2165250d215209f7fa9bd7c26a6f"
 ENGINE_BYTES = 512 << 20
-JVM_DIRECT_BYTES = ENGINE_BYTES // 2
-QUERY_BYTES = JVM_DIRECT_BYTES * 9 // 10
+QUERY_BYTES = (ENGINE_BYTES // 2) * 9 // 10
 NATIVE_CACHE_BYTES = ENGINE_BYTES - QUERY_BYTES
 BATCH_ROWS = 1000
 WARMUPS = 1
@@ -62,11 +60,13 @@ def dataset(scale):
     return customers, accounts
 
 
-def server_configuration(engine):
-    return """server: {host: 127.0.0.1, port: 35432}
-flightSql: {host: 127.0.0.1, port: 33000}
-healthz: {host: 127.0.0.1, port: 38080}
-defaultTz: UTC
-log: !Local {path: log}
-storage: !Local {path: storage}
-""" + (f"memoryCache: {{maxSizeBytes: {NATIVE_CACHE_BYTES}}}\n" if engine == "rtdb" else "")
+def server_configuration():
+    return (
+        "server: {host: 127.0.0.1, port: 35432}\n"
+        "flightSql: {host: 127.0.0.1, port: 33000}\n"
+        "healthz: {host: 127.0.0.1, port: 38080}\n"
+        "defaultTz: UTC\n"
+        "log: !Local {path: log}\n"
+        "storage: !Local {path: storage}\n"
+        f"memoryCache: {{maxSizeBytes: {NATIVE_CACHE_BYTES}}}\n"
+    )

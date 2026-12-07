@@ -67,7 +67,7 @@ rust/target/release/rtdb-filesystem-observer validate-workload workload.json
 rust/target/release/rtdb-filesystem-observer run observer.json
 ----
 
-`validate-config` accepts `configuration` (YAML path) and `environment` (the explicit container string map).
+`validate-config` accepts `configuration` (YAML path), `environment` (the explicit container string map), and `database` (the configured primary database name).
 The request is bounded to 2 MiB, YAML to 1 MiB, and expansion/decoding to a 256 MiB allocation budget.
 Ordinary local-only nodes must place storage beneath `/measured-objects` and absolute local logs outside it.
 Remote aliases, external sources, disk caches, ingest/playground modes and default in-memory databases are rejected.
@@ -75,20 +75,17 @@ The returned proof records configuration/environment hashes and decoded paths; a
 The environment digest hashes sorted compact UTF-8 JSON, including the exact owner-supplied `TZ` and `RTDB_RUN_ID` plus explicit node overrides.
 The harness checks that digest against the selected node environment both live and offline.
 
-`validate-workload` enforces the fixture's local storage policy through the production SQL/control parsers.
-Its request is `{"schema_version":1,"statements":[{"location":"workers/0/0/sql","kind":"read","sql":"SELECT 1","psycopg_parameters":false}]}`.
+`validate-workload` enforces the fixture's local storage policy through the production SQL/control parsers using native `$n` positional parameters.
+Its request is `{"schema_version":1,"statements":[{"location":"workers/0/0/sql","kind":"read","sql":"SELECT $1"}]}`.
 `location` is a unique source identity of at most 1024 bytes; `kind` is `read`, `mutation`, `transaction_statement`, `begin` or `generated`.
 The input is limited to 16 MiB, 10,000 SQL sources and 64 KiB per source, with parser scratch reserved before parsing.
 Exactly one statement must classify as a read/table mutation, BEGIN, or the permitted fixed client control for its declared role.
 Database management, role grants, named PREPARE/EXECUTE, arbitrary SET, and multiple statements are rejected.
-The proof retains ordered source and wire-SQL hashes and the exact request hash.
+The proof retains ordered SQL hashes and the exact request hash.
 
 The collector includes query, batch, transaction, custom BEGIN, verification, flush-barrier and overlap SQL, plus every derived system-time BEGIN and fixed client control.
-Endpoint and flush database selections must name the configured primary `xtdb` database.
+Endpoint and flush database selections must name the configured primary database.
 Actual execution and collection share the system-time BEGIN and literal-escaped await-token constructors.
-For psycopg parameter binding, the proof reproduces the positional `%s`/`%b`/`%t` and `%%` conversion used by https://github.com/psycopg/psycopg/blob/3.3.6/psycopg/psycopg/_queries.py[psycopg 3.3.6], before parsing server SQL.
-It retains the original SQL hash separately and rejects named parameter mappings in this measurement selection.
-Flight SQL source text is unchanged.
 This is an eligibility check, not a catalog binding or execution result.
 
 The `run` JSON object contains exactly these fields:

@@ -1,27 +1,24 @@
 import unittest
 
 from budget_benchmark import (
-    ENGINES, REPETITIONS, compare_repetitions, expected_limits, matches, parse_allocator_limits,
+    REPETITIONS, ROLES, compare_repetitions, expected_limits, matches, parse_allocator_limits,
     result_summary, row_digest, rows,
 )
-from budget_fixture import CASES, COHORTS, ENGINE_BYTES, JVM_DIRECT_BYTES, NATIVE_CACHE_BYTES, QUERY_BYTES, SAMPLES, WARMUPS, dataset
+from budget_fixture import CASES, COHORTS, ENGINE_BYTES, NATIVE_CACHE_BYTES, QUERY_BYTES, SAMPLES, WARMUPS, dataset
 
 
 class BudgetBenchmarkTest(unittest.TestCase):
     def test_effective_query_limits_match_inside_the_same_total_budget(self):
         self.assertEqual(ENGINE_BYTES, 536_870_912)
         self.assertEqual(ENGINE_BYTES, QUERY_BYTES + NATIVE_CACHE_BYTES)
-        self.assertEqual(ENGINE_BYTES, 2 * JVM_DIRECT_BYTES)
-        root = 'xtdb_allocator_root_memory_limit_bytes{node_id="jvm"} 2.41591910E8\n'
-        native = (f'xtdb_allocator_memory_limit_bytes{{allocator="query",database=""}} {QUERY_BYTES}\n'
-                  f'xtdb_allocator_memory_limit_bytes{{allocator="memory-cache",database=""}} {NATIVE_CACHE_BYTES}\n'
-                  'xtdb_allocator_memory_limit_bytes{allocator="buffer-pool",database="xtdb"} 123\n')
-        self.assertEqual(parse_allocator_limits("xtdb", root), expected_limits("xtdb"))
-        self.assertEqual(parse_allocator_limits("rtdb", native), expected_limits("rtdb"))
+        native = (f'rtdb_allocator_memory_limit_bytes{{allocator="query",database=""}} {QUERY_BYTES}\n'
+                  f'rtdb_allocator_memory_limit_bytes{{allocator="memory-cache",database=""}} {NATIVE_CACHE_BYTES}\n'
+                  'rtdb_allocator_memory_limit_bytes{allocator="buffer-pool",database="rtdb"} 123\n')
+        self.assertEqual(parse_allocator_limits("candidate", native), expected_limits("candidate"))
         with self.assertRaisesRegex(ValueError, "multiple allocator limit metrics"):
-            parse_allocator_limits("xtdb", root + root)
+            parse_allocator_limits("candidate", native + native)
 
-    def test_both_window_scales_and_all_pressure_inputs_keep_the_pinned_cardinalities(self):
+    def test_both_window_scales_and_all_pressure_inputs_keep_expected_cardinalities(self):
         self.assertEqual([(scale, [case["id"] for case in cases]) for scale, cases in COHORTS],
                          [(100_000, ["E2", "E3", "E1", "E4"]), (10_000, ["L12@10000"]), (100_000, ["L12@100000"])])
         for case in CASES[:4]:
@@ -48,7 +45,7 @@ class BudgetBenchmarkTest(unittest.TestCase):
     def result(case):
         sample = {"rows": rows(case["rows"]), "columns": [{"oid": oid} for oid in case["oids"]], "elapsed_ns": 1_000_000}
         return {
-            "engine": "rtdb", "allocator_before": expected_limits("rtdb"), "allocator_after": expected_limits("rtdb"),
+            "role": "candidate", "allocator_before": expected_limits(), "allocator_after": expected_limits(),
             "clean_shutdown": True, "follow_up": {"rows": rows([[1]])},
             "cases": {case["id"]: {
                 "warmups": [dict(sample) for _ in range(WARMUPS)],
@@ -84,11 +81,13 @@ class BudgetBenchmarkTest(unittest.TestCase):
 
     def test_missing_repetition_excludes_the_entire_pair_from_latency_comparison(self):
         result = {"qualifies": True, "median_ms": 1.0}
-        comparison = {"E1": {engine: [result] * REPETITIONS for engine in ENGINES}}
-        self.assertEqual(compare_repetitions(comparison)["E1"]["rtdb_to_xtdb_latency_ratio"], 1.0)
-        comparison["E1"]["rtdb"].pop()
+        comparison = {"E1": {role: [result] * REPETITIONS for role in ROLES}}
+        compared = compare_repetitions(comparison)
+        self.assertEqual(compared["E1"]["candidate_to_baseline_latency_ratio"], 1.0)
+        self.assertTrue(compared["E1"]["within_budget"])
+        comparison["E1"]["candidate"].pop()
         self.assertFalse(compare_repetitions(comparison)["E1"]["qualifies"])
-        self.assertNotIn("rtdb_to_xtdb_latency_ratio", compare_repetitions(comparison)["E1"])
+        self.assertNotIn("candidate_to_baseline_latency_ratio", compare_repetitions(comparison)["E1"])
 
 
 if __name__ == "__main__":

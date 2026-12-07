@@ -22,7 +22,14 @@ fn clean_absolute(value: &str) -> bool {
 /// Returns digest-bound lexical paths; mount routing is verified separately in the running container.
 /// Returns an error for a nonlocal database, an unmeasured storage root, or a log/cache path inside the mount.
 /// No database, credential provider, or task is opened.
-pub fn validate_configuration(text: &str, environment: BTreeMap<String,String>) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+pub fn validate_configuration(
+    text: &str,
+    environment: BTreeMap<String, String>,
+    database_name: &str,
+) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+    if database_name.is_empty() || database_name.len() > 128 || !database_name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+        return Err("invalid configured database name".into());
+    }
     if text.len()>1024*1024 || environment.len()>1024 || environment.iter().any(|(k,v)|k.len()>4096 || v.len()>65536) { return Err("configuration validation input limit exceeded".into()); }
     let memory=MemoryBudget::new(256*1024*1024);
     let environment_bytes=serde_json::to_vec(&environment)?;
@@ -33,7 +40,7 @@ pub fn validate_configuration(text: &str, environment: BTreeMap<String,String>) 
     }
     let root=Path::new("/measured-objects");
     let mut databases=Vec::new();
-    for (name,database) in [("xtdb",&config.primary)] {
+    for (name,database) in [(database_name,&config.primary)] {
         let Some(Storage::LocalStorage(storage))=database.storage.as_ref() else { return Err("every measured database must use local storage".into()); };
         let Some(Log::LocalLog(log))=database.log.as_ref() else { return Err("filesystem performance requires local logs outside object storage".into()); };
         let Some(storage_path) = storage.path.as_deref() else {
@@ -64,8 +71,9 @@ mod tests {
     #[test]
     fn missing_paths_are_refused_without_defaulting() {
         let missing_storage = "log: !Local\n  path: /var/log/rtdb\nstorage: !Local\n  epoch: 1\n";
-        assert!(validate_configuration(missing_storage, BTreeMap::new()).is_err());
+        assert!(validate_configuration(missing_storage, BTreeMap::new(), "primary").is_err());
         let missing_log = "log: !Local\n  epoch: 1\nstorage: !Local\n  path: /measured-objects/db\n  epoch: 1\n";
-        assert!(validate_configuration(missing_log, BTreeMap::new()).is_err());
+        assert!(validate_configuration(missing_log, BTreeMap::new(), "primary").is_err());
+        assert!(validate_configuration(missing_storage, BTreeMap::new(), "").is_err());
     }
 }

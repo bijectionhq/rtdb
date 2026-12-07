@@ -98,7 +98,11 @@ fn read(path:&Path,limit:u64)->Result<Vec<u8>,Error> {
 fn output(value:&serde_json::Value)->Result<(),Error> {let mut out=std::io::stdout().lock();serde_json::to_writer(&mut out,value)?;out.write_all(b"\n")?;Ok(())}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Validation {configuration:std::path::PathBuf,environment:BTreeMap<String,String>}
+struct Validation {
+    configuration: std::path::PathBuf,
+    environment: BTreeMap<String, String>,
+    database: String,
+}
 #[cfg(target_os="linux")]
 static STOP:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
 #[cfg(target_os="linux")]
@@ -116,7 +120,7 @@ fn main()->Result<(),Error> {
         if args.next().is_some(){return Err("unexpected argument".into());}
         let request:Validation=serde_json::from_slice(&read(Path::new(&path),2*1024*1024)?)?;
         let text=String::from_utf8(read(&request.configuration,1024*1024)?)?;
-        return output(&configuration::validate_configuration(&text,request.environment)?);
+        return output(&configuration::validate_configuration(&text,request.environment,&request.database)?);
     }
     #[cfg(target_os="linux")]
     {

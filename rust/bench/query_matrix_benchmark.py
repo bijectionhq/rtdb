@@ -10,17 +10,16 @@ from itertools import chain
 from pathlib import Path
 
 from budget_benchmark import (
-    ENGINES, READY_SQL, REPETITIONS, analyze_peak, benchmark_cli, connect, deadline, expected_limits,
-    invocation, matched_inputs, observe, observe_spill, row_digest,
+    ROLES, READY_SQL, REPETITIONS, analyze_peak, benchmark_cli, connect, deadline, digest,
+    expected_limits, invocation, matched_inputs, observe, observe_spill, row_digest, rows,
+    write_json,
 )
 from budget_fixture import BATCH_ROWS, QUERY_BYTES
-from clients.performance import rows
 from query_matrix_fixture import (
     ACCOUNT_COLUMNS, BEFORE_SYSTEM_TIME, CUSTOMER_COLUMNS, ERROR_SQL, ERROR_SQLSTATE, FLOAT_SUM_TOLERANCE,
     LISTS_SQL, LISTS_SYSTEM_TIME, READ_BASIS, SCALES, SEED_START, UPDATE_SQL, UPDATE_SYSTEM_TIME, account_records,
     attempt_probe, cases_for_scale, updated_records,
 )
-from run_controls import digest, write_json
 
 
 def seed(connection, process, scale):
@@ -202,7 +201,7 @@ def summarize(case, report, ticks_per_second):
             failures.append(phase)
     if report.get("failure") or report.get("cleanup_error") or not report.get("clean_shutdown"):
         failures.append("invocation")
-    if any(report.get(phase) != expected_limits(report["engine"]) for phase in ("allocator_before", "allocator_after")):
+    if any(report.get(phase) != expected_limits(report.get("role")) for phase in ("allocator_before", "allocator_after")):
         failures.append("effective_budget")
     if not sqlstate_probe_matches(report.get("sqlstate_probe", [])):
         failures.append("sqlstate")
@@ -245,7 +244,7 @@ def timing_metrics(latencies, ticks, ticks_per_second):
 
 def paired_rows(case, reports):
     for phase in ("warmups", "samples"):
-        left, right = (reports[engine]["cases"][case["id"]][phase] for engine in ENGINES)
+        left, right = (reports[role]["cases"][case["id"]][phase] for role in ROLES)
         if len(left) != case[phase] or len(right) != case[phase]:
             return False
         for a, b in zip(left, right):
@@ -257,14 +256,14 @@ def paired_rows(case, reports):
 
 def compare_case(repetitions):
     qualifies = len(repetitions) == REPETITIONS and all(
-        repetition["rows_and_types_match"] and all(repetition[engine]["qualifies"] for engine in ENGINES)
+        repetition["rows_and_types_match"] and all(repetition[role]["qualifies"] for role in ROLES)
         for repetition in repetitions
     )
     if qualifies:
         repetitions = [
-            {**repetition, "rtdb_to_xtdb": {
-                metric: repetition["rtdb"][metric] / repetition["xtdb"][metric]
-                for metric in ("p50_ms", "p99_ms", "server_cpu_ms_per_op") if repetition["xtdb"][metric] > 0
+            {**repetition, "candidate_to_baseline": {
+                metric: repetition["candidate"][metric] / repetition["baseline"][metric]
+                for metric in ("p50_ms", "p99_ms", "server_cpu_ms_per_op") if repetition["baseline"][metric] > 0
             }}
             for repetition in repetitions
         ]
@@ -292,17 +291,17 @@ def run(args):
         for repetition in range(REPETITIONS):
             for scale, cases in cohorts.items():
                 reports, receipts = {}, {}
-                for engine in ENGINES if repetition % 2 == 0 else reversed(ENGINES):
-                    directory = args.output / f"{repetition}-{engine}-{scale}"
-                    reports[engine] = invocation(args, engine, scale, cases, directory, configurations[engine],
-                                                 seed_data=seed, execute=execute_cases, plan_sha256=plan_sha256)
+                for role in ROLES if repetition % 2 == 0 else reversed(ROLES):
+                    directory = args.output / f"{repetition}-{role}-{scale}"
+                    reports[role] = invocation(args, role, scale, cases, directory, configurations[role],
+                                               seed_data=seed, execute=execute_cases, plan_sha256=plan_sha256)
                     receipt = directory / "execution.json"
-                    receipts[engine] = {"path": str(receipt.relative_to(args.output)), "sha256": digest(receipt)}
+                    receipts[role] = {"path": str(receipt.relative_to(args.output)), "sha256": digest(receipt)}
                 for case in cases:
                     comparisons[scale][case["id"]].append({
                         "index": repetition, "rows_and_types_match": paired_rows(case, reports),
-                        **{engine: {**summarize(case, reports[engine], ticks_per_second), "execution": receipts[engine]}
-                           for engine in ENGINES},
+                        **{role: {**summarize(case, reports[role], ticks_per_second), "execution": receipts[role]}
+                           for role in ROLES},
                     })
     results = {scale: {identifier: compare_case(repetitions) for identifier, repetitions in cases.items()}
                for scale, cases in comparisons.items()}
