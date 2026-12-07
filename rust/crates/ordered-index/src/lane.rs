@@ -29,7 +29,7 @@ impl OrderedIndexArtefacts {
 }
 
 impl ArtefactKind<PartitionValue> for OrderedIndexArtefacts {
-    fn name(&self) -> &str { ORDERED_INDEX_ARTEFACT_KIND }
+    fn kind(&self) -> rtdb_format::derived::KindId { rtdb_format::derived::KindId::literal(ORDERED_INDEX_ARTEFACT_KIND) }
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(OrderedIndexBuilder {

@@ -9,7 +9,7 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::derived::DerivedPublisher;
 use rtdb_fold_persisted::derived::StagedDerived;
-use rtdb_fold_persisted::derived::entity_history::EntityHistoryBuilder;
+use rtdb_fold_persisted::derived::entity_history::{DESCRIPTOR, EntityHistoryBuilder};
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_scratch::ScratchRegion;
@@ -33,7 +33,7 @@ impl EntityHistoryPublication {
 }
 
 fn definition(table: TableRef) -> ArtefactDefinition {
-    ArtefactDefinition { table, kind: rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into(), id: rtdb_columnar::object_keys::entity_history_id(), version: rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION,
+    ArtefactDefinition { table, kind: DESCRIPTOR.id.to_string(), id: rtdb_columnar::object_keys::entity_history_id(), version: i64::from(DESCRIPTOR.format.get()),
         historical: true, group_bytes: None, packed: true }
 }
 
@@ -108,8 +108,8 @@ impl EntityHistoryPublication {
             })
         }).await.map_err(crate::invalid)??;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let record = ArtefactRecord { kind: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into()), definition_ordinal: Some(rtdb_columnar::object_keys::entity_history_id().ordinal), encoding: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_ENCODING.into()),
-            definition_version: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
+        let record = ArtefactRecord { kind: Some(DESCRIPTOR.id.to_string()), definition_ordinal: Some(rtdb_columnar::object_keys::entity_history_id().ordinal), encoding: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_ENCODING.into()),
+            definition_version: Some(i64::from(DESCRIPTOR.format.get())), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
         Ok(Staged { _directory: temporary, output, record })
     }
 }

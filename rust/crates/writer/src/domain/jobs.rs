@@ -24,7 +24,7 @@ use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentComp
 use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_maintenance::{EntityHistoryPublication, available_artefact_jobs, retired_artefacts};
-use rtdb_columnar::object_keys::ENTITY_HISTORY_KIND;
+use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
 use rtdb_fold_persisted::derived::ArtefactSource;
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_unit_store::keyrings::PublicationKeys;
@@ -236,8 +236,8 @@ impl DomainStorage {
                 name: db_id.to_string(), store: Arc::clone(store), storage: Arc::clone(&self.buffers),
                 memory: Arc::clone(&self.options.memory), history: None, clock: Arc::clone(&self.options.clock),
             })?;
-            Ok((kind.name().to_owned(), builder))
-        }).chain(std::iter::once(Ok((ENTITY_HISTORY_KIND.to_owned(), history)))).collect()
+            Ok((kind.kind().to_string(), builder))
+        }).chain(std::iter::once(Ok((ENTITY_HISTORY.id.to_string(), history)))).collect()
     }
 
     /// The artefact builds and passes `root` of `db_id` offers, as requests a worker can build.
@@ -251,7 +251,7 @@ impl DomainStorage {
             let mut jobs = builder.repairs(&value, cancellation).await?;
             jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
             requests.extend(jobs.iter().map(|job| JobRequest::artefact(*db_id.as_bytes(), root, ledger.clone(), job)));
-            if kind != ENTITY_HISTORY_KIND {
+            if kind != ENTITY_HISTORY.id.as_str() {
                 requests.push(JobRequest { database_id: *db_id.as_bytes(), root, ledger: ledger.clone(), job: JobKind::Pass { kind } });
             }
         }

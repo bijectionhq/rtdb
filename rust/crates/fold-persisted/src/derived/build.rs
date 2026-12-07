@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use crate::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::log::proto::ArtefactRecord;
+use rtdb_format::derived::KindId;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
 use tokio_util::sync::CancellationToken;
 
@@ -76,7 +77,7 @@ pub mod refusals {
 
 /// A kind of artefact a node can build, such as search files; it opens one builder per database.
 pub trait ArtefactKind<S: ArtefactView>: Send + Sync {
-    fn name(&self) -> &str;
+    fn kind(&self) -> KindId;
     fn builder(&self, database: S::Database) -> Result<Arc<dyn ArtefactBuilder<S>>>;
 }
 

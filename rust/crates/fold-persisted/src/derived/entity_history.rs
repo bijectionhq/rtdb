@@ -2,8 +2,16 @@ use std::{io::Write, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::OwnedBatch;
-use rtdb_format::{data::EventBatch, entity_history::{HistoryRoot, HistoryWriter}};
+use rtdb_format::{data::EventBatch, derived::{FormatGeneration, KindId}, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_value::error::Result;
+
+use super::{KindDescriptor, OwnerPolicy};
+
+pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
+    id: KindId::literal("entity-history"),
+    format: FormatGeneration::new(2).unwrap(),
+    owner: OwnerPolicy::Trie,
+};
 
 pub struct EntityHistoryBuilder;
 

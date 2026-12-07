@@ -28,7 +28,7 @@ impl VectorArtefacts {
 }
 
 impl ArtefactKind<PartitionValue> for VectorArtefacts {
-    fn name(&self) -> &str { definition::KIND }
+    fn kind(&self) -> rtdb_format::derived::KindId { rtdb_format::derived::KindId::literal(definition::KIND) }
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> { Ok(Arc::new(Builder { database, stager: self.0 })) }
 }

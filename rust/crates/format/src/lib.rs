@@ -9,6 +9,7 @@ mod custody_index;
 pub mod protected_row;
 pub mod cow_page;
 pub mod data;
+pub mod derived;
 pub mod diagnostics;
 pub mod decision_clock;
 pub mod envelope;

@@ -50,7 +50,7 @@ impl SearchArtefacts {
 }
 
 impl rtdb_fold_persisted::derived::ArtefactKind<PartitionValue> for SearchArtefacts {
-    fn name(&self) -> &str { KIND }
+    fn kind(&self) -> rtdb_format::derived::KindId { rtdb_format::derived::KindId::literal(KIND) }
     fn builder(&self, database: rtdb_fold_persisted::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         let clock = Arc::clone(&database.clock);
         Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime), self.staging.clone()).with_history(database.history)))
