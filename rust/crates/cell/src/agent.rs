@@ -1,7 +1,6 @@
 //! Wires the serving node to the cell lifecycle, whose head seals decide writer authority.
 
 pub mod admission;
-mod deadlines;
 mod disposal;
 mod member;
 pub mod mover;

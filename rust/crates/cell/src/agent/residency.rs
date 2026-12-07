@@ -17,14 +17,14 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     PlacementAt, PlacedOpenPermit, database_handle::DatabaseHandle, databases::WriterDatabases,
-    decide::{Outcome, loss_undeclared}, fresh::FreshProbes, lifecycle::{CellLifecycle, checked},
+    decide::{Outcome, loss_undeclared}, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
+    fresh::FreshProbes, lifecycle::{CellLifecycle, checked},
     peer::{Verdict, catalog_name}, seam::WriterPorts,
 };
 
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
-    deadlines::{Deadlines, Left, MIN_TICK, next_visit},
     member::MemberPresence,
     node_ports::{NodeWriter, loss_declared},
 };

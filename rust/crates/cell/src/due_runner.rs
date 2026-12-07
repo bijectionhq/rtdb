@@ -41,6 +41,76 @@ use crate::records::{
     SourceWatchEntry,
 };
 
+/// The shortest wait the writer tick schedules, so failing chores never spin.
+pub(crate) const MIN_TICK: Duration = Duration::from_millis(100);
+
+/// In-memory deadline queue owned by the node's due runner, kept in step with per-key slots.
+#[derive(Debug)]
+pub(crate) struct Deadlines<K> {
+    order: BTreeSet<(Instant, K)>,
+}
+
+impl<K> Default for Deadlines<K> {
+    fn default() -> Self {
+        Self { order: BTreeSet::new() }
+    }
+}
+
+impl<K: Ord + Copy> Deadlines<K> {
+    pub(crate) fn schedule(&mut self, key: K, slot: &mut Option<Instant>, at: Instant) -> bool {
+        if let Some(current) = *slot {
+            if current <= at {
+                return false;
+            }
+            self.order.remove(&(current, key));
+        }
+        *slot = Some(at);
+        self.order.insert((at, key));
+        self.order.first() == Some(&(at, key))
+    }
+
+    pub(crate) fn unschedule(&mut self, key: K, slot: &mut Option<Instant>) {
+        if let Some(current) = slot.take() {
+            self.order.remove(&(current, key));
+        }
+    }
+
+    pub(crate) fn next(&self) -> Option<Instant> {
+        self.order.first().map(|(at, _)| *at)
+    }
+
+    pub(crate) fn take_due(&mut self, now: Instant) -> Vec<K> {
+        let mut due = Vec::new();
+        while let Some(&(at, key)) = self.order.first() {
+            if at > now {
+                break;
+            }
+            self.order.pop_first();
+            due.push(key);
+        }
+        due
+    }
+}
+
+/// What a visit to a held database left, for its next in-memory due instant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Left {
+    pub again: bool,
+    pub appended: Option<Instant>,
+    pub park: Option<Instant>,
+    pub roll: Option<Instant>,
+}
+
+/// Next in-memory visit instant for a held database.
+pub(crate) fn next_visit(now: Instant, left: Left, tick: Duration, beta: Duration, quiet: Duration) -> Instant {
+    if left.again {
+        return now + tick.max(MIN_TICK);
+    }
+    let witness = left.appended.map(|at| at + beta).filter(|due| now < *due + tick);
+    let idle = left.park.unwrap_or(now + quiet);
+    [witness, left.roll].into_iter().flatten().fold(idle, Instant::min).max(now + MIN_TICK)
+}
+
 /// Configuration for [`DueRunner`]; enforces a non-zero escalation ceiling (T34).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DueRunnerConfig {
@@ -716,5 +786,27 @@ mod tests {
         let (s3, d3) = runner.record_failure(Some(&s2), 50_000, "err3".into());
         assert_eq!(d3, Duration::from_secs(30));
         assert_eq!(s3, DueItemState::Escalated { since_micros: 2_000, last_error: "err3".into(), attempts: 3 });
+    }
+
+    #[test]
+    fn in_memory_deadlines_queue_visits_only_due_keys_and_bounds_by_park_or_quiet() {
+        let start = Instant::now();
+        let second = Duration::from_secs(1);
+        let quiet = Duration::from_secs(60);
+        let park = start + Duration::from_secs(300);
+        let mut queue = Deadlines::default();
+        let mut slots = vec![None; 10];
+        for key in 0..10 {
+            let at = if key < 3 { start + second } else { park };
+            assert_eq!(queue.schedule(key, &mut slots[key], at), key == 0);
+        }
+        assert!(queue.take_due(start).is_empty());
+        assert_eq!(queue.take_due(start + second), vec![0, 1, 2]);
+        assert_eq!(queue.next(), Some(park));
+
+        let idle = Left { again: false, appended: None, park: None, roll: None };
+        assert_eq!(next_visit(start, Left { park: Some(park), ..idle }, second, second, quiet), park);
+        assert_eq!(next_visit(start, idle, second, second, quiet), start + quiet);
+        assert_eq!(next_visit(start, Left { again: true, ..idle }, second, second, quiet), start + second);
     }
 }
