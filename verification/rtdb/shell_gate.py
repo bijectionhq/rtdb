@@ -315,9 +315,41 @@ class ShellTests(unittest.TestCase):
             ("the owed entry names the staged erase events with their ordinals",
              "let erased = write.erases()?;", ("let erased = Vec::new();",)),
             ("the erase pass slots a version only through its subject's erase ordinal",
-             "(system_from, ordinal) <= (t_e, *erased)", ("system_from <= t_e",)),
+             "(system_from, ordinal) <= (self.t_e, *erased)", ("system_from <= self.t_e",)),
+            ("the erase pass slots a version only through its subject's erase ordinal",
+             "versions.contains(&version)", ("!versions.is_empty()",)),
+            ("the erase pass patches each block through the erase's own subject slots",
+             "subjects.slot(site.table, iid, system_from, ordinal)", ("Some(rtdb_fold_core::erasure::Slot::Tombstone)",)),
+            ("the matching IID uses the version coordinate",
+             "versions.get(&EraseMark { time: system_from, ordinal })",
+             ("versions.values().next().filter(|_| system_from.0 >= 0)",)),
+            ("the matching IID uses the version coordinate",
+             "self.tombstoned_at(iid, system_from, ordinal).map(|_| Slot::Tombstone)", ("None",)),
+            ("a ledger page records each subject's erase ordinal",
+             "versions: Vec<([u8; 16], i64, u64)>,", ("versions: Vec<([u8; 16], i64)>,",)),
+            ("the owed entry names the staged erase events with their ordinals",
+             "taints.extend(exact);", ("drop(exact);",)),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, replacements)
+
+    def test_an_erase_by_unit_keeps_its_exact_versions_in_the_ledger_scope_and_masks(self):
+        for shell, law, original, replacement in (
+            ("predicate-erasure", "the entry subjects include the union of recorded resolutions",
+             "ErasedSubjects { t_e: entry.t_e, tables, versions };",
+             "ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new(), versions };"),
+            ("predicate-erasure", "scope-only tables enter the same ledger as subject pages",
+             "scoped.iter().map(|table| (table.clone(), Default::default())).collect();", "BTreeMap::new();"),
+            ("predicate-erasure", "the entry captures admission time predicate scope and configured bound",
+             "owed.erased(), owed.versions(), owed.scoped(),", "owed.erased(), &[], owed.scoped(),"),
+            ("predicate-erasure", "even an empty selection can owe a scoped notice",
+             "let owed = OwedNotice::with_scoped(owed, at, t_e, scoped);", ""),
+            ("predicate-erasure", "a scope alone creates a notice preserving its admission time",
+             "versions: Vec::new(), scoped: Vec::new() });\n        owed.scoped = scoped;",
+             "versions: Vec::new(), scoped: Vec::new() });"),
+            ("placed-row-keys", "a placed delete never masks",
+             "Effect::EraseScope { .. } | Effect::EraseVersions { .. } => true,", "Effect::EraseScope { .. } => true,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_reopened_reads_cannot_drop_the_admitted_mask(self):
         apply = "read(&head.make_resident(tables).await?, None, cut)"
@@ -4044,6 +4076,9 @@ class ShellTests(unittest.TestCase):
             ("erase tallies may pass but puts are commits",
              "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,",
              "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) => true,"),
+            ("erase tallies may pass but puts are commits",
+             "Effect::EraseScope { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,",
+             "Effect::EraseScope { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::EraseVersions { .. } => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -4120,6 +4155,16 @@ class ShellTests(unittest.TestCase):
              "Ok(Arc::clone(op.child(id)))"),
             ("a slot drops its operation payload and blanks its entity key",
              "if *slotted { &[][..] } else { keys.value(row) }", "keys.value(row)"),
+            ("a slot drops its operation payload and blanks its entity key",
+             "let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();",
+             "let slotted: Vec<bool> = kinds.iter().map(|kind| *kind == Some(Slot::Erased)).collect();"),
+            ("nonnull operation children receive only surviving offsets",
+             "rows.push(if slot.is_some() { 0 } else {", "rows.push(if slot == &Some(Slot::Erased) { 0 } else {"),
+            ("redaction selects non erase versions by their full coordinates",
+             "let kind = slot(header.iid, header.system_from, header.ordinal());",
+             "let kind = slot(header.iid, header.system_from, 0);"),
+            ("redaction selects non erase versions by their full coordinates",
+             "if header.op == EventOp::Erase { continue; }", ""),
             ("document statistics are rebuilt on the redacted batch",
              redacted + "\n    " + statistic, statistic + "\n    " + redacted),
             ("the metadata leaf takes the patched block statistics",

@@ -462,8 +462,9 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, TableDef>, u
         for (key, events) in rows {
             let id = &key;
             // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
-            // neither is found again; an erase of the whole entity leaves nothing below it that its masks show.
-            for event in unmasked(view, &table, events) {
+            // neither is found again; nothing below an erase of the whole entity is found either, whether or not its
+            // masks are loaded yet.
+            for event in unerased_puts(unmasked(view, &table, events)) {
                 let StoredOperation::Put(stored) = &event.operation else { continue };
                 let row = cells::row(def, id, event.valid_time, stored)?;
                 if row.in_units(units) {
@@ -475,6 +476,13 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, TableDef>, u
         }
     }
     Ok(found)
+}
+
+/// The put versions of one entity's `events`, newest first, above its newest erase marker: an erase of the whole entity
+/// erased every version below it, so none of them may be found, re-erased or held again.
+fn unerased_puts(events: Vec<StoredEvent>) -> impl Iterator<Item = StoredEvent> {
+    events.into_iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .filter(|event| matches!(event.operation, StoredOperation::Put(_)))
 }
 
 fn written_position(cells: &StructFields<Value>) -> Option<Version> {
@@ -786,6 +794,21 @@ mod tests {
     use super::*;
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+    #[test]
+    fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
+        let event = |system_from: i64, operation: StoredOperation| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+            system_from: rtdb_value::timestamp::Timestamp(system_from), commit_position: 0,
+            valid_time: rtdb_value::time::Interval::ALL, operation, recency: None,
+        };
+        let put = || StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(b"a".to_vec()))]));
+        // Newest first: a put after the erase is new data; the put the erase erased must never be found again, even
+        // where the lineage's masks do not yet hide it.
+        let events = vec![event(30, put()), event(25, StoredOperation::Delete), event(20, StoredOperation::Erase), event(10, put())];
+        let found: Vec<i64> = unerased_puts(events).map(|event| event.system_from.0).collect();
+        assert_eq!(found, [30]);
+    }
 
     fn row(id: &[u8], units: &[&[u8]], expires: Option<i64>) -> typed::Row {
         typed::Row {

@@ -16,9 +16,10 @@
       ],
       "require": {
         "an erase covers a version through its event coordinate": "pub\\s+fn\\s+covers\\(self,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*\\(system_from,\\s*ordinal\\)\\s*<=\\s*\\(self\\.time,\\s*self\\.ordinal\\)\\s*\\}",
-        "the matching IID uses the version coordinate": "pub\\s+fn\\s+erases\\(\\&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*self\\.erased\\.get\\(\\&iid\\)\\.is_some_and\\(\\|mark\\|\\s*mark\\.covers\\(system_from,\\s*ordinal\\)\\)\\s*\\}",
+        "the matching IID uses the version coordinate": "pub\\s+fn\\s+erases\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*self\\.slot\\(iid,\\s*system_from,\\s*ordinal\\)\\.is_some\\(\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+slot\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<Slot>\\s*\\{\\s*if\\s+self\\.erased\\.get\\(&iid\\)\\.is_some_and\\(\\|mark\\|\\s*mark\\.covers\\(system_from,\\s*ordinal\\)\\)\\s*\\{\\s*return\\s+Some\\(Slot::Erased\\);\\s*\\}\\s*self\\.tombstoned_at\\(iid,\\s*system_from,\\s*ordinal\\)\\.map\\(\\|_\\|\\s*Slot::Tombstone\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+tombstoned_at\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*self\\.versions\\.get\\(&iid\\)\\.and_then\\(\\|versions\\|\\s*versions\\.get\\(&EraseMark\\s*\\{\\s*time:\\s*system_from,\\s*ordinal\\s*\\}\\)\\)\\.copied\\(\\)\\s*\\}",
         "each table and IID retain their maximum erase coordinate": "let\\s+latest\\s+=\\s+self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.erased\\.entry\\(iid\\)\\.or_insert\\(mark\\);\\s*\\*latest\\s+=\\s*\\(\\*latest\\)\\.max\\(mark\\);",
-        "a ledger erase masks each subject through its recorded ordinal": "for\\s+\\(iid,\\s+ordinal\\)\\s+in\\s+iids\\s+\\{\\s+self\\.erase_through\\(table,\\s+\\*iid,\\s+EraseMark\\s+\\{\\s+time:\\s+subjects\\.t_e,\\s+ordinal:\\s+\\*ordinal\\s+\\}\\);\\s+\\}"
+        "a ledger erase masks each subject through its recorded ordinal": "for\\s+\\(iid,\\s+ordinal\\)\\s+in\\s+iids\\s+\\{\\s+self\\.erase_through\\(table,\\s+\\*iid,\\s+EraseMark\\s+\\{\\s+time:\\s+subjects\\.t_e,\\s+ordinal:\\s+\\*ordinal\\s+\\}\\);\\s+\\}",
+        "the erase pass slots a version only through its subject's erase ordinal": "pub\\s+fn\\s+slot\\(&self,\\s+table:\\s+&TableRef,\\s+iid:\\s+Iid,\\s+system_from:\\s+Timestamp,\\s+ordinal:\\s+u64\\)\\s+->\\s+Option<Slot>\\s+\\{\\s+if\\s+self\\.of\\(table\\)\\.and_then\\(\\|subjects\\|\\s+subjects\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|erased\\|\\s+\\(system_from,\\s+ordinal\\)\\s+<=\\s+\\(self\\.t_e,\\s+\\*erased\\)\\)\\s+\\{\\s+return\\s+Some\\(Slot::Erased\\);\\s+\\}\\s+let\\s+version\\s+=\\s+EraseMark\\s+\\{\\s+time:\\s+system_from,\\s+ordinal\\s+\\};\\s+self\\.versions_of\\(table\\)\\.and_then\\(\\|versions\\|\\s+versions\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|versions\\|\\s+versions\\.contains\\(&version\\)\\)\\s+\\.then_some\\(Slot::Tombstone\\)\\s+\\}"
       }
     },
     {
@@ -26,8 +27,8 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+\\}",
-        "a subject erased twice in one transaction keeps its later ordinal": "let\\s+latest\\s+=\\s+by_table\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.entry\\(\\*iid\\)\\.or_insert\\(\\*ordinal\\);\\s+\\*latest\\s+=\\s+\\(\\*latest\\)\\.max\\(\\*ordinal\\);"
+        "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64\\)>,\\s+\\}",
+        "a subject erased twice in one transaction keeps its later ordinal": "let\\s+latest\\s+=\\s+by_table\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.0\\.entry\\(\\*iid\\)\\.or_insert\\(\\*ordinal\\);\\s+\\*latest\\s+=\\s+\\(\\*latest\\)\\.max\\(\\*ordinal\\);"
       }
     },
     {
@@ -35,7 +36,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the owed entry names the staged erase events with their ordinals": "let\\s+erased\\s+=\\s+write\\.erases\\(\\)\\?;[\\s\\S]*?let\\s+\\(taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+after\\.head\\(\\)\\.system_time,\\s+erased\\);"
+        "the owed entry names the staged erase events with their ordinals": "let\\s+erased\\s+=\\s+write\\.erases\\(\\)\\?;[\\s\\S]*?let\\s+t_e\\s+=\\s+after\\.head\\(\\)\\.system_time;\\s+let\\s+\\(mut\\s+taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+t_e,\\s+erased\\);\\s+let\\s+\\(exact,\\s+owed\\)\\s+=\\s+OwedNotice::with_versions\\(owed,\\s+at,\\s+t_e,\\s+versions\\);\\s+taints\\.extend\\(exact\\);"
       }
     },
     {
@@ -43,7 +44,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "the erase pass slots a version only through its subject's erase ordinal": "let\\s+hides\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+ordinal:\\s+u64\\|\\s+\\{\\s+iids\\.get\\(\\&iid\\)\\.is_some_and\\(\\|erased\\|\\s+\\(system_from,\\s+ordinal\\)\\s+<=\\s+\\(t_e,\\s+\\*erased\\)\\)\\s+\\};"
+        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+ordinal:\\s+u64\\|\\s+subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+ordinal\\);\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
       }
     }
   ]
