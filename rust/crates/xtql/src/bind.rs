@@ -596,7 +596,14 @@ impl Compiler<'_, '_> {
     }
 }
 
-fn normal(name: &str) -> String { Identifier::unquoted(name).normalized() }
+/// XTQL lexical identifier normalization: kebab-to-snake and `xt/` system prefix (Pass I M5, §3.5).
+pub(crate) fn normalize_xtql_ident(name: &str) -> String {
+    let text = name.replace('-', "_");
+    let text = text.strip_prefix("xt/").map_or_else(|| text.clone(), |rest| format!("_{rest}"));
+    text.replace(['.', '/', '$'], "$").to_lowercase()
+}
+
+fn normal(name: &str) -> String { normalize_xtql_ident(name) }
 fn relational_parameter(name: &str) -> String { normal(name.strip_prefix('?').unwrap_or(name)) }
 fn binding_variable<'a>(expr: &'a Expr, parameters: &Parameters) -> Option<&'a str> {
     match expr {
@@ -681,7 +688,7 @@ fn required_clause(clause: &Clause, parameters: &Parameters) -> BTreeSet<String>
     result
 }
 fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
-    let normalized = rtdb_plan::Identifier::unquoted(name).normalized();
+    let normalized = normalize_xtql_ident(name);
     Some(match normalized.as_str() {
         "row_count" => (AggregateFunction::CountStar, false),
         "count" | "count_all" => (AggregateFunction::Count, false),

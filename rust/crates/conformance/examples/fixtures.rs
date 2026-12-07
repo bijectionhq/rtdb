@@ -11,13 +11,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         println!("{}", serde_json::to_string(&execution)?);
         return Ok(true);
     }
-    if arguments.len() == 3 && arguments[0] == "sql-logic" {
-        let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build()?;
-        let execution = runtime.block_on(fixtures::sql_logic::execute(Path::new(&arguments[1]), Path::new(&arguments[2])))?;
-        println!("{}", serde_json::to_string(&execution)?);
-        return Ok(execution["execution_complete"] == true);
-    }
-    Err("usage: rtdb-conformance-fixtures observe FIXTURE.json | sql-logic PLAN.json OUTPUT".into())
+    Err("usage: rtdb-conformance-fixtures observe FIXTURE.json".into())
 }
 
 fn main() -> ExitCode {

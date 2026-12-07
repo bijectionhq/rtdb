@@ -47,13 +47,6 @@ rtdb-conformance	rust/crates/conformance/src/lib.rs	struct ObservationReceipt	Ex
 rtdb-conformance	rust/crates/conformance/src/lib.rs	struct Report	Exposes the conformance harness or a scenario used by its callers.
 rtdb-conformance	rust/crates/conformance/src/lib.rs	struct RequiredObservation	Exposes the conformance harness or a scenario used by its callers.
 rtdb-conformance	rust/crates/conformance/src/lib.rs	struct RunContext	Exposes the conformance harness or a scenario used by its callers.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn new	Adapts the placed node to the SQL logic test runner.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn query	Adapts the placed node to the SQL logic test runner.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn statement	Adapts the placed node to the SQL logic test runner.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Engine > fn valid	Adapts the placed node to the SQL logic test runner.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Running > fn close	Adapts the placed node to the SQL logic test runner.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/engine.rs	impl Running > fn open	Adapts the placed node to the SQL logic test runner.
-rtdb-conformance	rust/crates/conformance/src/sql_logic/mod.rs	fn execute	Exposes the SQL logic test runner to the conformance harness.
 
 # rtdb-ffi
 rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn empty	Builds or reads Arrow C ABI arguments and results.

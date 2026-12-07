@@ -87,12 +87,19 @@ pub struct EmbeddedXtql {
     pub span: Span,
 }
 
-/// `SETTING <key> = <value>, ...` query prefix.
+/// `SETTING <key> = <value>, ...` or `SETTING DEFAULT VALID_TIME|SYSTEM_TIME <spec>` query prefix.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Setting {
-    pub key: Ident,
-    pub value: Expr,
-    pub span: Span,
+pub enum Setting {
+    KeyValue {
+        key: Ident,
+        value: Expr,
+        span: Span,
+    },
+    DefaultTemporal {
+        period: TemporalPeriod,
+        spec: TemporalSpec,
+        span: Span,
+    },
 }
 
 /// `EXPLAIN [ ( option, ... ) ] <statement>`.
@@ -534,9 +541,17 @@ pub struct Patch {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum AssertKind {
+    Exists {
+        query: Box<Query>,
+        negated: bool,
+    },
+    Condition(Box<Expr>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Assert {
-    pub exists: bool,
-    pub query: Box<Query>,
+    pub kind: AssertKind,
     pub span: Span,
 }
 
@@ -545,9 +560,19 @@ pub struct Assert {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ColumnDef {
+    pub name: Ident,
+    pub data_type: Option<DataType>,
+    pub primary_key: bool,
+    pub nullable: Option<bool>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct CreateTable {
     pub if_not_exists: bool,
     pub name: ObjectName,
+    pub columns: Vec<ColumnDef>,
     pub placement: Option<PlacementSpec>,
     pub span: Span,
 }

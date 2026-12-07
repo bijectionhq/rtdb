@@ -180,7 +180,7 @@ fn parse_from(&self, args: &[Edn]) -> Result<From> {
             .ok_or_else(|| error("xtql/malformed-from", "`table` key must be present in `table` map"))?;
         let database = table_form.option("db").filter(|form| !matches!(form.kind, EdnKind::Nil)).map(|db| match &db.kind {
             EdnKind::String(name) => Ok(name.clone()),
-            EdnKind::Keyword(name) | EdnKind::Symbol(name) => Ok(rtdb_plan::Identifier::unquoted(name).normalized()),
+            EdnKind::Keyword(name) | EdnKind::Symbol(name) => Ok(crate::bind::normalize_xtql_ident(name)),
             _ => Err(error("xtql/malformed-from", "Database name must be a string, keyword or symbol")),
         }).transpose()?;
         (database, table_ref(table, true)?)

@@ -13,9 +13,7 @@ impl Identifier {
     pub fn quoted(text: impl Into<String>) -> Self { Self { text: text.into(), quoted: true } }
     pub fn normalized(&self) -> String {
         if self.quoted { return self.text.clone(); }
-        let text = self.text.replace('-', "_");
-        let text = text.strip_prefix("xt/").map_or_else(|| text.clone(), |rest| format!("_{rest}"));
-        text.replace(['.', '/', '$'], "$").to_lowercase()
+        self.text.to_lowercase()
     }
 }
 

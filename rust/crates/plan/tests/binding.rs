@@ -51,8 +51,8 @@ fn two_part_names_consider_database_and_schema_and_reject_ambiguity() {
 
 #[test]
 fn quoted_names_keep_case_while_regular_identifiers_use_xtdb_normal_form() {
-    assert_eq!(Identifier::unquoted("My-Column").normalized(), "my_column");
-    assert_eq!(Identifier::unquoted("xt/valid-from").normalized(), "_valid_from");
+    assert_eq!(Identifier::unquoted("MyColumn").normalized(), "mycolumn");
+    assert_eq!(Identifier::unquoted("My-Column").normalized(), "my-column");
     assert_eq!(Identifier::quoted("My-Column").normalized(), "My-Column");
 }
 

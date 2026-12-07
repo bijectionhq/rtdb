@@ -224,8 +224,8 @@ impl<'b> Parser<'b> {
             return self.parse_explain().map(|e| Statement::Explain(Box::new(e)));
         }
         if self.is_kw("BEGIN") || self.is_kw("START") || self.is_kw("COMMIT")
-            || self.is_kw("ROLLBACK") || self.is_kw("SET") || self.is_kw("SHOW")
-            || self.is_kw("DISCARD")
+            || self.is_kw("ROLLBACK") || self.is_kw("SET") || self.is_kw("RESET")
+            || self.is_kw("SHOW") || self.is_kw("DISCARD")
         {
             return self.parse_control().map(Statement::Control);
         }
@@ -319,6 +319,34 @@ impl<'b> Parser<'b> {
             let name = self.parse_control_param_name()?;
             return Ok(ControlStatement::Show {
                 name,
+                span: start.merge(self.prev_span()),
+            });
+        }
+        if self.eat_kw("RESET") {
+            if self.eat_kw("CLOCK_TIME") {
+                return Ok(ControlStatement::SetClockTime {
+                    value: ClockTimeSetting::Default,
+                    span: start.merge(self.prev_span()),
+                });
+            }
+            if (self.is_kw("TIME") && self.is_kw_at(1, "ZONE")) || self.is_kw("TIMEZONE") {
+                if self.eat_kw("TIME") {
+                    self.expect_kw("ZONE")?;
+                } else {
+                    self.advance();
+                }
+                return Ok(ControlStatement::SetTimeZone {
+                    local: false,
+                    value: TimeZoneSetting::Default,
+                    span: start.merge(self.prev_span()),
+                });
+            }
+            let name = self.parse_control_param_name()?;
+            return Ok(ControlStatement::SetGeneric {
+                local: false,
+                name,
+                values: Vec::new(),
+                is_default: true,
                 span: start.merge(self.prev_span()),
             });
         }
@@ -602,14 +630,37 @@ impl<'b> Parser<'b> {
         if self.eat_kw("SETTING") {
             loop {
                 let s_start = self.current().span;
-                let key = self.parse_any_ident()?;
-                let _ = self.eat_punct(Punct::Equal) || self.eat_kw("TO");
-                let value = self.parse_expr_bp(0)?;
-                settings.push(Setting {
-                    key,
-                    value,
-                    span: s_start.merge(self.prev_span()),
-                });
+                if self.eat_kw("DEFAULT") {
+                    let period = if self.eat_kw("VALID_TIME") {
+                        TemporalPeriod::ValidTime
+                    } else if self.eat_kw("SYSTEM_TIME") {
+                        TemporalPeriod::SystemTime
+                    } else {
+                        return Err(self.unexpected(Expected::Keyword("VALID_TIME or SYSTEM_TIME")));
+                    };
+                    let spec = if self.eat_kw("ALL") {
+                        TemporalSpec::All
+                    } else if self.eat_kw("AS") {
+                        self.expect_kw("OF")?;
+                        TemporalSpec::AsOf(self.parse_expr_bp(0)?)
+                    } else {
+                        return Err(self.unexpected(Expected::Keyword("ALL or AS OF")));
+                    };
+                    settings.push(Setting::DefaultTemporal {
+                        period,
+                        spec,
+                        span: s_start.merge(self.prev_span()),
+                    });
+                } else {
+                    let key = self.parse_any_ident()?;
+                    let _ = self.eat_punct(Punct::Equal) || self.eat_kw("TO");
+                    let value = self.parse_expr_bp(0)?;
+                    settings.push(Setting::KeyValue {
+                        key,
+                        value,
+                        span: s_start.merge(self.prev_span()),
+                    });
+                }
                 if !self.eat_punct(Punct::Comma) {
                     break;
                 }
@@ -1423,17 +1474,18 @@ impl<'b> Parser<'b> {
 
     fn parse_assert(&mut self) -> Result<Assert, ParseError> {
         let start = self.expect_kw("ASSERT")?;
-        let exists = if self.eat_kw("NOT") {
+        if self.is_kw("EXISTS") || (self.is_kw("NOT") && self.is_kw_at(1, "EXISTS")) {
+            let negated = self.eat_kw("NOT");
             self.expect_kw("EXISTS")?;
-            false
-        } else {
-            self.expect_kw("EXISTS")?;
-            true
-        };
-        let query = self.parse_query()?;
+            let query = self.parse_query()?;
+            return Ok(Assert {
+                kind: AssertKind::Exists { query: Box::new(query), negated },
+                span: start.merge(self.prev_span()),
+            });
+        }
+        let condition = self.parse_expr_bp(0)?;
         Ok(Assert {
-            exists,
-            query: Box::new(query),
+            kind: AssertKind::Condition(Box::new(condition)),
             span: start.merge(self.prev_span()),
         })
     }
@@ -1455,6 +1507,51 @@ impl<'b> Parser<'b> {
         if self.eat_kw("TABLE") {
             let if_not_exists = self.eat_if_not_exists()?;
             let name = self.parse_object_name()?;
+            let mut columns = Vec::new();
+            if self.eat_punct(Punct::LParen) {
+                if !self.is_punct(Punct::RParen) {
+                    loop {
+                        let col_start = self.current().span;
+                        let col_name = self.parse_any_ident()?;
+                        let data_type = if !self.is_punct(Punct::Comma)
+                            && !self.is_punct(Punct::RParen)
+                            && !self.is_kw("PRIMARY")
+                            && !self.is_kw("NOT")
+                            && !self.is_kw("NULL")
+                        {
+                            Some(self.parse_data_type()?)
+                        } else {
+                            None
+                        };
+                        let mut primary_key = false;
+                        let mut nullable = None;
+                        loop {
+                            if self.eat_kw("PRIMARY") {
+                                self.expect_kw("KEY")?;
+                                primary_key = true;
+                            } else if self.eat_kw("NOT") {
+                                self.expect_kw("NULL")?;
+                                nullable = Some(false);
+                            } else if self.eat_kw("NULL") {
+                                nullable = Some(true);
+                            } else {
+                                break;
+                            }
+                        }
+                        columns.push(ColumnDef {
+                            name: col_name,
+                            data_type,
+                            primary_key,
+                            nullable,
+                            span: col_start.merge(self.prev_span()),
+                        });
+                        if !self.eat_punct(Punct::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.expect_punct(Punct::RParen)?;
+            }
             let placement = if self.eat_kw("PLACE") {
                 self.expect_kw("BY")?;
                 let column = self.parse_ident()?;
@@ -1470,6 +1567,7 @@ impl<'b> Parser<'b> {
             return Ok(Statement::CreateTable(Box::new(CreateTable {
                 if_not_exists,
                 name,
+                columns,
                 placement,
                 span: start.merge(self.prev_span()),
             })));
@@ -2260,6 +2358,27 @@ impl<'b> Parser<'b> {
         }
 
         // Record literal `{a: 1, b: 2}` or `OBJECT(a: 1, b: 2)`
+        if self.is_kw("OBJECT") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
+            self.advance();
+            self.expect_punct(Punct::LParen)?;
+            let mut fields = Vec::new();
+            if !self.is_punct(Punct::RParen) {
+                loop {
+                    let key = self.parse_any_ident()?;
+                    self.expect_punct(Punct::Colon)?;
+                    let val = self.parse_expr_bp(0)?;
+                    fields.push((key, val));
+                    if !self.eat_punct(Punct::Comma) {
+                        break;
+                    }
+                }
+            }
+            let end = self.expect_punct(Punct::RParen)?;
+            return Ok(Expr {
+                kind: ExprKind::Record(fields),
+                span: start.merge(end),
+            });
+        }
         if self.eat_punct(Punct::LBrace) {
             let mut fields = Vec::new();
             if !self.is_punct(Punct::RBrace) {
@@ -3057,5 +3176,74 @@ mod tests {
         assert_eq!(script.len(), 2);
         assert!(parse_script("SELECT 1;; SELECT 2", &mut budget()).is_err());
         assert!(parse_script("; SELECT 1", &mut budget()).is_err());
+    }
+
+    #[test]
+    fn parses_corpus_grammar_extensions() {
+        // CREATE TABLE with column list and constraints (dml.test, select5.test)
+        let ct1 = parse_statement("CREATE TABLE t2 (_id, col1, col2)", &mut budget()).unwrap();
+        let Statement::CreateTable(t1) = ct1.statement else { panic!("expected CreateTable") };
+        assert_eq!(t1.columns.len(), 3);
+
+        let ct2 = parse_statement(
+            "CREATE TABLE t1 (a1 INTEGER PRIMARY KEY, b1 INTEGER NOT NULL, x1 VARCHAR(40)) PLACE BY a1",
+            &mut budget(),
+        )
+        .unwrap();
+        let Statement::CreateTable(t2) = ct2.statement else { panic!("expected CreateTable") };
+        assert_eq!(t2.columns.len(), 3);
+        assert!(t2.columns[0].primary_key);
+        assert_eq!(t2.columns[1].nullable, Some(false));
+        assert!(t2.placement.is_some());
+
+        // SETTING DEFAULT VALID_TIME ALL / AS OF ... (set-functions.test, gcse-statistics.test)
+        let q1 = parse_statement(
+            "SETTING DEFAULT VALID_TIME ALL SELECT * FROM docs",
+            &mut budget(),
+        )
+        .unwrap();
+        let Statement::Query(q1) = q1.statement else { panic!("expected Query") };
+        assert!(matches!(
+            q1.settings.as_slice(),
+            [Setting::DefaultTemporal { period: TemporalPeriod::ValidTime, spec: TemporalSpec::All, .. }]
+        ));
+
+        let q2 = parse_statement(
+            "SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '2026-01-01T00:00:00Z' SELECT * FROM docs",
+            &mut budget(),
+        )
+        .unwrap();
+        let Statement::Query(q2) = q2.statement else { panic!("expected Query") };
+        assert!(matches!(
+            q2.settings.as_slice(),
+            [Setting::DefaultTemporal { period: TemporalPeriod::ValidTime, spec: TemporalSpec::AsOf(_), .. }]
+        ));
+
+        // OBJECT(k: v, ...) constructor (object-array.test)
+        let obj = parse_expr("OBJECT(foo: 2, bar: OBJECT(baz: 'biff'))", &mut budget()).unwrap();
+        let ExprKind::Record(fields) = obj.kind else { panic!("expected Record") };
+        assert_eq!(fields.len(), 2);
+
+        // ASSERT <expr> and ASSERT [NOT] EXISTS <query>
+        let a1 = parse_statement("ASSERT CURRENT_TIMESTAMP < TIMESTAMP '2030-01-01T00:00:00Z'", &mut budget()).unwrap();
+        assert!(matches!(a1.statement, Statement::Assert(a) if matches!(a.kind, AssertKind::Condition(_))));
+        let a2 = parse_statement("ASSERT NOT EXISTS SELECT 1 FROM docs", &mut budget()).unwrap();
+        assert!(matches!(a2.statement, Statement::Assert(a) if matches!(a.kind, AssertKind::Exists { negated: true, .. })));
+
+        // RESET CLOCK_TIME
+        let reset = parse_statement("RESET CLOCK_TIME", &mut budget()).unwrap();
+        assert!(matches!(
+            reset.statement,
+            Statement::Control(ControlStatement::SetClockTime { value: ClockTimeSetting::Default, .. })
+        ));
+
+        // Unquoted `start`, `end` column names and period predicates (period_predicates.test)
+        assert!(parse_statement("INSERT INTO t1(_id, start, end) VALUES(1, DATE '2000-01-01', DATE '3000-01-01')", &mut budget()).is_ok());
+        assert!(parse_statement("SELECT t1._id, t1.start, t1.end FROM t1 WHERE t1._VALID_TIME CONTAINS PERIOD (t1.start, t1.end)", &mut budget()).is_ok());
+
+        // Typed string literals
+        assert!(parse_expr("DURATION 'PT1H'", &mut budget()).is_ok());
+        assert!(parse_expr("URI 'https://example.com'", &mut budget()).is_ok());
+        assert!(parse_expr("KEYWORD 'foo'", &mut budget()).is_ok());
     }
 }

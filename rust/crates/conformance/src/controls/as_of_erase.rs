@@ -1,17 +1,115 @@
 use super::Error;
-use super::super::sql_logic::{Running, combine};
-use rtdb_conformance::{ObservationReceipt, Outcome};
+use async_trait::async_trait;
+use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_cell::PlacementAt;
 use rtdb_columnar::read_value;
-use rtdb_session::node_runtime::Node;
-use rtdb_session::connection::NativeSessionService;
-use rtdb_auth::Clock;
-use rtdb_session::connection::NativeSession;
-use rtdb_session::connection::AutonomousTxOptions;
+use rtdb_conformance::{ObservationReceipt, Outcome};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_session::connection::{AutonomousTxOptions, NativeSession, NativeSessionService};
+use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
+use rtdb_session::serving::Attachment;
+use rtdb_testkit::placed::TestCell;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{Documents, EntityIds, TxOp};
-use rtdb_value::{id::{EntityId, Keyword, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{
+    error::Result as RtdbResult,
+    id::{EntityId, Keyword, TableRef},
+    ordered::StructFields,
+    timestamp::Timestamp,
+    value::Value,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
+
+const DATABASE: uuid::Uuid = uuid::Uuid::from_u128(0x534c_545f_6c6f_6769_63);
+
+struct Identity;
+impl TransactionAuthorization for Identity {
+    fn check_role_membership(&self, _: &str, _: Option<&str>) -> RtdbResult<()> { Ok(()) }
+}
+#[async_trait]
+impl SessionIdentity for Identity {
+    fn user(&self) -> Option<&str> { None }
+    async fn revalidate(&self, _: Timestamp) -> RtdbResult<()> { Ok(()) }
+    fn authorize_database(&self, _: &str, _: DatabaseAccess) -> RtdbResult<()> { Ok(()) }
+}
+
+struct RuntimeCatalog;
+impl CatalogUsers for RuntimeCatalog {
+    fn users(&self) -> RtdbResult<CatalogRows<CatalogUser>> {
+        Ok(CatalogRows::new(Vec::new(), Arc::new(())))
+    }
+    fn is_superuser(&self, _: &str) -> bool { true }
+}
+impl CatalogMetrics for RuntimeCatalog {
+    fn metrics(&self) -> RtdbResult<CatalogRows<CatalogMetric>> {
+        Ok(CatalogRows::new(Vec::new(), Arc::new(())))
+    }
+}
+
+struct Running {
+    node: Node,
+    owner: tokio::task::JoinHandle<RtdbResult<()>>,
+    serving: Arc<Attachment>,
+    _cell: TestCell,
+}
+
+impl Running {
+    async fn open_with_clock(clock: Arc<dyn Clock>, timezone: &str) -> Result<Self, Error> {
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || clock.now())
+        });
+        cell.create(DATABASE).await;
+        let serving = Arc::new(
+            Attachment::new(
+                rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await),
+                Arc::clone(&cell.memory),
+            )
+            .with_writer_gate(),
+        );
+        let options = NodeOptions { default_timezone: timezone.into(), ..NodeOptions::default() };
+        let services = NodeServices {
+            clock: clock.clone(),
+            ..rtdb_host::node_assembly::local_services(
+                Arc::new(Identity),
+                Arc::new(RuntimeCatalog),
+                Arc::new(RuntimeCatalog),
+                &rtdb_metrics::ProcessClock,
+            )
+        };
+        let (node, driver) = rtdb_host::node_assembly::open(options, services).await?;
+        let owner = tokio::spawn(driver.run());
+        let permit = node.try_reserve_placed_open()?.ok_or("A fresh node has no placed open slot")?;
+        let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
+        node.attach_multi("xtdb".into(), Arc::clone(&serving), placement, permit).await?;
+        Ok(Self { node, owner, serving, _cell: cell })
+    }
+
+    fn session(&self) -> RtdbResult<NativeSession<NativeSessionService<Node>>> {
+        self.node.session("xtdb", Arc::new(Identity))
+    }
+
+    async fn close(self) -> Result<(), Error> {
+        let closed = self.serving.close_writer().await.map_err(Error::from);
+        self.node.shutdown();
+        let joined = match self.owner.await {
+            Ok(result) => result.map_err(Error::from),
+            Err(error) => Err(Error::from(error)),
+        };
+        combine(joined, closed)
+    }
+}
+
+fn combine<T>(result: Result<T, Error>, close: Result<(), Error>) -> Result<T, Error> {
+    match (result, close) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
+        (Err(error), Err(close)) => Err(format!("{error}; owner close also failed: {close}").into()),
+    }
+}
 
 #[derive(Deserialize)]
 pub(crate) struct Fixture {
