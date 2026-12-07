@@ -4,7 +4,7 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, sealed_changes, hold, unhold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, pool_head_replay, feed_position, seals_after, fork_filter_opening, grant_roots, capabilities,
+// confirm_scopes, pool_watch, pool_head_replay, feed_position, seals_after, fork_filter_opening, grant_roots, capabilities, retained_footprint, logical_census,
 // watch_session, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
@@ -1022,6 +1022,59 @@ message RetainedFootprintReply {
   oneof outcome {
     RetainedFootprints read = 1;
     Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.logical_census. A unary footprint read with no row batch
+// payload or database route. The version addresses the head's recorded cut.
+message LogicalCensusRequest {
+  bytes database_id = 1;
+  uint64 expected_head_version = 2;
+}
+
+enum CensusUnknown {
+  CENSUS_UNKNOWN_UNSPECIFIED = 0;
+  CENSUS_UNKNOWN_WRITER_QUARANTINED = 1;
+  CENSUS_UNKNOWN_INVENTORY_UNAVAILABLE = 2;
+  CENSUS_UNKNOWN_INCOMPLETE_COVERAGE = 3;
+}
+
+message CensusMetric {
+  oneof value {
+    uint64 exact = 1;
+    CensusUnknown unknown = 2;
+  }
+}
+
+message TableCensus {
+  string schema = 1;
+  string table = 2;
+  CensusMetric live_keys = 3;
+  CensusMetric logical_key_bytes = 4;
+  CensusMetric logical_value_bytes = 5;
+  CensusMetric index_bytes = 6;
+}
+
+message LogicalCensus {
+  message Tables {
+    repeated TableCensus tables = 1;
+  }
+  uint64 head_version = 1;
+  Cut cut = 2;
+  oneof contents {
+    Tables tables = 3;
+    CensusUnknown unknown = 4;
+  }
+}
+
+message LogicalCensusReply {
+  message HeadChanged {
+    uint64 current_head_version = 1;
+  }
+  oneof outcome {
+    LogicalCensus census = 1;
+    HeadChanged head_changed = 2;
+    Refusal refusal = 3;
   }
 }
 
@@ -2222,6 +2275,8 @@ message SuspensionReceipt {
   // suspension, so every answer carries the same one. Absent only at
   // position zero, which no batch holds.
   SealEvidence sealed = 5;
+  // The head register version of fence_cut, used to request its logical census.
+  uint64 fence_head_version = 6;
 }
 
 message SuspendReply {

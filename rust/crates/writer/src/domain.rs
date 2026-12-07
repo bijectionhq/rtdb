@@ -503,7 +503,17 @@ impl DomainStorage {
     ) -> Result<MultiDatabase> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_database(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, root_store, opening).await?;
+        database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::multi::seat::ReadHead::Latest).await?;
+        Ok(database)
+    }
+
+    /// Opens a read-only database at a head register's cut, including the fenced prefix of an awake head.
+    pub async fn recorded_reader_at_head(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<MultiDatabase> {
+        rtdb_log::checked_head(&log, &head.value)?;
+        let mut database = self.reader_database(log.database()).await?;
+        database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), None, crate::multi::seat::ReadHead::Recorded).await?;
         Ok(database)
     }
 

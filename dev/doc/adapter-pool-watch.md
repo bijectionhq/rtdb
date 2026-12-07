@@ -61,6 +61,25 @@ To give a client only footprint access, configure a grant root or sign a capabil
 The nested scope can also be a `feed_key` interval or a `database_id`.
 Present the signed delegation with its bound client certificate.
 A node outside the granting pool obtains its verification root from a cell control replica.
+
+## Logical census
+
+Use the unary `rtdb.adapter.v1.logical_census` command with a database id and the expected head version.
+It uses the same grants as retained footprint and returns aggregate counts without row access.
+`Suspend` and `ReadSuspension` return `fence_cut` and `fence_head_version` from the same parked head.
+Use that version to read the fence census.
+If the head changed, the reply carries `HEAD_CHANGED` with the current version.
+The exchange reads the recorded cut of both a parked head and a head whose writer is sealing, without waking or resuming the database.
+An active writer quarantine returns a typed unknown with the version and recorded cut.
+
+Tables are sorted by schema and name.
+A live key is counted once when its value is visible at the recorded system time and at that same valid time, under the lineage's erase and custody masks.
+Logical key bytes are the typed identity bytes and logical value bytes are the Transit MessagePack document bytes excluding the identity and RTDB's write bookkeeping.
+The Store value table uses its binary keys and values directly.
+Index bytes are the catalogued sizes of distinct derived index files reached by the table's published tries.
+Each metric is exact or carries a typed unknown.
+If the recorded prefix or a complete table roster cannot be established, the reply carries an unknown for the database.
+Examples include a sharded prefix without all its streams and inherited erase evidence newer than the cut.
 The response carries the set's version and each root's ID, installing version, signature rule and maximum scope.
 The read uses the node's fresh cache, so it can be refused while a rotation's version is being loaded.
 The control process pushes the committed version to pool nodes, which consume it on the head-change feed's control shard and swap their cached grant roots within feed delivery time.

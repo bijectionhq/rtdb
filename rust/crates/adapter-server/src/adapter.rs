@@ -1034,7 +1034,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Unhold | Verb::Handoff)) {
             return Err(call.error(Status::permission_denied("The peer relay serves only writer exchanges")));
         }
-        if verb == Some(Verb::RetainedFootprint) {
+        if matches!(verb, Some(Verb::RetainedFootprint | Verb::LogicalCensus)) {
             return self.adapter_heads_exchange(call, None, first, requests).await;
         }
         let principal = call.principal().clone();
@@ -1042,7 +1042,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let scoped = workload.is_some();
         let serving_admission = match verb {
             _ if workload.is_some_and(|grant| grant.kind() == GrantKind::Footprint) =>
-                return Err(call.error(Status::permission_denied("The workload grant admits only retained footprint"))),
+                return Err(call.error(Status::permission_denied("The workload grant admits only footprint commands"))),
             Some(Verb::GrantRoots | Verb::Capabilities) => None,
             _ if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_) | GrantKind::Provisioning)) =>
                 return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),

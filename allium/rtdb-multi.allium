@@ -1563,7 +1563,12 @@ rule HeadsReadNeverWakes {
     -- RetainedFootprint reads the durable head and its storage inventory on the caller's turn without attaching or resuming a database.
     -- It returns the observed register version, recorded cut, restore boundary and a physical byte bound for each admitted database.
     -- An active writer quarantine yields a typed unknown byte bound.
-    -- A footprint capability admits only RetainedFootprint within its pool and delegated coverage.
+    -- A footprint capability admits RetainedFootprint and LogicalCensus within its pool and delegated coverage.
+    -- Read access to a database's Heads also admits LogicalCensus.
+    -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases.
+    -- A moved head refuses with HeadChanged and the current version.
+    -- A quarantine returns a typed unknown with the observed version and cut.
+    -- The census answers aggregate live key counts and logical key, value and index bytes per table, with a typed unknown for each metric it cannot establish exactly.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.
     -- The evidence matches the database, parked epoch, cut and chain of the head observation.
@@ -2076,7 +2081,8 @@ rule NoCommitAfterASuspensionReceipt {
     -- A parked head uses its directory version as its epoch.
     -- The lookup leaves the head unchanged and asks no keeper.
     -- Create, fork, declared loss and wake return the scope of the resulting database, and a native attachment returns the scope it opened.
-    -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head as the fence cut, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
+    -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head's fence cut and version, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
+    -- ReadSuspension returns the same fence cut and version for the scope, which identify a LogicalCensus at its fence.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.

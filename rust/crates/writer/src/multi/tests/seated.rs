@@ -2419,7 +2419,7 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
 
         // A follower reads home's log and each own log, and merges the streams by version.
         let mut follower = cell.storage.reader_database(DATABASE).await.unwrap();
-        follower.seat_lifecycle().open_reader(handle.clone(), handle.head().await.unwrap(), cell.store.as_ref(), None).await.unwrap();
+        follower.seat_lifecycle().open_reader(handle.clone(), handle.head().await.unwrap(), cell.store.as_ref(), None, crate::multi::seat::ReadHead::Latest).await.unwrap();
         let owner = Arc::new(());
         follower.assign_follower(&owner).await.unwrap();
         let merged = follower.follower_merge(&owner, Version(0)).await.unwrap();

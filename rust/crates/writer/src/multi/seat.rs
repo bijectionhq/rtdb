@@ -1,7 +1,7 @@
 //! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on a `Hot` head whose
 //! CAS it won, and appends only to that head's segment.
 
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk}};
+use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk, walk_recorded}};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -17,6 +17,12 @@ use rtdb_log::segment_log::Seat as LogSeat;
 use rtdb_store::directory::registers::quarantine::QuarantineRecord;
 
 use rtdb_tx::replay::Committed;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadHead {
+    Latest,
+    Recorded,
+}
 
 /// What [`SeatLifecycle::roll`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,13 +202,18 @@ impl SeatLifecycle<'_> {
     /// Opens a read-only seat from a checked head and its committed tail, optionally replaying from an older root.
     pub(crate) async fn open_reader(
         &mut self, log: DatabaseLog, head: Versioned<Head>, store: &dyn ObjectStore, opening: Option<ColdRoot>,
+        read_head: ReadHead,
     ) -> Result<()> {
         let database = &mut *self.database;
+        let recorded = head.value.recorded();
         let root = match head.value {
             cold @ Head::Cold(..) => ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?,
             hot @ Head::Hot { .. } => {
                 let segment = hot.segment().ok_or_else(rtdb_log::no_writer)?;
-                let (root, tail) = walk(&log, store, &segment).await?;
+                let (root, tail) = match read_head {
+                    ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
+                    ReadHead::Latest => walk(&log, store, &segment).await?,
+                };
                 let clock = database.options.runtime_clock;
                 let seat = LogSeat {
                     log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, move || clock.runtime_now())), epoch: Epoch(head.version.0),
@@ -221,6 +232,15 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log));
+        if read_head == ReadHead::Recorded {
+            if database.db_log.seat().is_some() && database.state().head < recorded {
+                database.catch_up(recorded).await?;
+            }
+            if database.state().head != recorded {
+                return Err(Anomaly::fault("rtdb.multi/recorded-cut", "The read prefix does not match the recorded head cut"));
+            }
+            return database.erasure_work().refresh_ledgers_now().await;
+        }
         if database.db_log.seat().is_some() {
             database.refresh().await?;
         }

@@ -1,5 +1,7 @@
-use rtdb_auth::CapabilityRoots;
-use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{FootprintBound, FootprintInventory, FootprintUnknown}};
+use rtdb_auth::{CapabilityAdmission, CapabilityRoots};
+use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
+    Census, CensusAt, CensusContents, CensusMetric, CensusUnknown, FootprintBound, FootprintInventory, FootprintUnknown,
+}};
 use rtdb_identity::capability::{RootSet, Target};
 
 use super::*;
@@ -20,6 +22,20 @@ struct FootprintGrant<'a> {
     pool: &'a str,
     roots: Arc<CapabilityRoots>,
     clock: &'static dyn rtdb_budget::runtime::HostClock,
+}
+
+struct FootprintAccess {
+    binding: Binding,
+    capability: Option<(CapabilityAdmission, &'static dyn rtdb_budget::runtime::HostClock)>,
+}
+
+impl FootprintAccess {
+    fn check(&self) -> Reply<()> {
+        if let Some((capability, clock)) = &self.capability {
+            capability.check(clock.now()).map_err(|_| Reason::Unauthorized(Empty {}))?;
+        }
+        Ok(())
+    }
 }
 
 impl BoundHeads {
@@ -54,13 +70,12 @@ impl BoundHeads {
         Ok(Some(FootprintGrant { grant, pool, roots, clock: watch.clock }))
     }
 
-    async fn footprint(&self, database_id: &Bytes, grant: &Reply<Option<FootprintGrant<'_>>>) -> Reply<proto::RetainedFootprint> {
+    async fn footprint_access(&self, database_id: &Bytes, grant: Option<&FootprintGrant<'_>>) -> Reply<FootprintAccess> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_|
             Reason::Unsupported(proto::refusal::Unsupported { feature: "a database id must be 16 bytes".into() }))?;
         let node = &self.heads;
         let unauthorized = || Reason::Unauthorized(Empty {});
-        let grant = grant.as_ref().map_err(Clone::clone)?;
-        let (binding, admitted) = if let Some(grant) = grant {
+        let (binding, capability) = if let Some(grant) = grant {
             let binding = node.access.footprint_binding(database)
                 .await.map_err(|error| refusal(&error))?.map_err(|_| unauthorized())?;
             if binding.pool != grant.pool { return Err(unauthorized()); }
@@ -71,11 +86,16 @@ impl BoundHeads {
         } else {
             (node.resolve(&self.principal, database_id, None).await.map_err(|error| refusal(&error))??, None)
         };
-        let footprint = node.access.retained_footprint(&binding.pool, binding.database, node.footprint_inventory.get())
-            .await.map_err(|error| refusal(&error))?;
-        if let Some((capability, clock)) = admitted {
-            capability.check((&clock).now()).map_err(|_| unauthorized())?;
-        }
+        Ok(FootprintAccess { binding, capability })
+    }
+
+    async fn footprint(&self, database_id: &Bytes, grant: &Reply<Option<FootprintGrant<'_>>>) -> Reply<proto::RetainedFootprint> {
+        let access = self.footprint_access(database_id, grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
+        let Binding { pool, database, .. } = &access.binding;
+        let node = &self.heads;
+        let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.get()).await;
+        access.check()?;
+        let footprint = footprint.map_err(|error| refusal(&error))?;
         let (bound, reason) = match footprint.bytes {
             FootprintBound::Exact(size) => (Bound::Exact(size), BoundReason::Unspecified),
             FootprintBound::Lower(size) => (Bound::LowerBound(size), BoundReason::IncompleteInventory),
@@ -95,4 +115,52 @@ impl BoundHeads {
             bound_reason: reason.into(),
         })
     }
+
+    pub(super) async fn census(&self, request: proto::LogicalCensusRequest) -> Reply<proto::logical_census_reply::Outcome> {
+        use proto::{logical_census::{Contents, Tables}, logical_census_reply::{HeadChanged, Outcome}};
+
+        let grant = self.footprint_grant().await?;
+        let access = self.footprint_access(&request.database_id, grant.as_ref()).await?;
+        let Binding { pool, database, .. } = &access.binding;
+        let node = &self.heads;
+        let result = node.access.logical_census(pool, *database, request.expected_head_version, node.footprint_inventory.get()).await;
+        access.check()?;
+        Ok(match result.map_err(|error| refusal(&error))? {
+            Census::HeadChanged { current_version } => Outcome::HeadChanged(HeadChanged { current_head_version: current_version }),
+            Census::At(CensusAt { version, cut, contents }) => {
+                let contents = match contents {
+                    CensusContents::Unknown(reason) => Contents::Unknown(census_reason(reason) as i32),
+                    CensusContents::Tables(tables) => Contents::Tables(Tables { tables: tables.into_iter().map(|table| proto::TableCensus {
+                        schema: table.table.schema,
+                        table: table.table.table,
+                        live_keys: Some(census_metric(table.live_keys)),
+                        logical_key_bytes: Some(census_metric(table.key_bytes)),
+                        logical_value_bytes: Some(census_metric(table.value_bytes)),
+                        index_bytes: Some(census_metric(table.index_bytes)),
+                    }).collect() }),
+                };
+                Outcome::Census(proto::LogicalCensus {
+                    head_version: version,
+                    cut: Some(proto::Cut { database_id: request.database_id, position: cut.position, time_micros: cut.time_micros }),
+                    contents: Some(contents),
+                })
+            }
+        })
+    }
+}
+
+fn census_reason(reason: CensusUnknown) -> proto::CensusUnknown {
+    match reason {
+        CensusUnknown::WriterQuarantined => proto::CensusUnknown::WriterQuarantined,
+        CensusUnknown::InventoryUnavailable => proto::CensusUnknown::InventoryUnavailable,
+        CensusUnknown::IncompleteCoverage => proto::CensusUnknown::IncompleteCoverage,
+    }
+}
+
+fn census_metric(metric: CensusMetric) -> proto::CensusMetric {
+    use proto::census_metric::Value;
+    proto::CensusMetric { value: Some(match metric {
+        CensusMetric::Exact(value) => Value::Exact(value),
+        CensusMetric::Unknown(reason) => Value::Unknown(census_reason(reason) as i32),
+    }) }
 }

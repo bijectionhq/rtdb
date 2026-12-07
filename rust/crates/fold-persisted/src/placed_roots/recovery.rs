@@ -1,7 +1,7 @@
 //! Open a placed root over a verified chain of fenced segments.
 
 use logkeeper_contract::{
-    Head, HeadVersion, Predecessor, Refusal, SegmentRef,
+    Head, HeadVersion, Lsn, Predecessor, Refusal, SegmentRef,
     Versioned, Writer, root_digest,
 };
 use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly, segment_continuity::SegmentContinuation};
@@ -47,9 +47,20 @@ impl Won {
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
 pub async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
+    walk_through(log, store, current, None).await
+}
+
+/// Opens the recorded prefix of an awake head, which ends at its genesis's predecessor.
+pub async fn walk_recorded(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
+    walk_through(log, store, current, Some(current.genesis.predecessor_end())).await
+}
+
+async fn walk_through(
+    log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef, through: Option<Lsn>,
+) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.segments.as_ref();
     let verifier = log.verifier.as_ref();
-    let newest = super::newest_object(store, log.database()).await?;
+    let newest = super::newest_object_through(store, log.database(), through).await?;
     let mut tail = Vec::new();
     let mut segment = current.clone();
     let root = loop {

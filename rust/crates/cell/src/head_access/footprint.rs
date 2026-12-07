@@ -33,7 +33,7 @@ pub struct RetainedFootprint {
 }
 
 /// Read-only access to the durable objects a head names.
-pub struct FootprintInventory(DomainStorage);
+pub struct FootprintInventory(pub(super) DomainStorage);
 
 impl FootprintInventory {
     pub fn new(storage: DomainStorage) -> Self { Self(storage) }

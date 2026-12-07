@@ -2374,6 +2374,24 @@ async fn retained_footprint_uses_the_directory_exchange_without_rows() {
     assert!(output.next().await.is_none());
 }
 
+#[tokio::test]
+async fn logical_census_uses_the_directory_exchange_without_rows() {
+    let command = "rtdb.adapter.v1.logical_census";
+    assert_eq!(exchange(BOUND, TestBackend::new(), schema(command), stream::empty()).err().unwrap().code(),
+        tonic::Code::Unimplemented);
+
+    let request = proto::LogicalCensusRequest { database_id: head_query(1).database_id, expected_head_version: 1 };
+    let mut output = heads_exchange(ParkedHeads, schema(command), stream::iter([
+        frame(request, Rows::empty()),
+    ])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::LogicalCensusReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::logical_census_reply::Outcome::Refusal(
+        refusal(proto::refusal::Reason::Unavailable(proto::Empty {})),
+    )));
+    assert!(output.next().await.is_none());
+}
+
 #[test]
 fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_default_stays_covering() {
     let segments = SealedSubmits::new(1);

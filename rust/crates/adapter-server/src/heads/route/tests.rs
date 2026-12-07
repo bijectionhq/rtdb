@@ -540,6 +540,21 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     assert!(output.next().await.is_none());
+    let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
+    for (db, admitted) in [(allowed, true), (denied, false)] {
+        let census = proto::LogicalCensusRequest { database_id: query(db).database_id, expected_head_version: current };
+        let request = footprint_exchange_request("rtdb.adapter.v1.logical_census", census.encode_to_vec());
+        let mut output = server.exchange(call(None), request).await.unwrap().into_inner();
+        output.next().await.unwrap().unwrap();
+        let reply = proto::LogicalCensusReply::decode(output.next().await.unwrap().unwrap().app_metadata).unwrap();
+        use proto::logical_census_reply::Outcome as CensusOutcome;
+        if admitted {
+            assert!(matches!(reply.outcome, Some(CensusOutcome::Census(census)) if census.head_version == current));
+        } else {
+            assert!(matches!(reply.outcome, Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+        }
+        assert!(output.next().await.is_none());
+    }
     let backend = route.bind(principal, None);
     assert!(backend.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.is_err());
     assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Empty {}))));

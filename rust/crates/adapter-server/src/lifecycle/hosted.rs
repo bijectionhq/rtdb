@@ -526,6 +526,7 @@ mod tests {
         Suspension {
             scope: ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 },
             retry_key: vec![9; 16], fence: TerminalCut { position: fence, time_micros: (fence > 0).then_some(fence as i64) },
+            fence_head_version: 6,
             frame_digest: (fence > 0).then_some([3; 32]), sealed: None,
         }
     }
@@ -555,6 +556,18 @@ mod tests {
             Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt))),
         ] {
             assert_eq!(decode_reply(Verb::ReadSuspension, &encode_reply(Verb::ReadSuspension, &read)), Some(read));
+        }
+    }
+
+    #[test]
+    fn logical_census_refuses_saved_suspension_replies_without_a_fence_version() {
+        let mut receipt = suspension_receipt((&suspension(0)).into(), "p", "c").unwrap();
+        receipt.fence_head_version = 0;
+        for (verb, done) in [
+            (Verb::Suspend, Done::Suspended(receipt.clone())),
+            (Verb::ReadSuspension, Done::SuspensionRead(SuspensionRead::Suspended(receipt))),
+        ] {
+            assert!(decode_reply(verb, &encode_reply(verb, &Ok(done))).is_none());
         }
     }
 

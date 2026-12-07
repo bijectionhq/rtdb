@@ -252,6 +252,12 @@ fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
 /// [`encode_reply`] read back; `None` for bytes that are not the verb's reply.
 fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
     let reason = |refusal: proto::Refusal| Err(refusal.reason.unwrap_or_else(unavailable));
+    let check_suspension = |receipt: &proto::SuspensionReceipt| {
+        let scope = placed_ref(receipt.scope.as_ref())?;
+        let cut = receipt.fence_cut.as_ref()?;
+        (receipt.fence_head_version != 0 && receipt.fence_head_version >= scope.writer_epoch
+            && cut.database_id == scope.database_id).then_some(())
+    };
     Some(match verb {
         Verb::Create => match proto::CreateReply::decode(bytes).ok()?.outcome? {
             proto::create_reply::Outcome::Created(created) => {
@@ -334,14 +340,14 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         },
         Verb::Suspend => match proto::SuspendReply::decode(bytes).ok()?.result? {
             proto::suspend_reply::Result::Suspended(receipt) => {
-                placed_ref(receipt.scope.as_ref())?;
+                check_suspension(&receipt)?;
                 Ok(Done::Suspended(receipt))
             }
             proto::suspend_reply::Result::Refusal(refusal) => reason(refusal),
         },
         Verb::ReadSuspension => match proto::ReadSuspensionReply::decode(bytes).ok()?.state? {
             proto::read_suspension_reply::State::Suspended(receipt) => {
-                placed_ref(receipt.scope.as_ref())?;
+                check_suspension(&receipt)?;
                 Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt)))
             }
             proto::read_suspension_reply::State::Running(scope) => {
@@ -353,7 +359,9 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::Resume => match proto::ResumeReply::decode(bytes).ok()?.result? {
             proto::resume_reply::Result::Resumed(receipt) => {
                 let successor = placed_ref(receipt.successor.as_ref())?;
-                require_wire_scope(receipt.suspension.as_ref()?.scope.as_ref(), &successor.database_id)?;
+                let suspension = receipt.suspension.as_ref()?;
+                check_suspension(suspension)?;
+                require_wire_scope(suspension.scope.as_ref(), &successor.database_id)?;
                 Ok(Done::Resumed(receipt))
             }
             proto::resume_reply::Result::Refusal(refusal) => reason(refusal),
@@ -765,6 +773,7 @@ pub fn suspension_receipt(
         )),
         retry_key: Bytes::copy_from_slice(suspension.retry_key),
         fence_cut: Some(proto::Cut { database_id, position: suspension.position, time_micros: suspension.time_micros }),
+        fence_head_version: suspension.fence_head_version,
         cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: sealed.clone() }),
         sealed,
     })

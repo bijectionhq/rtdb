@@ -346,6 +346,9 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     let suspend = proto::SuspendRequest { scope: scope.clone(), retry_key: retry_key(2) };
     let receipt = backend.suspend(suspend.clone()).await.unwrap();
     assert_scope(&receipt.scope, db, epoch);
+    let fence = head(&local.node.log, db).await;
+    assert_eq!(receipt.fence_head_version, fence.version.0);
+    assert_eq!(receipt.fence_cut.as_ref().unwrap().position, fence.value.recorded().0);
     assert_eq!(backend.suspend(suspend.clone()).await.unwrap(), receipt);
     assert_eq!(backend.read_suspension(read.clone()).await.unwrap(), SuspensionRead::Suspended(receipt));
 

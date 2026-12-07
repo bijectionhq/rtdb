@@ -111,7 +111,7 @@ impl CellLifecycle {
         if fence.position > 0 && sealed.is_none() {
             return Err(unsealed());
         }
-        let suspension = Suspension { scope, retry_key, fence, frame_digest: parked.frame, sealed };
+        let suspension = Suspension { scope, retry_key, fence, fence_head_version: parked.head.version.0, frame_digest: parked.frame, sealed };
         let suspending = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
         let suspended = suspending.value.suspended(suspension.clone()).ok_or_else(busy)?;
         match self.finish_suspension(db, &suspending, &suspended, ChangeKind::Suspended).await? {

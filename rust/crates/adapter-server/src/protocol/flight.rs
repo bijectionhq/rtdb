@@ -53,6 +53,7 @@ pub enum Verb {
     Erase,
     Heads,
     RetainedFootprint,
+    LogicalCensus,
     PoolWatch,
     PoolHeadReplay,
     FeedPosition,
@@ -106,6 +107,7 @@ impl Verb {
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
             b"rtdb.adapter.v1.retained_footprint" => Some(Self::RetainedFootprint),
+            b"rtdb.adapter.v1.logical_census" => Some(Self::LogicalCensus),
             b"rtdb.adapter.v1.seals_after" => Some(Self::SealsAfter),
             b"rtdb.adapter.v1.fork_filter_opening" => Some(Self::ForkFilterOpening),
             b"rtdb.adapter.v1.grant_roots" => Some(Self::GrantRoots),
@@ -363,6 +365,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
     async fn retained_footprint(&self, _queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::RetainedFootprintEntry>> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
+    async fn logical_census(&self, _request: proto::LogicalCensusRequest) -> Outcome<proto::logical_census_reply::Outcome> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
     async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
         Err(rtdb_value::error::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
@@ -395,6 +400,9 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
     async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::RetainedFootprintEntry>> {
         (**self).retained_footprint(queries).await
+    }
+    async fn logical_census(&self, request: proto::LogicalCensusRequest) -> Outcome<proto::logical_census_reply::Outcome> {
+        (**self).logical_census(request).await
     }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
     async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
@@ -561,7 +569,7 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::RetainedFootprint | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
+    if !matches!(verb, Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening
         | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
     {
         return Err(Status::unimplemented("expected an adapter directory read"));
@@ -570,6 +578,7 @@ pub fn heads_exchange(
         match verb {
             Verb::ServingScope => serving_scope(&backend, frame, &options).await,
             Verb::RetainedFootprint => retained_footprint(&backend, frame, &options).await,
+            Verb::LogicalCensus => logical_census(&backend, frame, &options).await,
             Verb::ConfirmScopes => confirm_scopes(&backend, frame, &options).await,
             Verb::SealsAfter => seals_after(&backend, frame, &options).await,
             Verb::SealedChanges => sealed_changes(&backend, frame, &options).await,
@@ -606,7 +615,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::RetainedFootprint | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
+        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -1026,7 +1035,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::RetainedFootprint | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
+        Verb::Heads | Verb::RetainedFootprint | Verb::LogicalCensus | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::SealsAfter | Verb::SealedChanges | Verb::PendingRowDues | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
@@ -1270,6 +1279,22 @@ async fn retained_footprint(
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
     encode_frame(proto::RetainedFootprintReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn logical_census(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::logical_census_reply::Outcome;
+    let request: proto::LogicalCensusRequest = decode_control(frame)?;
+    validate::logical_census_request(&request)?;
+    let outcome = match backend.logical_census(request.clone()).await {
+        Ok(outcome) => {
+            validate::logical_census_reply(&request, &outcome)?;
+            outcome
+        }
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::LogicalCensusReply { outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn serving_scope(

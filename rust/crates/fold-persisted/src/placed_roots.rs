@@ -584,8 +584,15 @@ pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(
 
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
 pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
+    newest_object_through(store, db, None).await
+}
+
+async fn newest_object_through(store: &dyn ObjectStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
+    let upper = through.map(|through| root_key(db, through)).transpose()?;
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
-    let Some(newest) = listed.into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str())) else {
+    let Some(newest) = listed.into_iter().map(|object| object.key)
+        .filter(|key| upper.as_ref().is_none_or(|upper| key.as_str() <= upper.as_str()))
+        .max_by(|a, b| a.as_str().cmp(b.as_str())) else {
         return Ok(None);
     };
     let image = RootObject::decode(&store.read_object(&newest, ObjectRead::Whole).await?)?.image()?;

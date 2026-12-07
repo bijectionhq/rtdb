@@ -14,13 +14,15 @@
 use logkeeper_contract::DbRef;
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Tagged, cas, component, read};
+use super::{Db, Tagged, cas_at, component, read_at};
 use super::terminal::TerminalCut;
 use crate::directory::Cell;
 use crate::directory::RegisterObjects;
 use crate::{PutOutcome, Tag};
 
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
+
+const SUSPENSION_FORMAT: u32 = 2;
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +38,7 @@ pub struct Suspension {
     pub retry_key: Vec<u8>,
     /// The head the suspension's park fixed.
     pub fence: TerminalCut,
+    pub fence_head_version: u64,
     /// The digest of the frame at the fence, `None` at position zero.
     pub frame_digest: Option<[u8; 32]>,
     /// The exact seal of the batch holding the fence, with its segment genesis (`rtdb_log::writer_seal::WriterSeal::bytes`); `None` at
@@ -301,7 +304,7 @@ impl SuspensionRegisters<'_> {
     }
 
     pub async fn suspension(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<SuspensionRecord>>> {
-        read(self.store, &Self::suspension_key(cell, db)?).await
+        read_at(self.store, &Self::suspension_key(cell, db)?, SUSPENSION_FORMAT).await
     }
 
     /// What a writer of `db` opened now admits.
@@ -310,16 +313,16 @@ impl SuspensionRegisters<'_> {
     }
 
     pub fn encode_feed_change(record: &SuspensionRecord) -> Result<Vec<u8>> {
-        super::encode_at(super::FORMAT, record)
+        super::encode_at(SUSPENSION_FORMAT, record)
     }
 
     pub fn decode_feed_change(bytes: &[u8]) -> Result<SuspensionRecord> {
-        super::decode_at(super::FORMAT, bytes)
+        super::decode_at(SUSPENSION_FORMAT, bytes)
     }
 
     /// The CAS on `suspension/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<PutOutcome> {
-        cas(self.store, &Self::suspension_key(cell, db)?, observed, record).await
+        cas_at(self.store, &Self::suspension_key(cell, db)?, observed, record, SUSPENSION_FORMAT).await
     }
 
     pub async fn forget(&self, cell: &Cell, db: Db) -> Result<()> {
@@ -332,6 +335,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn suspension_register_refuses_the_format_without_a_fence_head_version() {
+        let prior = br#"{"format":1,"value":{"Suspending":{"scope":{"database_id":"00000000-0000-0000-0000-000000000001","writer_epoch":4},"retry_key":[],"retired_through":0}}}"#;
+        assert_eq!(SuspensionRegisters::decode_feed_change(prior).unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
     fn a_suspension_scope_from_the_previous_format_is_refused() {
         let old_scope = r#"{"db":"00000000-0000-0000-0000-000000000001","writer_epoch":4}"#;
         assert!(serde_json::from_str::<ScopeRef>(old_scope).is_err());
@@ -342,7 +351,7 @@ mod tests {
     fn suspension(writer_epoch: u64, key: u8, fence: u64) -> Suspension {
         Suspension {
             scope: scope(writer_epoch), retry_key: vec![key; 16], fence: TerminalCut { position: fence, time_micros: Some(fence as i64) },
-            frame_digest: Some([3; 32]), sealed: Some(vec![4; 8]),
+            fence_head_version: writer_epoch + 1, frame_digest: Some([3; 32]), sealed: Some(vec![4; 8]),
         }
     }
 

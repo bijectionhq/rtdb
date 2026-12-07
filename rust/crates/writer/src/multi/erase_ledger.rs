@@ -40,6 +40,28 @@ impl ExactMasking for ExactMaskWitness {
 }
 
 impl MultiDatabase {
+    /// Confirms that the masks used by a recorded-cut census still belong to that cut.
+    pub async fn confirm_recorded_masks(&mut self, recorded: u64) -> Result<bool> {
+        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let Some(revocations) = self.ledger_reads.revocation_mark() else { return Ok(false); };
+        let own = self.options.database;
+        if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
+            return Ok(false);
+        }
+        let head = self.state().transactions.head();
+        for (database, position) in &ledgers.0 {
+            if database == own.as_bytes() { continue; }
+            let cap = head.meta.ancestors().iter().find(|ancestor| ancestor.database_id == *database)
+                .map(|ancestor| ancestor.forked_at);
+            if *position > cap || revocations.newest(Uuid::from_bytes(*database)) > cap {
+                return Ok(false);
+            }
+        }
+        self.erasure_work().refresh_ledgers_now().await?;
+        Ok(self.ledger_reads.read_mark().as_ref() == Some(&ledgers)
+            && self.ledger_reads.revocation_mark().as_ref() == Some(&revocations))
+    }
+
     pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {
         let mark = self.ledger_reads.read_mark()?;
         let revocations = self.ledger_reads.revocation_mark()?;

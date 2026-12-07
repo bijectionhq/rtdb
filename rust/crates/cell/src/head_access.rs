@@ -20,7 +20,9 @@ use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
 mod footprint;
+mod logical_census;
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
+pub use logical_census::{Census, CensusAt, CensusContents, CensusMetric, CensusTable, CensusUnknown};
 pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingRowSelection};
 
 pub struct HeadAccess {
@@ -383,6 +385,7 @@ pub struct SuspensionEvidence<'a> {
     pub writer_epoch: u64,
     pub retry_key: &'a [u8],
     pub position: u64,
+    pub fence_head_version: u64,
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,
     pub sealed: Option<&'a [u8]>,
@@ -393,6 +396,7 @@ impl<'a> From<&'a Suspension> for SuspensionEvidence<'a> {
         Self {
             database: *suspension.scope.database_id.0.as_bytes(), writer_epoch: suspension.scope.writer_epoch,
             retry_key: &suspension.retry_key, position: suspension.fence.position, time_micros: suspension.fence.time_micros,
+            fence_head_version: suspension.fence_head_version,
             frame_digest: suspension.frame_digest, sealed: suspension.sealed.as_deref(),
         }
     }

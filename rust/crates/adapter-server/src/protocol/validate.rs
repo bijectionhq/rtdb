@@ -982,6 +982,50 @@ pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
     Ok(())
 }
 
+pub(super) fn logical_census_request(request: &proto::LogicalCensusRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    require(request.expected_head_version != 0, "a logical census names a positive head version")
+}
+
+pub(super) fn logical_census_reply(
+    request: &proto::LogicalCensusRequest, outcome: &proto::logical_census_reply::Outcome,
+) -> Result<(), Status> {
+    use proto::{census_metric::Value, logical_census::Contents, logical_census_reply::Outcome};
+    let invalid = || Status::internal("invalid adapter logical census");
+    let known_reason = |reason| proto::CensusUnknown::try_from(reason).is_ok_and(|reason| reason != proto::CensusUnknown::Unspecified);
+    match outcome {
+        Outcome::HeadChanged(changed) if changed.current_head_version > 0
+            && changed.current_head_version != request.expected_head_version => Ok(()),
+        Outcome::Census(census) if census.head_version == request.expected_head_version => {
+            outcome_cut(census.cut.as_ref(), &request.database_id)?;
+            match census.contents.as_ref() {
+                Some(Contents::Unknown(reason)) if known_reason(*reason) => Ok(()),
+                Some(Contents::Tables(tables)) => {
+                    let mut previous = None;
+                    for table in &tables.tables {
+                        let name = (table.schema.as_str(), table.table.as_str());
+                        if name.0.is_empty() || name.1.is_empty() || previous.is_some_and(|prior| prior >= name) {
+                            return Err(invalid());
+                        }
+                        previous = Some(name);
+                        for metric in [&table.live_keys, &table.logical_key_bytes, &table.logical_value_bytes, &table.index_bytes] {
+                            match metric.as_ref().and_then(|metric| metric.value.as_ref()) {
+                                Some(Value::Exact(_)) => {}
+                                Some(Value::Unknown(reason)) if known_reason(*reason) => {}
+                                _ => return Err(invalid()),
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                _ => Err(invalid()),
+            }
+        }
+        Outcome::Refusal(refusal) if refusal.reason.is_some() => Ok(()),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn footprint_request(request: &proto::RetainedFootprintRequest) -> Result<(), Status> {
     require(request.databases.len() <= MAX_HEADS, "a retained footprint read names at most 1024 databases")?;
     let mut ids = BTreeSet::new();
@@ -1417,6 +1461,9 @@ pub(super) fn suspension_receipt(
     }
     let database: &[u8] = asked.map_or(&[], |scope| &scope.database_id[..]);
     outcome_cut(receipt.fence_cut.as_ref(), database)?;
+    if receipt.fence_head_version == 0 || asked.is_some_and(|scope| receipt.fence_head_version < scope.writer_epoch) {
+        return Err(Status::internal("adapter suspension receipt has no matching fence head version"));
+    }
     let fence = receipt.fence_cut.as_ref().map_or(0, |cut| cut.position);
     standalone_seal(receipt.sealed.as_ref(), fence)
 }
@@ -1878,6 +1925,7 @@ mod suspension_tests {
     fn receipt(fence: u64, sealed: Option<proto::SealEvidence>) -> proto::SuspensionReceipt {
         proto::SuspensionReceipt {
             scope: Some(placed(4)), retry_key: vec![9; 16].into(), fence_cut: Some(cut(fence)), cut_evidence: None, sealed,
+            fence_head_version: 6,
         }
     }
 

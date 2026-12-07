@@ -921,7 +921,7 @@ mod writer_scope {
         let cut = TerminalCut { position: 0, time_micros: None };
         let suspension = Suspension {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
-            fence: cut, frame_digest: None, sealed: None,
+            fence: cut, fence_head_version: epoch, frame_digest: None, sealed: None,
         };
         let resumed = SuspensionRecord::Resumed {
             resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
@@ -958,7 +958,7 @@ mod writer_scope {
         let cut = TerminalCut { position: 0, time_micros: None };
         let suspension = Suspension {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
-            fence: cut, frame_digest: None, sealed: None,
+            fence: cut, fence_head_version: epoch, frame_digest: None, sealed: None,
         };
         let resumed = SuspensionRecord::Resumed {
             resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },

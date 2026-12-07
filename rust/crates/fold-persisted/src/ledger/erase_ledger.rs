@@ -733,7 +733,7 @@ pub struct RevocationMark(Vec<(Uuid, Option<u64>)>);
 
 impl RevocationMark {
     /// The newest revocation record of `db` this mark records.
-    fn newest(&self, db: Uuid) -> Option<u64> {
+    pub fn newest(&self, db: Uuid) -> Option<u64> {
         self.0.iter().find(|(issuer, _)| *issuer == db).and_then(|(_, newest)| *newest)
     }
 

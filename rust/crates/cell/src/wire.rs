@@ -556,6 +556,7 @@ mod tests {
                 scope: ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 2 },
                 retry_key: vec![3; 16],
                 fence: TerminalCut { position: 0, time_micros: None },
+                fence_head_version: 3,
                 frame_digest: None,
                 sealed: None,
             },
