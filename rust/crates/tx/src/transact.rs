@@ -193,6 +193,10 @@ impl Transact {
         Ok(Sha256::digest(self.canonical_request()?.as_bytes()).into())
     }
 
+    fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
+        self.custody_request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
+    }
+
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         if self.adapter_anchored() {
             return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "An adapter submission may not anchor its receipt at a place yet"));

@@ -252,6 +252,16 @@ pub(super) fn replay(receipt: &Receipt) -> Receipt {
     Receipt { replayed: true, ..receipt.clone() }
 }
 
+impl Receipt {
+    /// Answers a retry joined to a write whose receipt has reached the durable head.
+    pub fn replay_for(&self, original: &Transact, retry: &Transact) -> Result<Self> {
+        let requested = retry.retry_fingerprint(&retry.canonical_request()?);
+        let decided = original.retry_fingerprint(&original.canonical_request()?);
+        if requested != decided { return Err(conflicting_key()); }
+        Ok(replay(self))
+    }
+}
+
 pub(super) fn validate_key(key: &[u8]) -> Result<()> {
     if !(16..=64).contains(&key.len()) {
         return Err(Anomaly::incorrect("rtdb/invalid-idempotency-key", "An idempotency key must contain 16 to 64 bytes"));

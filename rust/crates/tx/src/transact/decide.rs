@@ -79,7 +79,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         timing.check_request(request)?;
         timing.fingerprint(&canonical_request)
     } else {
-        request.custody_request_digest.unwrap_or_else(|| Sha256::digest(canonical_request.as_bytes()).into())
+        request.retry_fingerprint(&canonical_request)
     };
     if let Some(command) = request.store_writer_change() {
         if authority.is_some() || workload.is_some() || funded_request || hold.is_some()

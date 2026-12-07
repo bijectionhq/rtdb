@@ -10,7 +10,7 @@ use rtdb_tx::transaction_api::workload::{Authority as WorkloadAuthority, Family 
 use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
 use rtdb_log::no_writer;
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
     pin::Pin,
     sync::Arc,
@@ -1277,7 +1277,8 @@ async fn burst(
     let mut queued = vec![first];
     fill(input, barrier, &mut queued, CAPACITY);
     let mut staged = VecDeque::new();
-    stage_batch(database, &mut staged, queued).await;
+    let mut joined = JoinedRetries::default();
+    stage_batch(database, &mut staged, &mut joined, queued).await;
     let mut input_open = true;
     let mut controls_open = true;
     while let Some(front) = staged.front() {
@@ -1289,6 +1290,7 @@ async fn burst(
                     database,
                     status,
                     &mut staged,
+                    &mut joined,
                     Vec::new(),
                     AttemptError::Local(error),
                 )
@@ -1319,7 +1321,7 @@ async fn burst(
             let append = authority.append(writes, 0);
             tokio::pin!(append);
             loop {
-                let occupied = staged.len() + append_count;
+                let occupied = staged.len() + append_count + joined.len();
                 tokio::select! {
                     result = &mut append => break result,
                     control = controls.recv(), if controls_open && pending.is_none() => {
@@ -1331,7 +1333,7 @@ async fn burst(
                             Some(Command::Transact(work)) if work.batchable() => {
                                 let mut group = vec![work];
                                 fill(input, barrier, &mut group, CAPACITY - occupied);
-                                stage_batch(database, &mut staged, group).await;
+                                stage_batch(database, &mut staged, &mut joined, group).await;
                             }
                             Some(command) => *barrier = Some(command),
                             None => input_open = false,
@@ -1343,7 +1345,7 @@ async fn burst(
         let Appended { upper, accepted, frame_digests, .. } = match result {
             Ok(appended) => appended,
             Err(error) => {
-                fail(database, status, &mut staged, waiters, error).await;
+                fail(database, status, &mut staged, &mut joined, waiters, error).await;
                 return;
             }
         };
@@ -1351,7 +1353,7 @@ async fn burst(
         let mut receipts = match database.writes().publish_staged(authority.writer_epoch, accepted, frame_digests).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
-                fail(database, status, &mut staged, waiters, AttemptError::Local(error)).await;
+                fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
                 return;
             }
         };
@@ -1361,7 +1363,7 @@ async fn burst(
                 let result = async {
                     let (write, redecide) = database.writes().decide_terminal(authority.writer_epoch, position, upper)?;
                     let queued = take_redecisions(&mut staged, &redecide)?;
-                    stage_batch(database, &mut staged, queued).await;
+                    stage_batch(database, &mut staged, &mut joined, queued).await;
                     Ok(write)
                 }.await;
                 match result {
@@ -1375,6 +1377,7 @@ async fn burst(
                             database,
                             status,
                             &mut staged,
+                            &mut joined,
                             vec![(work, false)],
                             AttemptError::Local(error),
                         )
@@ -1388,14 +1391,11 @@ async fn burst(
                         if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
                             && receipt.key == work.key().key =>
                     {
-                        database.write_view()
-                            .project_receipt(receipt, work.scope.as_ref().map(Scope::authority))
-                            .await
+                        Ok(receipt)
                     }
                     _ => Err(missing_receipt()),
                 };
-                trace_store_receipt(database, &work.request, &result);
-                let _ = work.reply.send(result);
+                joined.answer(database, work, result).await;
             }
         }
     }
@@ -1432,7 +1432,32 @@ fn fill(
     }
 }
 
-async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>, queued: Vec<Work>) {
+async fn stage_batch(
+    database: &mut MultiDatabase, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+) {
+    let mut distinct = Vec::new();
+    let mut keys = BTreeSet::new();
+    for work in queued {
+        let key = work.key();
+        if keys.contains(&key) {
+            stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct)).await;
+            keys.clear();
+        }
+        if database.write_state.writer.as_ref().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
+            joined.0.entry(key).or_default().push(work);
+        } else {
+            keys.insert(key);
+            distinct.push(work);
+        }
+    }
+    if !distinct.is_empty() {
+        stage_distinct_batch(database, staged, joined, distinct).await;
+    }
+}
+
+async fn stage_distinct_batch(
+    database: &mut MultiDatabase, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+) {
     if queued.len() > 1
         && queued
             .iter()
@@ -1443,12 +1468,12 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
         match database.writes().decide_group(&requests, &claims).await {
             Ok(decisions) => {
                 for (work, decision) in queued.into_iter().zip(decisions) {
-                    stage(database, staged, work, decision).await;
+                    stage(database, staged, joined, work, decision).await;
                 }
             }
             Err(error) => {
                 for work in queued {
-                    let _ = work.reply.send(Err(error.clone()));
+                    joined.fail(work, error.clone());
                 }
             }
         }
@@ -1459,7 +1484,7 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
                 work.scope.as_ref().map(Scope::authority),
                 &work.claims,
             ).await;
-            stage(database, staged, work, decision).await;
+            stage(database, staged, joined, work, decision).await;
         }
     }
 }
@@ -1467,6 +1492,7 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
 async fn stage(
     database: &MultiDatabase,
     staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
     work: Work,
     decision: Result<Planned>,
 ) {
@@ -1476,15 +1502,43 @@ async fn stage(
             work,
             write,
         }),
-        Ok(Planned::Answer(receipt)) => {
-            let receipt =
-                database.write_view().project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
-            trace_store_receipt(database, &work.request, &receipt);
-            let _ = work.reply.send(receipt);
+        Ok(Planned::Answer(receipt)) => joined.answer(database, work, Ok(receipt)).await,
+        Err(error) => joined.fail(work, error),
+    }
+}
+
+#[derive(Default)]
+struct JoinedRetries(BTreeMap<TxKey, Vec<Work>>);
+
+impl JoinedRetries {
+    fn len(&self) -> usize { self.0.values().map(Vec::len).sum() }
+
+    async fn answer(&mut self, database: &MultiDatabase, work: Work, result: Result<Receipt>) {
+        let receipt = match result {
+            Ok(receipt) => receipt,
+            Err(error) => return self.fail(work, error),
+        };
+        if let Some(retries) = self.0.remove(&work.key()) {
+            for retry in retries {
+                let answer = match receipt.replay_for(&work.request, &retry.request) {
+                    Ok(replayed) => database.write_view().project_receipt(replayed, retry.scope.as_ref().map(Scope::authority)).await,
+                    Err(error) => Err(error),
+                };
+                let _ = retry.reply.send(answer);
+            }
         }
-        Err(error) => {
-            let _ = work.reply.send(Err(error));
+        let answer = database.write_view().project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
+        trace_store_receipt(database, &work.request, &answer);
+        let _ = work.reply.send(answer);
+    }
+
+    fn fail(&mut self, work: Work, error: Anomaly) {
+        if let Some(retries) = self.0.remove(&work.key()) {
+            for retry in retries {
+                let _ = retry.reply.send(Err(error.clone()));
+            }
         }
+        let _ = work.reply.send(Err(error));
     }
 }
 
@@ -1514,20 +1568,21 @@ async fn fail(
     database: &mut MultiDatabase,
     status: &Observations,
     staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
     waiters: Vec<(Work, bool)>,
     error: AttemptError,
 ) {
     let error = database.writes().append_failed(error).await;
     status.publish(database);
     for (work, _) in waiters {
-        let _ = work.reply.send(Err(error.clone()));
+        joined.fail(work, error.clone());
     }
     for Staged { work, .. } in staged.drain(..) {
-        let _ = work.reply.send(Err(Anomaly::new(
+        joined.fail(work, Anomaly::new(
             AnomalyCategory::Interrupted,
             "rtdb/speculative-write-withdrawn",
             "An earlier append failed. Recover the write outcome with TxStatus",
-        )));
+        ));
     }
     if database.write_state.writer.is_some() {
         database.writes().recover_after_failure().await;
@@ -2799,6 +2854,43 @@ mod waiting_tests {
     use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::coord::Version};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::tests::put;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let work = |request| {
+            let (reply, answer) = oneshot::channel();
+            (Work { request, scope: None, claims: VerifiedClaims::default(), reply }, answer)
+        };
+        let (original, mut original_answer) = work(put(1, 1, "original"));
+        let (retry, mut retry_answer) = work(put(1, 1, "original"));
+        let (changed, mut changed_answer) = work(put(1, 2, "changed"));
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![original, retry, changed]).await;
+        assert_eq!(staged.len(), 1);
+        assert!(matches!(original_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        assert!(matches!(retry_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        assert!(matches!(changed_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+
+        let Staged { work, write, .. } = staged.pop_front().unwrap();
+        let authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
+        let Appended { accepted, frame_digests, .. } = authority.append(vec![write], 0).await.ok().unwrap();
+        let receipts = writer.writes().publish_staged(authority.writer_epoch, accepted, frame_digests).await.unwrap();
+        let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
+        joined.answer(&writer, work, Ok(receipt)).await;
+
+        let original = original_answer.await.unwrap().unwrap();
+        let retry = retry_answer.await.unwrap().unwrap();
+        assert_eq!(retry, Receipt { replayed: true, ..original });
+        assert_eq!(changed_answer.await.unwrap().unwrap_err().code, "rtdb/idempotency-key");
+    }
 
     #[tokio::test]
     async fn the_store_gate_waits_only_at_the_selected_append_stage() {
