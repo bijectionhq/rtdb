@@ -15,7 +15,7 @@ pub(crate) enum TemporalLiteralKind {
 impl TemporalLiteralKind {
     fn parse(self, input: &str) -> std::result::Result<Value, Option<String>> {
         match self {
-            Self::Interval => crate::interval_literal::parse(input).map_err(|error| error.message().map(str::to_owned)),
+            Self::Interval => rtdb_value::temporal_text::parse_interval_literal(input).map_err(|error| error.message().map(str::to_owned)),
             Self::Date => crate::sql_time::parse_sql_date_literal(input)
                 .map(|date| Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
                 .map_err(|error| error.message),

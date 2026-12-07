@@ -639,7 +639,6 @@ fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Ar
 fn project_sort_keys(
     input: rtdb_columnar::BoxBatchCursor, schema: Schema, order_by: &[rtdb_plan::SortExpr], execution: &Execution,
 ) -> Result<Option<(rtdb_columnar::BoxBatchCursor, Schema, Vec<rtdb_plan::SortExpr>)>> {
-    let scope = execution.scope()?;
     let mut columns = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
     let mut fields = schema.fields().to_vec();
     let mut order = Vec::with_capacity(order_by.len());
@@ -649,7 +648,7 @@ fn project_sort_keys(
             order.push(key.clone());
             continue;
         }
-        let ty = execution.expression_type(&scope, &key.expr, &schema)?;
+        let ty = key.expr.data_type();
         let id = max_id.checked_add(1).or_else(|| (0..u32::MAX).find(|id| !fields.iter().any(|field| field.id.0 == *id)))
             .ok_or_else(|| invalid("sort-key", "Sort key column ID exceeds its range"))?;
         max_id = max_id.max(id);

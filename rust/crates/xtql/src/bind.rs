@@ -714,23 +714,31 @@ fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
     })
 }
 
+fn aggregate_id_of(function: &AggregateFunction) -> rtdb_lang::AggregateId {
+    use AggregateFunction as A;
+    use rtdb_lang::AggregateId as I;
+    match function {
+        A::Count => I::Count,
+        A::CountStar => I::CountStar,
+        A::Sum => I::Sum,
+        A::Average => I::Avg,
+        A::Min => I::Min,
+        A::Max => I::Max,
+        A::VariancePopulation => I::VarPop,
+        A::VarianceSample => I::VarSamp,
+        A::StddevPopulation => I::StddevPop,
+        A::StddevSample => I::StddevSamp,
+        A::Every => I::BoolAnd,
+        A::Any => I::BoolOr,
+        A::ArrayAgg => I::ArrayAgg,
+        A::VecAgg => I::VecAgg,
+        A::Percentile { kind: rtdb_plan::PercentileKind::Continuous, .. } => I::PercentileCont,
+        A::Percentile { kind: rtdb_plan::PercentileKind::Discrete, .. } => I::PercentileDisc,
+    }
+}
+
 fn aggregate_type(function: &AggregateFunction, input: LogicalType, grouped: bool) -> Result<LogicalType> {
-    let promoted = || LogicalType::least_upper_bound(std::slice::from_ref(&input));
-    Ok(match function {
-        AggregateFunction::Count | AggregateFunction::CountStar => LogicalType::Scalar(ScalarType::I64),
-        AggregateFunction::Average => match promoted() {
-            Some(data_type @ LogicalType::Scalar(ScalarType::Duration(_))) => data_type.maybe(),
-            _ => LogicalType::Scalar(ScalarType::F64).maybe(),
-        },
-        AggregateFunction::VariancePopulation | AggregateFunction::VarianceSample | AggregateFunction::StddevPopulation | AggregateFunction::StddevSample => LogicalType::Scalar(ScalarType::F64).maybe(),
-        AggregateFunction::Every | AggregateFunction::Any => LogicalType::Scalar(ScalarType::Bool).maybe(),
-        AggregateFunction::ArrayAgg if !grouped => LogicalType::list(input).maybe(),
-        AggregateFunction::ArrayAgg | AggregateFunction::VecAgg => LogicalType::list(input),
-        AggregateFunction::Percentile { kind: rtdb_plan::PercentileKind::Continuous, .. } => LogicalType::Scalar(ScalarType::F64).maybe(),
-        AggregateFunction::Percentile { kind: rtdb_plan::PercentileKind::Discrete, .. } => input.maybe(),
-        AggregateFunction::Sum => promoted().ok_or_else(|| error("xtql/invalid-expression", "Cannot compute SUM over the input type"))?.maybe(),
-        AggregateFunction::Min | AggregateFunction::Max => input.maybe(),
-    })
+    rtdb_lang::aggregate::output_type_for(aggregate_id_of(function), &input, grouped, false)
 }
 
 fn contains_aggregate(expr: &Expr) -> bool {

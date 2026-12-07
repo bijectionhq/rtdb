@@ -766,7 +766,7 @@ fn control_requires_catalog(expression: &Expr, arguments: Parameters<'_>) -> boo
         Value::Map { entries, .. } => entries.iter().any(|(key, value)| regclass(key) || regclass(value)),
         _ => false,
     } }
-    if rtdb_eval::requires_pg_catalog(expression) { return true; }
+    if expression.volatility() >= rtdb_lang::Volatility::Stable { return true; }
     let mut required = false;
     expression.visit(&mut |expr| {
         if let Expr::Parameter { index, .. } = expr {

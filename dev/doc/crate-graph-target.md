@@ -149,7 +149,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
 - `rtdb-sql -> rtdb-eval`, `rtdb-sql -> rtdb-lang`, `rtdb-sql -> rtdb-plan` and `rtdb-sql -> rtdb-xtql` supply expression folding, language definitions, plan binding and embedded XTQL binding respectively.
-- `rtdb-xtql` may use `rtdb-plan` for shared expression, schema and plan contracts.
+- `rtdb-xtql` may use `rtdb-lang` and `rtdb-plan` for shared language definitions, expression, schema and plan contracts.
 - `rtdb-query-scan` may use `rtdb-eval` and `rtdb-plan` to evaluate batch expressions over `rtdb-columnar`.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.

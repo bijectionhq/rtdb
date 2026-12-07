@@ -16,7 +16,7 @@ pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relatio
 fn decorrelate_at(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     match relation.node() {
         // The selection is seen before the apply or mark beneath it, which it may turn into a semi- or anti-join.
-        RelationNode::Filter { input, predicate } if selects_through(input) && !predicate.is_volatile() =>
+        RelationNode::Filter { input, predicate } if selects_through(input) && !predicate.volatility().is_volatile() =>
             filter_over(Arc::clone(input), conjuncts(predicate), ids),
         RelationNode::Apply { input, dependent, arguments, kind, output } => {
             let input = decorrelate(Arc::clone(input), ids)?;
@@ -99,7 +99,7 @@ fn movable(relation: &Relation) -> bool {
     while let Some(relation) = pending.pop() {
         let mut fixed = false;
         each_expression(relation, &mut |expression| {
-            fixed |= expression.is_volatile();
+            fixed |= expression.volatility().is_volatile();
             expression.visit(&mut |expression| fixed |= matches!(expression, Expr::Correlated { .. }));
         });
         if fixed { return false; }
@@ -1317,7 +1317,7 @@ fn split_pushable(conjuncts: Vec<Expr>, schema: &Schema, pushable: bool) -> (Vec
     let ids = schema.ids();
     conjuncts.into_iter().partition(|conjunct| {
         let columns = conjunct.referenced_columns();
-        !columns.is_empty() && columns.is_subset(&ids) && !conjunct.is_volatile()
+        !columns.is_empty() && columns.is_subset(&ids) && !conjunct.volatility().is_volatile()
     })
 }
 

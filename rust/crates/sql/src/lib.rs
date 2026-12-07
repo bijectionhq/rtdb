@@ -12,7 +12,6 @@ mod prepared_dml;
 pub use prepared_dml::{CachedStaticMutation, PreparedDml, StaticSubmission};
 mod control;
 pub mod sql_time;
-mod interval_literal;
 mod literal_admission;
 mod planning_diagnostic;
 mod json_access;

@@ -86,11 +86,11 @@ impl JoinLayout {
 }
 
 impl JoinInput {
-    fn resolve_types(&mut self,input: &Schema,execution: &ExpressionExecution,scope: &rtdb_budget::allocation::AllocationScope) -> Result<()> {
+    fn resolve_types(&mut self,input: &Schema,_execution: &ExpressionExecution,_scope: &rtdb_budget::allocation::AllocationScope) -> Result<()> {
         if self.original.fields().iter().map(|field|field.id).ne(input.fields().iter().map(|field|field.id)) { return Err(invalid("join-schema","Runtime join columns disagree with the planned layout")); }
         let mut fields = input.fields().to_vec();
         for (field,expression) in self.schema.fields()[self.original.len()..].iter().zip(&self.expressions) {
-            let data_type = execution.expression_type(scope,expression,input)?;
+            let data_type = expression.data_type();
             let mut field = field.clone();field.data_type = data_type;fields.push(field);
         }
         self.original = input.clone();

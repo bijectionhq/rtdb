@@ -1121,7 +1121,7 @@ impl ApplyArguments {
         for (index, expression) in &self.arguments {
             // A later type error must wait until the first reached row has evaluated its earlier arguments.
             if let Some((types, types_scope)) = &mut draft {
-                types[*index] = execution.expression_type(types_scope, expression, schema)?;
+                types[*index] = execution.prepare_expression(expression, schema, types_scope)?.result_type().clone();
             }
             if let rtdb_plan::Expr::Column { id, .. } = expression
                 && let Some(position) = schema.position(*id)
@@ -1169,9 +1169,6 @@ impl Execution {
         ExpressionExecution { context: self.context.clone(), parameters: Arc::clone(&self.parameters), outer: Arc::clone(&self.outer) }
     }
     pub fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(&self.context.memory) }
-    pub fn expression_type(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<LogicalType> {
-        self.expressions().expression_type(scope, expression, schema)
-    }
     pub async fn evaluate(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate(scope, expression, schema, row).await
     }

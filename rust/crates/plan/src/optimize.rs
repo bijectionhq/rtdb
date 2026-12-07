@@ -777,7 +777,7 @@ fn select(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
 }
 
 fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
-    if predicate.is_volatile() {
+    if predicate.volatility().is_volatile() {
         return Ok(Arc::new(input.filter(predicate)?));
     }
     if matches!(predicate, Expr::Binary { op: BinaryOp::And, .. }) {
@@ -821,11 +821,11 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             Ok(Arc::new(Relation::new(input.schema().clone(), node)?))
         }
         RelationNode::Filter { predicate: existing, .. }
-            if existing.is_volatile() || matches!(existing, Expr::Literal(Value::Bool(false))) =>
+            if existing.volatility().is_volatile() || matches!(existing, Expr::Literal(Value::Bool(false))) =>
             Ok(Arc::new(input.filter(predicate)?)),
         RelationNode::Filter { input: child, predicate: existing } => filter(select(Arc::clone(child), predicate)?, existing.clone()),
         RelationNode::Join { left, right, kind, condition } => {
-            if condition.as_ref().is_some_and(Expr::is_volatile) {
+            if condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()) {
                 return filter(input, predicate);
             }
             let within = |side: &Relation| columns.iter().all(|id| side.schema().get(*id).is_some());
@@ -867,7 +867,7 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
 
 fn reorderable_join(relation: &Relation) -> bool {
     matches!(relation.node(), RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, condition, .. }
-        if !condition.as_ref().is_some_and(Expr::is_volatile))
+        if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()))
 }
 
 /// Prunes a join's inputs to the columns its parent and condition read; the outermost of a run of inner and cross joins
@@ -941,7 +941,7 @@ fn has_volatile_input(relation: &Relation) -> bool {
     let mut seen = std::collections::HashSet::new();
     while let Some(relation) = pending.pop() {
         if !seen.insert(std::ptr::from_ref(relation)) { continue; }
-        if relation.expressions().into_iter().any(Expr::is_volatile) { return true; }
+        if relation.expressions().into_iter().any(|expr| expr.volatility().is_volatile()) { return true; }
         if let RelationNode::Reference { binding } = relation.node() {
             pending.push(&binding.relation);
         }
@@ -1033,7 +1033,7 @@ fn reorder_by(relation: Arc<Relation>, mut statistics: Option<&mut dyn TableStat
 /// Rebuilds a join, moving each condition conjunct that reads only one input into that input where the join kind
 /// preserves its meaning: a preserved side's rows are emitted whether or not they satisfy the condition.
 fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Option<Expr>) -> Result<Arc<Relation>> {
-    if condition.as_ref().is_some_and(Expr::is_volatile) {
+    if condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()) {
         return Ok(Arc::new(Relation::join(left, right, kind, condition)?));
     }
     let (push_left, push_right) = match kind {

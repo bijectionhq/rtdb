@@ -75,7 +75,7 @@ USES = {
     'writer': 'maintenance reclaim tx',
     'erasure': 'maintenance reclaim tx writer',
     'sql': 'eval lang plan xtql',
-    'xtql': 'plan',
+    'xtql': 'lang plan',
     'plan': 'keys lang',
     'eval': 'lang plan',
     'query-operators': 'blob eval keys lang scratch plan store',

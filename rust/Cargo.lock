@@ -6016,7 +6016,6 @@ name = "rtdb-sql"
 version = "0.1.0"
 dependencies = [
  "arrow-schema",
- "regex",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",

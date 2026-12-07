@@ -579,12 +579,11 @@ pub fn project_group_keys(
     let mut fields = schema.fields().to_vec();
     let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
     let mut binder = rtdb_plan::Binder::after(&schema)?;
-    let scope = execution.scope()?;
     let mut project = |expression: &mut Expr| -> Result<()> {
         if matches!(expression, Expr::Column { .. }) {
             return Ok(());
         }
-        let ty = execution.expression_type(&scope, expression, &schema)?;
+        let ty = expression.data_type();
         let field = binder.field("_aggregate_input", None, ty)?;
         expressions.push(std::mem::replace(expression, field.expression()));
         fields.push(field);

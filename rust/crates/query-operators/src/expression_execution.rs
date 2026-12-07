@@ -146,16 +146,6 @@ impl ExpressionExecution {
         rtdb_budget::allocation::AllocationScope::new(self.context.memory())
     }
 
-    pub fn expression_type(
-        &self,
-        _scope: &rtdb_budget::allocation::AllocationScope,
-        expression: &Expr,
-        schema: &Schema,
-    ) -> Result<LogicalType> {
-        let program = Program::bind_builtin(expression, schema)?;
-        Ok(program.result_type().clone())
-    }
-
     pub async fn evaluate(
         &self,
         scope: &rtdb_budget::allocation::AllocationScope,

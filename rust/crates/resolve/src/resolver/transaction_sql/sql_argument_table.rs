@@ -252,7 +252,7 @@ fn row_local_max_column(input: &Relation) -> Option<u32> {
         || input
             .expressions()
             .iter()
-            .any(|expr| expr.is_volatile() || rtdb_eval::requires_pg_catalog(expr))
+            .any(|expr| expr.volatility() >= rtdb_lang::Volatility::Stable)
     {
         return None;
     }

@@ -11,8 +11,7 @@ fn simple_case_traverses_the_operand_and_every_candidate_and_result() {
         otherwise: Box::new(Expr::Parameter { index: 4,data_type: L::Scalar(S::I64) }),
     };
     assert_eq!(expression.parameter_count(),5);
-    assert!(expression.is_volatile());
-    assert!(expression.requires_suspension());
+    assert!(expression.volatility().is_volatile());
     assert_eq!(expression.data_type(),L::Scalar(S::I64).maybe());
     let decoded: Expr = serde_json::from_slice(&serde_json::to_vec(&expression).unwrap()).unwrap();
     assert_eq!(decoded,expression);

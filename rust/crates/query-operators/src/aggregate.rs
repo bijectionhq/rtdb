@@ -33,7 +33,6 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
     fn parameter(&self, index: usize) -> Result<Option<&Value>>;
     fn sort_options(&self) -> SortOptions;
     fn sort_work(&self) -> Arc<dyn SortWork>;
-    fn expression_type(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &Schema) -> Result<LogicalType>;
     fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_eval::Program>;
     fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema,
         scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<PredicateSelection>>;
@@ -408,16 +407,15 @@ impl AggregateColumn {
     }
 }
 
-fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork) -> Result<()> {
+fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, _schema: &Schema, _execution: &impl AggregateWork) -> Result<()> {
     if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
         let declared = aggregate.argument.as_ref().map_or(LogicalType::Null, rtdb_plan::Expr::data_type);
         let joined = declared.join(types.input());
         rtdb_plan::validate_comparison_types(&joined, &joined)?;
     }
     if !aggregate.order_by.is_empty() {
-        let scope = execution.scope()?;
         for order in &aggregate.order_by {
-            let ty = execution.expression_type(&scope, &order.expr, schema)?;
+            let ty = order.expr.data_type();
             rtdb_plan::validate_comparison_types(&ty, &ty)?;
         }
     }

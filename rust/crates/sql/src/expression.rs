@@ -889,47 +889,31 @@ fn trunc_field(expression: &ast::Expr) -> Result<String> {
     Err(error("DATE_TRUNC requires a precision keyword or character string literal"))
 }
 
-fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
+fn aggregate_id_of(function: &AggregateFunction) -> rtdb_lang::AggregateId {
     use AggregateFunction as A;
-    use LogicalType as T;
-    use ScalarType as S;
-    let promoted = || {
-        T::least_upper_bound(std::slice::from_ref(argument))
-            .ok_or_else(|| error(format!("Incomparable types in {function:?} aggregate: {argument:?}")))
-    };
-    Ok(match function {
-        A::Count | A::CountStar => T::Scalar(S::I64),
-        A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => T::Scalar(S::F64).maybe(),
-        A::Every | A::Any => T::Scalar(S::Bool).maybe(),
-        A::ArrayAgg => T::list(argument.clone()).maybe(),
-        A::VecAgg => T::list(argument.clone()),
-        A::Percentile { kind: PercentileKind::Continuous, .. } => T::Scalar(S::F64).maybe(),
-        A::Percentile { kind: PercentileKind::Discrete, .. } => argument.clone().maybe(),
-        A::Sum => promoted()?.maybe(),
-        A::Average => match promoted()? {
-            ty @ T::Scalar(S::Duration(_)) => ty.maybe(),
-            T::Nothing
-            | T::Null
-            | T::Scalar(
-                S::I8
-                | S::I16
-                | S::I32
-                | S::I64
-                | S::U8
-                | S::U16
-                | S::U32
-                | S::U64
-                | S::F16
-                | S::F32
-                | S::F64
-                | S::Decimal { .. },
-            ) => T::Scalar(S::F64).maybe(),
-            _ => return Err(error(format!("Cannot compute AVERAGE over type {argument:?}"))),
-        },
-        A::Min | A::Max => T::least_upper_bound(std::slice::from_ref(argument))
-            .unwrap_or_else(|| argument.clone())
-            .maybe(),
-    })
+    use rtdb_lang::AggregateId as I;
+    match function {
+        A::Count => I::Count,
+        A::CountStar => I::CountStar,
+        A::Sum => I::Sum,
+        A::Average => I::Avg,
+        A::Min => I::Min,
+        A::Max => I::Max,
+        A::VariancePopulation => I::VarPop,
+        A::VarianceSample => I::VarSamp,
+        A::StddevPopulation => I::StddevPop,
+        A::StddevSample => I::StddevSamp,
+        A::Every => I::BoolAnd,
+        A::Any => I::BoolOr,
+        A::ArrayAgg => I::ArrayAgg,
+        A::VecAgg => I::VecAgg,
+        A::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
+        A::Percentile { kind: PercentileKind::Discrete, .. } => I::PercentileDisc,
+    }
+}
+
+fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
+    rtdb_lang::aggregate::output_type_for(aggregate_id_of(function), argument, false, false)
 }
 
 pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Option<FunctionId> {

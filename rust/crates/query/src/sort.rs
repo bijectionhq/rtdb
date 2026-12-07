@@ -41,7 +41,7 @@ impl SortWork for SortRuntime {
         for schema in self.0.outer.schemas() { bound = bound.checked_add(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(sort_size_error)?; }
         let scope = self.0.scope()?;
         scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
-        order.iter().map(|order| self.0.expression_type(&scope, &order.expr, schema)).collect()
+        Ok(order.iter().map(|order| order.expr.data_type()).collect())
     }
 
     fn create_run(&self) -> Result<Box<dyn RunWriter>> {
@@ -99,9 +99,6 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
     }
 
     fn sort_work(&self) -> Arc<dyn SortWork> { SortRuntime::new(self.clone()) }
-
-    fn expression_type(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &Schema)
-        -> Result<LogicalType> { self.expression_type(scope, expression, schema) }
 
     fn prepare_expression(&self, expression: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<rtdb_eval::Program> { self.prepare_expression(expression, schema, scope) }

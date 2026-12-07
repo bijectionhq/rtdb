@@ -472,6 +472,247 @@ fn overflow() -> Anomaly {
     Anomaly::incorrect("rtdb.expression/overflow-error", "data exception - overflow error")
 }
 
+/// Failure kind returned when parsing an unqualified SQL interval literal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IntervalLiteralError {
+    NoMatch,
+    Invalid(String),
+}
+
+impl IntervalLiteralError {
+    pub fn message(&self) -> Option<&str> {
+        match self {
+            Self::NoMatch => None,
+            Self::Invalid(message) => Some(message),
+        }
+    }
+}
+
+/// Parses an ISO-8601 (`P...T...`) or PostgreSQL (`N years ...`) interval literal into a [`crate::value::Value`].
+pub fn parse_interval_literal(text: &str) -> std::result::Result<crate::value::Value, IntervalLiteralError> {
+    let parsed = parse_iso_interval(text)
+        .and_then(|value| value.map_or_else(|| parse_postgres_interval(text), |value| Ok(Some(value))));
+    match parsed {
+        Ok(Some((months, days, nanoseconds))) => Ok(if nanoseconds % 1000 != 0 {
+            crate::value::Value::IntervalMonthDayNano { months, days, nanoseconds }
+        } else if days != 0 || nanoseconds != 0 {
+            crate::value::Value::IntervalMonthDayMicro { months, days, nanoseconds }
+        } else {
+            crate::value::Value::IntervalYearMonth(months)
+        }),
+        Ok(None) => Err(IntervalLiteralError::NoMatch),
+        Err(message) => Err(IntervalLiteralError::Invalid(message)),
+    }
+}
+
+type IntervalParts = (i32, i32, i64);
+
+fn parse_iso_interval(text: &str) -> std::result::Result<Option<IntervalParts>, String> {
+    let (negative, rest) = match text.strip_prefix("-P") {
+        Some(rest) => (true, rest),
+        None => match text.strip_prefix('P') {
+            Some(rest) => (false, rest),
+            None => return Ok(None),
+        },
+    };
+    let (date_part, time_part) = match rest.split_once('T') {
+        Some((d, t)) => (d, Some(t)),
+        None => (rest, None),
+    };
+    if !date_part
+        .bytes()
+        .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'Y' | b'M' | b'W' | b'D'))
+    {
+        return Ok(None);
+    }
+    if let Some(t) = time_part {
+        if !t
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'H' | b'M' | b'S' | b'.'))
+        {
+            return Ok(None);
+        }
+    }
+    let (years, months, days) = if date_part.is_empty() {
+        (0, 0, 0)
+    } else {
+        parse_iso_period(date_part, negative)?
+    };
+    let nanos = match time_part {
+        Some(t) if !t.is_empty() => parse_iso_time_duration(t, negative)?,
+        _ => 0,
+    };
+    let months = i32::try_from(i64::from(years) * 12 + i64::from(months))
+        .map_err(|_| String::from("integer overflow"))?;
+    let nanos = i64::try_from(nanos).map_err(|_| String::from("long overflow"))?;
+    Ok(Some((months, days, nanos)))
+}
+
+fn parse_iso_period(text: &str, negative: bool) -> std::result::Result<(i32, i32, i32), String> {
+    let invalid = || String::from("Text cannot be parsed to a Period");
+    let mut rest = text;
+    let mut take = |unit: char| -> std::result::Result<i32, String> {
+        let Some(pos) = rest.find(unit) else {
+            return Ok(0);
+        };
+        let num = &rest[..pos];
+        if num.is_empty() || num.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
+            return Err(invalid());
+        }
+        let value = num.parse::<i32>().map_err(|_| invalid())?;
+        rest = &rest[pos + 1..];
+        if negative {
+            value.checked_neg().ok_or_else(invalid)
+        } else {
+            Ok(value)
+        }
+    };
+    let years = take('Y')?;
+    let months = take('M')?;
+    let weeks = take('W')?;
+    let days = take('D')?;
+    if !rest.is_empty() {
+        return Err(invalid());
+    }
+    let days = weeks
+        .checked_mul(7)
+        .and_then(|w| days.checked_add(w))
+        .ok_or_else(|| String::from("integer overflow"))?;
+    Ok((years, months, days))
+}
+
+fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i128, String> {
+    let invalid = || String::from("Text cannot be parsed to a Duration");
+    let mut rest = text;
+    let mut take_scaled = |unit: char, mult: i64, name: &str| -> std::result::Result<i64, String> {
+        let Some(pos) = rest.find(unit) else {
+            return Ok(0);
+        };
+        let num = &rest[..pos];
+        if num.is_empty() || num.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
+            return Err(invalid());
+        }
+        rest = &rest[pos + 1..];
+        num.parse::<i64>()
+            .ok()
+            .and_then(|v| v.checked_mul(mult))
+            .ok_or_else(|| format!("Text cannot be parsed to a Duration: {name}"))
+    };
+    let hours = take_scaled('H', 3600, "hours")?;
+    let minutes = take_scaled('M', 60, "minutes")?;
+    let (seconds, fraction) = if let Some(pos) = rest.find('S') {
+        let body = &rest[..pos];
+        rest = &rest[pos + 1..];
+        if !rest.is_empty() {
+            return Err(invalid());
+        }
+        let (whole_str, frac_str) = match body.split_once('.') {
+            Some((w, f)) => (w, Some(f)),
+            None => (body, None),
+        };
+        if whole_str.is_empty() || whole_str.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
+            return Err(invalid());
+        }
+        let secs = whole_str
+            .parse::<i64>()
+            .map_err(|_| String::from("Text cannot be parsed to a Duration: seconds"))?;
+        let frac = match frac_str {
+            Some(f) if !f.is_empty() => {
+                if f.len() > 9 || !f.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(invalid());
+                }
+                let raw = f.parse::<i32>().map_err(|_| invalid())?
+                    * 10i32.pow(9 - f.len() as u32);
+                if whole_str.starts_with('-') { -raw } else { raw }
+            }
+            Some(_) | None => 0,
+        };
+        (secs, frac)
+    } else {
+        if !rest.is_empty() {
+            return Err(invalid());
+        }
+        (0, 0)
+    };
+    let total_seconds = minutes
+        .checked_add(seconds)
+        .and_then(|s| hours.checked_add(s))
+        .ok_or_else(|| String::from("Text cannot be parsed to a Duration: overflow"))?;
+    let nanos = i128::from(total_seconds) * NANOS_PER_SECOND + i128::from(fraction);
+    i64::try_from(nanos.div_euclid(NANOS_PER_SECOND))
+        .map_err(|_| String::from("Text cannot be parsed to a Duration: overflow"))?;
+    let nanos = if negative { -nanos } else { nanos };
+    i64::try_from(nanos.div_euclid(NANOS_PER_SECOND))
+        .map_err(|_| String::from("Text cannot be parsed to a Duration: overflow"))?;
+    Ok(nanos)
+}
+
+fn parse_postgres_interval(text: &str) -> std::result::Result<Option<IntervalParts>, String> {
+    let lower = text.to_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    let mut result: Option<IntervalParts> = None;
+    let add_period = |target: &mut i32, value: i64, mult: i64| -> std::result::Result<(), String> {
+        let v = value.checked_mul(mult).ok_or_else(|| String::from("long overflow"))?;
+        let v = i32::try_from(v).map_err(|_| String::from("integer overflow"))?;
+        *target = target.checked_add(v).ok_or_else(|| String::from("integer overflow"))?;
+        Ok(())
+    };
+    while i < bytes.len() {
+        let num_start = i;
+        if bytes[i] == b'-' {
+            i += 1;
+        }
+        let digit_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == digit_start {
+            i = num_start + 1;
+            continue;
+        }
+        let num_str = &lower[num_start..i];
+        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
+            i += 1;
+        }
+        let unit_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let unit = &lower[unit_start..i];
+        let matched = matches!(
+            unit,
+            "year" | "years" | "month" | "months" | "week" | "weeks" | "day" | "days"
+                | "hour" | "hours" | "minute" | "minutes" | "second" | "seconds"
+        );
+        if !matched {
+            continue;
+        }
+        let value = num_str
+            .parse::<i64>()
+            .map_err(|_| format!("For input string: \"{num_str}\""))?;
+        let (months, days, nanos) = result.get_or_insert((0i32, 0i32, 0i64));
+        match unit {
+            "year" | "years" => add_period(months, value, 12)?,
+            "month" | "months" => add_period(months, value, 1)?,
+            "week" | "weeks" => add_period(days, value, 7)?,
+            "day" | "days" => add_period(days, value, 1)?,
+            _ => {
+                let multiplier = match unit {
+                    "hour" | "hours" => 3_600_000_000_000,
+                    "minute" | "minutes" => 60_000_000_000,
+                    _ => 1_000_000_000,
+                };
+                *nanos = value
+                    .checked_mul(multiplier)
+                    .and_then(|v| nanos.checked_add(v))
+                    .ok_or_else(|| String::from("long overflow"))?;
+            }
+        }
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,5 +751,19 @@ mod tests {
         for bad in ["", "P", "PT", "P1DT", "1S", "PT1S2H", "PT0.1234567890S"] {
             assert!(DurationLiteral::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn interval_literal_parses_iso_and_postgres_forms() {
+        assert_eq!(parse_interval_literal("P1Y2M").unwrap(), crate::value::Value::IntervalYearMonth(14));
+        assert_eq!(
+            parse_interval_literal("P1DT2H3M4.5S").unwrap(),
+            crate::value::Value::IntervalMonthDayMicro { months: 0, days: 1, nanoseconds: 7_384_500_000_000 }
+        );
+        assert_eq!(
+            parse_interval_literal("2 years 3 days 4 hours").unwrap(),
+            crate::value::Value::IntervalMonthDayMicro { months: 24, days: 3, nanoseconds: 14_400_000_000_000 }
+        );
+        assert_eq!(parse_interval_literal("not-an-interval"), Err(IntervalLiteralError::NoMatch));
     }
 }

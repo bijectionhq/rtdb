@@ -93,9 +93,6 @@ impl AggregateWork for TestExecution {
             memory_bytes: options.sort_memory_bytes, top_k_rows: 12_800 }
     }
     fn sort_work(&self) -> Arc<dyn SortWork> { Arc::new(self.clone()) }
-    fn expression_type(&self, scope: &EvaluationScope, expression: &Expr, schema: &Schema) -> Result<LogicalType> {
-        self.expressions.expression_type(scope, expression, schema)
-    }
     fn prepare_expression(&self, expression: &Expr, schema: &Schema, scope: &EvaluationScope) -> Result<Program> {
         self.expressions.prepare_expression(expression, schema, scope)
     }
@@ -117,7 +114,7 @@ impl SortWork for TestExecution {
         for order in order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(sort_size_error)?; }
         let scope = self.scope()?;
         scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
-        order.iter().map(|order| self.expression_type(&scope, &order.expr, schema)).collect()
+        Ok(order.iter().map(|order| order.expr.data_type()).collect())
     }
     fn create_run(&self) -> Result<Box<dyn RunWriter>> {
         Ok(Box::new(TestWriter { writer: self.context.spill.create()?, context: Arc::clone(&self.context) }))

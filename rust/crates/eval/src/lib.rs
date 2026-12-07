@@ -73,43 +73,6 @@ pub fn cast_target(
     plan.apply_value(value, &ctx)
 }
 
-/// Reports whether evaluation needs relation names from its captured catalog (`regclass`).
-pub fn requires_pg_catalog(expression: &rtdb_plan::Expr) -> bool {
-    use rtdb_plan::{CastTarget, Expr};
-    use rtdb_value::logical::{LogicalType, ScalarType};
-
-    fn contains(ty: &LogicalType) -> bool {
-        match ty {
-            LogicalType::Scalar(ScalarType::RegClass) => true,
-            LogicalType::Maybe(inner)
-            | LogicalType::RunEndEncoded { value: inner, .. }
-            | LogicalType::List { element: inner, .. } => contains(inner),
-            LogicalType::Union(legs) => legs.iter().any(contains),
-            _ => false,
-        }
-    }
-    fn requires_target(target: &CastTarget) -> bool {
-        match target {
-            CastTarget::Fixed(ty) => contains(ty),
-            CastTarget::List(inner) | CastTarget::Checked { target: inner, .. } => {
-                requires_target(inner)
-            }
-            _ => false,
-        }
-    }
-    let mut required = false;
-    expression.visit(&mut |expr| match expr {
-        Expr::Cast { expr, target } => {
-            required |= requires_target(target) || contains(&expr.data_type());
-        }
-        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Str) => {
-            required |= args.iter().any(|arg| contains(&arg.data_type()));
-        }
-        _ => (),
-    });
-    required
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

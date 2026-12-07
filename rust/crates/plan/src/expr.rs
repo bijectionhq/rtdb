@@ -54,48 +54,50 @@ impl Expr {
         Ok(Self::Call { name, args, return_type })
     }
 
-    /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree (Pass I §3.4).
+    /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree (Pass I §3.4, M12).
     pub fn volatility(&self) -> rtdb_lang::Volatility {
+        fn contains_catalog_type(ty: &LogicalType) -> bool {
+            match ty {
+                LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc) => true,
+                LogicalType::Maybe(inner)
+                | LogicalType::RunEndEncoded { value: inner, .. }
+                | LogicalType::List { element: inner, .. } => contains_catalog_type(inner),
+                LogicalType::Union(legs) => legs.iter().any(contains_catalog_type),
+                _ => false,
+            }
+        }
+        fn target_is_catalog(target: &crate::CastTarget) -> bool {
+            match target {
+                crate::CastTarget::Fixed(ty) => contains_catalog_type(ty),
+                crate::CastTarget::List(inner) | crate::CastTarget::Checked { target: inner, .. } => {
+                    target_is_catalog(inner)
+                }
+                _ => false,
+            }
+        }
         let mut level = rtdb_lang::Volatility::Immutable;
         self.visit(&mut |expr| match expr {
-            Self::Call { name, .. } => {
+            Self::Call { name, args, .. } => {
                 if matches!(name.builtin(), Some(crate::BuiltinFunction::Random | crate::BuiltinFunction::GenRandomUuid | crate::BuiltinFunction::Sleep)) {
                     level = level.combine(rtdb_lang::Volatility::Volatile);
-                } else if crate::temporal_functions::clock(name) {
+                } else if crate::temporal_functions::clock(name)
+                    || (name.is(crate::BuiltinFunction::Str)
+                        && args.iter().any(|arg| contains_catalog_type(&arg.data_type())))
+                {
                     level = level.combine(rtdb_lang::Volatility::Stable);
                 }
             }
             Self::Cast { expr, target } => {
-                if target.requires_current_time(&expr.data_type()) {
+                if target.requires_current_time(&expr.data_type())
+                    || target_is_catalog(target)
+                    || contains_catalog_type(&expr.data_type())
+                {
                     level = level.combine(rtdb_lang::Volatility::Stable);
                 }
             }
             _ => (),
         });
         level
-    }
-
-    /// Reports whether an evaluated branch can suspend; unused branches still determine this capability.
-    pub fn requires_suspension(&self) -> bool {
-        let mut required = false;
-        self.visit(&mut |expr| { if let Self::Call { name, .. } = expr { required |= name.is(crate::BuiltinFunction::Sleep); } });
-        required
-    }
-    /// Reports calls whose repeated evaluation can change their result or produce a delay.
-    /// Submission-time expansion and independently evaluated pruning keys must not pre-evaluate these calls.
-    pub fn is_volatile(&self) -> bool {
-        let mut volatile = false;
-        self.visit(&mut |expr| { if let Self::Call { name, .. } = expr { volatile |= matches!(name.builtin(), Some(crate::BuiltinFunction::Random | crate::BuiltinFunction::Sleep)); } });
-        volatile
-    }
-    pub fn requires_current_time(&self) -> bool {
-        let mut required = false;
-        self.visit(&mut |expr| match expr {
-            Self::Cast { expr, target } => required |= target.requires_current_time(&expr.data_type()),
-            Self::Call { name, .. } => required |= crate::temporal_functions::clock(name),
-            _ => (),
-        });
-        required
     }
     pub fn column(id: ColumnId, data_type: LogicalType) -> Self { Self::Column { id, data_type } }
     pub fn binary(op: BinaryOp, left: Self, right: Self) -> Self { Self::Binary { op, left: Box::new(left), right: Box::new(right) } }

@@ -132,7 +132,7 @@ impl PreparedQuery {
         let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
             if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
-                || (track_catalog && relation.expressions().into_iter().any(rtdb_eval::requires_pg_catalog))
+                || (track_catalog && relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_lang::Volatility::Stable))
             {
                 return ClaimFootprint::default();
             }

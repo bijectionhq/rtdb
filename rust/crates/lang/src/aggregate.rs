@@ -17,7 +17,7 @@ use rtdb_value::{
 use crate::catalog::{AggregateId, Nameable};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
-use crate::types::{is_numeric_scalar, validate_comparison_types};
+use crate::types::is_numeric_scalar;
 
 /// Layout-generic aggregate reducer driven by grouping state in `rtdb-query-operators::aggregate`.
 pub trait Reducer: Send {
@@ -73,80 +73,83 @@ fn count_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result
 }
 
 fn sum_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    let mut results = Vec::new();
-    for leg in input.legs() {
-        match leg {
-            LogicalType::Null => {}
-            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => {
-                results.push(LogicalType::Scalar(ScalarType::I64));
-            }
-            LogicalType::Scalar(ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64) => {
-                results.push(LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale: 0, bit_width: 128 }));
-            }
-            LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => {
-                results.push(LogicalType::Scalar(ScalarType::F64));
-            }
-            LogicalType::Scalar(ScalarType::Decimal { scale, .. }) => {
-                results.push(LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale, bit_width: 128 }));
-            }
-            other => {
-                return Err(Anomaly::incorrect(
-                    "xtdb.expression/function-type-mismatch",
-                    format!("SUM requires numeric input, got {other:?}"),
-                ));
-            }
-        }
+    if matches!(input, LogicalType::Nothing | LogicalType::Null) {
+        return Ok(LogicalType::Null);
     }
-    if results.is_empty() {
-        Ok(LogicalType::Null)
-    } else {
-        Ok(LogicalType::join_all(&results).maybe())
+    if let Some(promoted) = LogicalType::least_upper_bound(std::slice::from_ref(input)) {
+        return Ok(promoted.maybe());
+    }
+    Err(Anomaly::incorrect(
+        "xtdb.expression/function-type-mismatch",
+        format!("Incomparable types in SUM aggregate: {input:?}"),
+    ))
+}
+
+fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+    if matches!(input, LogicalType::Nothing | LogicalType::Null) {
+        return Ok(LogicalType::Scalar(ScalarType::F64).maybe());
+    }
+    let promoted = LogicalType::least_upper_bound(std::slice::from_ref(input)).ok_or_else(|| {
+        Anomaly::incorrect(
+            "xtdb.expression/function-type-mismatch",
+            format!("Incomparable types in AVG aggregate: {input:?}"),
+        )
+    })?;
+    match promoted {
+        ty @ LogicalType::Scalar(ScalarType::Duration(_)) => Ok(ty.maybe()),
+        LogicalType::Nothing | LogicalType::Null => Ok(LogicalType::Scalar(ScalarType::F64).maybe()),
+        LogicalType::Scalar(s) if is_numeric_scalar(&s) => {
+            Ok(LogicalType::Scalar(ScalarType::F64).maybe())
+        }
+        other => Err(Anomaly::incorrect(
+            "xtdb.expression/function-type-mismatch",
+            format!("Cannot compute AVERAGE over type {other:?}"),
+        )),
     }
 }
 
-fn avg_or_stat_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    for leg in input.legs() {
-        match leg {
-            LogicalType::Null => {}
-            LogicalType::Scalar(s) if is_numeric_scalar(&s) => {}
-            other => {
-                return Err(Anomaly::incorrect(
-                    "xtdb.expression/function-type-mismatch",
-                    format!("Numeric aggregate requires numeric input, got {other:?}"),
-                ));
-            }
-        }
-    }
+fn avg_or_stat_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     Ok(LogicalType::Scalar(ScalarType::F64).maybe())
 }
 
 fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    validate_comparison_types(input, input)?;
-    Ok(input.clone().maybe())
+    Ok(LogicalType::least_upper_bound(std::slice::from_ref(input))
+        .unwrap_or_else(|| input.clone())
+        .maybe())
 }
 
-fn bool_agg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    for leg in input.legs() {
-        if !matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool)) {
-            return Err(Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
-                format!("Boolean aggregate requires boolean input, got {leg:?}"),
-            ));
-        }
-    }
+fn bool_agg_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
 }
 
-fn array_agg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    Ok(LogicalType::list(input.clone()).maybe())
+fn array_agg_output(input: &LogicalType, grouped: bool, _filtered: bool) -> Result<LogicalType> {
+    let list = LogicalType::list(input.clone());
+    Ok(if grouped { list } else { list.maybe() })
 }
 
 fn vec_agg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     Ok(LogicalType::list(input.clone()))
 }
 
+fn percentile_disc_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+    Ok(input.clone().maybe())
+}
+
 fn string_agg_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     Ok(LogicalType::Scalar(ScalarType::Utf8).maybe())
+}
+
+/// Derives the bound output type of one built-in aggregate callable from its single `AggregateDef`.
+pub fn output_type_for(
+    id: AggregateId,
+    input: &LogicalType,
+    grouped: bool,
+    filtered: bool,
+) -> Result<LogicalType> {
+    let def = crate::FunctionCatalog::shared_builtins()
+        .aggregate(id)
+        .ok_or_else(|| Anomaly::incorrect("xtdb/unknown-function", format!("Unknown aggregate {id:?}")))?;
+    (def.output_type)(input, grouped, filtered)
 }
 
 // ---------------------------------------------------------------------------
@@ -389,7 +392,7 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
         AggregateDef {
             id: AggregateId::Avg,
             names: Nameable::named("avg"),
-            output_type: avg_or_stat_output,
+            output_type: avg_output,
             new_reducer: |_| Ok(Box::new(StatsReducer { kind: StatsKind::Avg, count: 0, mean: 0.0, m2: 0.0 })),
         },
         AggregateDef {
@@ -467,7 +470,7 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
         AggregateDef {
             id: AggregateId::PercentileDisc,
             names: Nameable::named("percentile_disc"),
-            output_type: min_max_output,
+            output_type: percentile_disc_output,
             new_reducer: |_| Ok(Box::new(ListReducer { empty_as_null: true, values: Vec::new() })),
         },
     ]

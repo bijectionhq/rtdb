@@ -16,7 +16,7 @@ fn complex_subject_and_both_bounds_participate_in_metadata_and_serialization() {
     let sleep = Expr::Call { name: "sleep".into(),return_type: rtdb_plan::BuiltinFunction::Sleep.signature_with_args(&args).unwrap(),args };
     let expr = Expr::between(sleep,Expr::Parameter { index: 1,data_type: L::Scalar(S::I64) },Expr::Parameter { index: 4,data_type: L::Scalar(S::I64) },true);
     assert!(matches!(expr,Expr::Between { symmetric: true,.. }));
-    assert_eq!(expr.parameter_count(),5);assert!(expr.is_volatile());assert!(expr.requires_suspension());
+    assert_eq!(expr.parameter_count(),5);assert!(expr.volatility().is_volatile());
     assert_eq!(expr.data_type(),L::Scalar(S::Bool).maybe());
     assert_eq!(serde_json::from_slice::<Expr>(&serde_json::to_vec(&expr).unwrap()).unwrap(),expr);
 }

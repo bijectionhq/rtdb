@@ -334,7 +334,7 @@ fn reads_tables(mutation: &rtdb_sql::Mutation) -> bool {
     fn reads(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
         !matches!(relation.node(), N::Values { .. } | N::LiteralPages { .. } | N::ArrowLiteralPages { .. } | N::Project { .. } | N::Extend { .. } | N::Rename { .. } | N::Filter { .. })
-            || relation.expressions().into_iter().any(rtdb_eval::requires_pg_catalog)
+            || relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_lang::Volatility::Stable)
             || relation.children().into_iter().any(|child| reads(child))
     }
     match mutation {
