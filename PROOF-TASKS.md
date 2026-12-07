@@ -1775,7 +1775,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C3 — `LifecycleDesk` receipt idempotence
 
-- status: todo
+- status: claimed RT-B 2026-12-07T17:34
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`) (lane cx-control).
 - obligation: `LifecycleDesk` typed receipt idempotence under `ReceiptKey` + single per-pool `expired_through` watermark.
