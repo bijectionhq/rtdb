@@ -27,7 +27,7 @@ use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_store::read::KeyRange;
-use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
+use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_format::source::{SourceBinding, SourceCursor};
 use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -145,7 +145,7 @@ enum Command {
     UnbindSource { retry_key: Vec<u8>, reply: Reply<Receipt> },
     RestartSource { bound_at: u64, snapshot_until: Option<SourceCursor>, reply: Reply<SourceStart> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
-    PublishDerived(Box<Derived>, Reply<CatalogDecision>),
+    PublishDerived(Box<PublicationRequest>, Reply<CatalogDecision>),
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -675,18 +675,11 @@ impl IngestPort for WriterHandle {
     }
 }
 
-/// A derived publication on its way to the log, with the erase ledgers of the lineage chain as its job was planned
-/// against them: the writer refuses it once a ledger holds a newer entry.
-pub(crate) struct Derived {
-    pub(crate) record: PublishRecord,
-    pub(crate) planned: rtdb_fold_core::erase_mask::LedgerMark,
-}
-
 impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erase_mask::LedgerMark) -> Result<CatalogDecision> {
-        self.request(|reply| Command::PublishDerived(Box::new(Derived { record, planned }), reply)).await
+        self.request(|reply| Command::PublishDerived(Box::new(PublicationRequest::new(record, planned)), reply)).await
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.
@@ -1205,19 +1198,18 @@ impl Writer {
                     if upload.is_some() {
                         let class = {
                             let head = database.head();
-                            let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record.record).await.unwrap_or_else(|error| {
+                            let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, record.record()).await.unwrap_or_else(|error| {
                                 tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
                                 None
                             });
-                            DerivedClass::of(&record.record, |erase| database.erasure().erasure_deadline(erase), rewrite)
+                            DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), rewrite)
                         };
                         if let Err((_, reply)) = waiting.offer(class, record, reply) {
                             let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
                                 "Derived publications are waiting for the flush cut in progress")));
                         }
                     } else {
-                        let Derived { record, planned } = *record;
-                        let result = Box::pin(async { database.flush_writer().publish_derived(record, planned).await }).await;
+                        let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
                         status.publish(&database);
                         let _ = reply.send(result);
                     }
@@ -1269,8 +1261,7 @@ async fn finish_cut(
         {
             tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
         }
-        let Derived { record, planned } = *record;
-        let result = Box::pin(database.flush_writer().publish_derived(record, planned)).await;
+        let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
         status.publish(database);
         let _ = reply.send(result);
     }
@@ -1332,7 +1323,7 @@ const WAITING_CAPACITY: usize = 16;
 /// Passive: the bounded slot of derived publications a flush cut in progress holds back.
 #[derive(Default)]
 pub(super) struct Waiting {
-    entries: Vec<(DerivedClass, u64, Box<Derived>, Reply<CatalogDecision>)>,
+    entries: Vec<(DerivedClass, u64, Box<PublicationRequest>, Reply<CatalogDecision>)>,
     arrivals: u64,
     #[cfg(test)]
     held: Arc<std::sync::atomic::AtomicUsize>,
@@ -1340,8 +1331,8 @@ pub(super) struct Waiting {
 
 impl Waiting {
     /// Holds `record` until the cut is published, or hands it back when the slot is full.
-    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<Derived>, reply: Reply<CatalogDecision>)
-        -> std::result::Result<(), (Box<Derived>, Reply<CatalogDecision>)>
+    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<PublicationRequest>, reply: Reply<CatalogDecision>)
+        -> std::result::Result<(), (Box<PublicationRequest>, Reply<CatalogDecision>)>
     {
         if self.entries.len() >= WAITING_CAPACITY {
             return Err((record, reply));
@@ -1354,7 +1345,7 @@ impl Waiting {
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
-    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<Derived>, Reply<CatalogDecision>)> {
+    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<PublicationRequest>, Reply<CatalogDecision>)> {
         let mut entries = std::mem::take(&mut self.entries);
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
@@ -3183,7 +3174,7 @@ mod waiting_tests {
 
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
         let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
-        assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: rtdb_fold_core::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_ok());
+        assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erase_mask::LedgerMark::default())), oneshot::channel().0).is_ok());
     }
 
     #[test]
@@ -3262,7 +3253,7 @@ mod waiting_tests {
         for _ in 0..WAITING_CAPACITY {
             offer(&mut waiting, record(2, None), None);
         }
-        assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: rtdb_fold_core::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_err());
+        assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::new(*record(2, None), rtdb_fold_core::erase_mask::LedgerMark::default())), oneshot::channel().0).is_err());
     }
 }
 

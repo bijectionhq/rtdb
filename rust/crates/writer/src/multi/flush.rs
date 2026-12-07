@@ -16,7 +16,7 @@ use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache, root_k
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::Limits;
 use rtdb_fold_persisted::live::FrozenLive;
-use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::table_catalog::{Decision, PublicationRequest, PublicationView};
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
@@ -248,7 +248,7 @@ impl FlushWriter<'_> {
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
         match reply {
             JobReply::Built(record) => {
-                let decision = match self.publish_derived(record, request.ledger.clone()).await {
+                let decision = match self.publish_derived(PublicationRequest::new(record, request.ledger.clone())).await {
                     Err(error) if error.code == rtdb_fold_persisted::ledger::erase_ledger::OVERTAKEN => return Ok(None),
                     decided => decided?,
                 };
@@ -557,8 +557,8 @@ impl FlushWriter<'_> {
     /// is possible, since an ancestor's ledger is another database's: an entry that lands after this read is covered
     /// by this writer's next root, since an applied job's mark is kept unrooted, and each derived file it adds carries
     /// `planned`, by which that root's erase pass holds it whatever its file's content reads.
-    pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_fold_core::erase_mask::LedgerMark) -> Result<Decision> {
-        let record = record.planned_under(&planned.0)?;
+    pub(super) async fn publish_derived(&mut self, request: PublicationRequest) -> Result<Decision> {
+        let (record, planned) = request.into_planned()?;
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -574,16 +574,12 @@ impl FlushWriter<'_> {
         self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
         let state = self.database.state();
         let at = state.stream.version(next(state.head)?)?;
-        if record.publication().horizon.is_some_and(|horizon| horizon > self.database.flush_read().compaction_horizon()) {
-            return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
-                "The publication drops versions a hold or the history floor still keeps"));
-        }
-        let restored = state.transactions.head().meta.restores().last().map(|restore| restore.at);
-        if !record.publication().inputs.is_empty() && restored.is_some_and(|at| record.publication().base.0 < at) {
-            return Err(Anomaly::incorrect("rtdb/publish-before-restore",
-                "The job was planned before a restore, so it read the restored files uncapped"));
-        }
-        let decision = state.transactions.head().catalog.decide(at, &record);
+        let head = state.transactions.head();
+        let decision = PublicationView {
+            catalog: &head.catalog,
+            compaction_horizon: self.database.flush_read().compaction_horizon(),
+            last_restore: head.meta.restores().last().map(|restore| Version(restore.at)),
+        }.decide(at, &record)?;
         if decision == Decision::Applied {
             let record = carry_ordered_packs(state.transactions.head(), record).await?;
             rtdb_unit_store::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;

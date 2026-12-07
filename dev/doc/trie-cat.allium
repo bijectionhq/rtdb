@@ -4,6 +4,11 @@
 -- The trie catalog: per-table inventory of immutable trie snapshots.
 --
 -- Tries are added by flush cuts (see db.allium) and compaction (see compaction.allium).
+-- A writer orders a publication request through the trie catalog's decision at the proposed version.
+-- Its inputs must have been planned at or after the last restore.
+-- Its proposed compaction horizon must be within the current hold and retention bounds.
+-- The writer appends a publication record only for an applied catalog decision.
+
 -- Every trie key names one position, `through`, in the database's single position space: the highest replica position whose rows the trie may hold.
 -- In XTDB's keys the same field carries a block index; RTDB has no blocks, and its catalog root is named by the `through` of the cut it publishes.
 -- Tries are read by the scan operator for query execution.

@@ -2011,10 +2011,11 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     writer.apply_transaction(&put(2, 2, "cut")).await.unwrap();
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    assert_eq!(writer.flush_writer().publish_derived(record.clone(), request.ledger.clone()).await.unwrap_err().code, "rtdb/cut-in-progress");
+    use rtdb_fold_persisted::table_catalog::PublicationRequest;
+    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record.clone(), request.ledger.clone())).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.flush_writer().publish_derived(record, request.ledger.clone()).await.unwrap(), rtdb_fold_persisted::table_catalog::Decision::Applied);
+    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record, request.ledger.clone())).await.unwrap(), rtdb_fold_persisted::table_catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());

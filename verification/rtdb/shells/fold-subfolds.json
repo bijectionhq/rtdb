@@ -45,7 +45,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, writer_history_floor, &publication\\).*?horizon > self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\)"
+        "the root publication records the aggregate and compaction rechecks the local horizon": "(?s)let reader_lease_floor = self\\.database\\.flush_read\\(\\)\\.reader_lease_floor\\(&meta\\);.*?\\.root_publish\\([^\\n]*reader_lease_floor, writer_history_floor, &publication\\).*?compaction_horizon: self\\.database\\.flush_read\\(\\)\\.compaction_horizon\\(\\),\\s*last_restore: head\\.meta\\.restores\\(\\)\\.last\\(\\)\\.map\\(\\|restore\\| Version\\(restore\\.at\\)\\),\\s*\\}\\.decide\\(at, &record\\)\\?;"
       }
     },
     {
@@ -147,6 +147,14 @@
       ],
       "require": {
         "scoped holds expire at the observation and release by owner and id": "let\\s+expired\\s+=\\s+self\\.scoped\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+held\\.hold\\.expires_at\\s+<=\\s+observed_at\\)\\s+\\.map\\(\\|\\(\\&id,\\s+_\\)\\|\\s+id\\)\\.collect::<Vec<_>>\\(\\);\\s+for\\s+id\\s+in\\s+expired\\s+\\{\\s+self\\.scoped\\.remove\\(\\&id\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/table_catalog/publication.rs"
+      ],
+      "require": {
+        "the publication decision checks its prospective horizon against the writer’s current bound": "check_bounds\\(record, self\\.compaction_horizon, self\\.last_restore\\)\\?;\\s*Ok\\(self\\.catalog\\.decide\\(at, record\\)\\)[\\s\\S]*?publication\\.horizon\\.is_some_and\\(\\|horizon\\| horizon > compaction_horizon\\)"
       }
     }
   ]
