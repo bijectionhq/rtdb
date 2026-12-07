@@ -25,7 +25,7 @@ use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestam
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
+use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 mod census;
 
@@ -43,21 +43,14 @@ impl ForkOrigin {
         RootBasis::Fork { parent: Box::new(self.parent.clone()), cap: self.parent.through }
     }
 
-    /// The `Cold` head a fork child is born with: `Cold { ForkRoot(root, cut, depth, window) }` on [`Self::basis`]
-    /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
-    /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
-    /// [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`].
-    /// Its creator writes it as the child's root object with [`rtdb_fold_persisted::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
-    /// creates the head.
-    pub fn cold(&self, window: Duration) -> Result<ColdImage> {
-        let cut = self.point.cap.map_or(ForkCut::Head, ForkCut::AsOf);
-        self.child_root(cut, rtdb_fold_persisted::placed_roots::birth_window(window)?)
+    fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
+        ColdImage::of(&ColdRoot::Fork(self.fork(cut, window)), self.basis())
     }
 
-    fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
+    fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, filtered: None }), self.basis())
+        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, filtered: None, shared: None }
     }
 }
 
@@ -89,8 +82,8 @@ impl Forks<'_> {
         use rtdb_value::position::Pos;
 
         filter.check()?;
-        let cold = origin.cold(window)?;
-        let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(unrooted()); };
+        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let mut fork = origin.fork(origin.point.cap.map_or(ForkCut::Head, ForkCut::AsOf), window);
         if cut.basis.database_id() != *fork.parent.as_bytes() || cut.basis.position() > fork.at {
             return Err(Anomaly::incorrect("rtdb/fork-position", "The filtered cut must be covered by the parent root"));
         }
@@ -139,6 +132,34 @@ impl Forks<'_> {
         if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
             self.database.options.domain_storage.parent_roots().remember_object(origin.parent.db.clone(), &parent);
         }
+        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
+    }
+
+    pub async fn shared_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration) -> Result<ColdImage> {
+        use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
+        use rtdb_value::position::WireBasis;
+
+        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let Some(time) = origin.point.cap else { return origin.child_root(ForkCut::Head, window); };
+        let mut fork = origin.fork(ForkCut::AsOf(time), window);
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        let pin = ForkPin { at: fork.at, root: fork.root, cap: Some(time) };
+        let head = open_fork(child, fork.parent, pin, &self.database.catalogs).await?;
+        let head = self.database.erasure().masked(&head);
+        let census = if let Some(cap) = head.meta.fork_caps().iter().find(|cap| cap.at == fork.at) {
+            let cut = Cut { basis: WireBasis::new(*child.as_bytes(), cap.position), system_time: cap.system_time };
+            rtdb_fold_persisted::persisted::rebuild_census(
+                &head, &self.database.buffers, &self.database.options.memory, cut, head.meta.census_register().clone(),
+            ).await?
+        } else {
+            head.meta.census_fold().clone()
+        };
+        let head = head.with_census(census);
+        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
+        let (keys, output) = self.database.options.units.publication(tag);
+        let (root, _) = write_root(&head.image()?, &head.catalog, Lsn(fork.at), &output).await?;
+        keys.publish().await?;
+        fork.shared = Some(CappedFork { owner: child, digest: root.digest, time });
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
     }
 
@@ -388,11 +409,11 @@ impl Forks<'_> {
     /// below its head, so nothing is flushed.
     /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::placed_roots::put_birth_root`] before
     /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
-    /// `window` is the child's from its first cut, refused as [`ForkOrigin::cold`] refuses it before the edge opens.
+    /// The child's `window` is checked before the edge opens.
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
-        Ok((basis.cold(window)?, basis.basis()))
+        Ok((self.shared_birth(child, &basis, window).await?, basis.basis()))
     }
 
     /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits, whole, the lost
@@ -418,8 +439,7 @@ impl Forks<'_> {
     }
 
     /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
-    /// root, whose `window` is this database's, for a creator that resolves the child's window over it and then calls
-    /// [`ForkOrigin::cold`].
+    /// root, whose window the creator can use to choose the child's window before calling [`Forks::shared_birth`].
     /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
     /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {

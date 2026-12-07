@@ -187,7 +187,7 @@ impl ForkStorage for NodeStorage {
             let window = window.of(origin.point.window);
             let cold = match &selection {
                 Some(selection) => database.forks().filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
-                None => origin.cold(window)?,
+                None => database.forks().shared_birth(child.0, &origin, window).await?,
             };
             publish_fork_birth(self.databases.storage(), parent, child, cold, at, selection).await
         })

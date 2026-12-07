@@ -207,7 +207,7 @@ impl WritePipeline {
                 let window = window.unwrap_or(origin.point.window).min(window_cap);
                 match selection {
                     Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut).await,
-                    None => origin.cold(window),
+                    None => forks.shared_birth(child, &origin, window).await,
                 }
             };
             match staging {

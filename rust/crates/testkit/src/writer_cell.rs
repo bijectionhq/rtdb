@@ -234,7 +234,19 @@ macro_rules! writer_cell_fixture {
 
             /// Creates `child` parked on `parent`'s root read as of `cap`.
             pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-                self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+                use rtdb_fold_persisted::placed_roots::{object_at, put_birth_root};
+                use rtdb_writer::{ForkOrigin, ForkPoint};
+                use logkeeper_contract::RootBasis;
+
+                let inherited = object_at(self.store.as_ref(), parent, Lsn(at)).await.unwrap();
+                let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+                let depth = inherited.depth().unwrap() + 1;
+                let RootBasis::Checkpoint(checkpoint) = inherited.basis else { panic!("expected a fork checkpoint"); };
+                let origin = ForkOrigin { point: ForkPoint { at, root, cap: Some(cap), window, depth }, parent: *checkpoint };
+                let mut database = self.storage.reader_database(parent).await.unwrap();
+                let cold = database.forks().shared_birth(child, &origin, window).await.unwrap();
+                put_birth_root(self.store.as_ref(), child, &cold).await.unwrap();
+                self.logs.observer(child).adopt_fork(cold.root, cold.basis).await.unwrap();
             }
 
             /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.

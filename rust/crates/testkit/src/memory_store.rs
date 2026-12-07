@@ -20,9 +20,14 @@ macro_rules! memory_store_fixture {
             objects: RwLock<BTreeMap<ObjectKey, Bytes>>,
             reclamation: OnceLock<Ledger>,
             lists: RwLock<BTreeMap<ObjectKey, u64>>,
+            disable_row_reads: std::sync::atomic::AtomicBool,
         }
 
         impl MemoryStore {
+            pub fn disable_row_reads(&self) {
+                self.disable_row_reads.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+
             pub fn list_count(&self, prefix: &str) -> u64 {
                 self.lists.read().get(&ObjectKey::new(prefix).expect("a valid list prefix")).copied().unwrap_or_default()
             }
@@ -39,6 +44,9 @@ macro_rules! memory_store_fixture {
             /// Memory has no cache to bypass, and the catalog digest is checked by the sealing layer above, which holds the
             /// read tiers: every whole read returns the stored bytes.
             async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+                if key.as_str().starts_with("~objects/") && self.disable_row_reads.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(Error::Remote { key: key.to_string(), message: "Row unit reads are disabled".into() });
+                }
                 let bytes = self.objects.read().get(key).cloned().ok_or_else(|| Error::MissingObject(key.to_string()))?;
                 match read {
                     ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(bytes),

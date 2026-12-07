@@ -724,7 +724,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let RootBasis::Fork { parent: born_of, cap: _ } = basis else { panic!("D′ is born on its parent's checkpoint: {basis:?}") };
     assert_eq!(born_of.db.db.0, parent.0.as_u128(), "the head names the parent by id");
     let born = ColdRoot::decode(root.as_ref().expect("an ended Cold head keeps its root")).unwrap();
-    let ColdRoot::Fork(ForkRoot { parent: from, at: _, root: _, cut, depth: _, window: _ }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
+    let ColdRoot::Fork(ForkRoot { parent: from, cut, .. }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
     assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
     let register_store = cell.register_store();
     let head_keys: Vec<String> = register_store.list("head/", None, usize::MAX).await.unwrap().into_iter().filter(|key| names(key)).collect();

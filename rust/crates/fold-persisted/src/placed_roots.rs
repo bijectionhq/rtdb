@@ -42,7 +42,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 15;
+const FORMAT: u8 = 16;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -87,6 +87,14 @@ pub struct ForkRoot {
     pub depth: u32,
     pub window: Duration,
     pub filtered: Option<FilteredFork>,
+    pub shared: Option<CappedFork>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CappedFork {
+    pub owner: Uuid,
+    pub digest: Digest,
+    pub time: Timestamp,
 }
 
 /// The projected catalog and the exact cut it reads. The parent's checkpoint bytes supply RootFetch even after its
@@ -115,16 +123,29 @@ impl ForkRoot {
         match self.cut {
             ForkCut::AsOf(cap) => Some(cap),
             ForkCut::Exact { cap, .. } => cap,
-            ForkCut::Head | ForkCut::DeclaredLoss { .. } => None,
+            ForkCut::Head => None,
+            ForkCut::DeclaredLoss { .. } => self.shared.as_ref().map(|image| image.time),
         }
     }
 
-    pub fn catalog_owner(&self) -> Uuid { self.filtered.as_ref().map_or(self.parent, |image| image.owner) }
+    pub fn catalog_owner(&self) -> Uuid {
+        self.filtered.as_ref().map(|image| image.owner)
+            .or_else(|| self.shared.as_ref().map(|image| image.owner)).unwrap_or(self.parent)
+    }
+
+    fn check_catalog(&self) -> Result<()> {
+        match (&self.filtered, &self.shared, self.as_of()) {
+            (None, Some(image), Some(time)) if image.time == time && image.owner != self.parent => Ok(()),
+            (Some(_), None, _) | (None, None, None) => Ok(()),
+            _ => Err(malformed("a capped shared fork must name its recorded catalog at the cap")),
+        }
+    }
 
     pub fn catalog_root(&self) -> rtdb_budget::kernel::ObjectRef {
         rtdb_budget::kernel::ObjectRef {
             name: crate::pages::root_name(crate::pages::database_id(self.catalog_owner()), rtdb_value::position::Lsn(self.at)),
-            digest: self.filtered.as_ref().map_or(self.root, |image| image.digest),
+            digest: self.filtered.as_ref().map(|image| image.digest)
+                .or_else(|| self.shared.as_ref().map(|image| image.digest)).unwrap_or(self.root),
         }
     }
 
@@ -387,6 +408,7 @@ impl ColdRoot {
                 bytes.put_slice(&root.encode()?);
             }
             Self::Fork(fork) => {
+                fork.check_catalog()?;
                 bytes.put_u8(FORK);
                 bytes.put_slice(fork.parent.as_bytes());
                 bytes.put_u64(fork.at);
@@ -411,9 +433,15 @@ impl ColdRoot {
                         bytes.put_slice(lost.as_bytes());
                     }
                 }
-                match &fork.filtered {
-                    None => bytes.put_u8(0),
-                    Some(image) => {
+                match (&fork.filtered, &fork.shared) {
+                    (None, None) => bytes.put_u8(0),
+                    (None, Some(image)) => {
+                        bytes.put_u8(2);
+                        bytes.put_slice(image.owner.as_bytes());
+                        bytes.put_slice(&image.digest);
+                        bytes.put_i64(image.time.0);
+                    }
+                    (Some(image), _) => {
                         bytes.put_u8(1);
                         bytes.put_slice(image.owner.as_bytes());
                         bytes.put_slice(&image.digest);
@@ -489,8 +517,14 @@ impl ColdRoot {
                     }
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
-                let filtered = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, 0) => None,
+                let (filtered, shared) = match (take_u8(&mut bytes)?, bytes.remaining()) {
+                    (0, 0) => (None, None),
+                    (2, 56) => {
+                        let owner = take_uuid(&mut bytes);
+                        let mut digest = [0; 32];
+                        bytes.copy_to_slice(&mut digest);
+                        (None, Some(CappedFork { owner, digest, time: Timestamp(bytes.get_i64()) }))
+                    }
                     (1, length) if length > 16 + 32 + 8 + 8 + 32 + 4 => {
                         let owner = take_uuid(&mut bytes);
                         let mut digest = [0; 32];
@@ -507,14 +541,16 @@ impl ColdRoot {
                             return Err(malformed("a filtered fork's filter or parent root is truncated"));
                         }
                         let (sealed_filter, parent_root) = bytes.split_at(size);
-                        Some(FilteredFork {
+                        (Some(FilteredFork {
                             owner, digest, position, time, filter_digest,
                             sealed_filter: Bytes::copy_from_slice(sealed_filter), parent_root: Bytes::copy_from_slice(parent_root),
-                        })
+                        }), None)
                     }
-                    _ => return Err(malformed("a fork root's filtered image is malformed")),
+                    _ => return Err(malformed("a fork root's catalog image is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, filtered }))
+                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, filtered, shared };
+                fork.check_catalog()?;
+                Ok(Self::Fork(fork))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -875,9 +911,13 @@ mod tests {
         let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 4, window: DAY, filtered: None,
+            depth: 4, window: DAY, filtered: None, shared: None,
         };
-        let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork.clone() });
+        let as_of = ColdRoot::Fork(ForkRoot {
+            cut: ForkCut::AsOf(Timestamp(5)),
+            shared: Some(CappedFork { owner: Uuid::from_u128(3), digest: [3; 32], time: Timestamp(5) }),
+            ..fork.clone()
+        });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
         let empty_history = ColdRoot::Empty { window: DAY, history: Some(Uuid::from_u128(4)), lost: None, census: rtdb_format::census::CensusRegister::ungrouped() };
         let empty_loss = ColdRoot::Empty { window: DAY, history: None, lost: Some(Uuid::from_u128(9)), census: rtdb_format::census::CensusRegister::ungrouped() };
@@ -899,6 +939,11 @@ mod tests {
         for format in [8, 9, 10, 12, 13] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
+    }
+
+    #[test]
+    fn cold_root_refuses_the_format_without_a_capped_shared_census() {
+        assert_eq!(ColdRoot::decode(&[15, FORK]).unwrap_err().code, "rtdb/root-format");
     }
 
     #[test]
@@ -988,7 +1033,7 @@ mod tests {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
             parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 1, window: DAY, filtered: None,
+            depth: 1, window: DAY, filtered: None, shared: None,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
@@ -1002,7 +1047,7 @@ mod tests {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
             parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(1) },
-            depth: 1, window: DAY, filtered: None,
+            depth: 1, window: DAY, filtered: None, shared: None,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));

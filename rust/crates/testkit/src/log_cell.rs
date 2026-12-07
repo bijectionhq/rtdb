@@ -137,7 +137,7 @@ macro_rules! log_cell_fixture {
                 };
                 let depth = inherited.depth()? + 1;
                 let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
-                let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::placed_roots::birth_window(window)?, filtered: None };
+                let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::placed_roots::birth_window(window)?, filtered: None, shared: None };
                 let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
                 rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
                 self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;

@@ -7,7 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
-- SC-SCALE-47 census completion debt. Recorded reads use folded totals, but replay of an uncheckpointed restore or register edit and reopening a capped shared fork can still read row data to rebuild the fold. Persist those rebuild results before exposing their recorded head and exercise cold and sealing reads with row reads disabled.
+- SC-SCALE-47 census completion debt. Recorded reads use folded totals, but replay of an uncheckpointed restore or register edit can still read row data to rebuild the fold. Persist those rebuild results before exposing their recorded head and exercise cold and sealing reads with row reads disabled.
   Verify census continuation space and publication costs at production cardinality.
   Index bytes currently cover the ordered Store's logical key index. Establish and verify the corresponding contribution for native secondary indexes.
   Verify inherited erasures and custody revocations against the aggregate. Census refuses a cut whose lineage masks it cannot certify.
@@ -2200,3 +2200,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit, SC-SCALE-45 footprint admission (fp-fix). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib footprint` and `cargo test --locked -p rtdb-adapter-server --lib footprint_grant_admits_only_retained_footprint_within_its_database`.
 
 - Per commit: `fix(fold): page the census continuation independently of root metadata` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted a_census_update_rewrites_only_its_continuation_path`, `cargo test --locked -p rtdb-fold-persisted catalog_root_refuses_the_page_format_with_inline_census_rows` and `cargo test --locked -p rtdb-format format_205_predates_paged_census_continuations`.
+
+- Per commit: `fix(fork): record census before adopting a capped shared fork` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled`, `cargo test --locked -p rtdb-writer a_fork_at_a_past_cut_of_a_parked_parent`, `cargo test --locked -p rtdb-fold-persisted cold_root_refuses_the_format_without_a_capped_shared_census`, `cargo test --locked -p rtdb-fold-persisted cold_roots_round_trip` and `cargo test --locked -p rtdb-format format_206_predates_capped_shared_fork_census`.

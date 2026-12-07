@@ -196,39 +196,39 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
 }
 
 pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
-    let Some(image) = &fork.filtered else {
-        let head = open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() }, catalogs).await?;
-        if let Some(cap) = head.meta.lineage().fork_caps().iter().find(|cap| cap.at == fork.at) {
-            let cut = Cut { basis: Basis::new(*database.as_bytes(), cap.position), system_time: cap.system_time };
-            let buffers = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, catalogs.clock));
-            let census = crate::persisted::rebuild_census(&head, &buffers, &catalogs.memory, cut, head.meta.census_register().clone()).await?;
-            return Ok(head.with_census(census));
-        }
-        return Ok(head);
-    };
+    if fork.filtered.is_none() && fork.shared.is_none() {
+        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None }, catalogs).await;
+    }
     let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
+    let owner = fork.catalog_owner();
     let mut catalog = BoundedCatalog::install(
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
-    let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the filtered root records no fold metadata"))?;
+    let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the fork root records no fold metadata"))?;
     FormatFloor::require(meta.format_floor().into())?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Pos(fork.at) }, evidence: fork.root };
-    if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != 0
-        || meta.head().basis != Basis::new(*image.owner.as_bytes(), fork.at)
+    let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
+    if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
+        || meta.head().basis != Basis::new(*owner.as_bytes(), fork.at)
         || catalog.at() != Pos(fork.at)
     {
-        return Err(refused("the filtered root does not match the fork it belongs to"));
+        return Err(refused("the catalog does not match the fork it belongs to"));
     }
-    if meta.filtered_birth_census().is_none_or(|birth| {
-        birth.position != image.position || birth.time != image.time
-            || birth.aggregate.register() != meta.census_register()
-    }) {
+    if let Some(image) = &fork.filtered
+        && meta.filtered_birth_census().is_none_or(|birth| {
+            birth.position != image.position || birth.time != image.time
+                || birth.aggregate.register() != meta.census_register()
+        })
+    {
         return Err(refused("the filtered root has no census for its birth cut and register"));
     }
-    if image.owner != database {
+    if let Some(image) = &fork.shared && meta.census_fold().time() != image.time {
+        return Err(refused("the shared root has no census at its cap"));
+    }
+    if owner != database {
         if !matches!(fork.cut, crate::placed_roots::ForkCut::DeclaredLoss { .. }) {
-            return Err(refused("the filtered root belongs to another database"));
+            return Err(refused("the catalog belongs to another database"));
         }
         meta = meta.rebase_fork_birth(*database.as_bytes());
         catalog = catalog.reincarnate(database_id(database), Pos(fork.at));

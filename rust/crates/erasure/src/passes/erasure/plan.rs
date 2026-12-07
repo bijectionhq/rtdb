@@ -189,7 +189,7 @@ impl<'a> ErasePlan<'a> {
         let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
             Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through.0, root.root_publish.root), root.root_publish.through.0, None),
-            Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, fork.filtered.is_none().then_some(fork.parent)),
+            Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;

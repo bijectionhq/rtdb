@@ -1115,7 +1115,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     assert_eq!(handle.head().await.unwrap(), awake, "the parent kept its segment: nothing parked it");
     writer.apply_transaction(&put(3, 3, "after the fork")).await.unwrap();
 
-    let forked = basis.cold(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    let forked = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     let born = handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis.basis()).await.unwrap();
     assert_eq!(born.value.recorded(), basis.parent.through, "the child's log continues after the root its basis names");
@@ -1150,6 +1150,32 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
         assert_eq!(super::visible_docs(&woken).await, 1, "{from:?} reads the parked root as of the cut");
         assert!(woken.writes().tx_status(&[1; 16]).await.is_ok() && woken.writes().tx_status(&[2; 16]).await.is_err());
     }
+}
+
+#[tokio::test]
+async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
+    let expected = writer.head().meta.census_aggregate().clone();
+    writer.apply_transaction(&put(2, 1, "after the cut")).await.unwrap();
+    writer.apply_transaction(&put(3, 2, "outside the cut")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let mut cold_parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let (image, basis) = cold_parent.forks().fork_cold(
+        CHILD, ForkFrom::AsOf(first.system_time), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+    ).await.unwrap();
+    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &image).await.unwrap();
+    let child = parent.sibling(CHILD);
+    let observed = child.adopt_fork(image.root, basis).await.unwrap();
+    cell.store.disable_row_reads();
+
+    let reader = cell.storage.recorded_reader_at_head(child, observed).await.unwrap();
+    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 }
 
 #[tokio::test]
@@ -1846,7 +1872,7 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
 
     let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut)).await.unwrap();
     assert_eq!(basis.parent.through, Lsn(tip), "the child inherits the root the seal checkpoints");
-    let forked = basis.cold(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    let forked = third.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis.basis()).await.expect("the fork's root basis verifies");
     let child = wake_db(&cell, &handle, CHILD).await;

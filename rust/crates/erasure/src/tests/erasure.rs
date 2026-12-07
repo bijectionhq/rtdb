@@ -1891,7 +1891,7 @@ async fn an_unborn_fork_records_its_empty_resolution_before_disposal() {
     parent.apply_transaction(&erasable(1)).await.unwrap();
     parent.apply_transaction(&put_ids(2, &[EntityId::String("sb".into()), EntityId::String("z".into())])).await.unwrap();
     let origin = parent.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let birth = origin.cold(DEFAULT_HISTORY_WINDOW).unwrap();
+    let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
     placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
 
     cell.at(3_000);
