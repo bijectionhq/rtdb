@@ -1747,7 +1747,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## RTDB.Erase.ReverseBirth — two-phase leaf birth-reference release
 
-- status: written a9a917ddc6
+- status: written 8920e30e6b
 - files: `rust/crates/reclaim/src/collection.rs` (`BirthReleaseCheck`, `BirthReleaseCheck::ready`, `kept_covered_by_birth`), `rust/crates/erasure/src/passes/collection.rs` (`Reclamation::collect_disposal`, `Reclamation::certified_leaf_birth_release`), `verification/rtdb/shells/reverse-birth.json`, `verification/rtdb/shell_gate.py`.
 - obligation: Keep `BranchWalk::follow` and `reach` (`BirthPages::Protect`) unchanged so birth index pages stay protected throughout phase one (`settle_records`, `collect_orphans`, `sweep_disposed`) and no later step can observe `missing-object`. Model phase two of a disposed fork leaf: `BirthReleaseCheck::ready` holds iff `certified_disposal && !has_lineage_holds && !has_pending_registry && has_incoming_birth`; before sweeping a disposed leaf whose own retirement records still have pending entries, re-settle its records under certified disposal and prove `kept_covered_by_birth(edges, birth, kept)` holds for every still-stored object (and erasure successor) remaining in its pending retirement records — i.e., each is either a protected index page of `birth` (`protects_page`) or reachable through `birth` (`shares`), so every solely-child-created object is deleted and punctured in phase one and every physically shared object stays referenced by any remaining reader or the birth owner once `forget_ended` releases the child's incoming birth reference.
 - maps-to: `verification/rtdb/RTDB/Erase/ReverseBirth.lean`; `verification/rtdb/shells/reverse-birth.json`.
