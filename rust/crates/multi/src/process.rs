@@ -90,7 +90,6 @@ pub async fn domain_storage(
         derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
             crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
         )?,
-        search_audit: Arc::new(rtdb_search::SearchRunAudit),
         read_cache: cache.cloned(),
         plaintext_cache: plaintext_cache(settings, memory)?,
         lineage_secrets,

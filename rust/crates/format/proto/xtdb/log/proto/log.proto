@@ -290,6 +290,14 @@ message ArtefactRecord {
     int64 file_size = 6;
     PublishedObjectVersion published_version = 7;
     repeated string pack_members = 8;
+    // Unique 16-byte BuildId minted by the producing DerivedLane (Pass K X8'''').
+    bytes build_id = 11;
+    // Empty/unset for the stored view, or the patched metadata object key for an erase-patched OwnerView (X8''').
+    string owner_view = 12;
+    // Typed physical format generation of the derived object (Pass K K-28).
+    uint32 format_generation = 13;
+    // Declared read pattern: 0 = Whole, 1 = Ranged (Pass K K-05).
+    uint32 read_pattern = 14;
 }
 
 // The data files one artefact is derived from.

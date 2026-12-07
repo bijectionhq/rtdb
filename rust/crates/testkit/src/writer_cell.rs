@@ -175,7 +175,6 @@ macro_rules! writer_cell_fixture {
                     clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
                     disposal_pace: Duration::from_secs(60),
                     derived_kinds: Default::default(),
-                    search_audit: Arc::new($crate::__search::SearchRunAudit),
                     read_cache: None,
                     plaintext_cache: None,
                     lineage_secrets,

@@ -107,6 +107,117 @@ pub enum ReadPattern {
     Ranged,
 }
 
+/// Whether a derived record comes from a declared side index or from the host's intrinsic entity history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum DerivedOrigin {
+    Declared { generation: u64 },
+    Intrinsic,
+}
+
+impl DerivedOrigin {
+    pub fn key_segment(self) -> String {
+        match self {
+            Self::Declared { generation } => format!("d{generation}"),
+            Self::Intrinsic => "intrinsic".into(),
+        }
+    }
+}
+
+/// The resolved view of an owner that a derived record was built over (cross-pass X8''', X8'''').
+///
+/// Coverage is a pure equality comparison between a record's `over` and the database's resolved view.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum OwnerView {
+    /// The owner's stored objects without any erase page-patch overlay.
+    #[default]
+    Stored,
+    /// The owner's view resolved through a metadata patch successor naming the patched metadata object.
+    Patched { metadata_key: String },
+}
+
+impl OwnerView {
+    pub fn from_metadata_overlay(patched_metadata_key: Option<&str>) -> Self {
+        match patched_metadata_key.filter(|key| !key.is_empty()) {
+            Some(key) => Self::Patched { metadata_key: key.to_owned() },
+            None => Self::Stored,
+        }
+    }
+
+    pub fn as_wire(&self) -> Option<&str> {
+        match self {
+            Self::Stored => None,
+            Self::Patched { metadata_key } => Some(metadata_key.as_str()),
+        }
+    }
+}
+
+/// Unique per-build identity minted by the producing `DerivedLane` and never reused (cross-pass X8'''').
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct BuildId([u8; 16]);
+
+impl BuildId {
+    pub const fn from_bytes(bytes: [u8; 16]) -> Self { Self(bytes) }
+
+    pub const fn as_bytes(&self) -> &[u8; 16] { &self.0 }
+
+    pub fn from_slice(bytes: &[u8]) -> Result<Self> {
+        let raw: [u8; 16] = bytes.try_into()
+            .map_err(|_| Anomaly::incorrect("rtdb.format/invalid-build-id", "BuildId must be 16 bytes"))?;
+        Ok(Self(raw))
+    }
+}
+
+impl fmt::Display for BuildId {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(out, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+impl FromStr for BuildId {
+    type Err = Anomaly;
+
+    fn from_str(text: &str) -> Result<Self> {
+        if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(Anomaly::incorrect("rtdb.format/invalid-build-id", format!("Invalid BuildId hex: {text}")));
+        }
+        let mut bytes = [0u8; 16];
+        for (index, slot) in bytes.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
+                .map_err(|_| Anomaly::incorrect("rtdb.format/invalid-build-id", format!("Invalid BuildId hex: {text}")))?;
+        }
+        Ok(Self(bytes))
+    }
+}
+
+/// One per-owner derived artefact record held on a database's trie-catalog entries (K-06, X8''', X8'''').
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedRecord {
+    pub kind: KindId,
+    pub origin: DerivedOrigin,
+    pub format: FormatGeneration,
+    pub owner: rtdb_columnar::object_keys::ArtefactOwner,
+    pub over: OwnerView,
+    pub build: BuildId,
+    pub read: ReadPattern,
+    pub size: u64,
+    pub receipt: Vec<u8>,
+}
+
+impl DerivedRecord {
+    /// Whether this record covers a database reading `resolved_view` at `current_format`.
+    pub fn covers(&self, current_format: FormatGeneration, resolved_view: &OwnerView) -> bool {
+        self.format == current_format && &self.over == resolved_view
+    }
+
+    /// Host-owned object key derived purely from record fields (K-05, X8'''').
+    pub fn object_key(&self, slug: &rtdb_columnar::object_keys::TableSlug) -> String {
+        crate::artefact_keys::derived_object_key(slug, &self.owner, &self.kind, self.origin, self.build, self.format)
+    }
+}
+
 /// One side-index declaration held in a database's captured table catalog, unique per `(table, name)`.
 ///
 /// The plug-in validates options into opaque `spec` bytes during resolution; the host stores and captures
@@ -189,5 +300,38 @@ mod tests {
         assert!(IndexDeclaration::validate_name("docs_body").is_ok());
         assert!(IndexDeclaration::validate_name("").is_err());
         assert!(IndexDeclaration::validate_name("bad/name").is_err());
+    }
+
+    #[test]
+    fn derived_record_covers_only_matching_format_and_owner_view() {
+        let owner = rtdb_columnar::object_keys::ArtefactOwner::Trie(
+            rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(1)).unwrap(),
+        );
+        let format = FormatGeneration::new(2).unwrap();
+        let build_a = BuildId::from_bytes([1; 16]);
+        let build_b = BuildId::from_bytes([2; 16]);
+        assert_eq!(build_a.to_string().parse::<BuildId>().unwrap(), build_a);
+
+        let record = DerivedRecord {
+            kind: KindId::literal("search"),
+            origin: DerivedOrigin::Declared { generation: 9 },
+            format,
+            owner: owner.clone(),
+            over: OwnerView::Stored,
+            build: build_a,
+            read: ReadPattern::Ranged,
+            size: 1024,
+            receipt: vec![9, 8, 7],
+        };
+        assert!(record.covers(format, &OwnerView::Stored));
+        assert!(!record.covers(FormatGeneration::new(3).unwrap(), &OwnerView::Stored));
+        let patched = OwnerView::Patched { metadata_key: "tables/16384/meta/patched".into() };
+        assert!(!record.covers(format, &patched));
+
+        let replacement = DerivedRecord { build: build_b, ..record.clone() };
+        let slug = rtdb_columnar::object_keys::TableSlug::for_oid(16_384);
+        assert_ne!(record.object_key(&slug), replacement.object_key(&slug));
+        assert!(record.object_key(&slug).starts_with("tables/16384/artefacts/"));
+        assert!(record.object_key(&slug).ends_with(".2"));
     }
 }

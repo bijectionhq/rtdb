@@ -272,11 +272,7 @@ The only incoming edges to other Roots are the exceptions below.
 ## Upward test dependencies
 
 Workspace tests may depend on `rtdb-testkit` and `rtdb-simulation` through dev-dependencies for shared fixtures and deterministic execution.
-These additional dev-dependencies exercise concrete implementations from a higher layer.
-
-| From | To | Reason |
-| --- | --- | --- |
-| `rtdb-erasure` | `rtdb-search` | Exercise erasure with the search index audit implementation. |
+No other upward test dependency exists.
 
 ## Cross-cutting rules
 

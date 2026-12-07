@@ -79,7 +79,6 @@ impl TestCell {
             clock,
             disposal_pace: Duration::from_secs(5 * 60),
             derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(artefact_kinds).unwrap(),
-            search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets: Arc::new(crate::keys::TestLineageSecret),

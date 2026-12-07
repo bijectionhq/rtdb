@@ -57,7 +57,6 @@ pub struct DomainOptions {
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
     pub derived_kinds: rtdb_fold_persisted::derived::DerivedKinds,
-    pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
     pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
@@ -87,7 +86,6 @@ pub struct PlacedDomainInputs {
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
     pub derived_kinds: rtdb_fold_persisted::derived::DerivedKinds,
-    pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
     pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
@@ -108,7 +106,6 @@ impl DomainOptions {
             clock: inputs.clock,
             disposal_pace: inputs.disposal_pace,
             derived_kinds: inputs.derived_kinds,
-            search_audit: inputs.search_audit,
             read_cache: inputs.read_cache,
             plaintext_cache: inputs.plaintext_cache,
             lineage_secrets: inputs.lineage_secrets,

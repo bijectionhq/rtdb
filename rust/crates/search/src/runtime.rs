@@ -1109,51 +1109,6 @@ impl SearchRuntime {
     }
 }
 
-pub struct SearchRunAudit;
-
-#[async_trait::async_trait]
-impl rtdb_fold_persisted::io::SearchAudit for SearchRunAudit {
-    fn record_reveals_values(&self, record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
-        crate::file::record_reveals_values(record)
-    }
-
-    async fn visit_run_versions(
-        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_columnar::object_keys::TableSlug,
-        run: &rtdb_format::log::proto::SearchRun,
-        visit: &mut (dyn FnMut(rtdb_value::id::Iid, rtdb_value::timestamp::Timestamp, u64) -> Result<()> + Send),
-    ) -> Result<usize> {
-        visit_run_versions(storage, memory, slug, run, visit).await
-    }
-}
-
-/// The IID, system time and event ordinal of every document of the logical search run `run` over the table `slug`
-/// names, read from the run's object as it is stored now, under the columns its root records: what an erase's audit
-/// reads to confirm that no erased version remains in a reachable run. Returns the number of document pages read.
-async fn visit_run_versions(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_columnar::object_keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
-    mut visit: impl FnMut(rtdb_value::id::Iid, rtdb_value::timestamp::Timestamp, u64) -> Result<()> + Send,
-) -> Result<usize> {
-    let key = ObjectKey::new(run.object_key()?)?;
-    let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode)
-        .filter(|locator| locator.format() == crate::file::LOGICAL_FORMAT_VERSION && locator.length == run.file_size() as u64)
-        .ok_or_else(|| corrupt_file("Search run has no matching root locator"))?;
-    let identity = crate::lane::run_identity(slug, &run.artefact_id(), run.definition_version(), &run.blocks, run.rebuild(), run.allocation());
-    let bytes = bytes::Bytes::from_owner(storage.get(&key).await?);
-    let tree = crate::file::TreeFile::under_recorded_columns(bytes.into(), &locator, &identity, run.definition_version(), Arc::clone(memory)).await?;
-    let mut pages = 0;
-    tree.visit_document_pages(|documents| {
-        pages += 1;
-        for document in documents {
-            let document = document?;
-            let (system_from, position, commit_position) = document.position;
-            let version = rtdb_value::time::RowVersion { iid: document.iid, system_from, position, commit_position };
-            visit(document.iid, system_from, version.ordinal())?;
-        }
-        Ok(())
-    }).await?;
-    Ok(pages)
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;

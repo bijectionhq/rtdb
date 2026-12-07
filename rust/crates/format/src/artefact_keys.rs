@@ -1,5 +1,7 @@
 use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}};
 
+use crate::derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView, ReadPattern};
+
 macro_rules! named_by_artefact_id {
     ($($record:ty),*) => {$(
         impl $record {
@@ -35,6 +37,44 @@ pub fn artefact_owner(trie: &TrieKey, record: &crate::log::proto::ArtefactRecord
             }
             Ok(ArtefactOwner::Pack(pack))
         }
+    }
+}
+
+/// The host-owned object key for a derived record: `tables/{slug}/artefacts/{owner}/{kind}/{origin}/{build}.{format}`.
+///
+/// Plug-ins never format or parse this key; every build mints a fresh [`BuildId`], so no two builds share an address.
+pub fn derived_object_key(
+    slug: &TableSlug,
+    owner: &ArtefactOwner,
+    kind: &KindId,
+    origin: DerivedOrigin,
+    build: BuildId,
+    format: FormatGeneration,
+) -> String {
+    format!(
+        "{}/artefacts/{owner}/{kind}/{}/{build}.{format}",
+        slug.table_prefix(),
+        origin.key_segment(),
+    )
+}
+
+impl crate::log::proto::ArtefactRecord {
+    /// The resolved [`OwnerView`] this record was built over (X8''', X8'''').
+    pub fn owner_view(&self) -> OwnerView {
+        OwnerView::from_metadata_overlay(self.owner_view.as_deref())
+    }
+
+    /// The declared read pattern of this derived object, defaulting to `Whole` when unset.
+    pub fn declared_read_pattern(&self) -> ReadPattern {
+        match self.read_pattern {
+            Some(1) => ReadPattern::Ranged,
+            _ => ReadPattern::Whole,
+        }
+    }
+
+    /// The unique build identity minted when this record's object was built, if recorded.
+    pub fn build_id(&self) -> Result<Option<BuildId>> {
+        self.build_id.as_deref().map(BuildId::from_slice).transpose()
     }
 }
 

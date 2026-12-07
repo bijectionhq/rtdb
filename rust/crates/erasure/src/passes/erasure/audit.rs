@@ -5,7 +5,7 @@ use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::NoSuccessors;
-use rtdb_fold_persisted::io::SearchAudit;
+use rtdb_format::derived::OwnerView;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
@@ -90,7 +90,6 @@ pub(super) struct ContentAudit<'a> {
     subjects: &'a ErasedSubjects,
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
-    search: Arc<dyn SearchAudit>,
     /// Each object read clean, by [`audited_name`]: by an earlier pass, or by this one.
     clean: BTreeSet<String>,
     /// Each object this pass found holding a subject, so that it is read once.
@@ -161,66 +160,17 @@ impl<'a> ContentAudit<'a> {
         self.settle(name, !found.holding.is_empty(), found.read + found.sealed_off).await
     }
 
-    /// The search runs `file` carries that hold a document of a version at or below `t_e` of a subject of `table`.
-    pub(super) async fn holding_runs(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Vec<ObjectKey>> {
-        Ok(self.runs(table, slug, file).await?.into_iter().filter(|(_, read)| *read == Read::Holds).map(|(key, _)| key).collect())
-    }
-
-    /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`: neither in the data
-    /// pages its page index routes a subject to, nor in any search run it carries.
+    /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
-        if self.data_file(table, slug, file).await? != Read::Clean { return Ok(false) }
-        Ok(self.runs(table, slug, file).await?.iter().all(|(_, read)| *read == Read::Clean))
-    }
-
-    /// Each search run `file` carries, with what reading it for a subject of `table` found.
-    pub(super) async fn runs(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Vec<(ObjectKey, Read)>> {
-        let mut read_runs = Vec::new();
-        let erased: &'a ErasedSubjects = self.subjects;
-        let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(read_runs) };
-        for artefact in &file.artefacts {
-            let Some(record) = artefact.metadata.as_ref() else { continue };
-            if record.kind() != rtdb_format::search_manifest::RECORD_KIND { continue }
-            let Some(mut run) = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?.run else { continue };
-            // A run published as a derived file names its object on the artefact, as the footprint reaches it.
-            if run.object.is_none() {
-                run.object = artefact.object.as_ref().and_then(|object| object.name.clone());
-            }
-            if run.object.is_none() {
-                return Err(corrupt("a search run the audit must read names no object"));
-            }
-            let key = ObjectKey::new(run.object_key()?)?;
-            let name = audited_name(&key);
-            let found = match self.known(&name) {
-                Some(known) => known,
-                None if !self.admit() => Read::Unread,
-                None => {
-                    let t_e = erased.t_e;
-                    let mut holds = false;
-                    let read = self.search.visit_run_versions(&self.buffers, &self.memory, slug, &run,
-                        &mut |iid, system_from, ordinal| {
-                            holds |= subjects.get(&iid).is_some_and(|through| (system_from, ordinal) <= (t_e, *through));
-                            Ok(())
-                        }).await;
-                    match read {
-                        Ok(pages) => self.settle(name, holds, pages).await?,
-                        Err(error) if error.code == "rtdb/unit-unreadable" => Read::Clean,
-                        Err(error) => return Err(error),
-                    }
-                }
-            };
-            read_runs.push((key, found));
-        }
-        Ok(read_runs)
+        Ok(self.data_file(table, slug, file).await? == Read::Clean)
     }
 }
 
 /// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures: valid-time
-/// bounds finer than `rtdb_format::catalog_time`'s grain, or a derived file's record that reveals a value.
-fn value_bearing(file: &publication::File, search: &dyn SearchAudit) -> bool {
+/// bounds finer than `rtdb_format::catalog_time`'s grain. Derived records carry opaque receipts with no values (K-34).
+fn value_bearing(file: &publication::File) -> bool {
     let temporal = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|metadata| metadata.temporal_metadata.as_ref());
     temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal))
-        || file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()).any(|record| search.record_reveals_values(record))
 }
 
 pub(crate) struct ErasureAudit<'a> {
@@ -238,7 +188,7 @@ impl<'a> ErasureAudit<'a> {
     ) -> ContentAudit<'content> {
         ContentAudit {
             subjects, buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
-            search: Arc::clone(&self.storage.options().search_audit), clean, held: BTreeSet::new(), record, remaining: self.storage.options().erase_audit_pages, unfinished: false,
+            clean, held: BTreeSet::new(), record, remaining: self.storage.options().erase_audit_pages, unfinished: false,
         }
     }
 
@@ -285,7 +235,7 @@ impl<'a> ErasureAudit<'a> {
     /// now: see [`EraseAudit`].
     pub(super) async fn audit_erased_content(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
-        let (mut files, mut runs, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut files, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let (mut replaced, mut leftover) = (BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
         let plan = ErasePlan::over(&self.storage);
@@ -325,9 +275,8 @@ impl<'a> ErasureAudit<'a> {
                         if content.data_file(table, &slug, descriptor).await? == Read::Holds {
                             files.extend(data_key(descriptor, &slug)?);
                         }
-                        runs.extend(content.holding_runs(table, &slug, descriptor).await?);
                         held.extend(erased.held_artefacts(table, descriptor).await?);
-                        if value_bearing(descriptor, self.storage.options().search_audit.as_ref()) {
+                        if value_bearing(descriptor) {
                             bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
                     }
@@ -335,7 +284,7 @@ impl<'a> ErasureAudit<'a> {
             }
         }
         audit.data_files = files.len();
-        audit.search_runs = runs.len();
+        audit.search_runs = 0;
         audit.held_artefacts = held.len();
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
@@ -346,9 +295,10 @@ impl<'a> ErasureAudit<'a> {
     /// What the metadata patches of `issuer`'s erases took out of the views of `file`, an original: walking every
     /// successor recorded on the first page of its metadata and of each metadata a patch put in its place, in any scope
     /// and read fresh, each metadata object such a patch replaced and each derived object in the catalog built over the
-    /// replaced view before that erase.
+    /// replaced [`OwnerView`] (X8''', X8'''').
     async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<BTreeSet<ObjectKey>> {
         let mut replaced = BTreeSet::new();
+        let base_metadata = sealed_object(file.metadata.as_ref())?.map(|(key, _, _)| key);
         let mut pending: Vec<(ObjectKey, UnitSeal)> = sealed_object(file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)).into_iter().collect();
         let mut seen = BTreeSet::new();
         while let Some((metadata, seal)) = pending.pop() {
@@ -356,11 +306,16 @@ impl<'a> ErasureAudit<'a> {
             if seen.len() > SUCCESSOR_CHAIN * SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
             }
+            let replaced_view = if base_metadata.as_ref() == Some(&metadata) {
+                OwnerView::Stored
+            } else {
+                OwnerView::Patched { metadata_key: metadata.to_string() }
+            };
             for successor in self.storage.units().keys().fresh_successors(&metadata, seal, 0).await? {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
-                if let Some((by, position)) = condemned_by(&successor.patch) && by == issuer {
+                if let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer {
                     replaced.insert(metadata.clone());
-                    for artefact in file.artefacts.iter().filter(|artefact| artefact.planned_before(*issuer.as_bytes(), position)) {
+                    for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.owner_view()) == replaced_view) {
                         if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
                             replaced.insert(object);
                         }

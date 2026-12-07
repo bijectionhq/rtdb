@@ -1314,7 +1314,7 @@ class ShellTests(unittest.TestCase):
     def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
         patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"
         sketches = "let (bytes, index) = file.write_run_index(&directory, Vec::new())?;"
-        drops = "file.artefacts.iter().filter(|artefact| artefact.planned_before(*issuer.as_bytes(), position))"
+        drops = "file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.owner_view()) == replaced_view)"
         for law, original, replacements in (
             ("metadata adopts the patched block digests without reusing sketches",
              patched, ("let digests = std::iter::empty();",)),
@@ -1325,9 +1325,9 @@ class ShellTests(unittest.TestCase):
             ("a view replaces metadata and run index from each metadata patch without a dropped list",
              "replaced.run_index = patch.file.run_index;", ("replaced.artefacts.clear();",)),
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
-             drops, ("std::iter::empty()",)),
+             drops, ("std::iter::empty()", "file.artefacts.iter()")),
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
-             "let Some((by, position)) = condemned_by(&successor.patch) && by == issuer", ("true",)),
+             "let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer", ("true",)),
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
              "pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)));", ("",)),
         ):

@@ -20,4 +20,4 @@ pub use definitions::{SearchDefinition, definitions_in};
 pub use lane::{GROUP_BYTES, KIND, SearchArtefacts, search_pages};
 pub use plugin::{ClaimStatistics, DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND, ScorerStatistics, SearchSpec, search_plugin};
 pub use accelerate::SearchAccelerator;
-pub use runtime::{Repairs, SearchBuild, SearchRunAudit, SearchRuntime, Suspect};
+pub use runtime::{Repairs, SearchBuild, SearchRuntime, Suspect};
