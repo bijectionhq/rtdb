@@ -19,7 +19,7 @@ use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
 use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
-use crate::typed::{cells, filter::Predicate, model::{self as typed, TableDef, TableName}};
+use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, TableDef, TableName}};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
@@ -45,8 +45,10 @@ pub(super) fn adapter_shape() -> Anomaly {
 }
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
-/// it writes or adds to, the whole table of each guard that pins no `_id` and the batch time of each guard's basis.
-/// What these reads reveal (the tables an erase reaches) the next round reads.
+/// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
+/// of each `unchanged` guard's places after its basis, and that basis's batch time. No read covers a whole table.
+/// What these reads reveal (a family's member places, the rows a change or expiry entry names, the tables an erase
+/// reaches) the next round reads.
 pub(super) fn read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
 ) {
@@ -55,16 +57,51 @@ pub(super) fn read_keys(
         keys.insert(point(lineage_keys, &table.table_ref(), &entity_id(&key)));
     }
     for guard in submit.all_guards() {
-        let predicate = guard.predicate();
-        match predicate.pinned_keys() {
-            Some(keys_pinned) => keys.extend(keys_pinned.iter().map(|key| point(lineage_keys, &predicate.table.table_ref(), &entity_id(key)))),
-            None => { keys.insert(whole_table(&predicate.table.table_ref())); }
-        }
-        if let adapter::Guard::Unchanged { predicate, since } = guard {
-            keys.insert(whole_table(&predicate.table.table_ref()));
-            keys.insert(ReadKey::BatchTime { pos: *since });
+        match guard {
+            adapter::Guard::Absent { predicate } => match predicate.pinned_keys() {
+                Some(pinned) => keys.extend(pinned.iter().map(|key| point(lineage_keys, &predicate.table.table_ref(), &entity_id(key)))),
+                None => keys.extend(sought_keys(predicate)),
+            },
+            adapter::Guard::Unchanged { predicate, since } => {
+                keys.extend(change_keys(predicate, *since));
+                keys.insert(ReadKey::BatchTime { pos: *since });
+            }
         }
     }
+}
+
+fn range(table: &TableRef, (lo, hi): index::KeyRange) -> ReadKey {
+    ReadKey::Seek { table: table.clone(), lo, hi }
+}
+
+/// The first seeks of an `absent` guard's rows: where its filter bounds `_expires` above, the expiry index at each
+/// place and family; otherwise each explicit place's rows and each family's member places.
+fn sought_keys(predicate: &Predicate) -> Vec<ReadKey> {
+    let name = &predicate.table;
+    match predicate.filter.as_ref().and_then(index::expiry_range) {
+        Some((from, to)) => {
+            let expires = Index::Expires.of(name);
+            predicate.places.iter().map(|place| range(&expires, index::expiring_at(place, from, Some(to))))
+                .chain(predicate.families.iter().map(|family| range(&expires, index::family_entries(family))))
+                .collect()
+        }
+        None => {
+            let table = name.table_ref();
+            let places = Index::Places.of(name);
+            predicate.places.iter().map(|place| range(&table, index::place_rows(place)))
+                .chain(predicate.families.iter().map(|family| range(&places, index::family_entries(family))))
+                .collect()
+        }
+    }
+}
+
+/// The change index entries of a predicate's places after `since`: each explicit place's from `since + 1`, and each
+/// family's whole, its entries at or below `since` dropped once read.
+fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
+    let changes = Index::Changes.of(&predicate.table);
+    predicate.places.iter().map(|place| range(&changes, index::changed_after(place, since)))
+        .chain(predicate.families.iter().map(|family| range(&changes, index::family_entries(family))))
+        .collect()
 }
 
 fn entity_id(id: &[u8]) -> EntityId {
@@ -81,17 +118,18 @@ fn head(view: &View<'_>) -> Head {
 }
 
 /// The predecessor a submission resolves against, read once from the prefetched view: the definitions, the visible
-/// versions of every row it names, the visible rows of every table a guard scans, the changes each unchanged guard
-/// names, the versions its erases reach, and its receipt.
+/// versions of every row it names, the rows each `absent` guard seeks at its places, the changes at each `unchanged`
+/// guard's places, the versions its erases reach, and its receipt.
 struct ViewPredecessor {
     head: Head,
     key: Vec<u8>,
     receipt: Option<RetainedReceipt>,
     definitions: BTreeMap<TableName, TableDef>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
-    tables: BTreeMap<TableName, Vec<typed::Row>>,
-    changes: BTreeMap<(TableName, Version), std::result::Result<TableChanges, ChangeError>>,
+    sought: BTreeMap<Predicate, Vec<typed::Row>>,
+    changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     unit_versions: Vec<UnitVersion>,
+    root: bool,
 }
 
 impl ViewPredecessor {
@@ -107,8 +145,8 @@ impl ViewPredecessor {
             None => None,
         };
         let mut predecessor = Self {
-            head, key, receipt, definitions: BTreeMap::new(), rows: BTreeMap::new(), tables: BTreeMap::new(),
-            changes: BTreeMap::new(), unit_versions: Vec::new(),
+            head, key, receipt, definitions: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
+            changes: BTreeMap::new(), unit_versions: Vec::new(), root: view.meta().ancestors().is_empty(),
         };
         if predecessor.receipt.is_some() {
             return Ok(predecessor);
@@ -118,18 +156,20 @@ impl ViewPredecessor {
         for guard in submit.all_guards() {
             let predicate = guard.predicate();
             let Some(def) = predecessor.definitions.get(&predicate.table) else { continue };
-            match predicate.pinned_keys() {
-                Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
-                None => if !predecessor.tables.contains_key(&predicate.table) {
-                    let rows = table_rows(view, def)?.into_iter().flat_map(|(_, rows)| rows).collect();
-                    predecessor.tables.insert(predicate.table.clone(), rows);
+            match guard {
+                adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
+                    Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
+                    None => if !predecessor.sought.contains_key(predicate) {
+                        let rows = sought_rows(view, def, predicate)?;
+                        predecessor.sought.insert(predicate.clone(), rows);
+                    },
                 },
-            }
-            if let adapter::Guard::Unchanged { predicate, since } = guard {
-                let since = Version(*since);
-                if !predecessor.changes.contains_key(&(predicate.table.clone(), since)) {
-                    let changes = if since > head.cut.through { Err(ChangeError::Unavailable) } else { table_changes(view, def, since)? };
-                    predecessor.changes.insert((predicate.table.clone(), since), changes);
+                adapter::Guard::Unchanged { since, .. } => {
+                    let since = Version(*since);
+                    if !predecessor.changes.contains_key(&(predicate.clone(), since)) {
+                        let changes = if since > head.cut.through { Err(ChangeError::Unavailable) } else { place_changes(view, def, predicate, since)? };
+                        predecessor.changes.insert((predicate.clone(), since), changes);
+                    }
                 }
             }
         }
@@ -188,12 +228,12 @@ impl Predecessor for ViewPredecessor {
                 for key in keys { rows.extend(self.versions(table, &key)?); }
                 Ok(rows)
             }
-            None => self.tables.get(table).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable),
+            None => self.sought.get(predicate).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable),
         }
     }
 
-    fn changes(&self, table: &TableName, after: Version) -> std::result::Result<&TableChanges, ChangeError> {
-        match self.changes.get(&(table.clone(), after)) {
+    fn changes(&self, predicate: &Predicate, after: Version) -> std::result::Result<&TableChanges, ChangeError> {
+        match self.changes.get(&(predicate.clone(), after)) {
             Some(Ok(changes)) => Ok(changes),
             Some(Err(error)) => Err(*error),
             None => Err(ChangeError::Unavailable),
@@ -203,6 +243,8 @@ impl Predecessor for ViewPredecessor {
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
         Ok(&self.unit_versions)
     }
+
+    fn family_root(&self) -> bool { self.root }
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
@@ -246,23 +288,89 @@ fn entity_rows(view: &View<'_>, def: &TableDef, id: &[u8]) -> Result<Vec<typed::
     cells::visible_rows(def, id, unmasked(view, &table, view.reads.point(&table, iid)?))
 }
 
-/// Every row of a table with its visible versions.
-fn table_rows(view: &View<'_>, def: &TableDef) -> Result<Vec<(Vec<u8>, Vec<typed::Row>)>> {
-    let table = def.table.table_ref();
-    let mut rows = Vec::new();
-    for (id, events) in view.reads.range(&table, &[], &[])? {
-        let visible = cells::visible_rows(def, id, unmasked(view, &table, events))?;
-        if !visible.is_empty() { rows.push((id.clone(), visible)); }
+/// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
+/// next needs instead of one at a time.
+fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
+    let mut found = Vec::new();
+    let mut missing = None;
+    for read in reads {
+        match read {
+            Ok(value) => found.push(value),
+            Err(error) if error.code == db_writer::NEED_READS => missing = Some(error),
+            Err(error) => return Err(error),
+        }
     }
-    Ok(rows)
+    missing.map_or(Ok(found), Err)
 }
 
-/// The changes to `table` after `since`: for every row written, deleted or erased after it, the image of each version
-/// written since, at its written position, and each version visible at `since`, at the position of the row's first
-/// later change. A row an erase after `since` hides keeps its images, so the erase conflicts only at that row's place.
+/// The entries of each of `ranges` of `table`, sought through its key index.
+fn seeks<'v>(view: &'v View<'_>, table: &TableRef, ranges: impl IntoIterator<Item = index::KeyRange>) -> Result<Vec<&'v [(Vec<u8>, Vec<StoredEvent>)]>> {
+    all_read(ranges.into_iter().map(|(lo, hi)| view.reads.seek(table, &lo, &hi)))
+}
+
+/// Every event of the row at each storage key of `keys` of `table`, newest first.
+fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    all_read(keys.into_iter().map(|key| {
+        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        Ok((key, view.reads.point(table, iid)?))
+    }))
+}
+
+/// The places a predicate selects: its explicit places, and each family's members the places index names.
+fn selected_places(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<BTreeSet<Vec<u8>>> {
+    let selection = PlaceSeeks::of(predicate);
+    let families = seeks(view, &Index::Places.of(table), selection.families.iter().map(|family| index::family_entries(family)))?;
+    let members = families.into_iter().flatten().filter_map(|(key, _)| index::split_ordered_place(key).map(|(place, _)| place));
+    Ok(selection.with_members(members))
+}
+
+/// The visible versions an `absent` guard may match, sought at its places alone: through the expiry index where its
+/// filter bounds `_expires` above, and each selected place's own key range otherwise.
+fn sought_rows(view: &View<'_>, def: &TableDef, predicate: &Predicate) -> Result<Vec<typed::Row>> {
+    let table = def.table.table_ref();
+    let mut rows = Vec::new();
+    match predicate.filter.as_ref().and_then(index::expiry_range) {
+        Some((from, to)) => {
+            let ranges = predicate.places.iter().map(|place| index::expiring_at(place, from, Some(to)))
+                .chain(predicate.families.iter().map(|family| index::family_entries(family)));
+            let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
+                .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
+            for (id, events) in points(view, &table, keys)? {
+                rows.extend(cells::visible_rows(def, &id, unmasked(view, &table, events))?);
+            }
+        }
+        None => {
+            let places = selected_places(view, &def.table, predicate)?;
+            for (id, events) in seeks(view, &table, places.iter().map(|place| index::place_rows(place)))?.into_iter().flatten() {
+                rows.extend(cells::visible_rows(def, id, unmasked(view, &table, events))?);
+            }
+        }
+    }
+    Ok(rows.into_iter().filter(|row| predicate.admits_place(&row.place)).collect())
+}
+
+/// The storage keys of the rows the change index names at a predicate's places after `since`.
+fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since: Version) -> Result<BTreeSet<Vec<u8>>> {
+    let changes = Index::Changes.of(table);
+    let at_places = seeks(view, &changes, predicate.places.iter().map(|place| index::changed_after(place, since.0)));
+    let in_families = seeks(view, &changes, predicate.families.iter().map(|family| index::family_entries(family)));
+    // Both reads are requested before either refuses, so one round fetches what each lacks.
+    let (at_places, in_families) = (at_places?, in_families?);
+    let mut keys: BTreeSet<Vec<u8>> = at_places.into_iter().flatten().filter_map(|(key, _)| index::entry_row(key, 8)).collect();
+    keys.extend(in_families.into_iter().flatten()
+        .filter_map(|(key, _)| index::split_changes_key(key))
+        .filter(|(_, position, _)| *position > since.0)
+        .map(|(place, _, id)| typed::row_key(&place, id)));
+    Ok(keys)
+}
+
+/// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
+/// written, deleted or erased after it, the image of each version written since, at its written position, and each
+/// version visible at `since`, at the position of the row's first later change. A row an erase after `since` hides
+/// keeps its images, so the erase conflicts only at that row's place.
 /// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
 /// the table as a whole.
-fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
+fn place_changes(view: &View<'_>, def: &TableDef, predicate: &Predicate, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
@@ -278,7 +386,8 @@ fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std:
     let erasures = view.head.snapshot.lineage_erasures();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
     let mut changes = TableChanges::default();
-    for (id, events) in view.reads.range(&table, &[], &[])? {
+    for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, since)?)? {
+        let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
         // conflicts at their own places and nowhere else in the table.
         let events: Vec<&StoredEvent> = events.iter().filter(|event| match &event.operation {
@@ -317,12 +426,22 @@ fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std:
     Ok(Ok(changes))
 }
 
-/// Every stored version, in every typed table, that carries one of `units` and that no erase already hides.
+/// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
+/// rows each table's unit index names for them.
 fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, TableDef>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
+    let carrying = all_read(definitions.values().map(|def| {
+        let entries = seeks(view, &Index::Units.of(&def.table), units.iter().map(|unit| index::unit_entries(unit)))?;
+        let keys: BTreeSet<Vec<u8>> = entries.into_iter().zip(units).flat_map(|(entries, unit)| {
+            entries.iter().filter_map(move |(entry, _)| entry.get(2 + unit.len()..).map(<[u8]>::to_vec))
+        }).collect();
+        Ok((def, keys))
+    }))?;
+    let read = all_read(carrying.into_iter().map(|(def, keys)| Ok((def, points(view, &def.table.table_ref(), keys)?))))?;
     let mut found = Vec::new();
-    for def in definitions.values() {
+    for (def, rows) in read {
         let table = def.table.table_ref();
-        for (id, events) in view.reads.range(&table, &[], &[])? {
+        for (key, events) in rows {
+            let id = &key;
             let mut versions = Vec::new();
             let mut stored_versions = 0usize;
             for event in unmasked(view, &table, events) {
@@ -415,7 +534,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let (outcome, effects) = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.execute(&lower(writes)?, &request.key)?;
+            then.execute(&lower(writes, position)?, &request.key)?;
             then.check_constraints()?;
             (Outcome::Then, then.into_effects())
         }
@@ -441,10 +560,11 @@ fn clock_refused() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, ADAPTER_CLOCK_REFUSED, "The submission's requested time cannot be assigned")
 }
 
-/// The batch's writes as table operations, in order. A row is stored at its storage key, its place and id together. A
-/// definition is a registry row, and every definition declares the table erasable, its schema redeclaring a dropped
-/// table; an evolving definition keeps the table's rows, and only a drop empties it.
-pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
+/// The batch's writes, at `position`, as table operations, in order. A row is stored at its storage key, its place and
+/// id together. A definition is a registry row, and every definition declares the table and its indexes erasable, its
+/// schema redeclaring a dropped table; an evolving definition keeps the table's rows, and only a drop empties it and
+/// its indexes. Each put, delete and erase writes its index entries ([`index`]) beside the row.
+pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<Op>> {
     let registry = cells::definitions();
     let mut ops = Vec::with_capacity(writes.len());
     let put = |table: TableRef, id: &[u8], stored: StructFields<Value>| Op::Put {
@@ -452,17 +572,30 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
         rows: vec![Row { id: entity_id(id), valid: None, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
         if_absent: false,
     };
+    let entries = |ops: &mut Vec<Op>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>| {
+        for entry in entries {
+            ops.push(match entry {
+                index::Entry::Put { index, key, row } => put(index, &key, StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))])),
+                index::Entry::Erase { index, key } => Op::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
+            });
+        }
+    };
     for write in writes {
         match write {
             adapter::Write::Define { def, .. } => {
                 let table = def.table.table_ref();
                 ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) });
                 ops.push(Op::Declare { table, change: Declaration::Erasable });
+                for kind in Index::ALL {
+                    ops.push(Op::Declare { table: kind.of(&def.table), change: Declaration::Schema(index_schema()) });
+                    ops.push(Op::Declare { table: kind.of(&def.table), change: Declaration::Erasable });
+                }
                 let id = cells::definition_id(&def.table);
                 ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(def)?)])));
             }
             adapter::Write::Drop(table) => {
                 ops.push(Op::Declare { table: table.table_ref(), change: Declaration::Drop });
+                ops.extend(Index::ALL.map(|kind| Op::Declare { table: kind.of(table), change: Declaration::Drop }));
                 ops.push(Op::Delete { table: registry.clone(), ids: vec![entity_id(&cells::definition_id(table))], valid: None });
             }
             adapter::Write::Put { table, row } => {
@@ -477,12 +610,15 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
                     }
                 }
                 ops.push(op);
+                entries(&mut ops, index::put_entries(table, row, position), None);
             }
             adapter::Write::Delete { table, key } => {
                 ops.push(Op::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None });
+                entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
             }
-            adapter::Write::Erase { table, key, permit } => {
+            adapter::Write::Erase { table, key, permit, units } => {
                 ops.push(Op::Erase { table: table.table_ref(), ids: vec![entity_id(key)], permit_digest: Some(*permit) });
+                entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit));
             }
         }
     }
@@ -492,6 +628,11 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
 /// The system columns every typed table declares, which redeclare a dropped table.
 fn system_schema() -> StructFields<LogicalType> {
     StructFields::from([(typed::PLACE.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
+}
+
+/// The one column of every index entry: the storage key of the row it names.
+fn index_schema() -> StructFields<LogicalType> {
+    StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
 }
 
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
@@ -555,7 +696,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 return Err(invalid_record());
             }
             // Each row the frame puts (0), deletes (1) or erases (2) is exactly a row effect; declarations add metadata.
-            let written = lower(writes)?.iter().flat_map(|op| match op {
+            let written = lower(writes, applied.cut.through.0)?.iter().flat_map(|op| match op {
                 Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8)).collect::<Vec<_>>(),
                 Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 1)).collect(),
                 Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 2)).collect(),
@@ -581,4 +722,86 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+    fn row(id: &[u8], units: &[&[u8]], expires: Option<i64>) -> typed::Row {
+        typed::Row {
+            id: id.to_vec(), place: b"tenant\0a".to_vec(), units: units.iter().map(|unit| unit.to_vec()).collect(),
+            valid: typed::ValidTime::ALWAYS, expires, columns: BTreeMap::new(),
+        }
+    }
+
+    /// Each lowered row write as `(table, key, kind)`: a put 0, a delete 1, an erase 2.
+    fn written(ops: &[Op]) -> BTreeSet<(TableRef, Vec<u8>, u8)> {
+        let key = |id: &EntityId| match id {
+            EntityId::Binary(bytes) => bytes.clone(),
+            other => panic!("a binary key: {other:?}"),
+        };
+        ops.iter().flat_map(|op| match op {
+            Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), key(&row.id), 0)).collect::<Vec<_>>(),
+            Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), key(id), 1)).collect(),
+            Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), key(id), 2)).collect(),
+            _ => Vec::new(),
+        }).collect()
+    }
+
+    #[test]
+    fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
+        let put = row(b"a", &[b"u1", b"u2"], Some(900));
+        let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], 7).unwrap();
+        let place = put.place.clone();
+        assert_eq!(written(&ops), BTreeSet::from([
+            (table().table_ref(), put.key(), 0),
+            (Index::Places.of(&table()), index::places_key(&place), 0),
+            (Index::Changes.of(&table()), index::changes_key(&place, 7, b"a"), 0),
+            (Index::Units.of(&table()), index::units_key(b"u1", &put.key()), 0),
+            (Index::Units.of(&table()), index::units_key(b"u2", &put.key()), 0),
+            (Index::Expires.of(&table()), index::expires_key(&place, 900, b"a"), 0),
+        ]));
+    }
+
+    #[test]
+    fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only() {
+        let key = row(b"a", &[], None).key();
+        let place = b"tenant\0a".to_vec();
+        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone() }], 8).unwrap();
+        assert_eq!(written(&deleted), BTreeSet::from([
+            (table().table_ref(), key.clone(), 1),
+            (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
+        ]));
+        let erase = adapter::Write::Erase { table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into() };
+        assert_eq!(written(&lower(&[erase], 9).unwrap()), BTreeSet::from([
+            (table().table_ref(), key.clone(), 2),
+            (Index::Changes.of(&table()), index::changes_key(&place, 9, b"a"), 0),
+            (Index::Units.of(&table()), index::units_key(b"u1", &key), 2),
+        ]));
+    }
+
+    #[test]
+    fn a_guard_reads_only_its_places_and_never_a_whole_table() {
+        let predicate = Predicate {
+            table: table(), places: [b"solo".to_vec()].into(), families: [b"tenant".to_vec()].into(),
+            valid: crate::typed::filter::ValidSelect::All, filter: None,
+        };
+        let submit = adapter::Submit {
+            database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
+        };
+        let mut keys = BTreeSet::new();
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &submit, &mut keys);
+        let seek = |table: TableRef, (lo, hi): index::KeyRange| ReadKey::Seek { table, lo, hi };
+        assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
+        assert!(keys.contains(&seek(Index::Places.of(&table()), index::family_entries(b"tenant"))));
+        assert!(keys.contains(&seek(Index::Changes.of(&table()), index::changed_after(b"solo", 3))));
+        assert!(keys.contains(&seek(Index::Changes.of(&table()), index::family_entries(b"tenant"))));
+        let guarded: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
+        assert!(!keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if guarded.contains(table))),
+            "no read scans the guarded table or its indexes");
+    }
 }

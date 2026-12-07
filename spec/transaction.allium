@@ -152,6 +152,13 @@ invariant InvalidWindowNeverCommits {
 -- A row is its place and its id: it is stored at the key of both, so the same id at two places names two rows.
 -- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
 -- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
+-- Guests define app tables; the kernel defines its own sys tables, and sys.held is built in.
+-- A row version carries at most 64 units; a put carrying more refuses the batch InvalidMutation.
+-- Beside each typed table its batches keep four indexes: the places that ever held a row, each unit with the rows that
+-- carried it, each expiry with its row, and each row a batch changed by place and position.
+-- A row's storage key leads with its place, so a place's rows are one key range of the table.
+-- Guards, erasure by unit and reads seek these ranges and indexes and never scan a table, so what a judge or a read
+-- decides depends only on the rows at the places it names; a read's estimate counts only what those seeks decoded.
 
 enum Overflow {
     refuse
@@ -198,8 +205,10 @@ rule RefuseUnknownTypedTable {
 
 rule JudgeTypedGuards {
     -- Absent fails when a row version visible at the predecessor satisfies the predicate.
+    -- Absent seeks the rows at its places, or the expiry index where its filter bounds _expires above.
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
+    -- Unchanged judges only the rows the change index names at its places after since.
     -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
     -- predicate its rows satisfy; a restore, a new generation or a new definition of the table after since fails every
     -- guard on it.
@@ -237,8 +246,11 @@ rule RefuseIncompatibleDefinition {
 }
 
 rule EraseByUnit {
-    -- An erase by unit erases every row whose versions all carry an erased unit, and every other row reached is
-    -- erased and put back at the batch with its visible versions that carry none.
+    -- An erase by unit is issued only at the root of its fork family; a database with an ancestor refuses it
+    -- InvalidMutation.
+    -- It finds the rows it reaches through each table's unit index, and ends the index entries of the erased units.
+    -- It erases every row whose versions all carry an erased unit, and every other row reached is erased and put back
+    -- at the batch with its visible versions that carry none.
     -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
     -- The erase ledger carries each erased row to every database forked from this one.
     when: TypedUnitsErased(submit)

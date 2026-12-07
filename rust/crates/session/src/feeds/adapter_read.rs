@@ -1,5 +1,7 @@
-//! The adapter's typed read (`dev/architecture/transaction.md`): each query's table read whole at one admitted cut,
-//! each row's versions visible there resolved against the table's definition, and the query answered over them.
+//! The adapter's typed read (`dev/architecture/transaction.md`): each query's rows sought at its places alone, at one
+//! admitted cut, through the table's key index (a place's rows are one key range) and, for a place family, the table's
+//! places index; each row's versions visible there resolved against the table's definition, and the query answered
+//! over them. No read scans a table, and nothing outside the queried places decides an answer or the read's estimate.
 //!
 //! The lineage's erase ledgers apply as they do to every read: an erased version reads as absent. A row whose
 //! `_expires` has passed at the cut reads as absent.
@@ -16,7 +18,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
-use rtdb_tx::typed::{cells, model::{Row, TableDef, TableName, held_table}, query::{Answer, Query}};
+use rtdb_tx::typed::{cells, index::{self, Index}, model::{Row, TableDef, TableName, family_of, held_table}, query::{Answer, Query}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef, TypedRange}, time::Interval, value::Value, coord::Cut as Basis};
 
 /// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
@@ -29,19 +31,12 @@ pub struct AdapterOrigin {
 
 pub type AdapterRow = (Row, AdapterOrigin);
 
-/// The work of a read over one table: what a complete scan of it reads, from the catalog, `None` for a table whose
-/// reads route through the store's key index; and what the read's seeks decoded.
+/// The work of a read over one table: the pages and versions its seeks at the queried places decoded. A read never scans
+/// a table whole, so no figure counts rows at another place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWork {
-    pub scan: Option<AdapterScanWork>,
     pub ordered_pages: u64,
     pub ordered_versions: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AdapterScanWork {
-    pub files: u64,
-    pub versions: Option<u64>,
 }
 
 /// One query's answer, with the definition of the table it read.
@@ -84,6 +79,21 @@ fn whole() -> Result<TypedRange> {
     TypedRange::between(&EntityId::Binary(Vec::new()), None)
 }
 
+/// The binary ids in `[lo, hi)`, an empty `hi` unbounded above.
+fn byte_range((lo, hi): index::KeyRange) -> Result<TypedRange> {
+    let end = (!hi.is_empty()).then(|| EntityId::Binary(hi));
+    TypedRange::between(&EntityId::Binary(lo), end.as_ref())
+}
+
+/// Seeks each of `ranges` of `table` in key order.
+async fn seek_ranges(
+    captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<index::KeyRange>, admission: &mut ReadBudget,
+) -> Result<rtdb_cell::database_handle::ordered_reads::OrderedHistories> {
+    let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
+    let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
+    captured.seek(table, &seeks, admission).await
+}
+
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     register: rtdb_format::census::CensusRegister,
@@ -91,10 +101,9 @@ pub(crate) async fn read_typed_at(
     let registry = cells::definitions();
     let names: BTreeSet<TableName> = queries.iter().map(|query| query.predicate.table.clone()).collect();
     let mut opened: BTreeSet<TableRef> = names.iter().map(TableName::table_ref).collect();
+    opened.extend(queries.iter().filter(|query| !query.predicate.families.is_empty()).map(|query| Index::Places.of(&query.predicate.table)));
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
-    let all = whole()?;
-    let seek_all = || [OrderedSeek { range: &all, reverse: false, wanted: None }];
     let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
     let definitions = registered(&captured, &mut admission).await?;
     let own = cut.basis.database_id();
@@ -104,14 +113,32 @@ pub(crate) async fn read_typed_at(
     for name in &names {
         let def = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
-        let seek = captured.seek(&table, &seek_all(), &mut admission).await?;
+        let selected = queries.iter().map(|query| &query.predicate).filter(|predicate| predicate.table == *name);
+        let (mut places, families): (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>) = selected.fold(Default::default(), |(mut places, mut families), predicate| {
+            places.extend(predicate.places.iter().cloned());
+            families.extend(predicate.families.iter().cloned());
+            (places, families)
+        });
+        let mut pages = 0u64;
+        let mut versions = 0u64;
+        if !families.is_empty() {
+            let ranges = families.iter().map(|family| index::family_entries(family)).collect();
+            let members = seek_ranges(&captured, &Index::Places.of(name), ranges, &mut admission).await?;
+            (pages, versions) = (members.pages, members.versions);
+            for (id, _) in members.entries.into_iter().flatten() {
+                let EntityId::Binary(key) = id else { continue };
+                if let Some((place, _)) = index::split_ordered_place(&key) && families.contains(family_of(&place)) {
+                    places.insert(place);
+                }
+            }
+        }
+        let seek = seek_ranges(&captured, &table, places.iter().map(|place| index::place_rows(place)).collect(), &mut admission).await?;
         work.insert(table.clone(), AdapterWork {
-            scan: seek.scan.map(|(files, versions)| AdapterScanWork { files, versions }),
-            ordered_pages: seek.pages,
-            ordered_versions: seek.versions,
+            ordered_pages: pages.saturating_add(seek.pages),
+            ordered_versions: versions.saturating_add(seek.versions),
         });
         let mut table_rows = Vec::new();
-        for (id, events) in seek.entries.into_iter().next().unwrap_or_default() {
+        for (id, events) in seek.entries.into_iter().flatten() {
             let EntityId::Binary(id) = id else { return Err(not_typed(name)) };
             let mut covered = Vec::new();
             for event in captured.history(&table, &events) {

@@ -129,7 +129,7 @@ fn guard_conflict(view: &impl Predecessor, head: Head, guard: &Guard, index: usi
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
                 return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
             }
-            let changes = view.changes(&predicate.table, since).map_err(retired(index))?;
+            let changes = view.changes(predicate, since).map_err(retired(index))?;
             if changes.images.iter().any(|(at, _)| *at > predecessor) || changes.wholesale.is_some_and(|at| at > predecessor) {
                 return Err(Refusal::EvidenceUnavailable);
             }
@@ -417,7 +417,8 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
         let mut emitted = Vec::new();
         match op {
             Op::Define(def) => {
-                if def.table.schema != "app" { return Err(Refusal::InvalidMutation { mutation }); }
+                // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
+                if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
                 match overlay.definition(&def.table)? {
                     Some(current) if current == *def => {}
@@ -430,7 +431,7 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
             }
             Op::Drop { table, .. } => {
                 overlay.defined(table)?;
-                if table.schema != "app" { return Err(Refusal::InvalidMutation { mutation }); }
+                if *table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.push(Write::Drop(table.clone()));
             }
             Op::Put { table, row } => {
@@ -463,21 +464,25 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
                 }
             }
             Op::Erase(erase) => {
-                let mut rows: BTreeMap<(TableName, Vec<u8>), bool> = BTreeMap::new();
+                // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
+                if !view.family_root() { return Err(Refusal::InvalidMutation { mutation }); }
+                let mut rows: BTreeMap<(TableName, Vec<u8>), (bool, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| version.row.in_units(&erase.units)) {
                     if let Some(hold) = &erase.hold {
                         emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
                     }
-                    *rows.entry((source.table.clone(), source.row.key())).or_default() |= source.whole_row;
+                    let (whole, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
+                    *whole |= source.whole_row;
+                    units.extend(source.row.units.intersection(&erase.units).cloned());
                 }
-                for ((table, key), whole_row) in rows {
+                for ((table, key), (whole_row, units)) in rows {
                     // A row with surviving versions keeps them: erased whole, then put back as it stands.
                     let survivors = if whole_row {
                         Vec::new()
                     } else {
                         view.versions(&table, &key)?.iter().filter(|row| !row.in_units(&erase.units)).cloned().collect()
                     };
-                    emitted.push(Write::Erase { table: table.clone(), key, permit: erase.permit });
+                    emitted.push(Write::Erase { table: table.clone(), key, permit: erase.permit, units });
                     emitted.extend(survivors.into_iter().map(|row| Write::Put { table: table.clone(), row }));
                 }
                 erasures.push(erasure_id(identity.position, ordinal));

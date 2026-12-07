@@ -230,42 +230,25 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
     Ok(proto::Answer { answer: Some(wire) })
 }
 
-/// The physical work of a read: a complete scan of each queried table from its catalog, and what the read's whole-table
-/// seeks decoded, exactly. Each query may return every version its table's scan holds.
+/// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
+/// queries name, so no figure counts a row at another place, and each query may return at most the versions its seeks
+/// decoded. Both the scan and the ordered figure are that seek: no read scans a table whole.
 fn preparation(queried: &[rtdb_value::id::TableRef], work: &BTreeMap<rtdb_value::id::TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
     use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
 
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
-    let mut tables = Vec::with_capacity(work.len());
-    for (table, work) in work {
-        let Some(rtdb_session::feeds::AdapterScanWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
-        tables.push((table, files, versions, work.ordered_pages, work.ordered_versions));
-    }
-    let files = tables.iter().map(|(_, files, _, _, _)| files).sum::<u64>();
-    let versions = tables.iter().try_fold(0u64, |total, (_, _, versions, _, _)| total.checked_add(*versions));
-    let Some(versions) = versions else { return unavailable };
-    let pages = tables.iter().fold(0u64, |total, (_, _, _, pages, _)| total.saturating_add(*pages));
-    let decoded = tables.iter().fold(0u64, |total, (_, _, _, _, versions)| total.saturating_add(*versions));
+    let pages = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_pages));
+    let decoded = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_versions));
     let mut rows = 0u64;
     for table in queried {
-        let Some((_, _, scanned, _, _)) = tables.iter().find(|(named, _, _, _, _)| *named == table) else { return unavailable };
-        rows = rows.saturating_add(*scanned);
+        let Some(work) = work.get(table) else { return unavailable };
+        rows = rows.saturating_add(work.ordered_versions);
     }
     let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
     let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
     let memory = rtdb_session::feeds::ADAPTER_READ_BYTES;
     let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
-    let scan = proto::PhysicalWork {
-        blocks: bound(if files == 0 { Bound::Exact(0) } else { Bound::LowerBound(files) }),
-        versions: bound(Bound::Exact(versions)),
-        object_requests: stored(files == 0),
-        object_bytes: stored(files == 0),
-        local_bytes: stored(files == 0),
-        peer_bytes: stored(files == 0),
-        decoded_bytes: stored(versions == 0),
-        retained_bytes: retained(versions),
-    };
-    let ordered = proto::PhysicalWork {
+    let sought = proto::PhysicalWork {
         blocks: bound(Bound::Exact(pages)),
         versions: bound(Bound::Exact(decoded)),
         object_requests: stored(pages == 0),
@@ -275,7 +258,7 @@ fn preparation(queried: &[rtdb_value::id::TableRef], work: &BTreeMap<rtdb_value:
         decoded_bytes: stored(decoded == 0),
         retained_bytes: retained(decoded),
     };
-    let compared = Compared { scan: Some(scan), ordered: Some(ordered), row_upper_bound: rows, memory_bytes: memory };
+    let compared = Compared { scan: Some(sought.clone()), ordered: Some(sought), row_upper_bound: rows, memory_bytes: memory };
     proto::PhysicalReadEstimate { estimate: Some(Estimate::Compared(compared)) }
 }
 

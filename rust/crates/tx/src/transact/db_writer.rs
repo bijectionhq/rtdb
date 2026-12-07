@@ -224,6 +224,12 @@ impl<'a> Reads<'a> {
         self.set.range(table, lo, hi)
     }
 
+    /// The entities of `table` with a visible put whose binary key lies in `[lo, hi)`, sought through the key index.
+    pub(crate) fn seek(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.held(ReadKey::Seek { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
+        self.set.seek(table, lo, hi)
+    }
+
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
         self.history_iid(table, self.entity_iid(table, id)?)

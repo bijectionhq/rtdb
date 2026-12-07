@@ -157,6 +157,7 @@ pub struct Hold {
 }
 
 /// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
+/// Submitted only at the root of a fork family: a database with an ancestor refuses it `InvalidMutation`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct EraseUnits {
     pub units: BTreeSet<Vec<u8>>,
@@ -166,7 +167,8 @@ pub struct EraseUnits {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Op {
-    /// Create a table, or replace it and drop its rows when the definition differs.
+    /// Create a table, or replace it and drop its rows when the definition differs. A guest defines `app` tables; the
+    /// kernel defines its own `sys` tables, `sys.held` excepted.
     Define(TableDef),
     Drop { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
@@ -528,8 +530,8 @@ pub struct UnitVersion {
     pub whole_row: bool,
 }
 
-/// What changed in one table after a guard's basis: the before- and after-images of every version written, deleted
-/// or erased since, and whether the table changed as a whole (a restore or a schema change).
+/// What changed at a guard's places after its basis: the before- and after-images of every version written, deleted
+/// or erased there since, and whether the table changed as a whole (a restore or a schema change).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TableChanges {
     pub images: Vec<(Version, Row)>,
@@ -543,7 +545,7 @@ pub enum ChangeError {
 }
 
 /// The immutable authorized view of one confirmed predecessor.
-/// `changes` certifies complete coverage of `(after, head]` for the table or returns an error.
+/// `changes` certifies complete coverage of `(after, head]` at the predicate's places or returns an error.
 /// The receipt view applies retention at the last assigned batch time of this predecessor.
 pub trait Predecessor {
     fn head(&self) -> Head;
@@ -554,11 +556,15 @@ pub trait Predecessor {
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal>;
-    /// Every version of the table visible at the head that a guard's predicate may match.
+    /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
-    fn changes(&self, table: &TableName, after: Version) -> Result<&TableChanges, ChangeError>;
-    /// Every stored version, in every typed table, that carries one of the submission's erased units.
+    /// What changed at the predicate's places after `after`, read from its table's change index.
+    fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
+    /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
+    /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
+    /// Whether the database is the root of its fork family, with no ancestor: the only database an erase is issued at.
+    fn family_root(&self) -> bool;
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.
@@ -622,8 +628,8 @@ pub enum Write {
     /// Ends the visible version of the row at storage key `key` ([`row_key`]).
     Delete { table: TableName, key: Vec<u8> },
     /// Erases every version of the row at storage key `key`; the batch puts back, after it, the visible versions that
-    /// carry no erased unit.
-    Erase { table: TableName, key: Vec<u8>, permit: [u8; 32] },
+    /// carry no erased unit. `units` are the erased units the row carried, whose unit index entries the erase ends.
+    Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>> },
 }
 
 impl Write {

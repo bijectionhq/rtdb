@@ -3,5 +3,6 @@
 
 pub mod cells;
 pub mod filter;
+pub mod index;
 pub mod model;
 pub mod query;

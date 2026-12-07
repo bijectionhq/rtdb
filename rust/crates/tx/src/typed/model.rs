@@ -20,6 +20,8 @@ pub const MAX_INDEXES: usize = 64;
 pub const MAX_VECTOR_DIMS: u16 = 4096;
 /// The longest `_id`, place or unit, in bytes.
 pub const MAX_KEY_BYTES: usize = 1024;
+/// The most units one row version carries; a wider set is carried by a derived unit whose parts `sys.unit_parts` names.
+pub const MAX_ROW_UNITS: usize = 64;
 /// The most places one read, guard or feed selection names.
 pub const MAX_PLACES: usize = 64;
 /// The most terms one filter holds, counting every node.
@@ -380,6 +382,7 @@ impl Row {
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         if self.id.is_empty() || self.id.len() > MAX_KEY_BYTES || self.place.is_empty() || self.place.len() > MAX_KEY_BYTES
+            || self.units.len() > MAX_ROW_UNITS
             || self.units.iter().any(|unit| unit.is_empty() || unit.len() > MAX_KEY_BYTES)
         {
             return Err(format!("A row of {} has an invalid id, place or unit", def.table));

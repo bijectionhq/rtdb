@@ -14,6 +14,7 @@ struct View {
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
+    forked: bool,
 }
 
 fn head() -> Head {
@@ -37,11 +38,13 @@ impl Predecessor for View {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
     }
 
-    fn changes(&self, table: &TableName, _: Version) -> Result<&TableChanges, ChangeError> {
-        self.changes.get(table).ok_or(ChangeError::Unavailable)
+    fn changes(&self, predicate: &Predicate, _: Version) -> Result<&TableChanges, ChangeError> {
+        self.changes.get(&predicate.table).ok_or(ChangeError::Unavailable)
     }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
+
+    fn family_root(&self) -> bool { !self.forked }
 }
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
@@ -190,7 +193,7 @@ fn a_failed_condition_takes_the_alternative() {
 fn an_erase_by_unit_erases_rows_whole_puts_back_survivors_and_copies_held_versions() {
     let mut view = defined();
     let survivor = row(b"b", "bob", &[]);
-    view.rows.insert((table(), b"b".to_vec()), vec![survivor.clone()]);
+    view.rows.insert((table(), survivor.key()), vec![survivor.clone()]);
     let version = |row: Row, whole_row| UnitVersion {
         table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row, origin: 2, whole_row,
     };
@@ -202,7 +205,64 @@ fn an_erase_by_unit_erases_rows_whole_puts_back_survivors_and_copies_held_versio
     assert_eq!(erasures, vec![crate::adapter_request::erasure_id(Version(6), 0)]);
     let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == held_table().table)).count();
     assert_eq!(held, 2, "each erased version is held");
-    assert!(writes.contains(&Write::Erase { table: table(), id: b"a".to_vec(), permit: [1; 32] }));
-    assert!(writes.contains(&Write::Erase { table: table(), id: b"b".to_vec(), permit: [1; 32] }));
+    let erased = |id: &[u8]| Write::Erase { table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"subject".to_vec()].into() };
+    assert!(writes.contains(&erased(b"a")), "each erase names the erased units its row carried");
+    assert!(writes.contains(&erased(b"b")));
     assert!(writes.contains(&Write::Put { table: table(), row: survivor }), "the version without the unit survives");
+}
+
+#[test]
+fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
+    let units = |count: usize| (0..count).map(|unit| format!("unit-{unit}").into_bytes()).collect();
+    let carrying = |count| {
+        let Op::Put { table, mut row } = put(b"a", "ada") else { unreachable!("a put") };
+        row.units = units(count);
+        Op::Put { table, row }
+    };
+    assert!(matches!(decide(&defined(), &submit(vec![carrying(64)])), Ok(Resolution::Append(_))));
+    assert_eq!(decide(&defined(), &submit(vec![carrying(65)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn an_erase_at_a_fork_refuses_and_at_the_family_root_erases() {
+    let erase = Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let forked = View { forked: true, ..defined() };
+    assert_eq!(decide(&forked, &submit(vec![erase.clone()])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    assert!(matches!(decide(&defined(), &submit(vec![erase])), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges() {
+    let parts = TableDef {
+        table: TableName::new("sys", "unit_parts").unwrap(),
+        columns: vec![
+            ColumnDef { name: "derived".to_owned(), ty: ColumnType::Binary, nullable: false, default: None },
+            ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: false, default: None },
+        ],
+        indexes: vec![crate::typed::model::IndexDef {
+            name: "by_part".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
+        }],
+        valid_time: false,
+        expires: false,
+    };
+    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Op::Define(parts.clone())])) else { panic!("writes") };
+    assert!(matches!(&writes[0], Write::Define { evolves: false, .. }));
+    assert_eq!(decide(&View::default(), &submit(vec![Op::Define(crate::typed::model::held_table())])).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
+
+    let row = Row {
+        id: b"d1-p1".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        columns: [("derived".to_owned(), Value::Binary(b"d1".to_vec())), ("part".to_owned(), Value::Binary(b"p1".to_vec()))].into(),
+    };
+    let mut view = View { definitions: [(parts.table.clone(), parts.clone())].into(), ..View::default() };
+    view.rows.insert((parts.table.clone(), row.key()), vec![row]);
+    let part_in = |parts_named: &[&[u8]]| Predicate {
+        table: parts.table.clone(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All,
+        filter: Some(Filter::In { column: Column::Field("part".to_owned()), values: parts_named.iter().map(|part| Value::Binary(part.to_vec())).collect() }),
+    };
+    let mut batch = submit(Vec::new());
+    batch.guards = vec![Guard::Absent { predicate: part_in(&[b"p0", b"p1"]) }];
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    batch.guards = vec![Guard::Absent { predicate: part_in(&[b"p2"]) }];
+    assert!(matches!(decide(&view, &batch), Ok(Resolution::Validated { .. })));
 }
