@@ -336,19 +336,30 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     ])? { yield page; }
                 }
             }
-            SystemTable::LiveTables => for snapshot in context.catalog.database(database)?.partitions() {
-                for (index, table) in physical_tables().enumerate() {
-                    context.check_cancelled_at(index)?;
-                    let count: i64 = snapshot.iter_segments(table).map(|segment| i64::from(segment.row_count())).sum();
-                    if count != 0 {
-                        if let Some(page) = record!(output, [("schema_name", Cell::Str(&table.schema)), ("table_name", Cell::Str(&table.table)), ("row_count", Cell::I64(count))])? { yield page; }
+            SystemTable::LiveTables => {
+                let snapshot = context.catalog.database(database)?;
+                // A read across shards lists each table once, its rows summed over every shard's state (SHARD-v1 §4);
+                // a database of one shard lists each of its partitions as before.
+                let groups: Vec<Vec<&Snapshot>> = if snapshot.is_shared() {
+                    vec![snapshot.listed_partitions()]
+                } else {
+                    snapshot.partitions().iter().map(|partition| vec![partition]).collect()
+                };
+                for group in groups {
+                    for (index, table) in physical_tables().enumerate() {
+                        context.check_cancelled_at(index)?;
+                        let count: i64 = group.iter().copied().flat_map(|partition| partition.iter_segments(table))
+                            .map(|segment| i64::from(segment.row_count())).sum();
+                        if count != 0 {
+                            if let Some(page) = record!(output, [("schema_name", Cell::Str(&table.schema)), ("table_name", Cell::Str(&table.table)), ("row_count", Cell::I64(count))])? { yield page; }
+                        }
                     }
                 }
             },
             SystemTable::LiveColumns => {
-                let snapshots = context.catalog.database(database)?.partitions();
+                let snapshots = context.catalog.database(database)?.listed_partitions();
                 if projected("col_type") {
-                    for snapshot in snapshots {
+                    for snapshot in snapshots.iter().copied() {
                         for (index, table) in physical_tables().enumerate() {
                             context.check_cancelled_at(index)?;
                             for segment in snapshot.iter_segments(table).filter(|segment| segment.row_count() > 0) {
@@ -360,7 +371,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                         }
                     }
                 }
-                for snapshot in snapshots {
+                for snapshot in snapshots.iter().copied() {
                     for (index, table) in physical_tables().enumerate() {
                         context.check_cancelled_at(index)?;
                         for segment in snapshot.iter_segments(table).filter(|segment| segment.row_count() > 0) {
@@ -372,9 +383,9 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                 }
             }
             SystemTable::TrieStats => {
-                let snapshots = context.catalog.database(database)?.partitions();
+                let snapshots = context.catalog.database(database)?.listed_partitions();
                 if projected("level") {
-                    for snapshot in snapshots {
+                    for snapshot in snapshots.iter().copied() {
                         for (index, table) in physical_tables().enumerate() {
                             context.check_cancelled_at(index)?;
                             for (index, trie) in snapshot.trie_catalog().iter_tries(table).enumerate() {
@@ -384,7 +395,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                         }
                     }
                 }
-                for snapshot in snapshots {
+                for snapshot in snapshots.iter().copied() {
                     for (index, table) in physical_tables().enumerate() {
                         context.check_cancelled_at(index)?;
                         let catalog = snapshot.trie_catalog();

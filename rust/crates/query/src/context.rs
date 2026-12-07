@@ -66,6 +66,35 @@ impl DatabaseSnapshot {
     /// take neither an index's narrowing nor a split into fragments.
     pub fn is_shared(&self) -> bool { self.shares.iter().any(|share| *share != PartitionShare::Whole) }
 
+    /// The partitions a listing of the database's tables reads: every partition, except across shards (SHARD-v1 §4),
+    /// where one shard's state is several partitions, one per share, and is listed once.
+    pub fn listed_partitions(&self) -> Vec<&Snapshot> {
+        if !self.is_shared() {
+            return self.partitions.iter().collect();
+        }
+        let mut listed: Vec<&Snapshot> = Vec::with_capacity(self.partitions.len());
+        for partition in &self.partitions {
+            if !listed.iter().any(|held| Arc::ptr_eq(held.trie_catalog_ref(), partition.trie_catalog_ref())) {
+                listed.push(partition);
+            }
+        }
+        listed
+    }
+
+    /// `table`'s OID: at one shard every partition holding it agrees on it; across shards (SHARD-v1 §7) each shard's
+    /// catalog numbers its own tables, and the first partition holding it, home's where home holds it, names it.
+    fn table_oid(&self, table: &TableRef) -> Result<Option<i32>> {
+        let mut oid = None;
+        for snapshot in &self.partitions {
+            if !snapshot.contains_table(table) { continue; }
+            if self.is_shared() {
+                return Ok(snapshot.table_entry(table).map(|entry| entry.oid as i32));
+            }
+            include_table_oid(&mut oid, snapshot, table)?;
+        }
+        Ok(oid)
+    }
+
     pub fn from_read(
         read: Read, storage: Arc<BufferPool>,
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
@@ -408,13 +437,8 @@ impl CatalogSnapshot {
     }
 
     pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {
-        let mut oid = None;
-        if rtdb_query_operators::system::definition(table).is_none() {
-            for snapshot in &self.database(database)?.partitions {
-                if snapshot.contains_table(table) { include_table_oid(&mut oid, snapshot, table)?; }
-            }
-        }
-        Ok(oid)
+        if rtdb_query_operators::system::definition(table).is_some() { return Ok(None); }
+        self.database(database)?.table_oid(table)
     }
 
     /// Reserves schema enumeration and joins before creating the returned table bindings.
@@ -458,10 +482,9 @@ impl CatalogSnapshot {
         }
         if !snapshots.iter().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
-        let mut oid = None;
+        let oid = self.database(database)?.table_oid(table)?;
         for snapshot in snapshots {
             if !snapshot.contains_table(table) { continue; }
-            include_table_oid(&mut oid, snapshot, table)?;
             let next = snapshot.column_types(table);
             columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
         }
@@ -1363,6 +1386,26 @@ mod accelerator_tests {
         assert_eq!(after.indexes_for("xtdb", &second).unwrap().indexes.len(), 0, "the other partition waits for its own rewrites");
         assert!(first.trie_catalog().restoring_indexes().is_empty());
         assert_eq!(second.trie_catalog().restoring_indexes().remaining(), 2);
+    }
+
+    /// Home's state read as two shares beside shard 1's (SHARD-v1 §4): a listing reads each shard's state once.
+    #[test]
+    fn a_read_across_shards_lists_each_shard_s_state_once_and_one_shard_lists_every_partition() {
+        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap().value().snapshot();
+        let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
+        let read = |snapshot: &Snapshot| rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone());
+        let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let sharded = DatabaseSnapshot::sharded(vec![
+            (read(&home), share(true, false)), (read(&home), share(false, true)), (read(&shard), share(true, false)),
+        ], Arc::clone(&storage), crate::open_source);
+        assert_eq!(sharded.partitions().len(), 3);
+        let listed = sharded.listed_partitions();
+        assert_eq!(listed.len(), 2, "home's two shares are one state");
+        assert!(Arc::ptr_eq(listed[0].trie_catalog_ref(), home.trie_catalog_ref()));
+        assert!(Arc::ptr_eq(listed[1].trie_catalog_ref(), shard.trie_catalog_ref()));
+        let whole = DatabaseSnapshot::new(vec![read(&home), read(&home)], storage, crate::open_source);
+        assert_eq!(whole.listed_partitions().len(), 2, "a database of one shard lists every partition, as before");
     }
 }
 
