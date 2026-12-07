@@ -1150,9 +1150,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Saturating adapter counters
 
-- status: partly written; see the sub-statuses
+- status: written; see the sub-statuses
 - status (saturatingDelta binding, 64-bit fit and materialize shell): written 6aabf2752b
-- status (runProgram threading and replay outcomes): claimed RT-A 2026-12-07T18:20
+- status (runProgram threading and replay outcomes): written 79877ac3a3
 - ruling: (coordinator 2026-12-07, on RT-A's question) do not change `runProgram`.
   Add `runProgramWithResults`, which threads the original state and the saturating results, with a refinement theorem that its state projection equals `runProgram`; prove the remaining obligations over it.
   The delta, the 64-bit fit, the predecessor eligibility read, the forward-only crossing, zero-delta results and the replayed frame evidence are bound in `shells/saturating-adds.json` with their controls.
@@ -1174,7 +1174,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Reserved shard records are refused before replay folds them
 
-- status: todo
+- status: claimed RT-A 2026-12-07T18:45
 - ruling: (coordinator 2026-12-07, on RT-A's question) the N = 1 replay refusal is out of date; the obligation is rewritten to SHARD-v1 semantics below.
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`), `rust/crates/writer/src/multi/writer.rs` (`append_group`, `reserve_control`), and the `multi-replay` and `suspension` shells.
 - obligation: `reserve_control` and `append_group` return `ShardRecord::unsupported()` for every `Record::Shard` other than `Place` and `Adopted`, before reserving a position or changing any writer state.
