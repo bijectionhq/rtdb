@@ -418,37 +418,6 @@ fn validator_and_frame_statuses_decode_to_typed_refusals_with_closed_limit_kinds
     );
 
     assert_refusal(
-        validate::row_selections(
-            &(0..=crate::protocol::MAX_ROW_SELECTIONS)
-                .map(|_| proto::RowFeedSelection {
-                    key_space: proto::RowKeySpace::Data.into(),
-                    prefix: Bytes::new(),
-                    table: None,
-                })
-                .collect::<Vec<_>>(),
-        )
-        .unwrap_err(),
-        Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::RowSelections.into(),
-            limit: Some(crate::protocol::MAX_ROW_SELECTIONS as u64),
-        }),
-    );
-
-    let max_row_prefix = rtdb_log::feed_key::MAX_ROW_PREFIX;
-    assert_refusal(
-        validate::row_selections(&[proto::RowFeedSelection {
-            key_space: proto::RowKeySpace::Data.into(),
-            prefix: Bytes::from(vec![b'k'; max_row_prefix + 1]),
-            table: None,
-        }])
-        .unwrap_err(),
-        Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::RowPrefixBytes.into(),
-            limit: Some(max_row_prefix as u64),
-        }),
-    );
-
-    assert_refusal(
         validate::heads(&proto::HeadsRequest {
             databases: (1u128..=1025)
                 .map(|id| proto::HeadQuery {

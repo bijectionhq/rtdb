@@ -589,7 +589,7 @@ where
                         }
                         Some(Command::PoolFeed(request)) if id > high => {
                             let selection = request.selection
-                                .filter(|selection| selection.position.is_some() || !selection.row_selections.is_empty())
+                                .filter(|selection| selection.position.is_some())
                                 .ok_or_else(|| invalid_request_status("Pool feed requires a selection with a starting position"))?;
                             validate::pool_watch(&selection)?;
                             Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
@@ -1367,7 +1367,6 @@ fn capabilities(frame: FlightData, options: &IpcWriteOptions) -> Result<FlightDa
     let _: proto::Empty = decode_control(frame)?;
     let reply = proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
-        max_row_selections: crate::protocol::MAX_ROW_SELECTIONS,
         max_row_deadlines: rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32,
     };
     encode_frame(reply, Rows::empty(), options)

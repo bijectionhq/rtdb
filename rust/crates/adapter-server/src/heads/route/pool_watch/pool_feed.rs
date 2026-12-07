@@ -20,20 +20,11 @@ impl PoolWatch {
         &self, node: Arc<NodeHeads>, principal: Arc<Principal>, mut selection: proto::PoolWatchRequest,
         memory: Arc<MemoryBudget>,
     ) -> Reply<PoolFeedSubscription> {
-        if !selection.row_selections.is_empty() {
-            row_feed::parse_selections(&selection.row_selections)?;
-        }
-        let (ranges, _, database) = self
-            .resolve_row_scope(&node, &principal, &selection.intervals, selection.database_id.as_deref())
-            .await?;
+        let ranges: Vec<_> = selection.intervals.iter().map(interval).collect();
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
-        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
-        self.admit(&node, grant, &selection.pool, &ranges, target).await?;
-        let signal = match database {
-            Some(db) => node.access.database_feed_signal(&self.pool, &ranges[0].start, db),
-            None => node.access.feed_signal(&self.pool, ranges.into()),
-        }
-        .ok_or(Reason::Unavailable(Empty {}))?;
+        self.admit(&node, grant, &selection.pool, &ranges, Target::Feed(&ranges)).await?;
+        let signal = node.access.feed_signal(&self.pool, ranges.into())
+            .ok_or(Reason::Unavailable(Empty {}))?;
         let cursors = database_cursors(std::mem::take(&mut selection.databases));
         let subscriber = PoolFeedSubscriber {
             node, principal, selection, cursors, _position_memory: None, signal, catch_up: true, memory,
@@ -67,9 +58,6 @@ impl PoolFeedSubscriber {
                 read => read?,
             };
             self.catch_up = full;
-            if page.snapshot_reset {
-                self.cursors.clear();
-            }
             let advanced = self.selection.position != page.position;
             if advanced {
                 let bytes = page.position.as_ref().map_or(0, Message::encoded_len);
@@ -87,9 +75,7 @@ impl PoolFeedSubscriber {
                 || full
                 || !page.changes.is_empty()
                 || !page.pool_lifecycle.is_empty()
-                || !page.row_changes.is_empty()
                 || !page.row_dues.is_empty()
-                || page.snapshot_reset
             {
                 return Ok(page);
             }

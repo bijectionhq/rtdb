@@ -6,7 +6,6 @@ use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::pool_watch::row_feed::row_is_visible;
 use crate::seam::RestoreMark;
 
 use super::*;
@@ -277,4 +276,52 @@ fn pending_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 
 
 fn changed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-read-moved", "The row deadline head changed during the read")
+}
+
+const ROW_DEADLINE_VISIBILITY_READ_BYTES: u64 = 64 << 20;
+
+async fn row_is_visible(
+    head: &crate::database_handle::read_capture::CapturedHead,
+    storage: &crate::database_handle::read_files::DatabaseFiles,
+    row: &RowAddress,
+) -> Result<bool> {
+    use crate::database_handle::{ordered_reads::SeenRangeErase, read_capture};
+    use rtdb_format::{census::COUNTER_FIELD, data::StoredOperation};
+    use rtdb_tx::adapter_request::VALUE_CELL;
+    use rtdb_value::value::Value;
+
+    let current = head.cut();
+    read_capture::require_erasures_masked(head.fold(), current, [row.table.clone()]).await?;
+    let mut through = row.row_key.clone();
+    through.push(0);
+    let bounds = [(row.row_key.clone(), Some(through.clone()))];
+    let histories = storage.range_histories(head, current, &row.table, &bounds, ROW_DEADLINE_VISIBILITY_READ_BYTES).await?;
+    let masks = rtdb_fold_persisted::read::masks(head.fold());
+    for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
+        if key != &row.row_key { continue; }
+        let mut seen_erase = SeenRangeErase::default();
+        let mut unmasked = Vec::new();
+        for event in events {
+            if matches!(event.operation, StoredOperation::Erase) {
+                seen_erase.observe(event);
+                continue;
+            }
+            if rtdb_fold_persisted::snapshot::hides_stored_event(&masks, &row.table, event)
+                || seen_erase.covers(event)
+                || rtdb_format::custody_group(event).is_some()
+            {
+                continue;
+            }
+            unmasked.push(event);
+        }
+        return Ok(unmasked.into_iter().filter(|event| event.system_from <= current.system_time)
+            .find(|event| event.valid_time.contains(current.system_time))
+            .is_some_and(|event| matches!(
+                &event.operation,
+                StoredOperation::Put(cells)
+                    if matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_)))
+                        || matches!(cells.get(VALUE_CELL), Some(Value::Binary(_)))
+            )));
+    }
+    Ok(false)
 }

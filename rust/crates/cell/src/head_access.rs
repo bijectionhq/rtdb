@@ -44,17 +44,6 @@ impl ForkFilterReader {
     }
 }
 
-pub struct DomainRowFeed {
-    pool: Pool,
-    storage: DomainStorage,
-}
-
-impl DomainRowFeed {
-    pub fn new(pool: Pool, storage: DomainStorage) -> Self {
-        Self { pool, storage }
-    }
-}
-
 pub struct SealedChangesReader {
     pool: Pool,
     storage: DomainStorage,
@@ -395,16 +384,6 @@ impl HeadAccess {
             }
         }
         history.restore_chain(&pool_log.database(database), &self.registers, from_marker, limit).await
-    }
-
-    pub fn domain_row_feed(&self, feed: DomainRowFeed) -> Arc<dyn crate::pool_watch::row_feed::RowFeedReader> {
-        Arc::new(crate::pool_watch::row_feed::DomainRowFeedReader::new(
-            feed.pool,
-            self.cell.clone(),
-            self.registers.clone(),
-            Arc::clone(&self.logs),
-            feed.storage,
-        ))
     }
 }
 

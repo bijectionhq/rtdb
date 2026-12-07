@@ -117,20 +117,40 @@ impl PoolWatch {
     pub(super) async fn position(
         &self, node: &NodeHeads, principal: &Principal, request: proto::FeedPositionRequest,
     ) -> Reply<proto::PoolWatchPosition> {
-        if !request.row_selections.is_empty() {
-            row_feed::parse_selections(&request.row_selections)?;
-        }
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
-        let (ranges, wire_intervals, database) = self
-            .resolve_row_scope(node, principal, &request.intervals, request.database_id.as_deref())
-            .await?;
-        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
-        let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
+        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+        let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
         let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let position = self
-            .sample_row_baseline(node, &log, &ranges, wire_intervals, request.row_selections, request.database_id)
-            .await?;
+        let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
+        let mut keeper_streams = Vec::new();
+        if let Some(watch) = node.access.keeper_watch() {
+            let (view, queries) = keeper_ranges::queries(watch, log.scope(), &ranges, &[]).await?;
+            let mut owners = stream::iter(queries)
+                .map(|query| async move {
+                    let cursor = watch.watch_owner_tail(&query.route, view).await
+                        .map_err(|error| refusal(&keeper_refusal(error)))?;
+                    let mut wire = keeper_ranges::wire_cursor(&query.interval, &cursor, &[]);
+                    keeper_ranges::bind_vector(watch, &cursor, &mut wire, None).await
+                        .map_err(|error| refusal(&keeper_refusal(error)))?;
+                    Ok::<_, Reason>(wire)
+                }).buffered(IN_FLIGHT);
+            while let Some(cursor) = owners.next().await { keeper_streams.push(cursor?); }
+        }
+        let position = proto::PoolWatchPosition {
+            cell: node.access.cell().into(),
+            pool: self.pool.clone(),
+            intervals: request.intervals,
+            root_set_version: self.roots.version(),
+            next_source: 0,
+            keeper_streams,
+            head_shards: heads
+                .into_iter()
+                .map(|tail| proto::HeadFeedCursor {
+                    shard: tail.shard, sequence: tail.sequence, through: tail.sequence, replay_base: tail.base,
+                })
+                .collect(),
+        };
         capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         Ok(position)
     }
@@ -158,9 +178,6 @@ impl PoolWatch {
         database: Option<uuid::Uuid>, cursors: &'a DatabaseCursors,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
-            if !request.row_selections.is_empty() {
-                return self.poll_row_feed(node, principal, request).await;
-            }
             let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
             let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
             let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
@@ -252,9 +269,6 @@ impl PoolWatch {
                 changes,
                 position: Some(position),
                 pool_lifecycle,
-                row_changes: Vec::new(),
-                snapshot_complete: false,
-                snapshot_reset: false,
                 row_dues: Vec::new(),
             };
             Ok(ReadPage { page, full })
@@ -275,7 +289,7 @@ impl PoolWatch {
         }.map_err(head_feed_refusal)?;
         let sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
         let Some(watch) = node.access.keeper_watch() else { return Ok(sources) };
-        let replayable = !for_database && prior.row_selections.is_empty();
+        let replayable = !for_database;
         let (view, queries) = keeper_ranges::queries(watch, log.scope(), ranges, &prior.keeper_streams).await?;
         if replayable {
             for query in &queries {
@@ -678,7 +692,6 @@ fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::de
 mod keeper_ranges;
 mod pool_feed;
 mod replay;
-mod row_feed;
 mod subscription;
 
 

@@ -279,7 +279,6 @@ pub struct KeeperWatchPage {
 }
 
 pub mod page;
-pub mod row_feed;
 
 #[derive(Debug)]
 pub struct IncompleteHistory;

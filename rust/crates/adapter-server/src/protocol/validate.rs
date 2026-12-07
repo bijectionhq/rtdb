@@ -826,54 +826,8 @@ pub(super) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
     Ok(())
 }
 
-pub(super) fn row_selections(selections: &[proto::RowFeedSelection]) -> Result<(), Status> {
-    require_limit(
-        selections.len() <= rtdb_log::feed_key::MAX_ROW_SELECTIONS,
-        proto::refusal::LimitKind::RowSelections,
-        rtdb_log::feed_key::MAX_ROW_SELECTIONS as u64,
-        "adapter pool watch exceeds max_row_selections",
-    )?;
-    let mut seen = BTreeSet::new();
-    for selection in selections {
-        require(
-            selection.key_space == proto::RowKeySpace::Data as i32,
-            "adapter row selection requires a supported key space",
-        )?;
-        require_limit(
-            selection.prefix.len() <= rtdb_log::feed_key::MAX_ROW_PREFIX,
-            proto::refusal::LimitKind::RowPrefixBytes,
-            rtdb_log::feed_key::MAX_ROW_PREFIX as u64,
-            "adapter row selection prefix is too long",
-        )?;
-        if let Some(selected_table) = &selection.table {
-            table(Some(selected_table))?;
-        }
-        let key = (
-            selection.key_space,
-            selection.table.as_ref().map(|t| (&*t.schema, &*t.name)),
-            &selection.prefix[..],
-        );
-        require(seen.insert(key), "adapter pool watch repeats a row selection")?;
-    }
-    Ok(())
-}
-
 pub(super) fn feed_position(request: &proto::FeedPositionRequest) -> Result<(), Status> {
-    row_selections(&request.row_selections)?;
-    if let Some(database_id) = &request.database_id {
-        database(database_id)?;
-        require(
-            !request.row_selections.is_empty(),
-            "adapter feed_position database filter requires row_selections",
-        )?;
-        if request.intervals.is_empty() {
-            require(feed_component(&request.pool), "adapter pool feed requires a pool name")
-        } else {
-            pool_feed_scope(&request.pool, &request.intervals)
-        }
-    } else {
-        pool_feed_scope(&request.pool, &request.intervals)
-    }
+    pool_feed_scope(&request.pool, &request.intervals)
 }
 
 pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Status> {
@@ -977,9 +931,7 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
     for position in request.after.iter().chain(std::iter::once(through)) {
         pool_watch_position(&request.pool, position)?;
         require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval)
-            && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref().is_some_and(|part| feed_covers(interval, part)))
-            && position.row_selections.is_empty() && position.database_id.is_none()
-            && position.row_databases.is_empty() && position.row_snapshot.is_none(),
+            && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref().is_some_and(|part| feed_covers(interval, part))),
             "replay requires positions for the exact pool head interval")?;
     }
     if let Some(floor) = &request.keeper_floor {
@@ -1004,43 +956,11 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
 }
 
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
-    row_selections(&request.row_selections)?;
-    if let Some(database_id) = &request.database_id {
-        database(database_id)?;
-        require(
-            !request.row_selections.is_empty(),
-            "adapter pool watch database filter requires row_selections",
-        )?;
-        if request.intervals.is_empty() {
-            require(feed_component(&request.pool), "adapter pool feed requires a pool name")?;
-        } else {
-            pool_feed_scope(&request.pool, &request.intervals)?;
-        }
-    } else {
-        pool_feed_scope(&request.pool, &request.intervals)?;
-    }
+    pool_feed_scope(&request.pool, &request.intervals)?;
     if let Some(position) = &request.position {
         pool_watch_position(&request.pool, position)?;
-        require(!request.row_selections.is_empty() || position.keeper_streams.iter().all(|cursor| cursor.source_vector.is_some()),
+        require(position.keeper_streams.iter().all(|cursor| cursor.source_vector.is_some()),
             "adapter pool watch requires source positions on held keeper ranges")?;
-        row_selections(&position.row_selections)?;
-        if let Some(database_id) = &position.database_id {
-            database(database_id)?;
-        }
-        require(
-            position.row_selections == request.row_selections && position.database_id == request.database_id,
-            "adapter pool watch cursor does not bind the requested row selection",
-        )?;
-        let mut row_dbs = BTreeSet::new();
-        for cursor in &position.row_databases {
-            database(&cursor.database_id)?;
-            require(row_dbs.insert(&cursor.database_id), "adapter pool watch repeats a row database cursor")?;
-        }
-        if let Some(snapshot) = &position.row_snapshot {
-            require(!request.row_selections.is_empty(), "row snapshot cursor requires row_selections")?;
-            database(&snapshot.database_id)?;
-            table(snapshot.table.as_ref())?;
-        }
     }
     let mut ids = BTreeSet::new();
     for cursor in &request.databases {

@@ -11,8 +11,7 @@ use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
-use rtdb_cell::head_access::{Binding, DomainRowFeed, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch, keeper_refusal};
-use rtdb_cell::pool_watch::row_feed::RowFeedReader;
+use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch, keeper_refusal};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -35,7 +34,6 @@ pub struct NodeHeads {
     pool_watch: OnceLock<pool_watch::PoolWatch>,
     seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
     fork_filter_reader: OnceLock<ForkFilterReader>,
-    row_feed_reader: OnceLock<Arc<dyn RowFeedReader>>,
     sealed_changes_reader: OnceLock<SealedChangesReader>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
     remote_footprint_roots: OnceLock<rtdb_cell::grant_roots::RemoteFootprintRoots>,
@@ -48,7 +46,6 @@ impl NodeHeads {
             pool_watch: OnceLock::new(),
             seal_history: OnceLock::new(),
             fork_filter_reader: OnceLock::new(),
-            row_feed_reader: OnceLock::new(),
             sealed_changes_reader: OnceLock::new(),
             footprint_inventory: OnceLock::new(),
             remote_footprint_roots: OnceLock::new(),
@@ -57,14 +54,6 @@ impl NodeHeads {
 
     pub fn attach_fork_filter_reader(&self, reader: ForkFilterReader) {
         let _ = self.fork_filter_reader.set(reader);
-    }
-
-    pub fn attach_row_feed_reader(&self, reader: Arc<dyn RowFeedReader>) {
-        let _ = self.row_feed_reader.set(reader);
-    }
-
-    pub fn attach_domain_row_feed(&self, feed: DomainRowFeed) {
-        self.attach_row_feed_reader(self.access.domain_row_feed(feed));
     }
 
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {

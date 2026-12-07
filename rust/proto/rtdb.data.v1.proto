@@ -152,7 +152,7 @@ message RowDeadlineEdit {
 // that fired above the cap (whose RowDueEvent was already published) returns
 // armed and fires again with a NEW event_id derived from the restore marker,
 // because the earlier firing was undone with its history. Both pool_watch
-// (PoolWatchLifecycle RESTORED or PoolWatchPage.snapshot_reset) and
+// (PoolWatchLifecycle RESTORED) and
 // pending_row_dues (PendingRowDuesReply.restored / PendingRowDuesPage.last_restore)
 // report the discontinuity before that re-fired event so consumers can tell.
 
@@ -318,10 +318,9 @@ message SubmitRequest {
 // rtdb.data.v1.capabilities takes Empty and returns Capabilities with no rows.
 
 message Capabilities {
+  reserved 2;
+  reserved "max_row_selections";
   AppendEnvelope append_envelope = 1;
-  // Maximum number of RowFeedSelection entries accepted on a PoolWatchRequest
-  // or FeedPositionRequest.
-  uint32 max_row_selections = 2;
   uint32 max_row_deadlines = 3;
 }
 
@@ -1396,17 +1395,15 @@ message Refusal {
 
   // Closed set of protocol limits reported by LimitExceeded.
   enum LimitKind {
+    reserved 3, 5;
+    reserved "LIMIT_KIND_ROW_SELECTIONS", "LIMIT_KIND_ROW_PREFIX_BYTES";
     LIMIT_KIND_UNSPECIFIED = 0;
     // Maximum armed database-level deadlines per database.
     LIMIT_KIND_DEADLINES = 1;
     // Maximum armed row-level deadlines per row.
     LIMIT_KIND_ROW_DEADLINES = 2;
-    // Maximum RowFeedSelection entries on a pool watch or feed position request.
-    LIMIT_KIND_ROW_SELECTIONS = 3;
     // Maximum encoded byte budget of one watch or replay change page.
     LIMIT_KIND_PAGE_BYTES = 4;
-    // Maximum byte length of a RowFeedSelection key prefix.
-    LIMIT_KIND_ROW_PREFIX_BYTES = 5;
     // Maximum encoded byte size of a watch-session command frame.
     LIMIT_KIND_WATCH_FRAME_BYTES = 6;
     // Maximum byte length of the x-rtdb-capability-chain credential.
