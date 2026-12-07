@@ -107,6 +107,7 @@ mod tests {
         let node = MemberNode::new(identity.node().to_string());
         let record = MemberRecord {
             node: node.clone(),
+            instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: identity.key().digest(),

@@ -1353,6 +1353,7 @@ async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest
     let node = NodeId::new(name);
     let record = MemberRecord {
         node: node.clone(),
+        instance: Default::default(),
         zone: "a".into(),
         role: MemberRole::Node {
             writer_key: me,

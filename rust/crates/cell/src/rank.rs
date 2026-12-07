@@ -70,6 +70,7 @@ mod tests {
     fn candidate(node: &str, draining: bool, expires_at: Millis) -> Candidate {
         Candidate::of(MemberRecord {
             node: NodeId::new(node),
+            instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0; 32],

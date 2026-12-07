@@ -676,6 +676,7 @@ mod tests {
             let membership = Arc::new(Membership::default());
             let record = MemberRecord {
                 node: me.node.clone(),
+                instance: Default::default(),
                 zone: "zone".into(),
                 role: MemberRole::Node {
                     writer_key: [0xaa; 32],

@@ -507,6 +507,7 @@ mod tests {
             refresh_by_millis: now + 30_000,
             members: vec![MemberRecord {
                 node: NodeId::new("n1"),
+                instance: Default::default(),
                 zone: "z1".into(),
                 role: MemberRole::Node {
                     writer_key: [0xab; 32],

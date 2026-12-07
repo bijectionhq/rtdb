@@ -425,6 +425,7 @@ mod tests {
     fn node_record(node: &str, expires_at: Millis) -> MemberRecord {
         MemberRecord {
             node: NodeId::new(node),
+            instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32],
@@ -517,6 +518,7 @@ mod tests {
         let node = NodeId::new(id.to_string());
         let worker = |draining| MemberRecord {
             node: node.clone(),
+            instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Worker {
                 addr: "localhost:1".into(),
@@ -545,6 +547,7 @@ mod tests {
         let members = vec![
             MemberRecord {
                 node: node.clone(),
+                instance: Default::default(),
                 zone: "a".into(),
                 role: MemberRole::Node {
                     writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
@@ -554,6 +557,7 @@ mod tests {
             },
             MemberRecord {
                 node: worker,
+                instance: Default::default(),
                 zone: "a".into(),
                 role: MemberRole::Worker {
                     addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: true,
@@ -578,6 +582,7 @@ mod tests {
         let runner = keys.last().unwrap().node.clone();
         let members = keys.into_iter().enumerate().map(|(index, key)| MemberRecord {
             node: key.node,
+            instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
@@ -643,6 +648,7 @@ mod tests {
             node_record("node", 20),
             MemberRecord {
                 node: worker,
+                instance: Default::default(),
                 zone: "a".into(),
                 role: MemberRole::Worker {
                     addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,

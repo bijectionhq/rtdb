@@ -65,6 +65,10 @@ pub enum RenewState<T> {
 pub enum RenewWriteOutcome<T> {
     /// Conditional write applied, yielding the new observed tag and expiry.
     Applied { tag: T, expires_at_millis: i64 },
+    /// Conflict readback observed a PRESENT record belonging to this same node and process
+    /// instance (e.g. a prior renewal's CAS applied while its reply was lost) -> adopt its tag
+    /// without displacing.
+    ConflictOwnPresent { tag: T, expires_at_millis: i64 },
     /// Conflict readback observed a PRESENT foreign record -> terminal displacement.
     ConflictForeignPresent,
     /// Conflict readback observed an ABSENT record (our expired record was deleted) -> lapsed,
@@ -102,6 +106,17 @@ pub fn renew_step<T: Clone>(
     match outcome {
         RenewWriteOutcome::Applied { tag, expires_at_millis } => {
             RenewState::Active { tag, expires_at_millis }
+        }
+        RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis } => {
+            if now_millis >= expires_at_millis {
+                let since_millis = match current {
+                    RenewState::Lapsed { since_millis, .. } => *since_millis,
+                    _ => expires_at_millis,
+                };
+                RenewState::Lapsed { since_millis, last_tag: Some(tag) }
+            } else {
+                RenewState::Active { tag, expires_at_millis }
+            }
         }
         RenewWriteOutcome::ConflictForeignPresent => RenewState::Displaced,
         RenewWriteOutcome::ConflictAbsent => {
@@ -194,6 +209,7 @@ pub struct MembershipAgent {
     wall: Arc<dyn WallClock>,
     pool: Pool,
     node: NodeId,
+    instance: uuid::Uuid,
     zone: String,
     role: Mutex<MemberRole>,
     config: MembershipConfig,
@@ -217,6 +233,7 @@ impl MembershipAgent {
             wall,
             pool,
             node,
+            instance: uuid::Uuid::new_v4(),
             zone,
             role: Mutex::new(role),
             config,
@@ -225,6 +242,8 @@ impl MembershipAgent {
             state: Mutex::new(PresenceState::Starting),
         }
     }
+
+    pub fn instance(&self) -> uuid::Uuid { self.instance }
 
     pub fn state(&self) -> PresenceState { self.state.lock().clone() }
 
@@ -236,6 +255,7 @@ impl MembershipAgent {
     fn build_record(&self, now_millis: i64) -> MemberRecord {
         MemberRecord {
             node: self.node.clone(),
+            instance: self.instance,
             zone: self.zone.clone(),
             role: self.role.lock().clone(),
             expires_at_millis: now_millis.saturating_add(self.config.ttl.as_millis() as i64),
@@ -271,6 +291,40 @@ impl MembershipAgent {
                 RenewWriteOutcome::Applied { tag, expires_at_millis: record.expires_at_millis }
             }
             Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
+                    match reg.cas(&key, Some(&existing.tag), &record).await {
+                        Ok(PutOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
+                            tag,
+                            expires_at_millis: record.expires_at_millis,
+                        },
+                        Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                            Ok(Some(latest)) if latest.value.node == self.node && latest.value.instance == self.instance => {
+                                RenewWriteOutcome::ConflictOwnPresent {
+                                    tag: latest.tag,
+                                    expires_at_millis: latest.value.expires_at_millis,
+                                }
+                            }
+                            Ok(Some(_foreign)) => {
+                                tracing::error!(
+                                    target: "rtdb::incident",
+                                    pool = %self.pool,
+                                    node = %self.node,
+                                    "Member key conflicted with a present foreign record after adopting own tag; entering terminal Displaced state"
+                                );
+                                RenewWriteOutcome::ConflictForeignPresent
+                            }
+                            Ok(None) => RenewWriteOutcome::ConflictAbsent,
+                            Err(_) => RenewWriteOutcome::ConflictOwnPresent {
+                                tag: existing.tag,
+                                expires_at_millis: existing.value.expires_at_millis,
+                            },
+                        },
+                        Err(_) => RenewWriteOutcome::ConflictOwnPresent {
+                            tag: existing.tag,
+                            expires_at_millis: existing.value.expires_at_millis,
+                        },
+                    }
+                }
                 Ok(Some(_foreign)) => {
                     tracing::error!(
                         target: "rtdb::incident",
@@ -293,6 +347,12 @@ impl MembershipAgent {
                             expires_at_millis: record.expires_at_millis,
                         },
                         Ok(PutOutcome::Conflict) => match reg.read(&key).await {
+                            Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
+                                RenewWriteOutcome::ConflictOwnPresent {
+                                    tag: existing.tag,
+                                    expires_at_millis: existing.value.expires_at_millis,
+                                }
+                            }
                             Ok(Some(_foreign)) => {
                                 tracing::error!(
                                     target: "rtdb::incident",
@@ -437,10 +497,11 @@ mod tests {
         // Initial conditional claim succeeds.
         assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
 
-        // Another writer overwrites our key with a different tag (foreign displacement).
+        // Another writer (different process instance) overwrites our key with a different tag (foreign displacement).
         let key = records.member_key(&pool, &node).unwrap();
         let current = records.members().read(&key).await.unwrap().unwrap();
         let mut hijacked = current.value.clone();
+        hijacked.instance = uuid::Uuid::new_v4();
         hijacked.zone = "z-other".into();
         records.members().cas(&key, Some(&current.tag), &hijacked).await.unwrap();
 
@@ -458,6 +519,7 @@ mod tests {
         let stale_key = records.member_key(&pool, &stale_node).unwrap();
         let stale = MemberRecord {
             node: stale_node.clone(),
+            instance: uuid::Uuid::from_u128(1),
             zone: "z1".into(),
             role: MemberRole::Control { addr: "10.0.0.9:1".into() },
             expires_at_millis: 1,
@@ -483,6 +545,7 @@ mod tests {
         assert_eq!(monitor.by_node(&stale_node, 100), MemberStatus::Unknown);
         let live = MemberRecord {
             node: NodeId::new("n1"),
+            instance: uuid::Uuid::from_u128(2),
             zone: "z1".into(),
             role: MemberRole::Node {
                 writer_key: [3; 32],
@@ -576,5 +639,129 @@ mod tests {
             renew_step(&active, 100, Some(100), RenewWriteOutcome::TransportError),
             RenewState::Lapsed { since_millis: 100, last_tag: Some("t1") },
         );
+
+        // Own record present after lost reply adopts its tag and never displaces.
+        assert_eq!(
+            renew_step(&active, 50, Some(100), RenewWriteOutcome::ConflictOwnPresent { tag: "t2", expires_at_millis: 150 }),
+            RenewState::Active { tag: "t2", expires_at_millis: 150 },
+        );
+        assert_eq!(
+            renew_step(&active, 200, Some(100), RenewWriteOutcome::ConflictOwnPresent { tag: "t2", expires_at_millis: 150 }),
+            RenewState::Lapsed { since_millis: 150, last_tag: Some("t2") },
+        );
+    }
+
+    #[tokio::test]
+    async fn lost_cas_reply_adopts_own_tag_and_stays_live_on_next_renewal() {
+        use bytes::Bytes;
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_store::{Condition, ObjectRead, ObjectStore, StoredObject, UploadStaging};
+        use std::path::Path;
+
+        struct LostReplyStore {
+            inner: Arc<MemoryStore>,
+            drop_next_put_reply: AtomicBool,
+        }
+
+        #[async_trait]
+        impl ObjectStore for LostReplyStore {
+            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
+                self.inner.head(key).await
+            }
+            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
+                self.inner.read_object(key, read).await
+            }
+            async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, Tag)>> {
+                self.inner.get_tagged(key).await
+            }
+            async fn put_if(
+                &self,
+                key: &ObjectKey,
+                bytes: Bytes,
+                condition: Condition,
+                staging: UploadStaging<'_>,
+            ) -> rtdb_blob::error::Result<PutOutcome> {
+                let outcome = self.inner.put_if(key, bytes, condition, staging).await?;
+                if matches!(outcome, PutOutcome::Applied(_)) && self.drop_next_put_reply.swap(false, Ordering::SeqCst) {
+                    return Err(rtdb_blob::error::Error::Remote {
+                        key: key.as_str().to_owned(),
+                        message: "lost CAS reply".into(),
+                    });
+                }
+                Ok(outcome)
+            }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::error::Result<bool> {
+                self.inner.delete_tagged(key, tag).await
+            }
+            async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
+                self.inner.put_file(key, source, staging).await
+            }
+            async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
+                self.inner.list(directory).await
+            }
+            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+                self.inner.delete(key).await
+            }
+        }
+
+        let inner = Arc::new(MemoryStore::default());
+        let store = Arc::new(LostReplyStore {
+            inner: inner.clone(),
+            drop_next_put_reply: AtomicBool::new(false),
+        });
+        let records = ControlRecords::new(store.clone());
+        let pool = Pool::new("p1");
+        let node = NodeId::new("n1");
+        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
+        let role = MemberRole::Node {
+            writer_key: [11; 32],
+            addr: "10.0.0.8:1".into(),
+            peer_cache: None,
+            cache: None,
+            schemas: Default::default(),
+            draining: false,
+            utilization: 0.0,
+        };
+        let agent = Arc::new(MembershipAgent::new(
+            rtdb_testkit::wall(),
+            pool.clone(),
+            node.clone(),
+            "z1".into(),
+            role,
+            cfg,
+            records.clone(),
+            drain.clone(),
+        ));
+
+        let PresenceState::Active { tag: first_tag, .. } = agent.renew_once().await else {
+            panic!("initial renewal must activate");
+        };
+
+        // Second renewal updates the record so its tag changes, succeeds in the store,
+        // and loses the reply as a transport error so the agent keeps `first_tag`.
+        agent.update_role(|role| {
+            if let MemberRole::Node { utilization, .. } = role {
+                *utilization = 0.25;
+            }
+        });
+        store.drop_next_put_reply.store(true, Ordering::SeqCst);
+        let after_lost_reply = agent.renew_once().await;
+        assert!(matches!(after_lost_reply, PresenceState::Active { ref tag, .. } if *tag == first_tag));
+
+        // Third renewal conflicts with our own newer record, reads it back, adopts its tag,
+        // and stays Active without triggering Displaced or drain.
+        agent.update_role(|role| {
+            if let MemberRole::Node { utilization, .. } = role {
+                *utilization = 0.5;
+            }
+        });
+        let recovered = agent.renew_once().await;
+        assert!(matches!(recovered, PresenceState::Active { ref tag, .. } if *tag != first_tag));
+        assert!(!drain.0.load(Ordering::SeqCst));
+        let key = records.member_key(&pool, &node).unwrap();
+        let stored = records.members().read(&key).await.unwrap().unwrap();
+        assert_eq!(stored.value.instance, agent.instance());
+        assert_eq!(stored.value.utilization(), 0.5);
     }
 }

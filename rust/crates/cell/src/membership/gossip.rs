@@ -158,6 +158,7 @@ mod tests {
         let now = wall.now().as_millis().max(0);
         let target_record = MemberRecord {
             node: rtdb_store::directory::NodeId::new(identity.node().to_string()),
+            instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: identity.key_digest(),

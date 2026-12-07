@@ -144,8 +144,8 @@ impl ControlFamily {
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
-            Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 1),
-            Self::MembershipSnapshot => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-snapshot", 1),
+            Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 2),
+            Self::MembershipSnapshot => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-snapshot", 2),
             Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
             Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
@@ -622,6 +622,7 @@ pub enum MemberRole {
 #[serde(deny_unknown_fields)]
 pub struct MemberRecord {
     pub node: NodeId,
+    pub instance: Uuid,
     pub zone: String,
     pub role: MemberRole,
     pub expires_at_millis: i64,
@@ -1790,6 +1791,7 @@ mod tests {
             .unwrap();
         let node = MemberRecord {
             node: NodeId::new("n1"),
+            instance: Uuid::from_u128(1),
             zone: "z1".into(),
             role: MemberRole::Node {
                 writer_key: [1; 32],
@@ -1804,6 +1806,7 @@ mod tests {
         };
         let worker = MemberRecord {
             node: NodeId::new("w1"),
+            instance: Uuid::from_u128(2),
             zone: "z1".into(),
             role: MemberRole::Worker {
                 addr: "10.0.0.2:1".into(),
@@ -1816,6 +1819,7 @@ mod tests {
         };
         let control = MemberRecord {
             node: NodeId::new("c1"),
+            instance: Uuid::from_u128(3),
             zone: "z1".into(),
             role: MemberRole::Control { addr: "10.0.0.3:1".into() },
             expires_at_millis: 100,
@@ -1842,6 +1846,7 @@ mod tests {
         let node = NodeId::new("n1");
         let record = MemberRecord {
             node: node.clone(),
+            instance: Uuid::from_u128(9),
             zone: "z1".into(),
             role: MemberRole::Node {
                 writer_key: [9; 32],
@@ -1863,6 +1868,8 @@ mod tests {
         let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 500, refresh_by_millis: 900, members: vec![record] };
         records.put_snapshot(&pool, None, &snap).await.unwrap().applied().unwrap();
         assert_eq!(records.snapshot_pools().await.unwrap(), vec![pool]);
+        let legacy_snap = rtdb_store::register::encode_envelope(1, &snap).unwrap();
+        assert!(ControlRecords::decode_snapshot(&legacy_snap).is_err());
     }
 
     #[test]
