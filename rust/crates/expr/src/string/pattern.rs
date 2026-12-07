@@ -1,5 +1,8 @@
-use crate::{EvalContext, numeric::overflow};
-use rtdb_java_date::java_regex::{PATTERN_BYTES, compile, compile_replacement, pattern_limit};
+use crate::{
+    EvalContext,
+    numeric::overflow,
+    regex::{CompiledReplacement, PATTERN_BYTES, RegexProgram, pattern_limit},
+};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 use super::text;
@@ -44,7 +47,7 @@ impl LikePattern {
         let mut chars = needle.chars();
         while let Some(character) = chars.next() {
             if Some(character) == escape {
-                let escaped = chars.next().ok_or_else(|| Anomaly::incorrect("xtdb/invalid-like-pattern", "LIKE pattern ends with its escape character"))?;
+                let escaped = chars.next().ok_or_else(|| Anomaly::incorrect("rtdb/invalid-like-pattern", "LIKE pattern ends with its escape character"))?;
                 tokens.push(LikeToken::Literal(escaped));
             } else {
                 tokens.push(match character { '%' => LikeToken::Any, '_' => LikeToken::One, _ => LikeToken::Literal(character) });
@@ -90,7 +93,7 @@ impl LikePattern {
                 match *token {
                     LikeToken::Any => if !terminator(character) { next[index] = true; },
                     LikeToken::One => if !terminator(character) { next[index + 1] = true; },
-                    LikeToken::Literal(literal) => if literal == character || (self.insensitive && fancy_regex::java_case_equivalent(literal,character)) { next[index + 1] = true; },
+                    LikeToken::Literal(literal) => if literal == character || (self.insensitive && literal.to_lowercase().eq(character.to_lowercase())) { next[index + 1] = true; },
                 }
             }
             close(&mut next[..]);
@@ -108,7 +111,7 @@ pub(crate) fn like(value: &Value,needle: &Value,escape: Option<char>,insensitive
 
 pub(crate) fn matches(args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     with_scratch(context, |context| {
-        let pattern = compile(text(&args[1])?, text(&args[2])?, context.allocation)?;
+        let pattern = RegexProgram::compile(text(&args[1])?, text(&args[2])?, context.allocation)?;
         pattern.search(text(&args[0])?, context.allocation).map(Value::Bool)
     })
 }
@@ -123,5 +126,12 @@ fn with_scratch(context: &EvalContext<'_>, evaluate: impl FnOnce(&EvalContext<'_
 
 pub(crate) fn replace(args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     let source = text(&args[0])?;
-    compile_replacement(text(&args[1])?,text(&args[2])?,args.get(3).map(text).transpose()?.unwrap_or(""), context.allocation)?.replace(source, context.allocation).map(Value::Utf8)
+    CompiledReplacement::compile(
+        text(&args[1])?,
+        text(&args[2])?,
+        args.get(3).map(text).transpose()?.unwrap_or(""),
+        context.allocation,
+    )?
+    .replace(source, context.allocation)
+    .map(Value::Utf8)
 }

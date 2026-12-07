@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::{EvalContext,ExpressionRow,Schema,Expr,Value,Result,Anomaly,expression_type,reader,overflow,validate_projection_value};
 use rtdb_value::{list_value::{ListBuilder, ListValue}, logical::{LogicalType, ScalarType}};
-use rtdb_java_date::java_regex::{CompiledReplacement, compile_replacement_pattern};
+use crate::regex::CompiledReplacement;
 mod host;
 
 struct Replacement<'a> { expression: &'a Expr,compiled: CompiledReplacement }
@@ -97,7 +97,14 @@ impl<'expr> ExpressionInvocation<'expr> {
         };
         for PendingBinding { expression,recipe,program } in pending {
             let pattern = program.pattern(context)?;
-            let compiled = compile_replacement_pattern(pattern.view(),recipe.replacement_text()?,&recipe.flag_text()?, context.allocation)?;
+            let owned_pattern;
+            let pattern_text = if let Some(s) = pattern.view().utf8_source() {
+                s
+            } else {
+                owned_pattern = String::from_utf16_lossy(&pattern.view().units().collect::<Vec<_>>());
+                owned_pattern.as_str()
+            };
+            let compiled = CompiledReplacement::compile(pattern_text, recipe.replacement_text()?, &recipe.flag_text()?, context.allocation)?;
             replacements.entries.push(Replacement { expression,compiled });
         }
         replacements.entries.sort_unstable_by_key(|entry|entry.expression as *const Expr as usize);

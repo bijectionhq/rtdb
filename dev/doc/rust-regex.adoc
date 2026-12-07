@@ -1,87 +1,41 @@
-= Native regular-expression execution
+= RTDB Regular Expression Dialect
 
-`LIKE_REGEX` searches for a match, and `REGEXP_REPLACE` replaces every match using Java replacement references and the pinned PostgreSQL backslash-number conversion.
-External flags recognize `i`, `s`, and `m`; other characters are ignored, matching the pinned expression implementation.
-The SQL planner retains the pinned rejection of `REGEXP_REPLACE` start and occurrence arguments.
+RTDB regular expressions are owned by `rtdb_expr::regex` and run in guaranteed linear time over the Rust `regex` crate and its Unicode tables.
 
-`rtdb-java-date::java_regex` translates Java literals, quoting, character ranges and intersections, predefined classes, supported character properties, inline flags, anchors, capture groups, backreferences, variable-length lookaround, atomic groups, and possessive quantifiers into the native matcher.
-Translation and compiled patterns are passive, per-call values.
-The caller's `AllocationScope` owns their memory reservations and the returned replacement buffer.
-The vendored matcher enforces separate delegated-NFA, DFA-cache, backtracking-attempt and retained-branch limits.
-Pattern byte length, nesting, capture count and counted repetition also have explicit bounds.
-Replacement first counts the output bytes, reserves that size, and then writes the output.
-Lookbehind tries the nearest possible starting position first and requires the body to end at the original position.
-Successful positive lookaround commits its captures before the surrounding expression continues.
-Replacement retains the preceding match end independently of the search position used after an empty match, including for `\G` inside lookbehind.
-Numeric backreferences can precede their capture group; an unmatched or undefined group fails that matching branch.
-Case-insensitive backreferences use ASCII casing or the Unicode 16.0 simple uppercase-then-lowercase mappings selected by Java's flags.
-The Unicode tables are immutable source data and allocate no matching-time state.
-Java character names, block/script aliases and property membership use generated Unicode 16 catalogs with Java's accepted-name rules.
-Unicode case-insensitive translation preserves the different predicates used for a single literal, a multi-character literal run, a class singleton and an explicit range.
-Quote preprocessing preserves Java's treatment of letters and the first quoted digit, including quotes inside numeric escapes and property names.
-COMMENTS parsing retains non-ASCII comment terminators, distinguishes a leading class caret from one preceded by ignored text, and recognizes intersections across ignored text.
-Character ranges retain Java's legacy vertical-tab meaning for `\v` at range boundaries.
-Word boundaries include the pinned combining-mark base search, including its UTF-16 code-unit stepping around supplementary characters.
-`\X` consumes one complete extended grapheme cluster using pinned Unicode 16 classifications and Java's segmentation state transitions.
-The segmenter uses immutable generated tables and a caller-owned cursor without allocating intermediate cluster positions.
-Inline canonical-equivalence flags wrap character classes and Unicode properties in a native NFC matcher.
-That matcher tries complete and shortened grapheme prefixes in Java's order, preserves original capture text, and uses a fixed stack buffer with Unicode 16 normalization tables.
-Inline `(?c)` leaves literal runs unchanged, matching the reference compiler's ordering of whole-pattern normalization and inline-flag parsing.
-Patterns containing `\b{g}` or `\R` use a native Java node program with UTF-16 input and capture positions.
-The grapheme-boundary assertion starts segmentation from Java's last accepted position, including updates retained after failed branches and lookahead conditions.
-Compilation preserves source groups, literal runs, deterministic group repetition and the distinct greedy character-property loop.
-Failed-position caching follows the reference's eligible outer greedy loops and is disabled by capture references.
-The caller's depth and attempt limits bound the node executor, with an additional 512-frame native call ceiling.
-The evaluation scope covers its captures, locals, failure sets and UTF-16 buffers.
-Callers outside SQL can retain an admitted `JavaFullMatcher` for repeated `Matcher.matches` operations on exact text.
-Whole-region execution starts directly at the Java match root and requires the terminal node to consume the full region.
-Each input uses a short-lived scratch scope charged to the same budget as the compiled pattern.
-Line endings try CRLF before CR and retain the shorter endpoint when the following expression fails.
-Quantifier atom acceptance controls whether that shorter endpoint remains available.
-Replacement for these node programs assembles the complete UTF-16 result before encoding UTF-8, so adjacent surrogate halves can recombine and remaining unpaired surrogates become `?`, following Java `String.getBytes(UTF_8)`.
+== Pattern grammar
 
-Host-computed `REGEXP_REPLACE` pattern strings retain exact UTF-16 units in the shared text owner.
-`subs` selects UTF-16 ranges, including either half of a supplementary pair, and `str` joins their units before pattern compilation.
-These computed strings retain their own allocation leases; temporary unit buffers remain covered by the preparation scope while retained copies are made.
-The existing 16 MiB host temporary-text limit still applies to valid UTF-8 text.
-Canonical raw metadata and its generic serialization retain their current UTF-8 domain; this computed path adds no exact-unit SQL or XTQL metadata producer.
+Patterns follow the Rust `regex` crate syntax (`RegexProgram::compile`), bounded to 64 KiB source length and a fixed compiled NFA/DFA size budget.
+Unicode character classes (`\p{...}`) and case folding follow the `regex` crate's Unicode data.
+Positions count Unicode scalar values (code points), never UTF-16 code units.
 
-=== Host pattern forms
+== Flags
 
-Only XTQL computes a pattern from a host form; SQL `REGEXP_REPLACE` accepts only a literal pattern.
-The reference splices the form into generated code that it evaluates at query time, where `clojure.core` is referred but no other namespace alias or class import is in scope.
+Flags are parsed into `RegexFlags`:
 
-The host evaluator accepts:
+* `i` — case-insensitive matching
+* `s` — dot matches newline (`\n`)
+* `m` — multi-line anchors (`^` and `$` match line boundaries)
+* `x` — ignore insignificant whitespace and `#` comments in patterns
 
-* the special forms `quote`, `if`, `do`, `let`/`let*`, `when`, `when-not`, `if-let`, `when-let`, `and` and `or`;
-* the `clojure.core` functions `str`, `identity`, `name`, `namespace`, `subs`, `not`, `boolean`, `apply`, `format`, the numeric casts, arithmetic, comparisons, predicates, classifications, `quot`/`rem`/`mod`, `min`/`max`/`abs` and the bit operations, bare or `clojure.core/`-qualified;
-* `java.util.regex.Pattern/quote`, fully qualified;
-* `clojure.string/join`, `upper-case`, `lower-case`, `replace` and `trim`, fully qualified.
+Any other flag refuses at bind with `rtdb.regex/invalid-flag`.
 
-`str` prints vectors and quoted lists and vectors in their readable form, as `pr-str` does.
-XTQL host forms accept EDN ratio literals such as `-06/08`, with exact reduction and readable output such as `-3/4`.
-Whole-number ratios follow the reader's Long or BigInt rules.
-Use a decimal or double expression when a fraction needs to be a query column.
-`format` admits only `%s`, `%d` and `%%`, with no argument index, flags, width or precision, because those are the conversions whose output does not depend on the JVM's default locale.
-`clojure.string/upper-case` and `lower-case` apply locale-independent Unicode case mapping.
-`clojure.string/replace` admits String and Character matches.
+== Refused non-linear constructs
 
-The evaluator rejects, with `rtdb.expr/regex-host-form`:
+Because RTDB guarantees linear-time evaluation, backtracking constructs refuse at bind with `rtdb.regex/unsupported-construct`:
 
-* side-effecting or environment-reading interop, such as `System/getProperty` or `slurp`, by design;
-* `Pattern/quote` and other unqualified class names, and namespace aliases such as `str/join`, which do not resolve in the reference's evaluation namespace;
-* every other Java interop form and every other `clojure.core` or `clojure.string` function;
-* `format` conversions other than `%s`, `%d` and `%%`, and specifiers carrying an index, flags, width or precision;
-* sequences over String characters for `apply` and `clojure.string/join`;
-* map and set literals with entries, whose printed and sequence order follows Clojure's hash order;
-* Pattern matches for `clojure.string/replace`, since the form syntax carries no regex literal;
-* tagged literals and anonymous function syntax.
+* Backreferences (`\1`–`\9`, `\k<name>`)
+* Lookahead and lookbehind (`(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`)
+* Atomic groups (`(?>...)`)
+* Possessive quantifiers (`*+`, `++`, `?+`, `{m,n}+`)
 
-== Remaining implementation work
+== `REGEXP_REPLACE` replacement grammar
 
-This source wave is not a declaration of Java Pattern parity.
-The shared exact-unit matcher and replacement foundation do not complete raw metadata, SQL/XTQL literal-producer, serialization or diagnostic integration.
-Remaining parser edge cases and the interaction of repeated captures with backtracking require Phase 2 differential qualification.
+Replacement strings are parsed at bind into `ReplacementTemplate` (`Vec<ReplacementPart>`):
 
-The behavioral references are the pinned `core/src/main/clojure/xtdb/expression.clj` implementation and the https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/regex/Pattern.html[Java Pattern] and https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/regex/Matcher.html[Matcher] contracts.
-Focused native regression sources live in `rust/crates/expr/tests/java_pattern.rs`; vendored resource-patch provenance and qualification are recorded in `rust/vendor/fancy-regex/RTDB-PATCHES.adoc`.
+* `\1`–`\9` — capturing group 1 through 9; referencing an undefined group refuses at bind with `rtdb.regex/undefined-group`
+* `\&` — the entire match (group 0)
+* `\\` — a literal backslash
+* `$` — an ordinary literal character (never expanded as a group reference)
+
+Named capturing groups (`(?P<name>...)`) match normally in patterns and may be referenced positionally, not by name.
+Trailing backslashes and unrecognized escape sequences refuse at bind with `rtdb.regex/invalid-replacement`.

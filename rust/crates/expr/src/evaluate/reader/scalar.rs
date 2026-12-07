@@ -614,7 +614,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             return deferred(ty, async move {
                 let pattern = pattern.demand().await?;
                 let Value::Utf8(pattern) = scalar_ref(&pattern)? else { return Err(invalid("like_regex")); };
-                let pattern = rtdb_java_date::java_regex::compile(pattern, flags, frame.context.allocation)?;
+                let pattern = crate::regex::RegexProgram::compile(pattern, flags, frame.context.allocation)?;
                 let input = input.demand().await?;
                 let Value::Utf8(input) = scalar_ref(&input)? else { return Err(invalid("like_regex")); };
                 pattern.search(input, frame.context.allocation).map(|value| scalar(Value::Bool(value)))

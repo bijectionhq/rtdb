@@ -18,6 +18,7 @@ mod interval_cast;
 mod interval_constructor;
 mod decimal;
 mod period;
+pub mod regex;
 mod search;
 pub mod spatial;
 mod string;
