@@ -351,6 +351,23 @@ impl MultiDatabase {
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }
 
+    pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+        self.require_admitted(false)?;
+        if self.sharded.is_some() {
+            return self.edit_sharded_census(declaration).await;
+        }
+        self.refresh().await?;
+        let epoch = self.authority()?;
+        let head = self.head();
+        if head.meta.census_register() == &declaration { return Ok(()); }
+        let previous = head.meta.census_register().version();
+        head.rebuild_census_register(previous, declaration.clone(), &self.buffers, &self.options.memory, None).await?;
+        self.writes().append_control(epoch, Record::CensusRegister { previous, declaration }).await?;
+        self.flush_writer().flush().await?;
+        self.flush_writer().publish_catalog(epoch).await?;
+        Ok(())
+    }
+
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
     /// [`rtdb_fold_persisted::pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.

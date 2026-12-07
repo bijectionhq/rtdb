@@ -83,6 +83,38 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
 }
 
 #[tokio::test]
+async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let tx = submission(&cell, &writer, 1, vec![], vec![put_value(b"d/one", b"first"), put_value(b"other", b"second")]);
+    submit(&mut writer, epoch, tx).await;
+    let head_before = writer.head();
+    let previous = head_before.meta.census_register().clone();
+    let edited = CensusRegister::new(previous.version() + 1, vec![
+        CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
+    ]).unwrap();
+    let rows = fork_byte_rows(&writer).await;
+    assert_eq!(head_before.meta.census_aggregate().ungrouped(), recount_fork_byte_rows(rows.iter()));
+    writer.edit_census_register(edited.clone()).await.unwrap();
+    writer.edit_census_register(edited.clone()).await.unwrap();
+    assert!(writer.edit_census_register(previous.clone()).await.is_err());
+    assert_eq!(head_before.meta.census_register(), &previous);
+    let head_after = writer.head();
+    let census = head_after.meta.census_aggregate();
+    assert_eq!(census.register(), &edited);
+    assert_eq!(census.groups().collect::<Vec<_>>(), vec![
+        ("rows", recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(b"d/")))),
+    ]);
+    assert_eq!(census.ungrouped(), recount_fork_byte_rows(rows.iter().filter(|(key, _)| !key.starts_with(b"d/"))));
+    writer.park().await.unwrap();
+    assert_eq!(cell.reader(DATABASE).await.head().meta.census_aggregate(), census);
+}
+
+#[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
     use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};

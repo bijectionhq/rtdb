@@ -406,6 +406,8 @@ impl RestoreWriter for FakeWriter {
         ok(())
     }
 
+    fn edit_census_register(&self, _: rtdb_format::census::CensusRegister) -> Fut<'_, ()> { ok(()) }
+
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
         let history_window_secs = self.window.lock().as_secs();
         ok(RestorePoints {

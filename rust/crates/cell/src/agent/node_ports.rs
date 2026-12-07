@@ -476,6 +476,10 @@ impl RestoreWriter for NodeWriter {
         Box::pin(self.serving.writer().set_history_window(window))
     }
 
+    fn edit_census_register(&self, declaration: rtdb_format::census::CensusRegister) -> Fut<'_, ()> {
+        Box::pin(self.serving.writer().edit_census_register(declaration))
+    }
+
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
         Box::pin(async move {
             let (floor, window, range) = self.serving.writer().restore_points().await?;

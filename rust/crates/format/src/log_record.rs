@@ -169,6 +169,10 @@ pub enum Record {
     HistoryWindow {
         micros: u64,
     },
+    CensusRegister {
+        previous: u32,
+        declaration: crate::census::CensusRegister,
+    },
     /// A flush cut froze the live rows through the transaction at version `through_tx` and the fold at the record before this one,
     /// the committed tip `T` the cut's root covers: later rows go to a new live segment, and the cut's `Publish` records
     /// and its `RootPublish` through `T` follow. `seal` is the cutting writer's committed seal over `T`, a batch end of
@@ -223,7 +227,7 @@ impl Record {
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
-            | Self::HistoryWindow { .. } | Self::Commissioned | Self::Created { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
+            | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Commissioned | Self::Created { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
             | Self::Forked { .. } | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
             | Self::EraseRecorded { .. } | Self::Punctured { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),

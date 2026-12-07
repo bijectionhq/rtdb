@@ -773,6 +773,15 @@ impl CellLifecycle {
         Ok(Outcome::Done)
     }
 
+    pub async fn edit_census_register(&self, name: &str, declaration: rtdb_format::census::CensusRegister) -> Result<Outcome> {
+        let writer = match self.on_writer(name).await? {
+            Ok(writer) => writer,
+            Err(outcome) => return Ok(outcome),
+        };
+        writer.restore.edit_census_register(declaration).await?;
+        Ok(Outcome::Done)
+    }
+
     /// Binds `name`'s external source to `source` at `cursor`, or from upstream's start, on its writer, waking a parked
     /// database: the binding is the writer's own logged `BindSource`, under `retry_key`. Answers the position of the
     /// record that bound it.

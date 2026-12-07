@@ -274,6 +274,22 @@ impl HeadState {
         }
     }
 
+    pub async fn rebuild_census_register(
+        &self, previous: u32, declaration: rtdb_format::census::CensusRegister,
+        buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+        shard: Option<rtdb_format::log_record::shard::ShardId>,
+    ) -> Result<crate::census::CensusFold> {
+        if self.meta.census_register().version() != previous || declaration.version() <= previous {
+            return Err(Anomaly::incorrect("rtdb.census/register-version", "A census edit must advance the active register version"));
+        }
+        let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
+        let census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
+        match shard {
+            None => Ok(census),
+            Some(shard) => Ok(self.clone().with_census(census).census_for_shard(shard)?.meta.census_fold().clone()),
+        }
+    }
+
     /// This head after a merge's catalog-only `Publish` at `at` (SHARD-v1 §8 step 3): every live file of each table of
     /// `giver`, the head of the shard merging into this one, re-admitted as this catalog's own with `first` unchanged
     /// ([`BoundedCatalog::readmit`]). A table of which the giver holds no live file is skipped, and so is one already

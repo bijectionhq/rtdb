@@ -588,6 +588,24 @@ impl Sharded {
 }
 
 impl MultiDatabase {
+    pub(super) async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+        let buffers = Arc::clone(&self.buffers);
+        let memory = Arc::clone(&self.options.memory);
+        let sharded = self.sharded_or_refuse()?;
+        sharded.rest().await?;
+        let home = sharded.writer(ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        if home.head().meta.census_register() != &declaration {
+            let previous = home.head().meta.census_register().version();
+            for (&shard, writer) in &sharded.writers {
+                writer.head().rebuild_census_register(previous, declaration.clone(), &buffers, &memory, Some(shard)).await?;
+            }
+            sharded.home.begin_global(Record::CensusRegister { previous, declaration })?.commit().await?;
+        }
+        for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
+        sharded.flush_all().await?;
+        Ok(())
+    }
+
     pub async fn recorded_census(
         &self, time: Option<rtdb_value::timestamp::Timestamp>,
     ) -> Result<rtdb_fold_persisted::census::Aggregate> {

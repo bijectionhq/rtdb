@@ -300,7 +300,7 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 pub struct Committed {
     pub transactions: TransactState,
     restore_reads: Arc<BufferPool>,
-    prepared_restore: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
+    prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     pub floor: Lsn,
     pub log_floor: Lsn,
     pub head: Lsn,
@@ -415,7 +415,7 @@ impl Committed {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
             restore_reads: Arc::new(BufferPool::new(Arc::clone(&catalogs.store), 16 << 20, catalogs.clock)),
-            prepared_restore: None,
+            prepared_census: None,
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
@@ -904,6 +904,7 @@ impl Committed {
                 let restored = self.transactions.head().restored_shard(restore)?;
                 self.install_restore_census(version, restored)?;
             }
+            Record::CensusRegister { .. } => self.install_edited_census(version)?,
             _ => {}
         }
         Ok(())
@@ -1046,7 +1047,22 @@ impl Committed {
                     FoldScope::Shard(shard) => Some(shard),
                 };
                 let census = restored.census_at_restore(&restore, &self.restore_reads, self.transactions.memory(), shard).await?;
-                self.prepared_restore = Some((version, census));
+                self.prepared_census = Some((version, census));
+            }
+        }
+        if let Record::CensusRegister { previous, declaration } = &entry.record
+            && self.folds(entry.coordinates.stream) != Folds::Nothing
+        {
+            let version = self.version_of(lsn, entry)?;
+            if !self.rooted(version) {
+                let shard = match self.scope {
+                    FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
+                    FoldScope::Shard(shard) => Some(shard),
+                };
+                let census = self.transactions.head().rebuild_census_register(
+                    *previous, declaration.clone(), &self.restore_reads, self.transactions.memory(), shard,
+                ).await?;
+                self.prepared_census = Some((version, census));
             }
         }
         if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.record) {
@@ -1110,9 +1126,13 @@ impl Committed {
     }
 
     fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
-        let (_, census) = self.prepared_restore.take().filter(|(prepared, _)| *prepared == version)
-            .ok_or_else(|| invalid("The restore's census was not prepared at its surviving cut"))?;
+        let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
+            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
         self.transactions.rebase(restored.with_census(census))
+    }
+
+    fn install_edited_census(&mut self, version: Version) -> Result<()> {
+        self.install_restore_census(version, self.transactions.head().clone())
     }
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
@@ -1335,6 +1355,9 @@ impl Committed {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
                 }
+            }
+            Record::CensusRegister { .. } => {
+                if !self.rooted(frame_version) { self.install_edited_census(frame_version)?; }
             }
             Record::Commissioned => {
                 return Err(invalid("The log holds a record of a retired writer protocol"));

@@ -13,7 +13,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53")]
     kind: Option<Kind>,
 }
 
@@ -90,6 +90,26 @@ enum Kind {
     VersionLease(shard::VersionLease),
     #[prost(message, tag = "52")]
     Created(Created),
+    #[prost(message, tag = "53")]
+    CensusRegister(CensusRegister),
+}
+
+#[derive(Message)]
+struct CensusRegister {
+    #[prost(uint32, tag = "1")]
+    previous: u32,
+    #[prost(uint32, tag = "2")]
+    version: u32,
+    #[prost(message, repeated, tag = "3")]
+    groups: Vec<CensusGroup>,
+}
+
+#[derive(Message)]
+struct CensusGroup {
+    #[prost(string, tag = "1")]
+    name: String,
+    #[prost(bytes = "vec", tag = "2")]
+    prefix: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -465,6 +485,13 @@ impl TryFrom<&super::Record> for Record {
             }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
+            CensusRegister { previous, declaration } => Kind::CensusRegister(self::CensusRegister {
+                previous: *previous,
+                version: declaration.version(),
+                groups: declaration.groups().iter().map(|group| CensusGroup {
+                    name: group.name.clone(), prefix: group.prefix.clone(),
+                }).collect(),
+            }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
             EraseRecorded { at, ledger_at, masked_through } => Kind::EraseRecorded(self::EraseRecorded {
@@ -572,6 +599,11 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
+                Kind::CensusRegister(register) => Self::CensusRegister {
+                    previous: register.previous,
+                    declaration: crate::census::CensusRegister::new(register.version, register.groups.into_iter()
+                        .map(|group| crate::census::CensusGroup { name: group.name, prefix: group.prefix }).collect())?,
+                },
                 Kind::FlushCut(cut) => Self::FlushCut {
                     through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,

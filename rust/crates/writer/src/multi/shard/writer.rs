@@ -866,6 +866,13 @@ impl ShardWriter {
                 self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
             }
             Record::Restored { .. } => self.apply_restored(global.version, &global.record).await?,
+            Record::CensusRegister { previous, declaration } => {
+                let durable = self.pipeline.durable();
+                let census = durable.head().rebuild_census_register(
+                    *previous, declaration.clone(), &self.buffers, durable.memory(), Some(self.shard),
+                ).await?;
+                self.rebase(durable.head().clone().with_census(census))?;
+            }
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
                     let time = tx.receipt().system_time;

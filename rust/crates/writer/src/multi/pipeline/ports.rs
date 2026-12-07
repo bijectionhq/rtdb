@@ -228,6 +228,10 @@ impl WritePipeline {
         })).await
     }
 
+    pub async fn edit_census_register(&self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+        self.ordered(move |db| Box::pin(db.edit_census_register(declaration))).await
+    }
+
     pub async fn restore_points(&self) -> Result<(Timestamp, Duration, RestorableRange)> {
         self.ordered(|db| Box::pin(async move {
             let range = db.fork_history().restorable_range().await?;

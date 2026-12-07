@@ -122,7 +122,7 @@ impl Forks<'_> {
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
-        let (census, birth_census) = birth_census.finish();
+        let (census, birth_census) = birth_census.finish()?;
         let meta = head.meta.materialized_through(fork.at)
             .with_census_fold(census).with_filtered_birth_census(birth_census);
         let catalog = catalog.with_fold_meta(&meta)?;

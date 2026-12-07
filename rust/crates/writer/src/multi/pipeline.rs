@@ -2641,7 +2641,7 @@ fn places_version(stream: StreamMap, write: &Append) -> bool {
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
-    matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. })
+    matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. } | Record::CensusRegister { .. })
 }
 
 pub(super) fn log_record(payload: Bytes) -> Result<Record> {

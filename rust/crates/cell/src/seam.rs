@@ -237,6 +237,7 @@ pub trait RestoreWriter: Send + Sync {
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;
+    fn edit_census_register(&self, declaration: CensusRegister) -> Fut<'_, ()>;
 
     /// The readable floor and the restorable range (storage's `history_floor`, `history_window` and
     /// `restorable_range`). Reads the folded head; no flush and no hold.

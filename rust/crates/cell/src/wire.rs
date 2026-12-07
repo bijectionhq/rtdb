@@ -131,6 +131,7 @@ pub enum Act {
     },
     /// O7: set the history window to `window_secs`, on the writer (waking a parked database).
     SetHistoryWindow { name: String, window_secs: u64 },
+    EditCensusRegister { name: String, declaration: rtdb_format::census::CensusRegister },
     /// O7: the readable floor and restorable range, read on the writer (waking a parked database).
     RestorePoints { name: String },
     /// Bind the external source on the writer (waking a parked database), at `cursor` or from upstream's start, as the
@@ -230,7 +231,7 @@ impl Act {
             | Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropBound { name, .. } | Self::DropQuarantined { name, .. }
             | Self::AcceptQuarantine { name, .. } | Self::ResolveRestoreTime { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
-            | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
+            | Self::SetHistoryWindow { name, .. } | Self::EditCensusRegister { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } | Self::EditDeadline { name, .. } | Self::SealTerminal { name, .. } | Self::ReplayTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
             Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkBirth { .. } | Self::DiscardFork { .. } | Self::ReadForkTime => "fork",
@@ -501,6 +502,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             }
         }
         Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
+        Act::EditCensusRegister { name, declaration } => plain(lifecycle.edit_census_register(&name, declaration).await?),
         Act::RestorePoints { name } => {
             let (outcome, points) = lifecycle.restore_points(&name).await?;
             Acted { points, ..plain(outcome) }

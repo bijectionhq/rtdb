@@ -55,6 +55,11 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
+        Record::CensusRegister {
+            previous: 1, declaration: crate::census::CensusRegister::new(2, vec![
+                crate::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
+            ]).unwrap(),
+        },
         Record::FlushCut { through_tx: rtdb_value::position::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
         Record::Beacon,
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None, original_at: None },

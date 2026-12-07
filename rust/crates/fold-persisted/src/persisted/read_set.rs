@@ -563,6 +563,7 @@ pub async fn rebuild_census(
     let masks = crate::read::masks(head);
     let head = head.with_lineage_erasures(masks);
     let mut census = census::CensusFold::empty(register);
+    census.advance(cut.system_time)?;
     let tables = head.catalog.tables().chain(head.snapshot.table_names()).collect::<BTreeSet<_>>();
     for table in tables {
         if !census::includes(table) || head.catalog.retirement(table).is_some() { continue; }

@@ -15,6 +15,7 @@ struct Row {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CensusFold {
+    time: Timestamp,
     aggregate: Aggregate,
     rows: OrdMap<RowId, Row>,
     due: OrdSet<(Timestamp, RowId)>,
@@ -22,10 +23,11 @@ pub struct CensusFold {
 
 impl CensusFold {
     pub fn empty(register: CensusRegister) -> Self {
-        Self { aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new() }
+        Self { time: Timestamp::MIN, aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new() }
     }
 
     pub fn aggregate(&self) -> &Aggregate { &self.aggregate }
+    pub fn time(&self) -> Timestamp { self.time }
 
     pub fn apply_event(&mut self, table: &TableRef, table_id: Iid, at: Timestamp, event: StoredEvent) -> Result<()> {
         let id = (table_id, event.iid);
@@ -41,6 +43,9 @@ impl CensusFold {
     }
 
     pub fn advance(&mut self, at: Timestamp) -> Result<()> {
+        if at < self.time {
+            return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
+        }
         while let Some(&(time, id)) = self.due.iter().next() {
             if time > at { break; }
             let row = self.rows.get(&id).cloned().ok_or_else(register_mismatch)?;
@@ -48,6 +53,7 @@ impl CensusFold {
             next.timeline.advance(at)?;
             self.replace(id, Some(&row), next)?;
         }
+        self.time = at;
         Ok(())
     }
 

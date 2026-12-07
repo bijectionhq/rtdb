@@ -255,6 +255,15 @@ impl ControlPlane {
                     other => Err(unexpected(&other)),
                 }
             }
+            Request::EditCensusRegister { name, declaration } => {
+                let pool = self.edge.route(&name).await?;
+                let db = self.bound(&pool, &name).await?;
+                match self.act(&pool, db, &Act::EditCensusRegister { name, declaration }).await?.outcome.outcome()? {
+                    Outcome::Done => Ok(Reply::Done),
+                    Outcome::Gone => Ok(Reply::Gone),
+                    other => Err(unexpected(&other)),
+                }
+            }
             Request::SetTier { name, tier } => {
                 let pool = self.control.route_record(&name).await?.value.pool;
                 let outcome = self.control.set_tier(&name, tier, &Remote { plane: self, pool }).await;

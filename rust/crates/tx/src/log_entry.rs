@@ -181,7 +181,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::EraseRecorded { .. } => false,
         // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
         Record::Punctured { .. } => true,
-        Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
+        Record::HistoryWindow { .. } | Record::CensusRegister { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
@@ -296,6 +296,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
             TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
         },
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
+        Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
         | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::Created { .. } | Record::StorePurgeFloor { .. }
         | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
@@ -327,7 +328,7 @@ pub fn gates_shard_grants(record: &Record, settled: Option<&[Effect]>) -> Result
         },
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
-        Record::Restored { .. } | Record::EraseRecorded { .. } => true,
+        Record::Restored { .. } | Record::CensusRegister { .. } | Record::EraseRecorded { .. } => true,
         record => masking(record, settled)?,
     })
 }

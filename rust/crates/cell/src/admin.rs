@@ -57,6 +57,7 @@ pub enum Request {
     /// tier's cap (1 day `free`, 35 days `standard`). Widening applies only going forward: history the old window
     /// already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
+    EditCensusRegister { name: String, declaration: rtdb_format::census::CensusRegister },
     /// O7: set `name`'s tier on its route. A downgrade narrows a window wider than the new cap to the cap, after the
     /// route is rewritten; an upgrade changes only the route (the window widens only when set).
     SetTier { name: String, tier: Tier },
