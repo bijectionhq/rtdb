@@ -2,9 +2,11 @@ use std::{collections::BTreeSet, io::{self, Write}, ops::Range, sync::{Arc, Lazy
 
 use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, UInt8Array, UInt32Array,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder}, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
-use arrow_buffer::{Buffer, NullBufferBuilder, bit_chunk_iterator::UnalignedBitChunk};
+use arrow_buffer::{Buffer, bit_chunk_iterator::UnalignedBitChunk};
 use arrow_ipc::reader::{FileDecoder, read_footer_length};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
+use rtdb_columnar::builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedNullBufferBuilder};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -476,13 +478,15 @@ impl<W: Write> HistoryWriter<W> {
             let origins = events.origins().ok().flatten().filter(|origins| (first..end).all(|row| {
                 origins.is_valid(row) || origins.value(row).iter().all(|&byte| byte == 0)
             }));
-            let controls = usize::from(plain_iids.is_none()) * 16
-                + if origins.is_none() { EventOrigin::WIDTH as usize } else { 0 };
-            let _scratch = self.charge.budget().reserve(16_384usize.saturating_add(
-                len.saturating_mul(224usize.saturating_add(controls).saturating_add(columns.saturating_mul(128)))))?;
-            let mut iids = plain_iids.is_none().then(|| FixedSizeBinaryBuilder::with_capacity(len, 16));
-            let mut origin = origins.is_none().then(|| FixedSizeBinaryBuilder::with_capacity(len, EventOrigin::WIDTH));
-            let mut revisions: Vec<_> = (0..columns).map(|_| FixedSizeBinaryBuilder::with_capacity(end - first, 32)).collect();
+            let credit = Credit::new(self.charge.budget());
+            let mut iids = plain_iids.is_none()
+                .then(|| FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, 16)).transpose()?;
+            let mut origin = origins.is_none()
+                .then(|| FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, EventOrigin::WIDTH)).transpose()?;
+            let mut revisions = try_funded_vec_with_capacity(columns, credit.allocator())?;
+            for _ in 0..columns {
+                revisions.push(FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, REVISION_WIDTH)?);
+            }
             let mut low = None;
             let mut high = None;
             for row in first..end {
@@ -491,35 +495,45 @@ impl<W: Write> HistoryWriter<W> {
                 if high.is_some_and(|previous| previous > iid) { return Err(invalid("Primary page must be sorted by IID")); }
                 low.get_or_insert(iid);
                 high = Some(iid);
-                if let Some(iids) = &mut iids { iids.append_value(iid.0).map_err(invalid)?; }
+                if let Some(iids) = &mut iids { iids.append_value(&iid.0)?; }
                 if let Some(origin) = &mut origin {
-                    if let Some(value) = event.origin() { origin.append_value(value.0).map_err(invalid)?; }
-                    else { origin.append_null(); }
+                    if let Some(value) = event.origin() { origin.append_value(&value.0)?; }
+                    else { origin.append_null()?; }
                 }
                 for (column, values) in revisions.iter_mut().enumerate() {
                     if let Some(value) = revision(row, &event, column)? {
-                        values.append_value(value).map_err(invalid)?;
-                    } else { values.append_null(); }
+                        values.append_value(&value)?;
+                    } else { values.append_null()?; }
                 }
             }
-            let iids = match iids {
-                Some(mut iids) => iids.finish(),
-                None => plain_iids.expect("plain IIDs are available").slice(first, len),
+            let iids: arrow_array::ArrayRef = match iids {
+                Some(iids) => Arc::clone(iids.finish()?.array()),
+                None => Arc::new(plain_iids.expect("plain IIDs are available").slice(first, len)),
             };
-            let origins = match origin {
-                Some(mut origin) => origin.finish(),
+            let origins: arrow_array::ArrayRef = match origin {
+                Some(origin) => Arc::clone(origin.finish()?.array()),
                 None => {
                     let slice = origins.expect("source origins are available").slice(first, len);
-                    if slice.null_count() == 0 { slice } else {
-                        let mut valid = NullBufferBuilder::new(len);
-                        for row in 0..len { valid.append(slice.is_valid(row)); }
-                        FixedSizeBinaryArray::try_new(EventOrigin::WIDTH, slice.values().clone(), valid.finish()).map_err(invalid)?
+                    if slice.null_count() == 0 { Arc::new(slice) } else {
+                        let mut valid = FundedNullBufferBuilder::with_capacity(&credit, len)?;
+                        for row in 0..len { valid.append(slice.is_valid(row))?; }
+                        Arc::new(FixedSizeBinaryArray::try_new(
+                            EventOrigin::WIDTH, slice.values().clone(), valid.finish_null_buffer().0,
+                        ).map_err(invalid)?)
                     }
                 }
             };
-            let arrays = [Arc::new(iids) as arrow_array::ArrayRef, Arc::new(origins)]
-                .into_iter().chain(revisions.iter_mut().map(|values| Arc::new(values.finish()) as arrow_array::ArrayRef)).collect();
+            let mut arrays = Vec::with_capacity(columns + 2);
+            arrays.extend([iids, origins]);
+            for values in revisions {
+                arrays.push(Arc::clone(values.finish()?.array()));
+            }
             let batch = RecordBatch::try_new(Arc::clone(&schema), arrays).map_err(invalid)?;
+            let bound = batch.columns().iter().try_fold(crate::ipc::schema_translation_bound(&schema)?, |bytes, array| {
+                array.to_data().get_slice_memory_size().map_err(invalid)?.checked_mul(4)
+                    .and_then(|body| bytes.checked_add(body)).ok_or_else(|| invalid("History range size exceeds memory"))
+            })?;
+            let _encode = self.charge.budget().reserve(bound)?;
             self.write_range(page, first, low.expect("nonempty range"), high.expect("nonempty range"), &batch)?;
         }
         Ok(())

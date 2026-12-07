@@ -78,7 +78,7 @@ pub fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
     fn json(value: &serde_json::Value) -> Result<usize> {
         match value {
             serde_json::Value::String(value) => value.capacity().checked_add(128).ok_or_else(allocation_overflow),
-            serde_json::Value::Array(values) => values.iter().try_fold(values.capacity().checked_mul(128).ok_or_else(allocation_overflow)?, |bytes, value| bytes.checked_add(json(value)?).ok_or_else(allocation_overflow)),
+            serde_json::Value::Array(values) => values.iter().try_fold(values.capacity().checked_mul(std::mem::size_of::<serde_json::Value>()).ok_or_else(allocation_overflow)?, |bytes, value| bytes.checked_add(json(value)?).ok_or_else(allocation_overflow)),
             serde_json::Value::Object(values) => values.iter().try_fold(128usize, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow)),
             _ => Ok(128),
         }
@@ -101,4 +101,17 @@ fn empty_allocated_messages_retain_their_capacity_and_absent_messages_allocate_n
     let retained = RetainedAnomaly::new(absent, &memory).unwrap();
     assert!(memory.used_bytes() > 0);
     drop(retained); assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn anomaly_array_charges_the_reserved_slots() {
+    fn request(capacity: usize) -> usize {
+        let values = Vec::with_capacity(capacity);
+        let capacity = values.capacity();
+        let anomaly = Anomaly::fault("test/error", "capacity")
+            .with_context("items", serde_json::Value::Array(values));
+        anomaly_bytes(&anomaly).unwrap() - capacity * std::mem::size_of::<serde_json::Value>()
+    }
+    assert_eq!(request(1), request(37));
 }
