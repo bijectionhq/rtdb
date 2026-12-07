@@ -45,6 +45,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { source: TableSource::System(SystemTable::PgOpclass), fields: "oid:i opcmethod:i opcname:s opcnamespace:i opcowner:i opcfamily:i opcintype:i opcdefault:b opckeytype:i" },
     Definition { source: TableSource::System(SystemTable::PgIndex), fields: "indexrelid:i indrelid:i indnatts:i indnkeyatts:i indisunique:b indnullsnotdistinct:b indisprimary:b indisexclusion:b indimmediate:b indisclustered:b indisvalid:b indcheckxmin:b indisready:b indislive:b indisreplident:b indkey:li? indcollation:li? indclass:li? indoption:li? indexprs:s? indpred:s?" },
     Definition { source: TableSource::System(SystemTable::TrieStats), fields: "schema_name:s table_name:s trie_key:s level:i recency:date? trie_state:s data_file_size:l row_count:l? temporal_metadata:temporal?" },
+    Definition { source: TableSource::System(SystemTable::Indexes), fields: "table:s name:s kind:s columns:ls partition_columns:ls generation:l options:tags" },
     Definition { source: TableSource::System(SystemTable::LiveTrieArtefacts), fields: "schema_name:s table_name:s object_key:s kind:s definition_name:s? definition_ordinal:l encoding:s definition_version:l historical:b file_size:l?" },
     Definition { source: TableSource::System(SystemTable::LiveOrderedIndexStorage), fields: "schema_name:s table_name:s index_name:s definition_version:l through_block:l file_bytes:l" },
     Definition { source: TableSource::System(SystemTable::LiveTables), fields: "schema_name:s table_name:s row_count:l" },

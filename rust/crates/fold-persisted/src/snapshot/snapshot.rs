@@ -276,6 +276,26 @@ impl Snapshot {
     pub fn trie_catalog_ref(&self) -> &Arc<TrieCatalog> { &self.visible.trie_catalog }
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }
     pub fn shared_table_catalog(&self) -> &Arc<TableCatalog> { &self.visible.table_catalog }
+    /// Every side-index declaration in force in this captured snapshot.
+    pub fn index_declarations(&self) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
+        self.visible.table_catalog.index_declarations()
+    }
+
+    /// The side-index declarations in force for `table` in this captured snapshot.
+    pub fn table_index_declarations<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::derived::IndexDeclaration> {
+        self.visible.table_catalog.table_index_declarations(table)
+    }
+
+    /// This snapshot with `declaration` recorded in its table catalog.
+    pub fn with_index_declaration(&self, declaration: rtdb_format::derived::IndexDeclaration) -> Result<Self> {
+        let mut next = self.clone();
+        next.mutate_visible(|visible| {
+            visible.table_catalog = Arc::new(visible.table_catalog.with_index_declaration(declaration)?);
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
     pub fn table_entry(&self, table: &TableRef) -> Option<&TableEntry> { self.visible.table_catalog.entry(table) }
     pub fn trie_entries(&self, table: &TableRef) -> Vec<&CatalogTrie> { self.visible.trie_catalog.current_tries(table) }
     /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a

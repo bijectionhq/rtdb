@@ -3,10 +3,12 @@ use rtdb_format::derived::{FormatGeneration, KindId};
 pub mod entity_history;
 mod job;
 mod kinds;
+mod port;
 mod staged;
 
 pub use job::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 pub use kinds::DerivedKinds;
+pub use port::{BuiltDerived, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
 pub use staged::StagedDerived;
 mod publication;
 

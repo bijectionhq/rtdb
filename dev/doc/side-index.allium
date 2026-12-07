@@ -1,16 +1,58 @@
--- allium: 3
--- Side-index ordering contract.
--- The input cursor's remaining bound is a lower bound under the declared sort direction.
--- Every unread row compares equal to or after the bound.
--- A bound that omits an IID places no constraint on the IIDs of equal keys.
--- Filtering can forward the input bound because it removes rows without altering their order keys or IIDs.
--- Limited sort can stop pulling only after admitting offset + limit rows and finding that the last row of its prefix precedes the remaining bound strictly.
--- In the absence of a comparable bound it consumes the input to exhaustion.
--- See: rust/crates/value/src/order.rs and rust/crates/query-operators/src/sort/batches.rs.
+-- allium: 2
+-- Host contract for side-index plug-ins and intrinsic derived kinds (Pass K).
 
-value OrderBound {
-    key: Bytes
-    iid: Bytes?
-    descending: Boolean
-    nulls_first: Boolean
+entity KindDescriptor {
+    id: KindId
+    format: FormatGeneration
+    owner: OwnerPolicy
+}
+
+entity IndexDeclaration {
+    table: TableRef
+    name: String
+    kind: KindId
+    columns: List<String>
+    partition_columns: List<String>
+    generation: Integer
+    spec: Bytes
+}
+
+entity DerivedRecord {
+    kind: KindId
+    origin: DerivedOrigin
+    format: FormatGeneration
+    owner: ArtefactOwner
+    over: OwnerView
+    build: BuildId
+    read: ReadPattern
+    size: Integer
+    receipt: Bytes
+}
+
+rule RegistryBindsEachKindOnce {
+    when: HostAssemblesSideIndexes(plugins)
+    ensures: no two plug-ins share a KindId
+    ensures: entity-history is reserved as the intrinsic derived kind
+    ensures: every plug-in supplies spec, claim, reader and builder ports under one KindId
+}
+
+rule DeclarationsComeFromCapturedSnapshot {
+    when: BuildOrReadSelectsDeclarations(snapshot, table)
+    ensures: only declarations present in snapshot.table_catalog are in force
+    ensures: no wall clock or fixed-plan definition query enters selection
+    ensures: xt.indexes projects (table, name, kind, columns, partition_columns, generation, options)
+}
+
+rule DerivedRecordCoverageByOwnerView {
+    when: ReaderChecksDerivedCoverage(database, record, resolved_view)
+    ensures: record is covered iff record.format == kind.current_format and record.over == resolved_view
+    ensures: a database's DerivedLane retires records whose over is superseded by the database's view
+}
+
+rule ClosedDeclinePolicy {
+    when: PartitionReaderOutcome(kind, outcome)
+    ensures: outcome is Answer(Candidates | Ordered) or Decline(NotCovered | OverBudget | Damaged(Missing | Corrupt))
+    ensures: every decline is counted under side_index_decline(kind, reason)
+    ensures: Damaged records an incident and posts a repair request to the database's DerivedLane
+    ensures: every other fault fails the query
 }

@@ -1,11 +1,13 @@
 use std::{io::Write, sync::Arc};
 
+use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::OwnedBatch;
-use rtdb_format::{data::EventBatch, derived::{FormatGeneration, KindId}, entity_history::{HistoryRoot, HistoryWriter}};
+use rtdb_format::{data::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_value::error::Result;
+use tokio_util::sync::CancellationToken;
 
-use super::{KindDescriptor, OwnerPolicy};
+use super::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: KindId::literal("entity-history"),
@@ -31,6 +33,30 @@ impl EntityHistoryBuilder {
             writer.append(page, &EventBatch::new(batch.batch().clone())?)?;
         }
         writer.finish()
+    }
+}
+
+#[async_trait]
+impl DerivedBuilder for EntityHistoryBuilder {
+    fn descriptor(&self) -> KindDescriptor { DESCRIPTOR }
+
+    async fn build(
+        &self,
+        _declaration: Option<&IndexDeclaration>,
+        owner: &OwnerEvents,
+        stager: &dyn DerivedStager,
+        cancellation: &CancellationToken,
+    ) -> Result<BuiltDerived> {
+        let mut writer = HistoryWriter::new(Vec::new(), owner.owner_digest, &owner.memory)?;
+        for (page, batch) in &owner.pages {
+            if cancellation.is_cancelled() {
+                return Err(rtdb_value::error::Anomaly::interrupted("rtdb.derived/cancelled", "Entity history build cancelled"));
+            }
+            writer.append(*page, &EventBatch::new(batch.batch().clone())?)?;
+        }
+        let (bytes, root) = writer.finish()?;
+        let object = stager.stage_bytes(&bytes)?;
+        Ok(BuiltDerived { object, read: ReadPattern::Ranged, receipt: root.encode() })
     }
 }
 

@@ -114,6 +114,7 @@ system_tables! {
     PgOpclass => ("pg_catalog", "pg_opclass"),
     PgIndex => ("pg_catalog", "pg_index"),
     TrieStats => ("xt", "trie_stats"),
+    Indexes => ("xt", "indexes"),
     LiveTrieArtefacts => ("xt", "live_trie_artefacts"),
     LiveOrderedIndexStorage => ("xt", "live_ordered_index_storage"),
     LiveTables => ("xt", "live_tables"),

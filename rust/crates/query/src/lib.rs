@@ -1,4 +1,5 @@
 mod accelerate;
+pub mod side_index;
 mod ranking;
 #[doc(hidden)]
 pub use ranking::VerifiedRankRow;
@@ -36,6 +37,7 @@ mod query_cpu;
 mod mark;
 
 pub use accelerate::{CandidateVerifier, ResolvedSearchRow, IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, OrderedAsk, RankedNarrowing, RowNarrowing, ScanRequest, SearchRowLocation};
+pub use side_index::{DamageCause, Decline, IndexAnswer, IndexReader, OrderedEntry, OrderedStream, PartitionReadContext, ReadOutcome, SideIndexPlugin, SideIndexes};
 pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};

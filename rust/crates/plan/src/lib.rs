@@ -32,6 +32,7 @@ mod temporal_functions;
 mod interval_constructor;
 mod patch;
 pub mod parameters;
+pub mod side_index;
 mod explain;
 
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
@@ -51,6 +52,7 @@ pub use temporal_functions::{TemporalField, range_bin_element_type, bind_clock_t
 pub use interval_constructor::IntervalConstructor;
 pub use patch::{PatchDateTime, PatchEndpoint};
 pub use parameters::{BoundParameters, Fixed, ParameterIndex, ParameterSlot};
+pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, select_claim};
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
 mod comparison;

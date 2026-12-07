@@ -2,6 +2,7 @@ use {rtdb_value::ordered::StructFields, rtdb_format::relation_types::{absent_typ
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
+use rtdb_format::derived::IndexDeclaration;
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PLACEMENT_IMMUTABLE, PlacementClass, TableRef}};
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +92,8 @@ pub struct TableCatalog {
     /// The placement class of each table declared placed (SHARD-v1 §7); every other table is at `Home`.
     /// A class never changes once the table holds one, so neither a drop nor a fork takes it away.
     placements: BTreeMap<TableRef, PlacementClass>,
+    /// Generic side-index declarations in force in this catalog, unique per `(table, name)`.
+    index_declarations: BTreeMap<(TableRef, String), IndexDeclaration>,
 }
 
 /// A definition version as its catalog row names it: the scope of its catalog (its schema, `xt` or an owner's), the
@@ -153,7 +156,7 @@ impl TableCatalog {
         if tables.keys().any(|table| !entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
         }
-        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new(), by_ordinal: imbl::OrdMap::new(), placements: BTreeMap::new() })
+        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new(), by_ordinal: imbl::OrdMap::new(), placements: BTreeMap::new(), index_declarations: BTreeMap::new() })
     }
     /// This registry holding the placement classes a schema page recorded, by table oid.
     pub fn with_recorded_placements(mut self, placements: impl IntoIterator<Item = (u32, PlacementClass)>) -> Result<Self> {
@@ -186,6 +189,50 @@ impl TableCatalog {
         let mut next = self.clone();
         next.placements.insert(table.clone(), class.clone());
         Ok(next)
+    }
+
+    /// Every side-index declaration currently in force in this captured table catalog.
+    pub fn index_declarations(&self) -> impl Iterator<Item = &IndexDeclaration> {
+        self.index_declarations.values()
+    }
+
+    /// The side-index declarations currently in force for `table`.
+    pub fn table_index_declarations<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a IndexDeclaration> {
+        self.index_declarations.iter()
+            .filter(move |((held, _), _)| held == table)
+            .map(|(_, declaration)| declaration)
+    }
+
+    /// The declaration named `(table, name)`, if in force in this catalog.
+    pub fn index_declaration(&self, table: &TableRef, name: &str) -> Option<&IndexDeclaration> {
+        self.index_declarations.get(&(table.clone(), name.to_owned()))
+    }
+
+    /// This registry with `declaration` recorded under `(declaration.table, declaration.name)`.
+    pub fn with_index_declaration(&self, declaration: IndexDeclaration) -> Result<Self> {
+        IndexDeclaration::validate_name(&declaration.name)?;
+        let mut next = self.clone();
+        next.index_declarations.insert((declaration.table.clone(), declaration.name.clone()), declaration);
+        Ok(next)
+    }
+
+    /// This registry without the declaration named `(table, name)`.
+    pub fn without_index_declaration(&self, table: &TableRef, name: &str) -> Self {
+        let mut next = self.clone();
+        next.index_declarations.remove(&(table.clone(), name.to_owned()));
+        next
+    }
+
+    /// This registry populated with `declarations` recorded on a schema page.
+    pub fn with_recorded_index_declarations(mut self, declarations: impl IntoIterator<Item = IndexDeclaration>) -> Result<Self> {
+        for declaration in declarations {
+            IndexDeclaration::validate_name(&declaration.name)?;
+            let key = (declaration.table.clone(), declaration.name.clone());
+            if self.index_declarations.insert(key, declaration).is_some() {
+                return Err(invalid("A schema page declares one index name twice on the same table"));
+            }
+        }
+        Ok(self)
     }
     /// This registry with its allocator at least at `next_oid`, the high-water mark a schema page recorded.
     pub fn with_next_oid(mut self, next_oid: u32) -> Self {
@@ -313,6 +360,11 @@ impl TableCatalog {
         }
         for (table, class) in &allocated.placements {
             next = next.with_placement(table, class)?;
+        }
+        for (key, declaration) in &allocated.index_declarations {
+            next.index_declarations.entry(key.clone())
+                .and_modify(|existing| if declaration.generation > existing.generation { *existing = declaration.clone(); })
+                .or_insert_with(|| declaration.clone());
         }
         Ok(next)
     }
@@ -570,6 +622,27 @@ mod tests {
         assert!(generation(&cleared).cleared_since(before), "a clear followed by a change is still seen as a clear");
         assert!(generation(&cleared).cleared_since(generation(&changed)));
         assert!(!generation(&cleared).cleared_since(generation(&cleared)));
+    }
+
+    #[test]
+    fn table_catalog_holds_one_index_declaration_per_table_and_name() {
+        let first = IndexDeclaration {
+            table: docs(),
+            name: "docs_body".into(),
+            kind: rtdb_format::derived::KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: vec![],
+            generation: 5,
+            spec: vec![1, 2],
+        };
+        let replacement = IndexDeclaration { generation: 9, spec: vec![3, 4], ..first.clone() };
+        let registry = TableCatalog::default()
+            .with_index_declaration(first).unwrap()
+            .with_index_declaration(replacement.clone()).unwrap();
+        assert_eq!(registry.index_declaration(&docs(), "docs_body"), Some(&replacement));
+        assert_eq!(registry.table_index_declarations(&docs()).count(), 1);
+        let dropped = registry.without_index_declaration(&docs(), "docs_body");
+        assert!(dropped.index_declaration(&docs(), "docs_body").is_none());
     }
 }
 

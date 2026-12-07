@@ -14,7 +14,7 @@ use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_columnar
 type Tags = MapBuilder<StringBuilder, StringBuilder>;
 
 pub enum Cell<'a> {
-    Str(&'a str), Type(&'a LogicalType), TrieKey(&'a TrieKey), Char(char), I32(i32), I64(i64), F64(f64), Bool(bool), Date(i32), Duration(i64),
+    Str(&'a str), Strings(&'a [String]), Type(&'a LogicalType), TrieKey(&'a TrieKey), Char(char), I32(i32), I64(i64), F64(f64), Bool(bool), Date(i32), Duration(i64),
     Tags(&'a BTreeMap<String, String>), Temporal(&'a rtdb_format::log::proto::TemporalMetadata), Null,
 }
 
@@ -70,6 +70,7 @@ impl CatalogColumns {
             };
             let buffer_bytes = match &value {
                 Cell::Str(value) => checked(5, value.len())?,
+                Cell::Strings(values) => values.iter().try_fold(5, |bytes, item| checked(bytes, checked(5, item.len())?))?,
                 Cell::Char(value) => 5 + value.len_utf8(),
                 Cell::I32(_) | Cell::Date(_) => 5,
                 Cell::I64(_) | Cell::F64(_) | Cell::Duration(_) => 9,
@@ -95,6 +96,12 @@ impl CatalogColumns {
             }
             match value {
                 Cell::Str(value) => primitive!(StringBuilder, value),
+                Cell::Strings(values) => {
+                    let list = builder.downcast_mut::<arrow_array::builder::ListBuilder<Box<dyn ArrayBuilder>>>().ok_or_else(catalog_layout)?;
+                    let items = list.values().as_any_mut().downcast_mut::<StringBuilder>().ok_or_else(catalog_layout)?;
+                    for item in values { items.append_value(item); }
+                    list.append(true);
+                }
                 Cell::Char(value) => primitive!(StringBuilder, value.encode_utf8(&mut [0; 4])),
                 Cell::I32(value) => primitive!(Int32Builder, value),
                 Cell::I64(value) => primitive!(Int64Builder, value),

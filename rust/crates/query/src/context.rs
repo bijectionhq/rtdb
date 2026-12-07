@@ -678,6 +678,7 @@ pub struct QueryContext {
     pub(crate) snapshot_admission: Option<Arc<dyn crate::settings::SnapshotAdmission>>,
     pub(crate) snapshot_tokens: Option<Arc<crate::settings::SnapshotTokenIssuer>>,
     pub(crate) indexes: Arc<[Arc<dyn crate::IndexAccess>]>,
+    pub(crate) side_indexes: Arc<crate::SideIndexes>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
     pub(crate) claim_reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>,
     plaintext: Option<Arc<PlaintextView>>,
@@ -739,7 +740,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_expr::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_expr::SessionEnv>) -> Arc<Self> {
@@ -760,6 +761,13 @@ impl QueryContext {
         context.statement_instant = instant;
         self
     }
+
+    pub fn with_side_indexes(mut self: Arc<Self>, side_indexes: Arc<crate::SideIndexes>) -> Arc<Self> {
+        Arc::make_mut(&mut self).side_indexes = side_indexes;
+        self
+    }
+
+    pub fn side_indexes(&self) -> &Arc<crate::SideIndexes> { &self.side_indexes }
 
     pub fn with_effects(
         mut self: Arc<Self>,

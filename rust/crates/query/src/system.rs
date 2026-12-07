@@ -308,6 +308,37 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     if let Some(page) = metric_record(&mut output, kind, metric)? { yield page; }
                 }
             }
+            SystemTable::Indexes => {
+                let snapshots = context.catalog.database(database)?.listed_partitions();
+                let mut declarations = BTreeMap::new();
+                for snapshot in snapshots {
+                    for declaration in snapshot.index_declarations() {
+                        declarations.entry((declaration.table.clone(), declaration.name.clone()))
+                            .and_modify(|existing: &mut rtdb_format::derived::IndexDeclaration| {
+                                if declaration.generation > existing.generation { *existing = declaration.clone(); }
+                            })
+                            .or_insert_with(|| declaration.clone());
+                    }
+                }
+                for (index, declaration) in declarations.values().enumerate() {
+                    context.check_cancelled_at(index)?;
+                    let options = match context.side_indexes.spec(&declaration.kind) {
+                        Some(codec) => codec.render(&declaration.spec)?,
+                        None => BTreeMap::new(),
+                    };
+                    let table_name = declaration.table.schema_and_table();
+                    let generation = i64::try_from(declaration.generation).unwrap_or(i64::MAX);
+                    if let Some(page) = record!(output, [
+                        ("table", Cell::Str(&table_name)),
+                        ("name", Cell::Str(&declaration.name)),
+                        ("kind", Cell::Str(declaration.kind.as_str())),
+                        ("columns", Cell::Strings(&declaration.columns)),
+                        ("partition_columns", Cell::Strings(&declaration.partition_columns)),
+                        ("generation", Cell::I64(generation)),
+                        ("options", Cell::Tags(&options)),
+                    ])? { yield page; }
+                }
+            }
             SystemTable::LiveTrieArtefacts => {
                 let snapshots = context.catalog.database(database)?.partitions();
                 let (files, _inventory) = artefact_inventory(&context, snapshots, tables())?;
@@ -824,5 +855,85 @@ mod tests {
         assert!(rows.next().await.is_none());
         let mut empty = Box::pin(catalog_pages(system_scan("pg_catalog", "pg_description", &["description"]), context));
         assert!(empty.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn xt_indexes_projects_captured_declarations_and_renders_options_through_spec_codec() {
+        use rtdb_fold_persisted::{derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy}, inventory::TrieCatalog, live::LiveIndex, read::Read, table_catalog::TableCatalog};
+        use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId};
+        use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider};
+
+        struct SpecCodec;
+        impl IndexSpec for SpecCodec {
+            fn kind(&self) -> KindId { KindId::literal("search") }
+            fn validate(&self, _: &TableRef, _: &str, _: &[String], _: &[String], _: &BTreeMap<String, rtdb_value::value::Value>) -> Result<Vec<u8>> { Ok(Vec::new()) }
+            fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
+                Ok(BTreeMap::from([("analyzer".into(), String::from_utf8_lossy(spec).into_owned())]))
+            }
+        }
+        struct Claims;
+        impl ClaimProvider for Claims {
+            fn kind(&self) -> KindId { KindId::literal("search") }
+            fn propose(&self, _: &ClaimContext<'_>) -> Vec<AccessClaim> { Vec::new() }
+        }
+        struct Reader;
+        #[async_trait]
+        impl crate::IndexReader for Reader {
+            fn kind(&self) -> KindId { KindId::literal("search") }
+            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &crate::PartitionReadContext<'_>) -> Result<crate::ReadOutcome> {
+                Ok(crate::ReadOutcome::Decline(crate::Decline::NotCovered))
+            }
+        }
+        struct Builder;
+        #[async_trait]
+        impl DerivedBuilder for Builder {
+            fn descriptor(&self) -> KindDescriptor {
+                KindDescriptor { id: KindId::literal("search"), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie }
+            }
+            async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &CancellationToken) -> Result<BuiltDerived> {
+                unreachable!()
+            }
+        }
+
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"),
+            name: "docs_body".into(),
+            kind: KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: vec![],
+            generation: 11,
+            spec: b"simple".to_vec(),
+        };
+        let snapshot = Snapshot::new(
+            Arc::new(TrieCatalog::default()),
+            Arc::new(TableCatalog::default().with_index_declaration(declaration).unwrap()),
+            Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
+            rtdb_testkit::keys::lineage_keys(),
+        );
+        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let database = DatabaseSnapshot::from_read(Read::new(snapshot, None), pool, crate::open_source);
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
+        let registry = Arc::new(crate::SideIndexes::new([crate::SideIndexPlugin {
+            descriptor: KindDescriptor { id: KindId::literal("search"), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie },
+            spec: Arc::new(SpecCodec),
+            claims: Arc::new(Claims),
+            reader: Arc::new(Reader),
+            builder: Arc::new(Builder),
+        }]).unwrap());
+        let context = QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new())
+            .unwrap()
+            .with_side_indexes(registry);
+        let scan = system_scan("xt", "indexes", &["table", "name", "kind", "generation"]);
+        let mut pages = Box::pin(catalog_pages(scan, context));
+        let page = pages.next().await.unwrap().unwrap();
+        assert_eq!(page.len, 1);
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("expected Arrow column") };
+        assert_eq!(array.as_any().downcast_ref::<arrow_array::StringArray>().unwrap().value(0), "public/docs");
+        let Column::Arrow { array, .. } = &page.columns[1] else { panic!("expected Arrow column") };
+        assert_eq!(array.as_any().downcast_ref::<arrow_array::StringArray>().unwrap().value(0), "docs_body");
+        let Column::Arrow { array, .. } = &page.columns[2] else { panic!("expected Arrow column") };
+        assert_eq!(array.as_any().downcast_ref::<arrow_array::StringArray>().unwrap().value(0), "search");
+        let Column::Arrow { array, .. } = &page.columns[3] else { panic!("expected Arrow column") };
+        assert_eq!(array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().value(0), 11);
     }
 }
