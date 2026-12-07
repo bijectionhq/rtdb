@@ -325,12 +325,12 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     put_birth_root(storage.buffers().object_store().as_ref(), parent, &root).await.unwrap();
     let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
     let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let mut database = storage.writer_database(parent).await.unwrap();
-    database.seat_lifecycle().open_writer(Won {
+    let database = storage.writer_database(parent).await.unwrap();
+    database.open_writer(Won {
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
-    let epoch = database.writes().adapter_writer().await.unwrap().epoch;
-    let submitted = database.writes().adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
+    let epoch = database.adapter_writer().await.unwrap().epoch;
+    let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(parent).0,
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![rtdb_tx::adapter_request::Op::Put {
@@ -339,23 +339,23 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         }],
         alternative: None,
         within: None,
-    }).await.unwrap();
+    }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
     let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
-    let parked = database.seat_lifecycle().park_cold().await.unwrap();
-    database.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let mut parent_reader = storage.reader_database(parent).await.unwrap();
-    let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let parked = database.park_cold().await.unwrap();
+    database.seal_parked(parked).await.unwrap();
+    let parent_reader = storage.reader_database(parent).await.unwrap();
+    let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
         rtdb_history::lineage::ForkKeyRange::prefix(b"private account"),
         rtdb_history::lineage::ForkKeyRange::new(b"public/".to_vec(), None).unwrap(),
     ]).unwrap();
-    let root = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+    let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
     let log = pool.database(child);
     let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();
     let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let mut database = storage.writer_database(child).await.unwrap();
-    database.seat_lifecycle().open_writer(Won {
+    let database = storage.writer_database(child).await.unwrap();
+    database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
     let signed = log.scoped_heads.as_ref().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
@@ -702,12 +702,12 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
     let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
     let (hot, writer) = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let mut database = storage.writer_database(db).await.unwrap();
-    database.seat_lifecycle().open_writer(Won {
+    let database = storage.writer_database(db).await.unwrap();
+    database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
     }).await.unwrap();
-    let scope_epoch = database.writes().adapter_writer().await.unwrap().epoch;
-    database.writes().adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
+    let scope_epoch = database.adapter_writer().await.unwrap().epoch;
+    database.adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(db).0,
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![rtdb_tx::adapter_request::Op::Put {
@@ -716,9 +716,9 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         }],
         alternative: None,
         within: None,
-    }).await.unwrap();
-    let parked = database.seat_lifecycle().park_cold().await.unwrap();
-    let predecessor = database.seat_lifecycle().seal_parked(parked).await.unwrap();
+    }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+    let parked = database.park_cold().await.unwrap();
+    let predecessor = database.seal_parked(parked).await.unwrap();
     let retry = [7; 32];
     let change = RestoreScopeChange {
         database: db.into_bytes(), retry_digest: retry, kept_database: None,
@@ -727,17 +727,17 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     };
     let to = TerminalCut { position: 0, time_micros: None };
     store.refuse.store(true, Ordering::SeqCst);
-    let mut restorer = storage.reader_database(db).await.unwrap();
-    assert!(restorer.forks().restore_cold_cut(&log, to, predecessor.version, change.clone()).await.is_err());
+    let restorer = storage.reader_database(db).await.unwrap();
+    assert!(restorer.restore_cold_cut(&log, to, predecessor.version, change.clone()).await.is_err());
     drop(restorer);
     assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
     let (_, prepared) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
 
     let other = connect(2);
-    let mut restarted = storage.reader_database(db).await.unwrap();
-    let saved = restarted.fork_history().recorded_restore(retry).await.unwrap().unwrap();
+    let restarted = storage.reader_database(db).await.unwrap();
+    let saved = restarted.recorded_restore(retry).await.unwrap().unwrap();
     assert_eq!(saved.restore.at, prepared.value.recorded().0);
-    let (published, replayed) = restarted.forks().restore_cold_cut(&other, to, predecessor.version, change.clone()).await.unwrap();
+    let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone()).await.unwrap();
     assert_eq!(replayed, Some(saved.clone()));
     assert_eq!(published, prepared);
     let observed = other.observe_head().await.unwrap();

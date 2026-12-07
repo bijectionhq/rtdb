@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::parent_roots::ParentRoots;
-use rtdb_writer::{DomainStorage, MultiDatabase};
+use rtdb_writer::{DomainStorage, WriterHandle};
 use rtdb_store::directory::{Cell, Domain, Pool};
 use crate::registers::Registers;
 use crate::membership::Membership;
@@ -23,10 +23,10 @@ use rtdb_value::lineage::LineageDbId;
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
 pub trait WriterDatabases: Send + Sync {
-    /// A database over `db_id`'s storage, not yet seated: `SeatLifecycle::open_writer` seats it on a head this node won.
-    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    /// A database over `db_id`'s storage, not yet seated: `WriterHandle::open_writer` seats it on a head this node won.
+    async fn writer_database(&self, db_id: LineageDbId) -> Result<WriterHandle>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
-    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    async fn reader_database(&self, db_id: LineageDbId) -> Result<WriterHandle>;
     /// The newest root object of `db_id` (`rtdb_fold_persisted::placed_roots::newest_root`), from which a failover or a move opens.
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
@@ -106,7 +106,7 @@ struct DomainDatabases {
 
 #[async_trait::async_trait]
 impl WriterDatabases for DomainDatabases {
-    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
+    async fn writer_database(&self, db_id: LineageDbId) -> Result<WriterHandle> {
         self.storage.writer_database(db_id.0).await
     }
 
@@ -114,7 +114,7 @@ impl WriterDatabases for DomainDatabases {
         self.storage.newest_root(db_id.0).await
     }
 
-    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
+    async fn reader_database(&self, db_id: LineageDbId) -> Result<WriterHandle> {
         self.storage.reader_database(db_id.0).await
     }
 

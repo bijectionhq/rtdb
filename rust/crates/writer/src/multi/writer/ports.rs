@@ -118,6 +118,13 @@ pub(super) enum WriterControl {
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
     RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
     ErasuresOnlySince { after: u64, reply: Reply<Option<u64>> },
+    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },
+    SplitShard {
+        giver: rtdb_format::log_record::shard::ShardId,
+        receiver: rtdb_format::log_record::shard::ShardId,
+        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
+        reply: Reply<super::super::shard::Handoff>,
+    },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -509,6 +516,15 @@ impl WriterControl {
             }
             Self::ErasuresOnlySince { after, reply } => {
                 let result = db.write_view().erasures_only_since(after).await;
+                finish(db, status, reply, result);
+            }
+            Self::StartShardsWith { shards, reply } => {
+                db.options.shards = shards;
+                let result = db.start_shards().await;
+                finish(db, status, reply, result);
+            }
+            Self::SplitShard { giver, receiver, places, reply } => {
+                let result = db.split_shard(giver, receiver, places).await;
                 finish(db, status, reply, result);
             }
         }
@@ -951,5 +967,20 @@ impl WriterHandle {
 
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
         self.call_control(|reply| WriterControl::ErasuresOnlySince { after, reply }).await
+    }
+
+    pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
+        self.call_control(|reply| WriterControl::StartShardsWith { shards, reply }).await?;
+        self.sharded.store(shards.get() > 1, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    pub async fn split_shard(
+        &self,
+        giver: rtdb_format::log_record::shard::ShardId,
+        receiver: rtdb_format::log_record::shard::ShardId,
+        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
+    ) -> Result<super::super::shard::Handoff> {
+        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, reply }).await
     }
 }

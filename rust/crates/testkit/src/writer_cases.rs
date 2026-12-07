@@ -28,25 +28,27 @@ macro_rules! writer_case_helpers {
         }
 
         /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
-        pub(super) async fn visible_docs(writer: &MultiDatabase) -> u64 {
-            visible_docs_at(writer, writer.head().cut()).await
+        pub(super) async fn visible_docs(writer: &WriterHandle) -> u64 {
+            let cut = writer.applied_head().await.unwrap().cut();
+            visible_docs_at(writer, cut).await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut`.
-        pub(super) async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_value::coord::TimedCut) -> u64 {
+        pub(super) async fn visible_docs_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut) -> u64 {
             present_at(writer, cut, "text").await
         }
 
         /// How many adapter rows `writer`'s head reads now: those carrying the adapter's value cell.
-        pub(super) async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
-            present_at(writer, writer.head().cut(), rtdb_tx::adapter_request::VALUE_CELL).await
+        pub(super) async fn visible_adapter_rows(writer: &WriterHandle) -> u64 {
+            let cut = writer.applied_head().await.unwrap().cut();
+            present_at(writer, cut, rtdb_tx::adapter_request::VALUE_CELL).await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-        pub(super) async fn present_at(writer: &MultiDatabase, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
+        pub(super) async fn present_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
             use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
             use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
-            let head = writer.head();
+            let head = writer.applied_head().await.unwrap();
             let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
             let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
             let reads = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers(), &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
@@ -55,47 +57,47 @@ macro_rules! writer_case_helpers {
         }
 
         /// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
-        pub(super) async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -> MultiDatabase {
+        pub(super) async fn capped_fork(cell: &Cell, parent: &WriterHandle, time: Timestamp) -> WriterHandle {
             capped_fork_as(cell, parent, time, CHILD).await
         }
 
-        pub(super) async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp, child: Uuid) -> MultiDatabase {
-            let point = parent.forks().fork_point(time).await.unwrap();
+        pub(super) async fn capped_fork_as(cell: &Cell, parent: &WriterHandle, time: Timestamp, child: Uuid) -> WriterHandle {
+            let point = parent.fork_point(time).await.unwrap();
             assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
-            assert_eq!(parent.forks().fork(rtdb_value::lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
+            assert_eq!(parent.fork_at(rtdb_value::lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
             cell.capped_child(child, DATABASE, point.at, point.root, time).await;
             cell.writer(child, 1).await
         }
 
         /// Runs once every compaction `writer`'s root offers.
-        pub(super) async fn compact_all(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase) {
+        pub(super) async fn compact_all(cell: &Cell, db_id: Uuid, writer: &WriterHandle) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let worker = cell.storage.job_builder();
             let cancellation = tokio_util::sync::CancellationToken::new();
-            for request in cell.storage.compaction_requests(db_id, writer.flush_read().job_root().unwrap()).await.unwrap() {
+            for request in cell.storage.compaction_requests(db_id, writer.job_root().await.unwrap()).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-                    writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
+                    writer.accept_job(request, JobReply::Built(built)).await.unwrap();
                 }
             }
         }
 
         /// Flushes `writer` past what its jobs replace: a write, every compaction its root offers, then two more cuts so that no
         /// retained root names what they replaced.
-        pub(super) async fn drain(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: u8) {
+        pub(super) async fn drain(cell: &Cell, db_id: Uuid, writer: &WriterHandle, key: u8) {
             use rtdb_maintenance::jobs::{JobBuilder, JobReply};
             let worker = cell.storage.job_builder();
             let cancellation = tokio_util::sync::CancellationToken::new();
-            writer.apply_transaction(&put(key, i64::from(key), "drain")).await.unwrap();
-            writer.flush_writer().flush().await.unwrap();
-            let root = writer.flush_read().job_root().unwrap();
+            writer.transact(put(key, i64::from(key), "drain")).await.unwrap();
+            writer.flush().await.unwrap();
+            let root = writer.job_root().await.unwrap();
             for request in cell.storage.compaction_requests(db_id, root).await.unwrap() {
                 if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-                    writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
+                    writer.accept_job(request, JobReply::Built(built)).await.unwrap();
                 }
             }
             for key in [key + 1, key + 2] {
-                writer.apply_transaction(&put(key, i64::from(key), "drain")).await.unwrap();
-                writer.flush_writer().flush().await.unwrap();
+                writer.transact(put(key, i64::from(key), "drain")).await.unwrap();
+                writer.flush().await.unwrap();
             }
         }
 
@@ -183,9 +185,9 @@ macro_rules! writer_case_helpers {
 
         /// Writes `key` into `table()` as an adapter submission under retry key `retry`: an adapter key is a Binary id, which
         /// no native `Op::Put` names.
-        pub(super) async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u8]) {
+        pub(super) async fn put_adapter_key(writer: &WriterHandle, retry: u8, key: &'static [u8]) {
             use rtdb_tx::adapter_request as adapter;
-            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            let epoch = writer.adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
@@ -197,7 +199,7 @@ macro_rules! writer_case_helpers {
                 alternative: None,
                 within: None,
             };
-            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            writer.adapter_submit(epoch, [4; 32], submit, adapter::SubmitSeal::None, None).await.unwrap();
         }
     };
 }
@@ -207,23 +209,23 @@ macro_rules! erased_family_fixture {
     () => {
         /// A parent with rows 1 and 2, forked at its root into `CHILD`, which writes its own version of row 1 before the
         /// parent erases row 1. Returns the cell and both writers.
-        async fn erased_in_a_family() -> (Cell, MultiDatabase, MultiDatabase) {
+        async fn erased_in_a_family() -> (Cell, WriterHandle, WriterHandle) {
             let cell = Cell::new();
             cell.at(1_000);
             cell.create(DATABASE).await;
-            let mut parent = cell.writer(DATABASE, 1).await;
-            parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
-            parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
-            let (at, root) = parent.forks().retained_root(None).await.unwrap();
-            parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+            let parent = cell.writer(DATABASE, 1).await;
+            parent.transact(put(1, 1, "inherited")).await.unwrap();
+            parent.transact(put(2, 2, "kept")).await.unwrap();
+            let (at, root) = parent.retained_root(None).await.unwrap();
+            parent.fork_at(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
             cell.child(DATABASE, at, root).await;
-            let mut child = cell.writer(CHILD, 1).await;
+            let child = cell.writer(CHILD, 1).await;
             cell.at(2_000);
-            child.apply_transaction(&put(3, 1, "the child's own, before the erase")).await.unwrap();
-            child.forks().retained_root(None).await.unwrap();
+            child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
+            child.retained_root(None).await.unwrap();
             cell.at(3_000);
-            parent.apply_transaction(&erase(4, 1)).await.unwrap();
-            parent.forks().retained_root(None).await.unwrap();
+            parent.transact(erase(4, 1)).await.unwrap();
+            parent.retained_root(None).await.unwrap();
             (cell, parent, child)
         }
     };
@@ -243,8 +245,8 @@ macro_rules! byte_submission_fixture {
         }
 
         /// A submission of `ops` under `guards`, with the cell clock moved just after the writer's head.
-        fn submission(cell: &Cell, writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
-            let next = writer.head().cut().system_time.0.max(0) + 1;
+        async fn submission(cell: &Cell, writer: &WriterHandle, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
+            let next = writer.applied_head().await.unwrap().cut().system_time.0.max(0) + 1;
             cell.reach(next);
             adapter::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
@@ -260,15 +262,15 @@ macro_rules! byte_submission_fixture {
             adapter::Op::Put { key: key(bytes), value: Bytes::from_static(value) }
         }
 
-        async fn writer_with_history(cell: &Cell) -> (MultiDatabase, u64) {
-            let mut writer = cell.writer(DATABASE, 1).await;
-            writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
-            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        async fn writer_with_history(cell: &Cell) -> (WriterHandle, u64) {
+            let writer = cell.writer(DATABASE, 1).await;
+            writer.transact(put(1, 1, "history")).await.unwrap();
+            let epoch = writer.adapter_writer().await.unwrap().epoch;
             (writer, epoch)
         }
 
-        async fn submit(writer: &mut MultiDatabase, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
+        async fn submit(writer: &WriterHandle, epoch: u64, submit: adapter::Submit) -> Receipt {
+            writer.adapter_submit(epoch, PRINCIPAL, submit, adapter::SubmitSeal::None, None).await.unwrap().0
         }
     };
 }
@@ -278,18 +280,18 @@ macro_rules! suspended_writer_fixture {
     () => {
         /// A writer with an erasable table holding an adapter key, then suspended at its head as a wake under a standing
         /// suspension opens it: the fence, and the admission.
-        async fn suspended_writer(cell: &Cell) -> (MultiDatabase, u64) {
+        async fn suspended_writer(cell: &Cell) -> (WriterHandle, u64) {
             cell.create(DATABASE).await;
-            let mut writer = cell.writer(DATABASE, 1).await;
-            put_adapter_key(&mut writer, 1, b"subject").await;
-            writer.apply_transaction(&erasable(2)).await.unwrap();
-            writer.apply_transaction(&put(3, 3, "before")).await.unwrap();
-            let fence = writer.head().cut().basis.position();
-            writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+            let writer = cell.writer(DATABASE, 1).await;
+            put_adapter_key(&writer, 1, b"subject").await;
+            writer.transact(erasable(2)).await.unwrap();
+            writer.transact(put(3, 3, "before")).await.unwrap();
+            let fence = writer.applied_head().await.unwrap().cut().basis.position();
+            writer.admit_writes(WriterAdmission::Suspended {
                 scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
                 fence: Some(TerminalCut { position: fence, time_micros: None }),
                 retired_through: 0,
-            });
+            }).await.unwrap();
             (writer, fence)
         }
     };
@@ -395,14 +397,14 @@ macro_rules! replay_source_fixture {
         }
 
         /// A writer of `DATABASE` with its source bound from upstream's start; returns it with the binding's record position.
-        async fn bound() -> (Cell, MultiDatabase, u64) {
+        async fn bound() -> (Cell, WriterHandle, u64) {
             let cell = Cell::new();
             cell.create(DATABASE).await;
-            let mut writer = cell.writer(DATABASE, 1).await;
+            let writer = cell.writer(DATABASE, 1).await;
             let req = binding(writer.database_id());
-            let receipt = writer.source_ingest().bind_source(b"bind", req).await.unwrap();
+            let receipt = writer.bind_source(b"bind".to_vec(), req).await.unwrap();
             assert_eq!(receipt.outcome, Outcome::Then);
-            let bound_at = SourceStart::running(&writer.head().meta)
+            let bound_at = SourceStart::running(&writer.applied_head().await.unwrap().meta)
                 .expect("the bound source runs")
                 .1
                 .bound_at;
@@ -414,9 +416,9 @@ macro_rules! replay_source_fixture {
         async fn replaying_child(
             rows: Vec<IngestRow>,
             end: rtdb_source_state::Cursor,
-            erase: impl AsyncFnOnce(&mut MultiDatabase),
+            erase: impl AsyncFnOnce(&WriterHandle),
             cursor: Option<rtdb_source_state::Cursor>,
-        ) -> (Cell, MultiDatabase, u64) {
+        ) -> (Cell, WriterHandle, u64) {
             replaying_child_with_frontier(rows, end, erase, cursor, None).await
         }
 
@@ -424,18 +426,18 @@ macro_rules! replay_source_fixture {
         async fn replaying_child_with_frontier(
             rows: Vec<IngestRow>,
             end: rtdb_source_state::Cursor,
-            erase: impl AsyncFnOnce(&mut MultiDatabase),
+            erase: impl AsyncFnOnce(&WriterHandle),
             cursor: Option<rtdb_source_state::Cursor>,
             frontier: Option<rtdb_source_state::Frontier>,
-        ) -> (Cell, MultiDatabase, u64) {
-            let (cell, mut parent, bound_at) = bound().await;
+        ) -> (Cell, WriterHandle, u64) {
+            use rtdb_tx::ingest::IngestPort as _;
+            let (cell, parent, bound_at) = bound().await;
             let parent_ff = rtdb_source_state::FrontierFixed::new(
                 end.upstream.clone(),
                 rtdb_source_state::Frontier::new(end.upstream.clone(), Default::default()),
             )
             .unwrap();
             parent
-                .source_ingest()
                 .ingest(IngestBatch {
                     bound_at,
                     frontier_fixed: Some(parent_ff),
@@ -445,15 +447,14 @@ macro_rules! replay_source_fixture {
                 })
                 .await
                 .unwrap();
-            erase(&mut parent).await;
-            let (at, root) = parent.forks().retained_root(None).await.unwrap();
+            erase(&parent).await;
+            let (at, root) = parent.retained_root(None).await.unwrap();
             parent
-                .forks()
-                .fork(rtdb_value::lineage::LineageDbId(CHILD), at)
+                .fork_at(rtdb_value::lineage::LineageDbId(CHILD), at)
                 .await
                 .unwrap();
             cell.child(DATABASE, at, root).await;
-            let mut child = cell.writer(CHILD, 1).await;
+            let child = cell.writer(CHILD, 1).await;
             let from_start = cursor.is_none() && frontier.is_none();
             let req = bind_req(
                 child.database_id(),
@@ -462,9 +463,9 @@ macro_rules! replay_source_fixture {
                 frontier,
                 from_start,
             );
-            let receipt = child.source_ingest().bind_source(b"child", req).await.unwrap();
+            let receipt = child.bind_source(b"child".to_vec(), req).await.unwrap();
             assert_eq!(receipt.outcome, Outcome::Then);
-            let bound_at = SourceStart::running(&child.head().meta)
+            let bound_at = SourceStart::running(&child.applied_head().await.unwrap().meta)
                 .expect("the child runs its own binding")
                 .1
                 .bound_at;

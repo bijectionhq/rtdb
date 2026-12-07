@@ -322,17 +322,17 @@ mod tests {
         let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
         put_birth_root(objects.as_ref(), db.0, &cold).await.unwrap();
         from_db.create(cold.root).await.unwrap();
-        let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
         let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
-        writer.writes().adapter_submit(epoch, [4; 32], Submit {
+        writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
-        }).await.unwrap();
-        let cold = writer.seat_lifecycle().park_cold().await.unwrap();
-        let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+        let cold = writer.park_cold().await.unwrap();
+        let parked = writer.seal_parked(cold).await.unwrap();
         drop(writer);
 
         let timer = |role: &str, at_micros, id| RowDeadlineTimer {
@@ -523,17 +523,17 @@ mod tests {
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
         put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
         log.create(birth.root).await.unwrap();
-        let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
         let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
-        writer.writes().adapter_submit(epoch, [4; 32], Submit {
+        writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
-        }).await.unwrap();
-        let cold = writer.seat_lifecycle().park_cold().await.unwrap();
-        let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+        let cold = writer.park_cold().await.unwrap();
+        let parked = writer.seal_parked(cold).await.unwrap();
         drop(writer);
 
         let timer = |role: &str, at_micros, id| RowDeadlineTimer {
@@ -712,8 +712,8 @@ mod tests {
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
         put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
         log.create(birth.root).await.unwrap();
-        let mut writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
         let key = Key { table: table.clone(), bytes: Bytes::from_static(b"seat") };
         let row = RowAddress { table, row_key: b"seat".to_vec() };
@@ -724,7 +724,7 @@ mod tests {
 
         // Batch 1 at cap (10 ms): arm keep (900 ms) and fire_above (20 ms).
         tokio::time::advance(Duration::from_millis(10)).await;
-        let r1 = writer.writes().adapter_submit(epoch, [4; 32], Submit {
+        let (r1, _) = writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
             ops: vec![
@@ -732,7 +732,7 @@ mod tests {
                 edit_op("keep", Edit::Set { at_micros: 900_000 }),
                 edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
             ],
-        }).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
         let Some(Evidence::Applied { row_deadlines: cap_receipts, .. }) = &r1.adapter else { panic!("expected applied receipt"); };
         let keep_id = cap_receipts[0].armed.unwrap().event_id;
         let fire_above_id = cap_receipts[1].armed.unwrap().event_id;
@@ -740,7 +740,7 @@ mod tests {
         // Batch 2 above cap (50 ms): cancel keep, arm armed_above (30 ms) and stale_above (800 ms), then park.
         now.store(50_000, Ordering::SeqCst);
         tokio::time::advance(Duration::from_millis(40)).await;
-        let r2 = writer.writes().adapter_submit(epoch, [4; 32], Submit {
+        let (r2, _) = writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
             within: None, retry_key: vec![2; 16], guards: vec![], alternative: None,
             ops: vec![
@@ -748,11 +748,11 @@ mod tests {
                 edit_op("armed_above", Edit::Set { at_micros: 30_000 }),
                 edit_op("stale_above", Edit::Set { at_micros: 800_000 }),
             ],
-        }).await.unwrap();
+        }, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
         let Some(Evidence::Applied { row_deadlines: above_receipts, .. }) = &r2.adapter else { panic!("expected applied receipt"); };
         let armed_above_id = above_receipts[1].armed.unwrap().event_id;
-        let cold = writer.seat_lifecycle().park_cold().await.unwrap();
-        writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+        let cold = writer.park_cold().await.unwrap();
+        writer.seal_parked(cold).await.unwrap();
         drop(writer);
 
         // Fire both fire_above and armed_above while parked at 50 ms (> cap 10 ms).
@@ -774,8 +774,8 @@ mod tests {
         now.store(60_000, Ordering::SeqCst);
         tokio::time::advance(Duration::from_millis(10)).await;
         let parked_before_restore = log.head().await.unwrap();
-        let mut restorer = storage.reader_database(db.0).await.unwrap();
-        let (restored_head, _) = restorer.forks().restore_cold(&log, r1.system_time, parked_before_restore.version).await.unwrap();
+        let restorer = storage.reader_database(db.0).await.unwrap();
+        let (restored_head, _) = restorer.restore_cold(&log, r1.system_time, parked_before_restore.version).await.unwrap();
         let restore_at = restored_head.value.recorded().0;
         let RowDeadlineHead::Open(restored_roots) = log.read_row_deadline_head(&restored_head).await.unwrap()
             else { panic!("expected open head after cold restore"); };

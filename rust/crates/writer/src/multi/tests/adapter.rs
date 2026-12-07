@@ -9,7 +9,7 @@ use rtdb_value::error::ADAPTER_FENCED;
 
 use super::*;
 
-rtdb_testkit::byte_submission_fixture!();
+crate::multi::test_support::cases::byte_submission_fixture!();
 
 async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
     use rtdb_fold_persisted::persisted::ReadKey;
@@ -410,7 +410,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     submit(&mut parent, epoch, later).await;
     parent.flush_writer().park().await.unwrap();
 
-    let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let range = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut).await.unwrap();
@@ -515,7 +515,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     submit(&mut parent, epoch, later).await;
     parent.flush_writer().park().await.unwrap();
 
-    let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
         ForkKeyRange::new(b"a/1".to_vec(), Some(b"b/".to_vec())).unwrap(),
@@ -1392,7 +1392,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     assert_zero_integral(head_reader.head().meta.census_aggregate(), Timestamp(500_000));
 
     parent.flush_writer().park().await.unwrap();
-    let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
 
     // (2) Capped shared fork of a parked parent starts moments at its independent birth time while keeping cut1's data time.
     let shared_child = Uuid::from_u128(0x5002);

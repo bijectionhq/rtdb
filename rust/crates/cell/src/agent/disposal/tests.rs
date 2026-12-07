@@ -5,7 +5,7 @@ use rtdb_store::{Condition, ObjectStore};
 use rtdb_store::directory::registers::{masking_mark::MaskingMark, named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{TestHostClock, log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
-use rtdb_writer::{DomainStorage, MultiDatabase};
+use rtdb_writer::{DomainStorage, WriterHandle};
 use uuid::Uuid;
 
 use super::*;
@@ -16,8 +16,8 @@ struct TestDatabases(DomainStorage);
 
 #[async_trait::async_trait]
 impl WriterDatabases for TestDatabases {
-    async fn writer_database(&self, db: LineageDbId) -> Result<MultiDatabase> { self.0.writer_database(db.0).await }
-    async fn reader_database(&self, db: LineageDbId) -> Result<MultiDatabase> { self.0.reader_database(db.0).await }
+    async fn writer_database(&self, db: LineageDbId) -> Result<WriterHandle> { self.0.writer_database(db.0).await }
+    async fn reader_database(&self, db: LineageDbId) -> Result<WriterHandle> { self.0.reader_database(db.0).await }
     async fn newest_root(&self, db: LineageDbId) -> Result<Option<ColdImage>> { self.0.newest_root(db.0).await }
     fn storage(&self) -> &DomainStorage { &self.0 }
 }

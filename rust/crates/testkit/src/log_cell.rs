@@ -25,7 +25,7 @@ macro_rules! log_cell_fixture {
         use uuid::Uuid;
 
         use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
-        use rtdb_writer::{DomainStorage, MultiDatabase};
+        use rtdb_writer::{DomainStorage, WriterHandle};
 
         /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
         const OBSERVER: u8 = 0;
@@ -150,9 +150,9 @@ macro_rules! log_cell_fixture {
             pub async fn end(&self, db_id: Uuid) -> Result<rtdb_store::directory::log_ended::LogEnded> {
                 let mut current = self.head(db_id).await?;
                 if let Head::Hot { .. } = current.value {
-                    let mut writer = self.writer(db_id, ENDING_NODE).await?;
-                    let parked = writer.seat_lifecycle().park_cold().await?;
-                    current = writer.seat_lifecycle().seal_parked(parked).await?;
+                    let writer = self.writer(db_id, ENDING_NODE).await?;
+                    let parked = writer.park_cold().await?;
+                    current = writer.seal_parked(parked).await?;
                 }
                 if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = current.value {
                     let log = self.observer(db_id);
@@ -164,14 +164,14 @@ macro_rules! log_cell_fixture {
 
             /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
             /// writer's job loop does with no workers to dispatch to.
-            pub async fn compact_all(&self, db_id: Uuid, writer: &mut MultiDatabase) -> Result<()> {
+            pub async fn compact_all(&self, db_id: Uuid, writer: &WriterHandle) -> Result<()> {
                 use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-                let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
+                let Some(root) = writer.job_root().await else { return Ok(()) };
                 let worker = self.storage.job_builder();
                 let cancellation = tokio_util::sync::CancellationToken::new();
                 for request in self.storage.compaction_requests(db_id, root).await? {
                     if let Some(built) = worker.build(&request, &cancellation).await? {
-                        writer.flush_writer().accept_job(&request, JobReply::Built(built)).await?;
+                        writer.accept_job(request, JobReply::Built(built)).await?;
                     }
                 }
                 Ok(())
@@ -195,12 +195,12 @@ macro_rules! log_cell_fixture {
             /// Node `node`'s writer of `db_id`. A parked database wakes from its root. An awake one is failed over: the keepers
             /// stop hearing from the writer its head names, node `node` seals over that writer's segment and opens from what
             /// the genesis walk finds. Node `node` sealing over its own segment is a restart on the same node.
-            pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<MultiDatabase> {
+            pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<WriterHandle> {
                 self.writer_on(db_id, node, Arc::new(self.handle(node))).await
             }
 
             /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
-            pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<MultiDatabase>
+            pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterHandle>
             where
                 L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
             {
@@ -226,8 +226,8 @@ macro_rules! log_cell_fixture {
                     }
                     Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
                 };
-                let mut database = self.storage.writer_database(db_id).await?;
-                database.seat_lifecycle().open_writer(won).await?;
+                let database = self.storage.writer_database(db_id).await?;
+                database.open_writer(won).await?;
                 Ok(database)
             }
 
@@ -245,17 +245,17 @@ macro_rules! log_cell_fixture {
             /// A reader of `db_id` that never appends. It opens from the root a `Cold` head names; while the database is awake,
             /// from the newest root object and every committed record of the segments above it. Its fresh reads ask the
             /// register.
-            pub async fn reader(&self, db_id: Uuid) -> Result<MultiDatabase> {
+            pub async fn reader(&self, db_id: Uuid) -> Result<WriterHandle> {
                 self.reader_opening(db_id, None).await
             }
 
             /// A reader of `db_id` like [`LogCell::reader`] that opens from `root` rather than the root its head names, and
             /// folds every committed record above it: what a replica opening from an older retained root does.
-            pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<MultiDatabase> {
+            pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<WriterHandle> {
                 self.reader_opening(db_id, Some(root)).await
             }
 
-            async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
+            async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<WriterHandle> {
                 let log = self.observer(db_id);
                 let head = log.head().await.map_err(log_anomaly)?;
                 self.storage.reader_at_head(log, head, self.store.as_ref(), opening).await

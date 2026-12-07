@@ -16,7 +16,7 @@ use rtdb_erasure::{Collected, Collector, DisposalProgress, Reclamation};
 use rtdb_fold_persisted::placed_roots::ForkCut;
 use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
-rtdb_testkit::writer_case_helpers!();
+crate::multi::test_support::cases::writer_case_helpers!();
 
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
 #[tokio::test]
@@ -1517,7 +1517,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, at, _) = pinned[0].clone();
     let oldest = rtdb_fold_persisted::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
-    let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
+    let scratch = cell.storage.reader_state(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
     let files = catalog_files(&head.catalog).await;
 
@@ -1576,7 +1576,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 
     parent.apply_transaction(&erase(3, 2)).await.unwrap();
     let log = cell.logs.observer(CHILD);
-    let mut stale_reader = cell.storage.recorded_reader_at_head(log, before.head.clone()).await.unwrap();
+    let mut stale_reader = cell.storage.recorded_reader_state_at_head(log, before.head.clone()).await.unwrap();
     assert!(!stale_reader.confirm_recorded_masks(before.head.value.recorded().0).await.unwrap(),
         "an inherited erase cannot change census totals at the child's unadvanced head version");
 
@@ -1593,7 +1593,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 
     let log = cell.logs.observer(CHILD);
     let observed = log.observe_head().await.unwrap();
-    let mut reader = cell.storage.recorded_reader_at_head(log, observed.head.clone()).await.unwrap();
+    let mut reader = cell.storage.recorded_reader_state_at_head(log, observed.head.clone()).await.unwrap();
     assert_eq!(reader.recorded_census(observed.cut.time_micros.map(Timestamp)).await.unwrap(), expected);
     assert!(reader.confirm_recorded_masks(observed.head.value.recorded().0).await.unwrap());
 }
@@ -4243,8 +4243,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let database = cell.storage.writer_database(DATABASE).await.unwrap();
-    let handle = crate::WriterHandle::new(database);
+    let handle = cell.storage.writer_database(DATABASE).await.unwrap();
     assert_eq!(handle.database_id(), DATABASE.into_bytes());
     assert!(!handle.write_features().is_empty());
 

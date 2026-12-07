@@ -212,11 +212,11 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     cell.create(db.0).await;
     cell.create(live_db.0).await;
 
-    let mut writer = cell.writer(db.0, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
     let table = TableRef::new("public", "bytes");
-    writer.apply_transaction(&single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
+    writer.transact(single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
 
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id,
@@ -228,41 +228,41 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     };
 
     clock.store(110, Ordering::SeqCst);
-    let floor_pos = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 110, vec![adapter::Op::Put {
+    let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![adapter::Op::Put {
         key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"floor") },
         value: Bytes::from_static(b"f0"),
-    }])).await.unwrap().basis.position();
+    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(120, Ordering::SeqCst);
-    let _erased_put = writer.writes().adapter_submit(epoch, [4; 32], submit(3, 120, vec![adapter::Op::Put {
+    let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![adapter::Op::Put {
         key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"erased") },
         value: Bytes::from_static(b"pii"),
-    }])).await.unwrap().basis.position();
+    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(130, Ordering::SeqCst);
-    let receipt_put = writer.writes().adapter_submit(epoch, [4; 32], submit(4, 130, vec![adapter::Op::Put {
+    let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![adapter::Op::Put {
         key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"receipt") },
         value: Bytes::from_static(b"v1"),
-    }])).await.unwrap().basis.position();
+    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(140, Ordering::SeqCst);
-    let receipt_del = writer.writes().adapter_submit(epoch, [4; 32], submit(5, 140, vec![adapter::Op::Delete(
+    let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![adapter::Op::Delete(
         adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"receipt") },
-    )])).await.unwrap().basis.position();
+    )]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(150, Ordering::SeqCst);
-    let tail_put = writer.writes().adapter_submit(epoch, [4; 32], submit(6, 150, vec![adapter::Op::Put {
+    let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![adapter::Op::Put {
         key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"tail") },
         value: Bytes::from_static(b"v2"),
-    }])).await.unwrap().basis.position();
+    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
-    let erase_pos = writer.apply_transaction(&single_op(
+    let erase_pos = writer.transact(single_op(
         7,
         Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None },
     )).await.unwrap().basis.position();
 
-    writer.flush_writer().park().await.unwrap();
+    writer.park().await.unwrap();
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
@@ -425,14 +425,14 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     cell.create(parent_db.0).await;
 
     let table = TableRef::new("public", "bytes");
-    let mut parent = cell.writer(parent_db.0, 1).await;
-    parent.apply_transaction(&single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
-    let (fork_at, fork_root) = parent.forks().retained_root(None).await.unwrap();
-    parent.forks().fork(rtdb_value::lineage::LineageDbId(child_db.0), fork_at).await.unwrap();
+    let parent = cell.writer(parent_db.0, 1).await;
+    parent.transact(single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
+    let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::lineage::LineageDbId(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
-    let mut child = cell.writer(child_db.0, 2).await;
-    let child_epoch = child.writes().adapter_writer().await.unwrap().epoch;
+    let child = cell.writer(child_db.0, 2).await;
+    let child_epoch = child.adapter_writer().await.unwrap().epoch;
     let child_database_id = rtdb_budget::kernel::log_database_id(child.database_id()).0;
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id: child_database_id,
@@ -444,18 +444,18 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     };
 
     clock.store(210, Ordering::SeqCst);
-    let post_erased_pos = child.writes().adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![adapter::Op::Put {
+    let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![adapter::Op::Put {
         key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"post_erased") },
         value: Bytes::from_static(b"secret"),
-    }])).await.unwrap().basis.position();
+    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(220, Ordering::SeqCst);
-    let kept_pos = child.writes().adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![adapter::Op::Put {
+    let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![adapter::Op::Put {
         key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"child_kept") },
         value: Bytes::from_static(b"ok"),
-    }])).await.unwrap().basis.position();
+    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
-    child.flush_writer().park().await.unwrap();
+    child.park().await.unwrap();
     drop(child);
 
     cell.logs().log().lock().unwrap().set_time(500_000_000);
@@ -480,7 +480,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
 
     // Erase the key on the ancestor AFTER the child was sealed.
     clock.store(300, Ordering::SeqCst);
-    parent.apply_transaction(&single_op(
+    parent.transact(single_op(
         4,
         Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"post_erased".to_vec())], permit_digest: None },
     )).await.unwrap();
@@ -537,18 +537,18 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let db = Db(Uuid::from_u128(31));
     register_database(&registers, "orders", db).await;
     cell.create(db.0).await;
-    let mut writer = cell.writer(db.0, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
     let table = TableRef::new("public", "bytes");
     let key = adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"seat") };
     clock.store(120, Ordering::SeqCst);
-    writer.writes().adapter_submit(epoch, [4; 32], adapter::Submit {
+    writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
         within: None,
         retry_key: vec![9; 16], guards: vec![], alternative: None,
         ops: vec![adapter::Op::Put { key, value: Bytes::from_static(b"standing") }],
-    }).await.unwrap();
-    writer.flush_writer().park().await.unwrap();
+    }, adapter::SubmitSeal::None, None).await.unwrap();
+    writer.park().await.unwrap();
     drop(writer);
 
     let log = logs.of(&pool).unwrap().database(db.0);
@@ -668,8 +668,8 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     register_database(&registers, "orders", db).await;
     cell.create(db.0).await;
 
-    let mut writer = cell.writer(db.0, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
     let table = TableRef::new("public", "bytes");
     let submit = |retry: u8, _micros: i64, value: &'static [u8]| adapter::Submit {
@@ -685,20 +685,20 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     };
 
     clock.store(110, Ordering::SeqCst);
-    let cap_pos = writer.writes().adapter_submit(epoch, [4; 32], submit(1, 110, b"v1")).await.unwrap().basis.position();
-    writer.flush_writer().flush().await.unwrap();
+    let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    let undone_pos = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 120, b"v2")).await.unwrap().basis.position();
-    writer.flush_writer().flush().await.unwrap();
+    let undone_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    writer.flush().await.unwrap();
 
-    writer.forks().restore_to(Timestamp(110), None).await.unwrap();
-    let marker = writer.head().meta.restores().last().unwrap().at;
+    writer.restore_to(Timestamp(110), None).await.unwrap();
+    let marker = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
-    let after_restore = writer.writes().adapter_submit(epoch, [4; 32], submit(3, 150, b"v3")).await.unwrap().basis.position();
-    writer.flush_writer().park().await.unwrap();
+    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    writer.park().await.unwrap();
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);

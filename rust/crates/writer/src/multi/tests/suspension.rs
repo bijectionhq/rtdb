@@ -5,7 +5,7 @@ use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
 use super::*;
 
-rtdb_testkit::suspended_writer_fixture!();
+crate::multi::test_support::cases::suspended_writer_fixture!();
 
 #[tokio::test]
 async fn a_suspended_writer_refuses_every_commit_with_its_scope() {

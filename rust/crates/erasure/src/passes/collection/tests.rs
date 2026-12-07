@@ -114,8 +114,8 @@ async fn collection_releases_bytes_after_a_certified_checkpoint() {
     let reclamation = Reclamation::over(cell.storage());
     assert_eq!(reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap().bytes_held_unknown, 7);
 
-    let mut writer = cell.writer(CHILD, 1).await;
-    writer.flush_writer().park().await.unwrap();
+    let writer = cell.writer(CHILD, 1).await;
+    writer.park().await.unwrap();
     let collected = reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap();
     assert_eq!(collected.bytes_held_unknown, 0);
     assert!(store.head_fresh(object.key()).await.is_err());

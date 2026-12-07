@@ -149,7 +149,8 @@ impl<'a> TransactionOrder<'a> {
 
 impl MultiDatabase {
     /// Applies a transaction inside an operation that already owns this database.
-    pub async fn apply_transaction(&mut self, request: &Transact) -> Result<Receipt> {
+    #[cfg(test)]
+    pub(crate) async fn apply_transaction(&mut self, request: &Transact) -> Result<Receipt> {
         self.apply_serial_transaction(request, TransactionOrder::Local).await
     }
 
@@ -287,7 +288,7 @@ pub struct WriterHandle {
     witnessed: Arc<rtdb_log::WitnessedTime>,
     /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
     /// the pipeline for its shard runtime's read side.
-    sharded: bool,
+    sharded: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -393,7 +394,7 @@ impl WriterHandle {
         self.request(|reply| Submission::UnbindSource { retry_key, reply }).await
     }
 
-    pub fn new(database: MultiDatabase) -> Self {
+    pub(crate) fn new(database: MultiDatabase) -> Self {
         let database_id = database.database_id();
         let runtime_clock = database.runtime_clock();
         let tokens = database.token_authority();
@@ -404,7 +405,7 @@ impl WriterHandle {
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
         let witnessed = Arc::clone(&database.seat.witnessed);
-        let sharded = database.options.shards.get() > 1;
+        let sharded = Arc::new(std::sync::atomic::AtomicBool::new(database.options.shards.get() > 1));
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
@@ -437,7 +438,7 @@ impl WriterHandle {
     /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
     /// database of one shard, without a hop through the pipeline, and while no runtime runs.
     pub async fn shard_reads(&self) -> Result<Option<super::shard::ShardReads>> {
-        if !self.sharded {
+        if !self.sharded.load(std::sync::atomic::Ordering::Acquire) {
             return Ok(None);
         }
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ShardReads(reply)))).await

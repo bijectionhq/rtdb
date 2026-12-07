@@ -5,7 +5,7 @@ use rtdb_store::{ObjectRead, ObjectStore as _};
 use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
-use rtdb_writer::MultiDatabase;
+use rtdb_writer::WriterHandle;
 use uuid::Uuid;
 
 use crate::{Collector, Reclamation};

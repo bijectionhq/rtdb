@@ -33,7 +33,7 @@ use {
     rtdb_log::selection::At,
     rtdb_source_state::{Cursor, SourceBinding},
 };
-use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WriterHandle, start_source_ingest};
+use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, Parked, Role, WriterHandle, start_source_ingest};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -72,18 +72,18 @@ pub enum AttachmentHealth {
 }
 
 impl DatabaseHandle {
-    pub fn open(database: MultiDatabase) -> Self {
-        Self::open_with_reader(database, None)
+    pub fn open(writes: WriterHandle) -> Self {
+        Self::open_with_reader(writes, None)
     }
 
-    fn open_with_reader(database: MultiDatabase, reader: Option<adapter::ReaderScope>) -> Self {
-        let database_id = database.database_id();
-        let clock = database.runtime_clock();
-        let tokens = database.token_authority();
-        let features = database.write_view().write_features();
-        let buffers = database.buffers();
-        let exact_mirror = database.exact_mirror();
-        let writes = Arc::new(WriterHandle::new(database));
+    fn open_with_reader(writes: WriterHandle, reader: Option<adapter::ReaderScope>) -> Self {
+        let database_id = writes.database_id();
+        let clock = writes.runtime_clock();
+        let tokens = writes.token_authority();
+        let features = writes.write_features();
+        let buffers = writes.buffers();
+        let exact_mirror = writes.exact_mirror();
+        let writes = Arc::new(writes);
         Self {
             writes, database_id, clock, tokens, features, buffers, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
@@ -339,8 +339,8 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
-    let expected_stream = writer.log_number();
-    let expected_epoch = match writer.role() {
+    let expected_stream = u128::from_be_bytes(writer.database_id());
+    let expected_epoch = match writer.status().role {
         Role::Writer(epoch) => epoch.0,
         Role::Follower => panic!("test writer was opened as a follower"),
     };

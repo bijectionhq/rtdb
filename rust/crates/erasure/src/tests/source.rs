@@ -14,8 +14,8 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
         doc_of(1, string("sb"), "text", "b"),
         doc_of(2, string("x"), "text", "x"),
     ];
-    let erase_s = async |parent: &mut MultiDatabase| {
-        parent.apply_transaction(&erasable(8)).await.unwrap();
+    let erase_s = async |parent: &WriterHandle| {
+        parent.transact(erasable(8)).await.unwrap();
         let predicate = rtdb_tx::adapter_erase::EraseRows {
             selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(
                 rtdb_fold_core::erasure::ErasePredicate::over_keys([(
@@ -26,9 +26,9 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
             ),
             ..adapter_erase(9, IssuerAndDescendants)
         };
-        crate::passes::adapter_erase::erase_rows_direct(parent, predicate).await.unwrap();
+        crate::erase_rows(parent, predicate).await.unwrap();
     };
-    let (_cell, mut child, bound_at) = replaying_child(rows, at(0, 2), erase_s, None).await;
+    let (_cell, child, bound_at) = replaying_child(rows, at(0, 2), erase_s, None).await;
     assert_eq!(visible_docs(&child).await, 1);
 
     let replay = vec![
@@ -37,17 +37,18 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
         doc_of(2, string("x"), "text", "x"),
         doc_of(3, string("sc"), "text", "after"),
     ];
-    child
-        .source_ingest()
-        .ingest(IngestBatch {
+    rtdb_tx::ingest::IngestPort::ingest(
+        &child,
+        IngestBatch {
             bound_at,
             frontier_fixed: kafka_ff(None),
             rows: replay,
             quarantine: Vec::new(),
             end: at(0, 3),
-        })
-        .await
-        .unwrap();
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(
         visible_docs(&child).await,
         2,

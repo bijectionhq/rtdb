@@ -274,7 +274,7 @@ impl Speculation {
 }
 
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
-pub struct MultiDatabase {
+pub(crate) struct MultiDatabase {
     options: MultiOptions,
     db_log: SegmentLog,
     /// `options.units`, as an object store.

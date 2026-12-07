@@ -42,9 +42,9 @@ impl Fixture {
         self.access.logical_census("pool", self.log.database(), version.0, Some(&self.inventory)).await.unwrap()
     }
 
-    async fn park(&self, writer: &mut rtdb_writer::MultiDatabase) -> Versioned<Head> {
-        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-        writer.seat_lifecycle().seal_parked(parked).await.unwrap()
+    async fn park(&self, writer: &rtdb_writer::WriterHandle) -> Versioned<Head> {
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap()
     }
 }
 
@@ -90,9 +90,9 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&put(1, 1, "superseded")).await.unwrap();
-    writer.apply_transaction(&put(2, 1, "retained")).await.unwrap();
-    writer.apply_transaction(&put(3, 2, "erase me")).await.unwrap();
+    writer.transact(put(1, 1, "superseded")).await.unwrap();
+    writer.transact(put(2, 1, "retained")).await.unwrap();
+    writer.transact(put(3, 2, "erase me")).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let totals = assert_docs(fixture.census(before.version).await, &before, 2);
     let value = |text: &str| document_bytes(&[("text".into(), Value::Utf8(text.into()))].into()).unwrap();
@@ -101,7 +101,7 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     assert_eq!(fixture.log.head().await.unwrap(), before);
 
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&request(4, Op::Erase {
+    writer.transact(request(4, Op::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
@@ -121,7 +121,7 @@ async fn recount_parked_docs(
     use rtdb_format::data::StoredOperation;
 
     let reader = fixture.inventory.0.recorded_reader_at_head(fixture.log.clone(), head.clone()).await.unwrap();
-    let snapshot = reader.head();
+    let snapshot = reader.applied_head().await.unwrap();
     let view = fixture.log.observe_head().await.unwrap();
     assert_eq!(view.head.version, head.version);
     let time = view.cut.time_micros.map_or(snapshot.cut().system_time, Timestamp);
@@ -162,14 +162,14 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
-    let restored_to = writer.apply_transaction(&put(1, 1, "original")).await.unwrap().system_time;
-    writer.apply_transaction(&put(2, 1, "overwritten")).await.unwrap();
-    writer.apply_transaction(&put(3, 2, "deleted")).await.unwrap();
-    writer.apply_transaction(&request(4, Op::Delete {
+    let restored_to = writer.transact(put(1, 1, "original")).await.unwrap().system_time;
+    writer.transact(put(2, 1, "overwritten")).await.unwrap();
+    writer.transact(put(3, 2, "deleted")).await.unwrap();
+    writer.transact(request(4, Op::Delete {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], valid: None,
     })).await.unwrap();
-    writer.apply_transaction(&put(5, 3, "erased")).await.unwrap();
-    writer.apply_transaction(&request(6, Op::Erase {
+    writer.transact(put(5, 3, "erased")).await.unwrap();
+    writer.transact(request(6, Op::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)], permit_digest: None,
     })).await.unwrap();
     let before = fixture.park(&mut writer).await;
@@ -180,7 +180,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     assert_eq!(prior.ungrouped(), first_remainder);
 
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.forks().restore_to(restored_to, None).await.unwrap();
+    writer.restore_to(restored_to, None).await.unwrap();
     let restored = fixture.park(&mut writer).await;
     let (_, restored_remainder) = recount_parked_docs(&fixture, &restored, &CensusRegister::ungrouped(), &[1, 2, 3]).await;
     let Census::At(CensusAt { contents: CensusContents::Exact(prior), .. }) = fixture.census(restored.version).await
@@ -219,22 +219,22 @@ async fn logical_census_reads_the_recorded_cut_while_a_suspend_is_sealing() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&put(1, 1, "before the recorded cut")).await.unwrap();
+    writer.transact(put(1, 1, "before the recorded cut")).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let expected = assert_docs(fixture.census(before.version).await, &before, 1);
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&put(2, 2, "after the recorded cut")).await.unwrap();
+    writer.transact(put(2, 2, "after the recorded cut")).await.unwrap();
     let hot = fixture.log.head().await.unwrap();
     let scope = ScopeRef { database_id: Db(database), writer_epoch: hot.version.0 };
     let suspensions = fixture.access.registers.shared().suspensions();
     let opening = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 };
     suspensions.put_suspension(&fixture.access.cell, Db(database), None, &opening).await.unwrap();
-    let prepared = writer.seat_lifecycle().park_cold().await.unwrap();
+    let prepared = writer.park_cold().await.unwrap();
     let committed = fixture.cell.logs().committed(database).await.unwrap();
     assert_eq!(assert_docs(fixture.census(hot.version).await, &hot, 1), expected);
     assert_eq!(fixture.log.head().await.unwrap(), hot);
     assert_eq!(fixture.cell.logs().committed(database).await.unwrap(), committed);
-    let parked = writer.seat_lifecycle().seal_parked(prepared).await.unwrap();
+    let parked = writer.seal_parked(prepared).await.unwrap();
     let observed = fixture.log.observe_head().await.unwrap();
     let fence = recorded_cut(&observed);
     let suspended = opening.suspended(Suspension {
@@ -265,8 +265,8 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&put(1, 1, "retained")).await.unwrap();
-    writer.apply_transaction(&put(2, 2, "erase during sealing")).await.unwrap();
+    writer.transact(put(1, 1, "retained")).await.unwrap();
+    writer.transact(put(2, 2, "erase during sealing")).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let observed = fixture.log.observe_head().await.unwrap();
     let fence = recorded_cut(&observed);
@@ -289,7 +289,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
             if version == raised.version.0 && cut == fence && held.scope == scope && held.retry_key == key));
 
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&request(3, Op::Erase {
+    writer.transact(request(3, Op::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
@@ -309,7 +309,7 @@ async fn logical_census_never_answers_a_retired_version_and_reports_absence_or_a
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&put(1, 1, "before resume")).await.unwrap();
+    writer.transact(put(1, 1, "before resume")).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let observed = fixture.log.observe_head().await.unwrap();
     let fence = recorded_cut(&observed);
@@ -366,7 +366,7 @@ async fn logical_census_refuses_an_ended_head_even_while_a_suspension_record_rem
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.apply_transaction(&put(1, 1, "dropped while suspended")).await.unwrap();
+    writer.transact(put(1, 1, "dropped while suspended")).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let observed = fixture.log.observe_head().await.unwrap();
     let fence = recorded_cut(&observed);
@@ -415,9 +415,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     impl ParkedStorage for StorageParked {
         fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
             Box::pin(async move {
-                let mut database = self.0.reader_database(db.0).await?;
-                database.forks().load_newest_root().await?;
-                Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
+                let database = self.0.reader_database(db.0).await?;
+                database.load_newest_root().await?;
+                Ok(database.restore_cap_time(position).await?.map(|time| time.0))
             })
         }
 
@@ -483,10 +483,10 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     from_db.create(birth.root).await.unwrap();
 
     let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
-    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    let cold = writer.seat_lifecycle().park_cold().await.unwrap();
-    let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+    writer.transact(put(1, 1, "first")).await.unwrap();
+    writer.transact(put(2, 2, "second")).await.unwrap();
+    let cold = writer.park_cold().await.unwrap();
+    let parked = writer.seal_parked(cold).await.unwrap();
     drop(writer);
 
     let observed = from_db.observe_head().await.unwrap();
@@ -534,7 +534,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(assert_docs(after, &adopted, 2), before_totals);
 
     let reader = cell.storage().recorded_reader_at_head(to_db, adopted).await.unwrap();
-    assert_eq!(reader.head().meta.census_register(), &register);
+    assert_eq!(reader.applied_head().await.unwrap().meta.census_register(), &register);
 
     let empty_db = Db(Uuid::from_u128(44));
     let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
@@ -573,10 +573,10 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     let child = Uuid::from_u128(45);
 
     let mut parent_writer = fixture.cell.writer(parent, 1).await;
-    parent_writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
-    parent_writer.apply_transaction(&put(2, 2, "erased after fork")).await.unwrap();
-    let (at, root) = parent_writer.forks().retained_root(None).await.unwrap();
-    parent_writer.forks().fork(rtdb_value::lineage::LineageDbId(child), at).await.unwrap();
+    parent_writer.transact(put(1, 1, "kept")).await.unwrap();
+    parent_writer.transact(put(2, 2, "erased after fork")).await.unwrap();
+    let (at, root) = parent_writer.retained_root(None).await.unwrap();
+    parent_writer.fork_at(rtdb_value::lineage::LineageDbId(child), at).await.unwrap();
     fixture.cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
     let mut child_writer = fixture.cell.writer(child, 1).await;
@@ -608,7 +608,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(!reader.pending_lineage_masks().await.unwrap(), "no ancestor erase mask is pending before the parent erases");
     drop(reader);
 
-    parent_writer.apply_transaction(&request(3, Op::Erase {
+    parent_writer.transact(request(3, Op::Erase {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
     })).await.unwrap();
     fixture.cell.past_lease();
@@ -618,16 +618,16 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
         "census at the old version must never silently return erased totals before the child head advances");
 
     let mut child_writer = fixture.cell.writer(child, 1).await;
-    child_writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+    child_writer.admit_writes(WriterAdmission::Suspended {
         scope, fence: Some(fence), retired_through: 0,
-    });
+    }).await.unwrap();
     assert_eq!(
-        child_writer.apply_transaction(&put(4, 3, "blocked while suspended")).await.unwrap_err().code,
+        child_writer.transact(put(4, 3, "blocked while suspended")).await.unwrap_err().code,
         rtdb_value::error::SUSPENDED,
     );
     assert!(child_writer.apply_lineage_masks().await.unwrap(),
         "the mask-advance path commits the inherited erase mask as an ordered erase effect");
-    let reading = child_writer.write_view()
+    let reading = child_writer
         .read_suspended(rtdb_writer::ReadTo::Head, Some(fence.position)).await.unwrap();
     let Some(rtdb_writer::SegmentReading::Erasure { from, end }) = reading else {
         panic!("expected erasure-only reading after lineage mask advance, got {reading:?}");
@@ -675,7 +675,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     // 1. Initial write at keeper time 10_000 and park.
     shared_logs.log().lock().unwrap().set_time(10_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
-    writer.apply_transaction(&put(1, 1, "initial")).await.unwrap();
+    writer.transact(put(1, 1, "initial")).await.unwrap();
     let parked = fixture.park(&mut writer).await;
     drop(writer);
 
@@ -689,8 +689,8 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     // 3. Regress keeper time to 20_000, wake, and write: the first batch after wake must be timed >= 50_000.
     shared_logs.log().lock().unwrap().set_time(20_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
-    writer.apply_transaction(&put(2, 2, "after wake")).await.unwrap();
-    assert!(writer.head().meta.census_fold().moment_time() >= as_of,
+    writer.transact(put(2, 2, "after wake")).await.unwrap();
+    assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= as_of,
         "first batch after wake must be timed at or after issued as_of");
     let before_suspend = fixture.park(&mut writer).await;
     drop(writer);
@@ -730,7 +730,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let resumed = current.value.resumed(resumed_head.version.0).unwrap();
     suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resumed).await.unwrap();
 
-    writer.apply_transaction(&put(3, 3, "after resume")).await.unwrap();
-    assert!(writer.head().meta.census_fold().moment_time() >= suspended_as_of,
+    writer.transact(put(3, 3, "after resume")).await.unwrap();
+    assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= suspended_as_of,
         "first batch after Resume must be timed at or after issued as_of");
 }

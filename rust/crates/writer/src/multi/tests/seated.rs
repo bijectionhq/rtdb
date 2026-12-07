@@ -126,7 +126,7 @@ fn woken(log: &DatabaseLog, writer: Box<dyn Writer>, version: HeadVersion, cold:
 /// Wakes the database from `cold` and returns its seated writer.
 async fn wake(cell: &Cell, handle: &DatabaseLog, cold: Versioned<Head>) -> MultiDatabase {
     let (won, writer) = seal_hot(handle, cold.version).await;
-    let mut database = cell.storage.writer_database(handle.database()).await.unwrap();
+    let mut database = cell.storage.writer_state(handle.database()).await.unwrap();
     database.seat_lifecycle().open_writer(woken(handle, writer, won.version, &cold.value)).await.unwrap();
     database
 }
@@ -165,7 +165,7 @@ async fn reseal(cell: &Cell, writer: &mut MultiDatabase) -> Won {
 }
 
 async fn writer_database(cell: &Cell) -> MultiDatabase {
-    cell.storage.writer_database(DATABASE).await.unwrap()
+    cell.storage.writer_state(DATABASE).await.unwrap()
 }
 
 #[tokio::test]
@@ -378,7 +378,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
     assert!(read_kept_cut(&cell, Lsn(floor.position)).await.unwrap().is_some());
 
-    let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
     let to = TerminalCut { position: floor.position, time_micros: floor.time_micros };
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [9; 32], predecessor_epoch: observed.version.0,
@@ -598,7 +598,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let predecessor = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let stale = HeadVersion(predecessor.version.0 - 1);
     assert_eq!(restorer.forks().restore_cold(&handle, first.system_time, stale).await.unwrap_err().code, "rtdb/restore-head-moved");
     let scope = RestoreScopeChange {
@@ -642,7 +642,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let exact_witness = WriterSeal::decode(&exact.sealed).expect("archived Exact seal");
     assert_same_batch_seal(&exact_witness, &original.1);
 
-    let mut retry = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut retry = cell.storage.reader_state(DATABASE).await.unwrap();
     assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()));
     let replayed = retry.forks().restore_cold_cut(&handle, to, predecessor.version, scope).await.unwrap();
     assert_eq!(replayed, (sealed.clone(), Some(recorded)));
@@ -665,7 +665,7 @@ async fn a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time() {
     let through = writer.seat_lifecycle().seal_parked(parked).await.unwrap().value.recorded().0;
     assert!(through > 0, "the wake and the park logged records that are no batches");
 
-    let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
     reader.forks().load_newest_root().await.unwrap();
     assert_eq!(reader.fork_history().restore_cap_time(through).await.unwrap(), None);
     assert_eq!(reader.fork_history().restore_cap_time(0).await.unwrap(), None);
@@ -685,7 +685,7 @@ fn parent_ref(db: Uuid) -> DbRef {
 /// Forks `child` from `parent`'s parked head `sealed`, as the cell does: its root object, then its head adopted on the
 /// parent root's `RootBasis::Fork`.
 async fn fork_parked(cell: &Cell, handle: &DatabaseLog, parent: Uuid, child: Uuid) -> (ColdImage, Versioned<Head>) {
-    let (forked, basis) = cell.storage.reader_database(parent).await.unwrap()
+    let (forked, basis) = cell.storage.reader_state(parent).await.unwrap()
         .forks().fork_cold(child, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
     let born = handle.sibling(child).adopt_fork(forked.root.clone(), basis).await.unwrap();
@@ -728,7 +728,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
     assert_eq!(rtdb_log::checked_head(&child, &born.value), Ok(()));
 
     let (won, writer) = seal_hot(&child, born.version).await;
-    let mut woken = cell.storage.writer_database(CHILD).await.unwrap();
+    let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: forked, tail: Vec::new() }).await.unwrap();
     assert_eq!(super::visible_docs(&woken).await, 1);
     assert_eq!(woken.state().forked.map(|(_, pin)| pin.at), Some(parked.root.through.0),
@@ -753,7 +753,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
         predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
         pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
-    let mut restorer = cell.storage.reader_database(CHILD).await.unwrap();
+    let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
     let below = rtdb_store::directory::registers::terminal::TerminalCut { position: position - 1, time_micros: None };
     let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone()).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
@@ -869,7 +869,7 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
-    let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
+    let (forked, basis) = cell.storage.reader_state(DATABASE).await.unwrap()
         .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a `RootBasis::Fork`") };
@@ -1004,7 +1004,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3001);
-    let (cold, basis) = cell.storage.reader_database(DATABASE).await.unwrap().forks().fork_lost(&durable, successor, Timestamp(1_000)).await.unwrap();
+    let (cold, basis) = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&durable, successor, Timestamp(1_000)).await.unwrap();
     let born = handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
     let (parent, _) = fork_parent(&born.value);
     assert_eq!(parent, *durable, "the successor's basis names the lost database's newest checkpoint");
@@ -1144,7 +1144,7 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
     let point = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
     assert_eq!(point.cap, Some(cut));
     assert_eq!(Lsn(point.at), sealed.value.recorded(), "the fork inherits the parked root");
@@ -1200,7 +1200,7 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     for (child, from) in [(CHILD, ForkFrom::AsOf(cut)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
-        let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
+        let (forked, basis) = cell.storage.reader_state(DATABASE).await.unwrap()
             .forks().fork_cold(child, from, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
         handle.sibling(child).adopt_fork(forked.root.clone(), basis).await.unwrap();
@@ -1223,7 +1223,7 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let mut cold_parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut cold_parent = cell.storage.reader_state(DATABASE).await.unwrap();
     let (image, basis) = cold_parent.forks().fork_cold(
         CHILD, ForkFrom::AsOf(first.system_time), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
     ).await.unwrap();
@@ -1235,7 +1235,7 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     assert!(rtdb_unit_store::crypt::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
     cell.store.disable_row_reads();
 
-    let reader = cell.storage.recorded_reader_at_head(child, observed).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 }
 
@@ -1254,7 +1254,7 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let mut cold_parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut cold_parent = cell.storage.reader_state(DATABASE).await.unwrap();
     let (image, basis) = cold_parent.forks().fork_cold(
         CHILD, ForkFrom::Exact { position: first.basis.position(), time: first.system_time }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
     ).await.unwrap();
@@ -1263,7 +1263,7 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
     cell.store.disable_row_reads();
 
-    let reader = cell.storage.recorded_reader_at_head(child, observed).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 }
 
@@ -1282,10 +1282,10 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let predecessor = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let (cold_restored, _) = restorer.forks().restore_cold(&handle, first.system_time, predecessor.version).await.unwrap();
     cell.store.disable_row_reads();
-    let reader = cell.storage.recorded_reader_at_head(handle, cold_restored).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(handle, cold_restored).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 
     // Sealing read: replaying an uncheckpointed Restored frame reads no rows.
@@ -1310,7 +1310,7 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     let (sealing, _writer) = seal_hot(&handle, hot.version).await;
     assert!(sealing.value.recorded().0 > restored.at);
     cell.store.disable_row_reads();
-    let reader = cell.storage.recorded_reader_at_head(handle, sealing).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 }
 
@@ -1334,7 +1334,7 @@ async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let cold_edited = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     cell.store.disable_row_reads();
-    let reader = cell.storage.recorded_reader_at_head(handle, cold_edited).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(handle, cold_edited).await.unwrap();
     assert_eq!(reader.head().meta.census_register(), &replacement);
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 
@@ -1363,7 +1363,7 @@ async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_
     let (sealing, _writer) = seal_hot(&handle, hot.version).await;
     assert!(sealing.value.recorded().0 > before_through);
     cell.store.disable_row_reads();
-    let reader = cell.storage.recorded_reader_at_head(handle, sealing).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
     assert_eq!(reader.head().meta.census_register(), &replacement);
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
 }
@@ -1408,7 +1408,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     let target = rtdb_store::directory::registers::terminal::TerminalCut {
         position: first.basis.position(), time_micros: Some(first.system_time.0),
     };
-    let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let refused = restorer.forks().restore_cold_cut(&handle, target, parked.version, scope).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
     assert_eq!(handle.head().await.unwrap(), parked);
@@ -1427,7 +1427,7 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
 /// Forks `CHILD` from `DATABASE`'s sealed head while a collection pass of `DATABASE` runs, collects everything once
 /// the grace has passed, and wakes the child.
 async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase {
-    let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
     let reclamation = Reclamation::over(cell.passes.storage());
     let mut forks = parent.forks();
     let (forked, pass) = futures::join!(
@@ -1689,7 +1689,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
-    let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
     for window in [Duration::ZERO, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = parent.forks().fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
@@ -1854,7 +1854,7 @@ async fn a_cold_restore_of_a_head_on_a_minority_certificate_is_refused_before_it
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     let forged = Forged::over(&handle, forged_minority);
-    let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
+    let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let refused = restorer.forks().restore_cold(&forged, Timestamp(0), sealed.version).await.unwrap_err();
     assert_eq!(refused.code, FENCE_CERTIFICATE);
     assert_eq!(handle.head().await.unwrap(), sealed, "nothing was sealed");
@@ -1930,7 +1930,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let (won, writer) = seal_hot(&child, born.version).await;
     cell.store.delete(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, parent.through).unwrap()).await.unwrap();
 
-    let mut woken = cell.storage.writer_database(CHILD).await.unwrap();
+    let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
         .await.unwrap_err();
     assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::NotFound, "{refused:?}");
@@ -2571,7 +2571,7 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
         }
 
         // A follower reads home's log and each own log, and merges the streams by version.
-        let mut follower = cell.storage.reader_database(DATABASE).await.unwrap();
+        let mut follower = cell.storage.reader_state(DATABASE).await.unwrap();
         follower.seat_lifecycle().open_reader(handle.clone(), handle.head().await.unwrap(), cell.store.as_ref(), None, crate::multi::seat::ReadHead::Latest).await.unwrap();
         let owner = Arc::new(());
         follower.assign_follower(&owner).await.unwrap();

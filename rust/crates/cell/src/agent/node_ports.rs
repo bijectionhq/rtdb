@@ -135,9 +135,9 @@ impl BirthStorage for NodeStorage {
 
     fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut> {
         Box::pin(async move {
-            let mut database = self.databases.reader_database(LineageDbId(db.0)).await?;
-            database.forks().load_birth_root().await?;
-            let cut = database.head().cut();
+            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            database.load_birth_root().await?;
+            let cut = database.applied_head().await?.cut();
             let position = cut.basis.position();
             Ok(SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
         })
@@ -147,9 +147,9 @@ impl BirthStorage for NodeStorage {
 impl ParkedStorage for NodeStorage {
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
-            let mut database = self.databases.reader_database(LineageDbId(db.0)).await?;
-            database.forks().load_newest_root().await?;
-            Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
+            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            database.load_newest_root().await?;
+            Ok(database.restore_cap_time(position).await?.map(|time| time.0))
         })
     }
 
@@ -158,7 +158,7 @@ impl ParkedStorage for NodeStorage {
     ) -> Fut<'a, ()> {
         Box::pin(async move {
             let database = self.databases.reader_database(LineageDbId(log.database())).await?;
-            database.write_view().puncture_parked_records(log, segment, coverage).await
+            database.puncture_parked_records(log, segment, coverage).await
         })
     }
 
@@ -173,7 +173,7 @@ impl ParkedStorage for NodeStorage {
                 return Ok(false);
             }
             let log = self.log.database(db.0);
-            let mut reader = self.databases.storage().recorded_reader_at_head(log, head.clone()).await?;
+            let reader = self.databases.storage().recorded_reader_at_head(log, head.clone()).await?;
             reader.pending_lineage_masks().await
         })
     }
@@ -201,13 +201,13 @@ impl ForkStorage for NodeStorage {
 
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.databases.reader_database(LineageDbId(parent.0)).await?;
+            let database = self.databases.reader_database(LineageDbId(parent.0)).await?;
             let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(parent.0))).await?.upper;
-            let origin = database.forks().cold_fork_point(child.0, fork_from(at)).await?.with_birth_time(birth_time);
+            let origin = database.cold_fork_point(child.0, fork_from(at)).await?.with_birth_time(birth_time);
             let window = window.of(origin.point.window);
             let cold = match &selection {
-                Some(selection) => database.forks().filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
-                None => database.forks().shared_birth(child.0, &origin, window).await?,
+                Some(selection) => database.filtered_birth(child.0, &origin, window, &selection.filter, selection_cut(parent, selection)).await?,
+                None => database.shared_birth(child.0, &origin, window).await?,
             };
             publish_fork_birth(self.databases.storage(), parent, child, cold, selection).await
         })
@@ -240,14 +240,14 @@ impl RestoreStorage for NodeStorage {
             let storage = self.databases.storage();
             let buffers = storage.buffers();
             let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
-            database.fork_history().resolve_restore_time(&log, Timestamp(as_of_micros)).await
+            database.resolve_restore_time(&log, Timestamp(as_of_micros)).await
         })
     }
 
     fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
             let database = self.databases.reader_database(LineageDbId(db.0)).await?;
-            database.fork_history().recorded_restore(retry).await
+            database.recorded_restore(retry).await
         })
     }
 
@@ -256,9 +256,8 @@ impl RestoreStorage for NodeStorage {
             let storage = self.databases.storage();
             let buffers = storage.buffers();
             let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
-            let history = database.fork_history();
-            history.exact_restore_cut(&log, to).await?;
-            Ok(if history.at_restore_head(to.position) { RestoreCheck::AtHead } else { RestoreCheck::Rewind })
+            let at_head = database.check_restore_at_head(&log, to).await?;
+            Ok(if at_head { RestoreCheck::AtHead } else { RestoreCheck::Rewind })
         })
     }
 
@@ -266,8 +265,8 @@ impl RestoreStorage for NodeStorage {
         &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
     ) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
-            let mut database = self.databases.reader_database(LineageDbId(db.0)).await?;
-            let (_, restored) = database.forks().restore_cold_cut(&log, to, expected, scope_change).await?;
+            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            let (_, restored) = database.restore_cold_cut(&log, to, expected, scope_change).await?;
             Ok(restored)
         })
     }
@@ -297,7 +296,7 @@ impl LossStorage for NodeStorage {
             let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(lost.0))).await?.upper;
             let (cold, basis) = match &durable {
                 DurablePoint::Checkpoint(checkpoint) => {
-                    self.databases.reader_database(LineageDbId(lost.0)).await?.forks().fork_lost(checkpoint, successor.0, birth_time).await?
+                    self.databases.reader_database(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
                 }
                 DurablePoint::Fork { .. } | DurablePoint::Empty => {
                     let buffers = self.databases.storage().buffers();

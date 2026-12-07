@@ -21,7 +21,8 @@ use uuid::Uuid;
 
 use rtdb_log::segment_log::SegmentLog;
 
-use crate::{MultiDatabase, MultiOptions};
+use crate::multi::MultiDatabase;
+use crate::{MultiOptions, WriterHandle};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_unit_store::crypt::lineage::{self, LossLinks};
 use rtdb_unit_store::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
@@ -440,9 +441,13 @@ impl DomainStorage {
         rtdb_unit_store::record_payload::RecordKeys::new(Arc::clone(self.units.keys()), rtdb_budget::kernel::LineageId(founder.into_bytes()), db)
     }
 
-    /// A database of `db_id` that writes once [`crate::SeatLifecycle::open_writer`] installs it on a `Hot` head this node's CAS
+    /// A database of `db_id` that writes once [`WriterHandle::open_writer`] installs it on a `Hot` head this node's CAS
     /// won: the head's version is its fencing token, and the writer capability in `Won` is the only way it appends.
-    pub async fn writer_database(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub async fn writer_database(&self, db_id: Uuid) -> Result<WriterHandle> {
+        self.writer_state(db_id).await.map(WriterHandle::new)
+    }
+
+    pub(crate) async fn writer_state(&self, db_id: Uuid) -> Result<MultiDatabase> {
         let database = self.open(db_id).await?;
         database.create_keys().await?;
         Ok(database)
@@ -450,7 +455,11 @@ impl DomainStorage {
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
-    pub async fn reader_database(&self, db_id: Uuid) -> Result<MultiDatabase> {
+    pub async fn reader_database(&self, db_id: Uuid) -> Result<WriterHandle> {
+        self.reader_state(db_id).await.map(WriterHandle::new)
+    }
+
+    pub(crate) async fn reader_state(&self, db_id: Uuid) -> Result<MultiDatabase> {
         self.open(db_id).await
     }
 
@@ -495,9 +504,16 @@ impl DomainStorage {
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
         root_store: &dyn ObjectStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+    ) -> Result<WriterHandle> {
+        self.reader_state_at_head(log, head, root_store, opening).await.map(WriterHandle::new)
+    }
+
+    pub(crate) async fn reader_state_at_head(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        root_store: &dyn ObjectStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
     ) -> Result<MultiDatabase> {
         rtdb_log::checked_head(&log, &head.value)?;
-        let mut database = self.reader_database(log.database()).await?;
+        let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::multi::seat::ReadHead::Latest).await?;
         Ok(database)
     }
@@ -505,9 +521,15 @@ impl DomainStorage {
     /// Opens a read-only database at a head register's cut, including the fenced prefix of an awake head.
     pub async fn recorded_reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<WriterHandle> {
+        self.recorded_reader_state_at_head(log, head).await.map(WriterHandle::new)
+    }
+
+    pub(crate) async fn recorded_reader_state_at_head(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<MultiDatabase> {
         rtdb_log::checked_head(&log, &head.value)?;
-        let mut database = self.reader_database(log.database()).await?;
+        let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), None, crate::multi::seat::ReadHead::Recorded).await?;
         Ok(database)
     }
@@ -516,11 +538,11 @@ impl DomainStorage {
     /// erase and custody revocation masks before returning.
     pub async fn sealed_reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-    ) -> Result<MultiDatabase> {
+    ) -> Result<WriterHandle> {
         rtdb_log::checked_head(&log, &head.value)?;
-        let mut database = self.reader_database(log.database()).await?;
+        let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_sealed_reader(log, head).await?;
-        Ok(database)
+        Ok(WriterHandle::new(database))
     }
 
     /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.

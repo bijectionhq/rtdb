@@ -49,8 +49,6 @@ use {
 };
 
 use crate::erasure_writer::{EraseSite, PREDICATE_READ_BYTES, Publication, WriterHandle};
-#[cfg(test)]
-use crate::erasure_writer::MultiDatabase;
 
 /// Whether an adapter erase key already settled before any wake or head check.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -225,51 +223,6 @@ impl EraseTarget for &WriterHandle {
     }
 }
 
-#[cfg(test)]
-#[async_trait::async_trait]
-impl EraseTarget for &mut MultiDatabase {
-    async fn refresh_head(&mut self) -> Result<HeadState> {
-        self.refresh().await?;
-        Ok(MultiDatabase::head(self))
-    }
-
-    async fn head(&mut self) -> Result<HeadState> {
-        Ok(MultiDatabase::head(self))
-    }
-
-    async fn tx_status(&mut self, key: &[u8]) -> Result<rtdb_tx::transact::Receipt> {
-        self.writes().tx_status(key).await
-    }
-
-    async fn check_expected_head(&mut self, expected: Option<ExpectedHead>) -> Result<()> {
-        self.erasure().check_expected_head(expected).await
-    }
-
-    async fn committed_since(&mut self, key: &[u8], from: u64) -> Result<Option<bool>> {
-        self.erasure().committed_since(key, from).await
-    }
-
-    async fn erase_publication(&mut self) -> Result<Publication> {
-        Ok(self.erasure().erase_publication())
-    }
-
-    async fn seal_predicate(&mut self, key: &[u8], predicate: &ErasePredicate) -> Result<()> {
-        self.erasure().seal_predicate(key, predicate).await
-    }
-
-    async fn submit_erasure(&mut self, request: ErasureRequest) -> Result<rtdb_tx::transact::Receipt> {
-        self.writes().apply_erasure(&request).await
-    }
-
-    async fn adapter_frame_digest(&mut self, position: u64) -> Result<[u8; 32]> {
-        self.write_view().adapter_frame_digest(position).await
-    }
-
-    async fn exact_seal(&mut self, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-        self.write_view().exact_seal(position).await
-    }
-}
-
 /// Erases every version of the selected rows at or before the erase's admission time, here and, through its erase
 /// job, in the databases forked from this one.
 /// Runs outside the writer actor and submits its ordered erase through [`WriterHandle::submit_erasure`].
@@ -283,12 +236,6 @@ impl EraseTarget for &mut MultiDatabase {
 pub async fn erase_rows(writer: &WriterHandle, request: EraseRows) -> Result<ErasedRows> {
     let site = writer.erase_site().await?;
     AdapterErase { target: writer, site }.erase_rows(request).await
-}
-
-#[cfg(test)]
-pub(crate) async fn erase_rows_direct(db: &mut MultiDatabase, request: EraseRows) -> Result<ErasedRows> {
-    let site = db.erasure().erase_site();
-    AdapterErase { target: db, site }.erase_rows(request).await
 }
 
 /// One adapter erase over the writer handle of the database it erases in, and what it reads of that database.
@@ -720,13 +667,13 @@ fn key_iid(iids: &rtdb_keys::lineage::TableIids, key: &EraseKey) -> Iid {
 }
 
 #[cfg(test)]
-pub(crate) async fn record_attempt(db: &mut MultiDatabase, key: &[u8]) -> Result<()> {
-    let site = db.erasure().erase_site();
-    AdapterErase { target: db, site }.record_attempt(key).await
+pub(crate) async fn record_attempt(writer: &WriterHandle, key: &[u8]) -> Result<()> {
+    let site = writer.erase_site().await?;
+    AdapterErase { target: writer, site }.record_attempt(key).await
 }
 
 #[cfg(test)]
-pub(crate) async fn never_committed(db: &mut MultiDatabase, key: &[u8]) -> Result<bool> {
-    let site = db.erasure().erase_site();
-    AdapterErase { target: db, site }.never_committed(key).await
+pub(crate) async fn never_committed(writer: &WriterHandle, key: &[u8]) -> Result<bool> {
+    let site = writer.erase_site().await?;
+    AdapterErase { target: writer, site }.never_committed(key).await
 }

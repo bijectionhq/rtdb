@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 
 use super::*;
 
-rtdb_testkit::replay_source_fixture!();
+crate::multi::test_support::cases::replay_source_fixture!();
 
 /// A `docs` row `id` at partition 0's `offset`, with `text` under `column`.
 fn doc(offset: i64, id: i64, column: &str, text: &str) -> IngestRow {

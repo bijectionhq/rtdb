@@ -1,6 +1,6 @@
 use super::*;
 
-rtdb_testkit::erased_family_fixture!();
+crate::multi::test_support::cases::erased_family_fixture!();
 
 #[tokio::test]
 async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overloaded_on_erase() {

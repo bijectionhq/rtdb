@@ -7,7 +7,7 @@ use std::time::Duration;
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_testkit::local_key_service::LocalKeyService;
 use rtdb_testkit::log_cell::LogCell;
-use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
+use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::HeadState;
@@ -93,19 +93,19 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());
     logs.create(DATABASE).await.unwrap();
-    let mut writer: MultiDatabase = logs.writer(DATABASE, 1).await.unwrap();
+    let writer: WriterHandle = logs.writer(DATABASE, 1).await.unwrap();
 
     let mut key = 0_u8;
     for (cut, writes) in [BEFORE_CUT, AFTER_CUT].into_iter().enumerate() {
         for write in writes {
             key += 1;
             time.fetch_add(10, Ordering::SeqCst);
-            writer.apply_transaction(&write.transact(key)).await.unwrap();
+            writer.transact(write.transact(key)).await.unwrap();
         }
-        let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
-        writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+        let live = documents(&writer.applied_head().await.unwrap(), &buffers, &memory, &docs()).await;
+        writer.flush().await.unwrap().expect("live rows are due");
         let reader = logs.reader(DATABASE).await.unwrap();
-        let reopened = documents(&reader.head(), &buffers, &memory, &docs()).await;
+        let reopened = documents(&reader.applied_head().await.unwrap(), &buffers, &memory, &docs()).await;
         let expected = EXPECTED[cut].iter().map(|(id, text)| (iid(*id), Value::Utf8((*text).into()))).collect::<BTreeMap<_, _>>();
         assert_eq!(texts(&live), expected, "cut {cut}: the entities by `_id`");
         assert_eq!(live, reopened, "cut {cut}: a flush and a fresh reader change no answer");

@@ -497,7 +497,7 @@ impl Reclamation<'_> {
             && let Some(witnessed) = self.witnessed_lower(db).await
         {
             let database = self.storage.reader_at_head(log.clone(), observed.head.clone(), self.storage.store().as_ref(), None).await?;
-            let candidate = database.fork_history().retention_floor(Some(witnessed)).await?;
+            let candidate = database.retention_floor(Some(witnessed)).await?;
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
                 if archive.cut(candidate.position).await?.is_none() {

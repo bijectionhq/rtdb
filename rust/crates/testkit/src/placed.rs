@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_unit_store::crypt::StorageDomain;
 use crate::local_key_service::LocalKeyService;
 use crate::{keyrings::ManualClock, log_cell::LogCell};
-use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
+use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::{ByReachability, Collector};
 
 use rtdb_fold_persisted::PartitionValue;
@@ -134,17 +134,17 @@ impl TestCell {
     }
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
-    pub async fn writer(&self, db_id: Uuid, node: u8) -> MultiDatabase {
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> WriterHandle {
         self.try_writer(db_id, node).await.unwrap()
     }
 
     /// [`Self::writer`], refusing when the seal or the open does.
-    pub async fn try_writer(&self, db_id: Uuid, node: u8) -> Result<MultiDatabase> {
+    pub async fn try_writer(&self, db_id: Uuid, node: u8) -> Result<WriterHandle> {
         self.logs.writer(db_id, node).await
     }
 
     /// A reader of `db_id` that never seals.
-    pub async fn reader(&self, db_id: Uuid) -> MultiDatabase {
+    pub async fn reader(&self, db_id: Uuid) -> WriterHandle {
         self.logs.reader(db_id).await.unwrap()
     }
 }

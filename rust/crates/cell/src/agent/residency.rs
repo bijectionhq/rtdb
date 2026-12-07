@@ -592,11 +592,11 @@ impl Residency {
         let permit = self.attachments.reserve_open()?.ok_or_else(|| {
             ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
         })?;
-        let mut database = self.databases.writer_database(db_id).await?;
-        database.seat_lifecycle().read_fresh(self.fresh.of(db));
-        database.seat_lifecycle().admit_writes(admission);
-        database.seat_lifecycle().open_writer(won).await?;
-        if !loss_declared(self.cell.log(), db, database.lost_parent()).await? {
+        let database = self.databases.writer_database(db_id).await?;
+        database.read_fresh(self.fresh.of(db)).await?;
+        database.admit_writes(admission).await?;
+        database.open_writer(won).await?;
+        if !loss_declared(self.cell.log(), db, database.lost_parent().await?).await? {
             return Err(loss_undeclared(db));
         }
         let access = self.tenant_access(db).await?;

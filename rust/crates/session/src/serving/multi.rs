@@ -944,7 +944,7 @@ mod tests {
     use rtdb_fold_core::erasure::ERASED_SINCE_BASIS;
     use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase};
+    use rtdb_writer::{JobDispatcher, JobPacing, WriterHandle};
 
     use rtdb_tx::transaction_api::TRANSACT_REQUIRES;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
@@ -1115,12 +1115,13 @@ mod tests {
             cells: StructFields::from([("title".into(), Cell::Value(Value::Utf8("other".into())))]),
             ..rows[0].clone()
         });
-        let first = writer.apply_transaction(&initial).await.unwrap();
+        let first = writer.transact(initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let original = cut::read(&writer.head().into(), writer.head().cut(), &notes(), &memory).await.unwrap();
+        let head = writer.applied_head().await.unwrap();
+        let original = cut::read(&head.clone().into(), head.cut(), &notes(), &memory).await.unwrap();
         let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
-        let second = writer.apply_transaction(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
+        let second = writer.transact(write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
 
@@ -2031,7 +2032,7 @@ mod tests {
 
     /// A writer that committed row 1 ("one") and was then superseded by a successor on another node, which writes on while
     /// the first writer's mirror stays where it was: the first writer, the successor and the basis of row 1.
-    async fn superseded_writer() -> (TestCell, Attachment, MultiDatabase, Basis) {
+    async fn superseded_writer() -> (TestCell, Attachment, WriterHandle, Basis) {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -2045,11 +2046,11 @@ mod tests {
     async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_runs_ahead_with_row_writes() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         for key in 2..6 {
-            successor.apply_transaction(&note(key, i64::from(key), "later")).await.unwrap();
+            successor.transact(note(key, i64::from(key), "later")).await.unwrap();
         }
 
         let mirrored = writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
-        assert!(mirrored.cut().basis < successor.head().cut().basis, "the log ran ahead of the mirror");
+        assert!(mirrored.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
         let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2060,14 +2061,14 @@ mod tests {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         successor.set_history_window(Duration::from_micros(1)).await.unwrap();
         for key in 2..6 {
-            successor.apply_transaction(&note(key, i64::from(key), "later")).await.unwrap();
-            successor.flush_writer().flush().await.unwrap();
+            successor.transact(note(key, i64::from(key), "later")).await.unwrap();
+            successor.flush().await.unwrap();
         }
 
         let source = notes_at(At::Exactly(written));
         let (reply, admitted) = writer.mirror_admits(&source).await.unwrap()
             .expect("floor raises past the mirror leave it serving");
-        assert!(reply.cut().basis < successor.head().cut().basis, "the log ran ahead of the mirror");
+        assert!(reply.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
         let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2092,8 +2093,8 @@ mod tests {
     #[tokio::test]
     async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
-        successor.apply_transaction(&erase_note(2, 1)).await.unwrap();
-        successor.apply_transaction(&note(3, 3, "later")).await.unwrap();
+        successor.transact(erase_note(2, 1)).await.unwrap();
+        successor.transact(note(3, 3, "later")).await.unwrap();
 
         assert!(writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
         let view = writer.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
@@ -2190,7 +2191,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         for (index, (key, value)) in writes.iter().enumerate() {
             let key = adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::copy_from_slice(key) };
             let op = match value {
@@ -2206,10 +2207,10 @@ mod tests {
                 alternative: None,
                 within: None,
             };
-            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
             if index + 1 < writes.len() {
                 clock.fetch_add(61_000_000, Ordering::SeqCst);
-                assert!(writer.flush_writer().flush().await.unwrap().is_some(), "a write past the flush age is flushed");
+                assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
             }
         }
         let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
@@ -2329,13 +2330,13 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let kept = writer.apply_transaction(&note(1, 1, "kept")).await.unwrap();
-        writer.apply_transaction(&note(2, 2, "undone")).await.unwrap();
-        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-        let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        let kept = writer.transact(note(1, 1, "kept")).await.unwrap();
+        writer.transact(note(2, 2, "undone")).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        let cold = writer.seal_parked(parked).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
-        let mut restorer = cell.storage().reader_database(id).await.unwrap();
-        let (restored, _) = restorer.forks().restore_cold(&log, kept.system_time, cold.version).await.unwrap();
+        let restorer = cell.storage().reader_database(id).await.unwrap();
+        let (restored, _) = restorer.restore_cold(&log, kept.system_time, cold.version).await.unwrap();
         let marker = restored.value.recorded().0;
         assert!(marker > cold.value.recorded().0);
 
@@ -2366,7 +2367,7 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let table = TableRef::new("public", "bytes");
@@ -2406,7 +2407,7 @@ mod tests {
         assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_err());
 
         let mut writer = cell.writer(id, 2).await;
-        let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let next_epoch = writer.adapter_writer().await.unwrap().epoch;
         let reopened = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         // The receipt no longer carries a replay flag: a replay is the first receipt again.
@@ -2440,9 +2441,9 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
-        async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
+        async fn put(writer: &WriterHandle, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
             clock.fetch_add(10, Ordering::SeqCst);
             let submit = adapter::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
@@ -2455,12 +2456,12 @@ mod tests {
                 alternative: None,
                 within: None,
             };
-            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap()
+            writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap().0
         }
         let first = put(&mut writer, &clock, epoch, 1, b"one").await;
-        writer.flush_writer().flush().await.unwrap();
+        writer.flush().await.unwrap();
         let second = put(&mut writer, &clock, epoch, 2, b"two").await;
-        writer.flush_writer().flush().await.unwrap();
+        writer.flush().await.unwrap();
 
         let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
@@ -2524,9 +2525,9 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
-        writer.apply_transaction(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+        writer.transact(single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
         clock.store(110, Ordering::SeqCst);
         let submit = adapter::Submit {
             database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
@@ -2538,10 +2539,10 @@ mod tests {
             alternative: None,
             within: None,
         };
-        let written = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap().basis.position();
+        let written = writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap().0.basis.position();
         clock.store(120, Ordering::SeqCst);
         let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None };
-        let erased = writer.apply_transaction(&single(3, erase)).await.unwrap().basis.position();
+        let erased = writer.transact(single(3, erase)).await.unwrap().basis.position();
 
         let driver = &Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = &CancellationToken::new();
@@ -2577,9 +2578,9 @@ mod tests {
         let id = Uuid::from_u128(2);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
-        writer.apply_transaction(&single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+        writer.transact(single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
         let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
         let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
             database_id,
@@ -2590,22 +2591,22 @@ mod tests {
             within: None,
         };
         clock.store(110, Ordering::SeqCst);
-        let put_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(1, 110, vec![adapter::Op::Put {
+        let put_erased = writer.adapter_submit(epoch, [4; 32], submit(1, 110, vec![adapter::Op::Put {
             key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
             value: Bytes::from_static(b"pii"),
-        }])).await.unwrap().basis.position();
+        }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
         clock.store(120, Ordering::SeqCst);
-        let deleted_erased = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 120, vec![adapter::Op::Delete(
+        let deleted_erased = writer.adapter_submit(epoch, [4; 32], submit(2, 120, vec![adapter::Op::Delete(
             adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
-        )])).await.unwrap().basis.position();
+        )]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
         clock.store(130, Ordering::SeqCst);
-        let kept_put = writer.writes().adapter_submit(epoch, [4; 32], submit(3, 130, vec![adapter::Op::Put {
+        let kept_put = writer.adapter_submit(epoch, [4; 32], submit(3, 130, vec![adapter::Op::Put {
             key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"kept") },
             value: Bytes::from_static(b"live"),
-        }])).await.unwrap().basis.position();
+        }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
         clock.store(140, Ordering::SeqCst);
         let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"secret".to_vec())], permit_digest: None };
-        let _erased = writer.apply_transaction(&single(4, erase)).await.unwrap().basis.position();
+        let _erased = writer.transact(single(4, erase)).await.unwrap().basis.position();
 
         let handle = DatabaseHandle::open(writer);
         let head = handle.current_head().await.unwrap();
@@ -2680,7 +2681,7 @@ mod tests {
         cell.logs().bear(id, &birth).await.unwrap();
 
         let mut writer = cell.writer(id, 1).await;
-        let cut1 = writer.apply_transaction(&note(1, 1, "before-edit")).await.unwrap();
+        let cut1 = writer.transact(note(1, 1, "before-edit")).await.unwrap();
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
 
@@ -2698,10 +2699,10 @@ mod tests {
 
         // Commit tx2 under R2, then edit to R3 and commit tx3 under R3.
         clock.store(200, Ordering::SeqCst);
-        let cut2 = writer.apply_transaction(&note(2, 2, "under-r2")).await.unwrap();
+        let cut2 = writer.transact(note(2, 2, "under-r2")).await.unwrap();
         writer.edit_census_register(r3.clone()).await.unwrap();
         clock.store(300, Ordering::SeqCst);
-        let cut3 = writer.apply_transaction(&note(3, 3, "under-r3")).await.unwrap();
+        let cut3 = writer.transact(note(3, 3, "under-r3")).await.unwrap();
 
         for (at, expected) in [
             (Some(cut1.basis.position()), &r1),
@@ -2739,19 +2740,19 @@ mod tests {
         cell.logs().bear(parent_id, &birth).await.unwrap();
 
         let mut parent = cell.writer(parent_id, 1).await;
-        let cut1 = parent.apply_transaction(&note(1, 1, "first")).await.unwrap();
+        let cut1 = parent.transact(note(1, 1, "first")).await.unwrap();
         parent.edit_census_register(r2.clone()).await.unwrap();
         clock.store(200, Ordering::SeqCst);
-        let cut2 = parent.apply_transaction(&note(2, 2, "second")).await.unwrap();
-        let parked = parent.seat_lifecycle().park_cold().await.unwrap();
-        parent.seat_lifecycle().seal_parked(parked).await.unwrap();
+        let cut2 = parent.transact(note(2, 2, "second")).await.unwrap();
+        let parked = parent.park_cold().await.unwrap();
+        parent.seal_parked(parked).await.unwrap();
 
-        let mut parent_reader = cell.storage().reader_database(parent_id).await.unwrap();
+        let parent_reader = cell.storage().reader_database(parent_id).await.unwrap();
         let cancel = CancellationToken::new();
 
         // Native fork at the pre-edit cut inherits R1.
-        let origin = parent_reader.forks().cold_fork_point(native_before_edit, ForkFrom::Position(cut1.basis.position())).await.unwrap();
-        let cold = parent_reader.forks().shared_birth(native_before_edit, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let origin = parent_reader.cold_fork_point(native_before_edit, ForkFrom::Position(cut1.basis.position())).await.unwrap();
+        let cold = parent_reader.shared_birth(native_before_edit, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
         put_birth_root(cell.storage().store().as_ref(), native_before_edit, &cold).await.unwrap();
         cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_before_edit)
             .adopt_fork(cold.root, cold.basis).await.unwrap();
@@ -2760,8 +2761,8 @@ mod tests {
         assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
 
         // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
-        let origin = parent_reader.forks().cold_fork_point(native_at_head, ForkFrom::Head).await.unwrap();
-        let cold = parent_reader.forks().shared_birth(native_at_head, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let origin = parent_reader.cold_fork_point(native_at_head, ForkFrom::Head).await.unwrap();
+        let cold = parent_reader.shared_birth(native_at_head, &origin, DEFAULT_HISTORY_WINDOW).await.unwrap();
         put_birth_root(cell.storage().store().as_ref(), native_at_head, &cold).await.unwrap();
         cell.logs().database_log(Arc::new(cell.logs().handle(1)), native_at_head)
             .adopt_fork(cold.root, cold.basis).await.unwrap();
@@ -2777,9 +2778,9 @@ mod tests {
             (filtered_before_edit, cut1, &r1),
             (filtered_after_edit, cut2, &r2),
         ] {
-            let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
+            let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
             let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
-            let birth = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at).await.unwrap();
+            let birth = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at).await.unwrap();
             put_birth_root(cell.storage().store().as_ref(), child, &birth).await.unwrap();
             cell.logs().database_log(Arc::new(cell.logs().handle(1)), child)
                 .adopt_fork(birth.root, birth.basis).await.unwrap();
@@ -2807,28 +2808,28 @@ mod tests {
         cell.logs().bear(id, &birth).await.unwrap();
 
         let mut writer = cell.writer(id, 1).await;
-        let cut1 = writer.apply_transaction(&note(1, 1, "first")).await.unwrap();
+        let cut1 = writer.transact(note(1, 1, "first")).await.unwrap();
         writer.edit_census_register(r2.clone()).await.unwrap();
         clock.store(200, Ordering::SeqCst);
-        let cut2 = writer.apply_transaction(&note(2, 2, "second")).await.unwrap();
+        let cut2 = writer.transact(note(2, 2, "second")).await.unwrap();
         writer.edit_census_register(r3.clone()).await.unwrap();
         clock.store(300, Ordering::SeqCst);
-        writer.apply_transaction(&note(3, 3, "third")).await.unwrap();
+        writer.transact(note(3, 3, "third")).await.unwrap();
 
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
 
-        writer.forks().restore_to(cut2.system_time, None).await.unwrap();
+        writer.restore_to(cut2.system_time, None).await.unwrap();
         let (head_after_first, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!((head_after_first.register.version(), head_after_first.register.digest()), (r3.version(), r3.digest()));
         let (at_cut1, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!((at_cut1.register.version(), at_cut1.register.digest()), (r1.version(), r1.digest()));
 
-        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-        let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        let cold = writer.seal_parked(parked).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
-        let mut restorer = cell.storage().reader_database(id).await.unwrap();
-        let (restored, _) = restorer.forks().restore_cold(&log, cut1.system_time, cold.version).await.unwrap();
+        let restorer = cell.storage().reader_database(id).await.unwrap();
+        let (restored, _) = restorer.restore_cold(&log, cut1.system_time, cold.version).await.unwrap();
         let marker = restored.value.recorded().0;
         let cold_reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         for at in [None, Some(marker), Some(cut1.basis.position())] {
@@ -2853,9 +2854,9 @@ mod tests {
         let id = Uuid::from_u128(91);
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableRef::new("public", "bytes");
-        async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
+        async fn put(writer: &WriterHandle, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
             clock.fetch_add(100, Ordering::SeqCst);
             let submit = adapter::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
@@ -2868,7 +2869,7 @@ mod tests {
                 alternative: None,
                 within: None,
             };
-            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap()
+            writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap().0
         }
         async fn value_at(reader: &Attachment, table: &TableRef, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<AdapterValue> {
             let range = AdapterRange {
@@ -2879,11 +2880,11 @@ mod tests {
         }
 
         let first = put(&mut writer, &clock, epoch, 1, b"one").await;
-        writer.flush_writer().flush().await.unwrap();
+        writer.flush().await.unwrap();
         let second = put(&mut writer, &clock, epoch, 2, b"two").await;
-        writer.flush_writer().flush().await.unwrap();
+        writer.flush().await.unwrap();
         let third = put(&mut writer, &clock, epoch, 3, b"three").await;
-        writer.flush_writer().flush().await.unwrap();
+        writer.flush().await.unwrap();
 
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
@@ -2894,9 +2895,9 @@ mod tests {
         assert_eq!(value_at(&reader, &table, Some(third.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"three")));
 
         // First in-place restore back to `second`: positions in (second, m1) become undone.
-        writer.forks().restore_to(second.system_time, None).await.unwrap();
-        let m1 = writer.head().meta.restores().last().unwrap().at;
-        assert_eq!(writer.head().meta.restores().last().unwrap().previous_marker, None);
+        writer.restore_to(second.system_time, None).await.unwrap();
+        let m1 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
+        assert_eq!(writer.applied_head().await.unwrap().meta.restores().last().unwrap().previous_marker, None);
         assert!(second.basis.position() < third.basis.position() && third.basis.position() < m1);
 
         let handle1 = DatabaseHandle::open(cell.reader(id).await);
@@ -2921,10 +2922,10 @@ mod tests {
 
         // Write above m1, then apply a second nested restore back to `first`.
         let fourth = put(&mut writer, &clock, epoch, 4, b"four").await;
-        writer.flush_writer().flush().await.unwrap();
-        writer.forks().restore_to(first.system_time, None).await.unwrap();
-        let m2 = writer.head().meta.restores().last().unwrap().at;
-        assert_eq!(writer.head().meta.restores().last().unwrap().previous_marker, Some(m1), "nested restore links its predecessor marker");
+        writer.flush().await.unwrap();
+        writer.restore_to(first.system_time, None).await.unwrap();
+        let m2 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
+        assert_eq!(writer.applied_head().await.unwrap().meta.restores().last().unwrap().previous_marker, Some(m1), "nested restore links its predecessor marker");
 
         let handle2 = DatabaseHandle::open(cell.reader(id).await);
         let head2 = handle2.coalesced_head().await.unwrap();

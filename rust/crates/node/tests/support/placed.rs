@@ -213,8 +213,8 @@ impl Placed {
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
         let shards = u32::try_from(splits.len() + 1).unwrap();
-        let mut writer = self.cell.writer(db_id, writer_node).await.with_shards(std::num::NonZeroU32::new(shards).unwrap());
-        writer.start_shards().await.unwrap();
+        let writer = self.cell.writer(db_id, writer_node).await;
+        writer.start_shards_with(std::num::NonZeroU32::new(shards).unwrap()).await.unwrap();
         for (receiver, places) in (1..).map(ShardId).zip(splits) {
             writer.split_shard(ShardId::HOME, receiver, places).await.unwrap();
         }
