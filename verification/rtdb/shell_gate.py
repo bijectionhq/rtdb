@@ -533,6 +533,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
+        shell = "restore-chain"
+        for law, original, replacement in (
+            ("each entry is authenticated and must be the expected link, and nothing follows birth",
+             "ExpectedLink::Head(_) | ExpectedLink::Marker(_) | ExpectedLink::Birth => {",
+             "ExpectedLink::Birth => {}\n            ExpectedLink::Head(_) | ExpectedLink::Marker(_) => {"),
+            ("each entry is authenticated and must be the expected link, and nothing follows birth",
+             "ExpectedLink::Marker(marker) if fields.marker_position == marker => {}", "ExpectedLink::Marker(_) => {}"),
+            ("each entry is authenticated and must be the expected link, and nothing follows birth",
+             "ExpectedLink::Head(head) if fields == *head => {}", "ExpectedLink::Head(_) => {}"),
+            ("an entry expects its previous marker next, or birth",
+             "None => ExpectedLink::Birth,\n        };", "None => ExpectedLink::UnanchoredFirst,\n        };"),
+            ("a client page starts at the verified last restore, at birth, or at its marker",
+             "RestoreChainStart::FromHead(None) => ExpectedLink::Birth,", "RestoreChainStart::FromHead(None) => ExpectedLink::UnanchoredFirst,"),
+            ("a zero marker start and an invalid head are refused",
+             "ExpectedLink::Marker(0) => return Err(SealRefused::Discontinuous),", ""),
+            ("a next-marker end continues a nonempty page where its oldest entry points",
+             "if *next == 0 || verified.is_empty() || expected != ExpectedLink::Marker(*next) {", "if *next == 0 {"),
+            ("a birth end requires the chain to have reached birth",
+             "if !matches!(expected, ExpectedLink::Birth | ExpectedLink::UnanchoredFirst) {", "if false {"),
+            ("a floor end is authenticated and lies strictly above the retired marker",
+             "ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}", "ExpectedLink::Marker(stopped_at) if stopped_at <= floor_pos => {}"),
+            ("a floor end is authenticated and lies strictly above the retired marker",
+             "let floor_pos = verify_restorable_floor(database_id, floor)?;",
+             "let floor_pos = floor.cut.as_ref().map_or(0, |cut| cut.position);"),
+            ("a restore chain read enforces the head evidence scope",
+             "_ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
+             "_ => {}\n            }\n        }\n        history.restore_chain("),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_named_or_pinned_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names or pins the child"
         children = " || lineage::has_child(store, parent, child).await?"

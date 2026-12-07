@@ -30,6 +30,7 @@ import RTDB.Serve.InheritedRestore
 import RTDB.Serve.Lease
 import RTDB.Serve.Placement
 import RTDB.Serve.RestorableFloor
+import RTDB.Serve.RestoreChain
 import RTDB.Serve.ScopedDelivery
 import RTDB.Serve.SealEvidence
 import RTDB.Serve.TerminalSuccessor

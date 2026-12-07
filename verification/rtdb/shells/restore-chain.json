@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "a client page starts at the verified last restore, at birth, or at its marker": "RestoreChainStart::FromHead\\(Some\\(last_restore\\)\\)\\s*=>\\s*ExpectedLink::Head\\(last_restore\\),\\s*RestoreChainStart::FromHead\\(None\\)\\s*=>\\s*ExpectedLink::Birth,\\s*RestoreChainStart::FromMarker\\(marker\\)\\s*=>\\s*ExpectedLink::Marker\\(marker\\),",
+        "a zero marker start and an invalid head are refused": "ExpectedLink::Marker\\(0\\)\\s*=>\\s*return\\s*Err\\(SealRefused::Discontinuous\\),\\s*ExpectedLink::Head\\(head\\)\\s*if\\s*!head\\.valid\\(\\)\\s*=>\\s*return\\s*Err\\(SealRefused::Malformed\\),",
+        "each entry is authenticated and must be the expected link, and nothing follows birth": "let\\s*\\(fields,\\s*_\\)\\s*=\\s*verify_sealed_restore\\(database_id,\\s*entry\\)\\?;\\s*match\\s*expected\\s*\\{\\s*ExpectedLink::UnanchoredFirst\\s*=>\\s*\\{\\}\\s*ExpectedLink::Head\\(head\\)\\s*if\\s*fields\\s*==\\s*\\*head\\s*=>\\s*\\{\\}\\s*ExpectedLink::Marker\\(marker\\)\\s*if\\s*fields\\.marker_position\\s*==\\s*marker\\s*=>\\s*\\{\\}\\s*ExpectedLink::Head\\(_\\)\\s*\\|\\s*ExpectedLink::Marker\\(_\\)\\s*\\|\\s*ExpectedLink::Birth\\s*=>\\s*\\{\\s*return\\s*Err\\(SealRefused::Discontinuous\\);\\s*\\}\\s*\\}",
+        "an entry expects its previous marker next, or birth": "expected\\s*=\\s*match\\s*fields\\.previous_marker\\s*\\{\\s*Some\\(prev\\)\\s*=>\\s*ExpectedLink::Marker\\(prev\\),\\s*None\\s*=>\\s*ExpectedLink::Birth,\\s*\\};",
+        "a next-marker end continues a nonempty page where its oldest entry points": "if\\s*\\*next\\s*==\\s*0\\s*\\|\\|\\s*verified\\.is_empty\\(\\)\\s*\\|\\|\\s*expected\\s*!=\\s*ExpectedLink::Marker\\(\\*next\\)\\s*\\{\\s*return\\s*Err\\(SealRefused::Discontinuous\\);\\s*\\}",
+        "a birth end requires the chain to have reached birth": "End::Birth\\(_\\)\\s*=>\\s*\\{\\s*if\\s*!matches!\\(expected,\\s*ExpectedLink::Birth\\s*\\|\\s*ExpectedLink::UnanchoredFirst\\)\\s*\\{\\s*return\\s*Err\\(SealRefused::Discontinuous\\);\\s*\\}",
+        "a floor end is authenticated and lies strictly above the retired marker": "let\\s*floor_pos\\s*=\\s*verify_restorable_floor\\(database_id,\\s*floor\\)\\?;\\s*match\\s*expected\\s*\\{\\s*ExpectedLink::Marker\\(stopped_at\\)\\s*if\\s*stopped_at\\s*<\\s*floor_pos\\s*=>\\s*\\{\\}\\s*ExpectedLink::Head\\(head\\)\\s*if\\s*head\\.marker_position\\s*<\\s*floor_pos\\s*=>\\s*\\{\\}\\s*ExpectedLink::UnanchoredFirst\\s*if\\s*floor_pos\\s*>\\s*1\\s*=>\\s*\\{\\}\\s*_\\s*=>\\s*return\\s*Err\\(SealRefused::Discontinuous\\),\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "a restore chain read enforces the head evidence scope": "pub\\s*async\\s*fn\\s*restore_chain\\([\\s\\S]*?_\\s*=>\\s*head_evidence::require_scope\\(\\&self\\.registers,\\s*\\&self\\.cell,\\s*\\&pool_log,\\s*db,\\s*\\&observed,\\s*epoch\\)\\.await\\?,[\\s\\S]*?history\\.restore_chain\\(\\&pool_log\\.database\\(database\\),\\s*\\&self\\.registers,\\s*from_marker,\\s*limit\\)\\.await"
+      }
+    }
+  ]
+}
