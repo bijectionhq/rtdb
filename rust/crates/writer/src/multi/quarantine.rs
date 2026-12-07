@@ -1,16 +1,16 @@
 use logkeeper_contract::BatchSeal;
-use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineBound, QuarantineRecord, QuarantineStatus, quarantined}};
+use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineBound, QuarantineRecord, QuarantineStatus}};
 use rtdb_log::DatabaseLog;
 use rtdb_value::error::{Result, WRITER_QUARANTINED};
 
-use super::{MultiDatabase, seat::Health};
+use super::{MultiDatabase, admission::Admission, seat::Health};
 
 impl MultiDatabase {
     pub(super) fn require_locally_clear(&self) -> Result<()> {
+        Admission::require_clear(&self.seat.admission, Db(self.options.database))?;
         match &self.seat.health {
-            Health::Quarantined { .. } => Err(quarantined(Db(self.options.database))),
             Health::Regressed { error, .. } => Err(error.clone()),
-            Health::Unloaded | Health::Ready(_) => Ok(()),
+            Health::Unloaded | Health::Ready(_) | Health::Unavailable(_) => Ok(()),
         }
     }
 
@@ -18,7 +18,7 @@ impl MultiDatabase {
         let cell = Cell::new(log.db.cell.as_str());
         let db = Db(self.options.database);
         if let Some(registers) = self.options.domain_storage.directory_registers() {
-            if let Some(incident) = self.seat.health.incident() {
+            if let Some(incident) = self.seat.admission.quarantine.as_ref() {
                 registers.quarantines().record(&cell, db, incident).await?;
             } else {
                 registers.quarantines().require_clear(&cell, db).await?;
@@ -39,7 +39,7 @@ impl MultiDatabase {
         self.writes().withdraw_writer();
         self.clear_exact_mirror();
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
-        if self.seat.health.incident().is_none() {
+        if self.seat.admission.quarantine.as_ref().is_none() {
             let bytes = |seal: BatchSeal| {
                 let mut bytes = Vec::new();
                 seal.put(&mut bytes);
@@ -55,7 +55,8 @@ impl MultiDatabase {
                 sent: incident.sent.clone(),
             });
             let prefix = self.seat.health.take_ready();
-            self.seat.health = Health::Quarantined { incident, prefix };
+            self.seat.health = Health::Unavailable(prefix);
+            self.seat.admission.quarantine = Some(incident);
         }
         match self.check_quarantine(&seat.log).await {
             Err(error) if error.code != WRITER_QUARANTINED => {
@@ -81,7 +82,7 @@ impl MultiDatabase {
         let db = Db(self.options.database);
         let quarantines = registers.quarantines();
         let Some(current) = quarantines.observe(&cell, db).await? else { return Ok(()) };
-        if self.seat.health.incident() != Some(&current.value) {
+        if self.seat.admission.quarantine.as_ref() != Some(&current.value) {
             return Ok(());
         }
         let verified = log.segments.recovery_bound(segment, &held).await.map_err(rtdb_log::log_error)?;

@@ -13,7 +13,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use uuid::Uuid;
 
 use super::{MultiDatabase, MultiOptions, AppendAuthority};
-use rtdb_store::directory::registers::quarantine::QuarantineRecord;
+use super::admission::AdmissionState;
 
 use rtdb_tx::replay::Committed;
 
@@ -90,7 +90,7 @@ pub(super) struct WriterState {
     /// beside home's own and advanced with it; empty at one shard.
     pub(super) follower_shards: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, rtdb_tx::replay::Committed>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
-    pub(super) admission: rtdb_store::directory::registers::suspension::WriterAdmission,
+    pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
     pub(super) grant: super::SeatGrant,
     /// Equivocation evidence captured for the acting side to record in `Standing` (Pass C T40).
@@ -112,7 +112,7 @@ impl WriterState {
             time_witnesses,
             epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
             follower_shards: std::collections::BTreeMap::new(),
-            admission: rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through: 0 },
+            admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
             segments_read: 0,
@@ -124,14 +124,14 @@ pub(super) enum Health {
     Unloaded,
     Ready(Committed),
     Regressed { error: Anomaly, prefix: Option<Committed> },
-    Quarantined { incident: QuarantineRecord, prefix: Option<Committed> },
+    Unavailable(Option<Committed>),
 }
 
 impl Health {
     pub(super) fn prefix(&self) -> Option<&Committed> {
         match self {
             Self::Ready(prefix) => Some(prefix),
-            Self::Regressed { prefix, .. } | Self::Quarantined { prefix, .. } => prefix.as_ref(),
+            Self::Regressed { prefix, .. } | Self::Unavailable(prefix) => prefix.as_ref(),
             Self::Unloaded => None,
         }
     }
@@ -156,13 +156,6 @@ impl Health {
                 let Self::Ready(prefix) = std::mem::replace(self, Self::Unloaded) else { unreachable!() };
                 Some(prefix)
             }
-            _ => None,
-        }
-    }
-
-    pub(super) fn incident(&self) -> Option<&QuarantineRecord> {
-        match self {
-            Self::Quarantined { incident, .. } => Some(incident),
             _ => None,
         }
     }
@@ -279,7 +272,7 @@ impl SeatLifecycle<'_> {
     pub async fn open_writer_with_grant(&mut self, won: Won, grant: super::SeatGrant) -> Result<Version> {
         let head_version = won.version.0;
         self.database.seat.grant = grant;
-        self.database.seat.admission = match grant {
+        self.database.seat.admission.suspension = match grant {
             super::SeatGrant::Serving { retired_through, .. } => {
                 rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through }
             }
@@ -325,7 +318,7 @@ impl SeatLifecycle<'_> {
         let next = self.database.seat.grant.narrow(narrowing);
         self.database.seat.grant = next;
         let epoch = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
-        self.database.seat.admission = rtdb_store::directory::registers::suspension::WriterAdmission::Suspended {
+        self.database.seat.admission.suspension = rtdb_store::directory::registers::suspension::WriterAdmission::Suspended {
             scope: rtdb_store::directory::registers::suspension::ScopeRef {
                 database_id: rtdb_store::directory::Db(self.database.options.database),
                 writer_epoch: epoch,
@@ -570,7 +563,7 @@ impl SeatStatus<'_> {
     /// must roll, in place ([`SeatLifecycle::roll`]) or by a self-seal ([`SeatLifecycle::withdraw`], then
     /// [`Withdrawn::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.database.seat.health.incident().is_some() || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+        self.database.seat.admission.quarantine.is_some() || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
     /// When this writer's segment comes due to roll by its age alone (`Seat::roll_due`); `None` with no seat.

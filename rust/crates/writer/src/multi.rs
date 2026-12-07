@@ -25,6 +25,7 @@ use rtdb_fold_persisted::catalog::roots::Catalogs;
 use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::{Committed, StreamMap};
 
+mod admission;
 pub(crate) mod flush;
 mod format_gate;
 pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
