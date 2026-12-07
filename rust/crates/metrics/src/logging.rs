@@ -1,11 +1,4 @@
-//! The process's `tracing` subscriber, configured from the environment variables upstream's log4j2 reads.
-//!
-//! `XTDB_LOG_FORMAT` selects `text` (the default) or `json`.
-//! `XTDB_LOGGING_LEVEL` sets the `xtdb` logger and `XTDB_LOGGING_LEVEL_<NS>` sets `xtdb.<ns>`, with `_` separating components.
-//! `XTDB_LOG_JSON_TEMPLATE` names a log4j `JsonTemplateLayout` event template: one of the bundled ones or a `file:` URI.
-//! RTDB's `rtdb_<crate>::<module>` targets are named `xtdb.<crate>.<module>`, with `_` inside a component written as `-`.
-//! A target in one of [`UPSTREAM_ALIASES`] also answers to the upstream logger it stands for, so `XTDB_LOGGING_LEVEL_INDEXER`
-//! reaches RTDB's indexer as it reaches upstream's.
+//! The process's `tracing` subscriber, configured from module-path targets.
 
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -25,43 +18,6 @@ pub enum LogOutput { Stdout, Stderr }
 mod template;
 pub use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
 
-/// RTDB targets that stand for one of upstream's main loggers: the target prefix, then the upstream logger name.
-/// Each target keeps its own `xtdb.<crate>.<module>` name too, and the more specific configured level of the two applies.
-pub const UPSTREAM_ALIASES: [(&str, &str); 24] = [
-    ("rtdb_tx", "xtdb.indexer"),
-    ("rtdb_fold_core", "xtdb.indexer"),
-    ("rtdb_fold_persisted", "xtdb.indexer"),
-    // The reference's leader and follower log processors live in `xtdb.indexer`.
-    ("rtdb_writer", "xtdb.indexer"),
-    ("rtdb_maintenance::gc", "xtdb.garbage-collector"),
-    ("rtdb_maintenance::retention", "xtdb.garbage-collector"),
-    ("rtdb_maintenance", "xtdb.compactor"),
-    ("rtdb_pgwire", "xtdb.pgwire"),
-    ("rtdb_flight_sql", "xtdb.flight-sql"),
-    ("rtdb_expr", "xtdb.expression"),
-    ("rtdb_columnar", "xtdb.arrow"),
-    ("rtdb_plan", "xtdb.logical-plan"),
-    ("rtdb_auth", "xtdb.authn"),
-    ("rtdb_server::cli", "xtdb.main"),
-    ("rtdb_host::health", "xtdb.healthz"),
-    ("rtdb_host::prometheus", "xtdb.metrics"),
-    ("rtdb_host::metric_export", "xtdb.metrics"),
-    ("rtdb_host::tracing", "xtdb.tracer"),
-    ("rtdb_s3", "xtdb.aws"),
-    ("rtdb_azure", "xtdb.azure"),
-    ("rtdb_gcs", "xtdb.gcp"),
-    ("rtdb_pg_source", "xtdb.postgres"),
-    ("rtdb_kafka_connect", "xtdb.kafka.connectsrc"),
-    ("rtdb_kafka", "xtdb.api.log"),
-];
-
-/// The upstream logger a target also answers to: the first, so most specific, alias whose prefix matches whole components.
-fn upstream_alias(target: &str) -> Option<&'static str> {
-    UPSTREAM_ALIASES.iter()
-        .find(|(prefix, _)| target.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with("::")))
-        .map(|(_, alias)| *alias)
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogConfig { format: LogFormat, json_template: JsonTemplate, levels: LogLevels }
 
@@ -79,15 +35,9 @@ impl LogLevels {
             .find(|(name, _)| logger.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
             .map(|(name, level)| (name.len(), *level))
     }
-    /// The level of a target named `logger` that may also answer to `alias`: whichever configured logger is more specific.
-    fn level(&self, logger: &str, alias: Option<&str>) -> LevelFilter {
-        let own = self.configured(logger);
-        let aliased = alias.and_then(|alias| self.configured(alias));
-        match (own, aliased) {
-            (Some(own), Some(aliased)) => if aliased.0 > own.0 { aliased.1 } else { own.1 },
-            (Some((_, level)), None) | (None, Some((_, level))) => level,
-            (None, None) => self.root,
-        }
+    /// The level of a target named `logger`.
+    fn level(&self, logger: &str) -> LevelFilter {
+        self.configured(logger).map_or(self.root, |(_, level)| level)
     }
     fn set(&mut self, logger: String, level: LevelFilter) {
         self.loggers.retain(|(name, _)| *name != logger);
@@ -124,7 +74,7 @@ impl LogConfig {
     pub fn format(&self) -> LogFormat { self.format }
     pub fn json_template(&self) -> &JsonTemplate { &self.json_template }
     /// Whether an event from `target` at `level` would be written.
-    pub fn enabled(&self, target: &str, level: Level) -> bool { level <= self.levels.level(&logger_name(target), upstream_alias(target)) }
+    pub fn enabled(&self, target: &str, level: Level) -> bool { level <= self.levels.level(&logger_name(target)) }
 }
 
 /// The process environment, skipping variables whose name or value is not UTF-8.
@@ -346,43 +296,11 @@ mod tests {
     }
 
     #[test]
-    fn upstream_logger_names_reach_the_rtdb_targets_that_stand_for_them() {
-        let configured = config(&[("XTDB_LOGGING_LEVEL_INDEXER", "debug"), ("XTDB_LOGGING_LEVEL_GARBAGE-COLLECTOR", "error"), ("XTDB_LOGGING_LEVEL_COMPACTOR", "warn")]).unwrap();
-        assert!(configured.enabled("rtdb_tx::transact", Level::DEBUG));
-        assert!(configured.enabled("rtdb_fold_persisted::live", Level::DEBUG));
-        assert!(!configured.enabled("rtdb_maintenance::gc", Level::WARN));
-        assert!(configured.enabled("rtdb_maintenance::gc", Level::ERROR));
-        assert!(!configured.enabled("rtdb_maintenance::merge", Level::INFO));
-        assert!(configured.enabled("rtdb_maintenance::merge", Level::WARN));
-        assert!(!configured.enabled("rtdb_txx", Level::DEBUG), "an alias prefix only matches whole components");
-        assert!(configured.enabled("rtdb_writer::multi", Level::DEBUG), "the log processors are the reference's indexer");
-
-        let more = config(&[("XTDB_LOGGING_LEVEL_HEALTHZ", "debug"), ("XTDB_LOGGING_LEVEL_EXPRESSION", "error"), ("XTDB_LOGGING_LEVEL_AWS", "debug")]).unwrap();
-        assert!(more.enabled("rtdb_host::health", Level::DEBUG));
-        assert!(!more.enabled("rtdb_server::cli", Level::DEBUG));
-        assert!(!more.enabled("rtdb_expr::kernels", Level::WARN));
-        assert!(more.enabled("rtdb_s3::terminal", Level::DEBUG));
-
-        let own_name_wins_when_more_specific = config(&[("XTDB_LOGGING_LEVEL_INDEXER", "debug"), ("XTDB_LOGGING_LEVEL_TX_TRANSACT", "error")]).unwrap();
-        assert!(!own_name_wins_when_more_specific.enabled("rtdb_tx::transact", Level::WARN));
-        assert!(own_name_wins_when_more_specific.enabled("rtdb_tx::resolver", Level::DEBUG));
-    }
-
-    #[test]
-    fn upstream_level_names_cover_startup_exporters_and_kafka_providers() {
-        let configured = config(&[
-            ("XTDB_LOGGING_LEVEL_MAIN", "error"),
-            ("XTDB_LOGGING_LEVEL_METRICS", "debug"),
-            ("XTDB_LOGGING_LEVEL_AZURE", "debug"),
-            ("XTDB_LOGGING_LEVEL_API_LOG", "off"),
-            ("XTDB_LOGGING_LEVEL_KAFKA_CONNECTSRC", "debug"),
-        ]).unwrap();
-        assert!(!configured.enabled("rtdb_server::cli", Level::WARN));
-        assert!(configured.enabled("rtdb_host::metric_export", Level::DEBUG));
-        assert!(configured.enabled("rtdb_azure::store", Level::DEBUG));
-        assert!(!configured.enabled("rtdb_kafka::client", Level::ERROR));
-        assert!(configured.enabled("rtdb_kafka_connect::registry", Level::DEBUG));
-        assert!(!configured.enabled("rtdb_kafka::connect", Level::ERROR));
+    fn module_path_loggers_match_by_most_specific_prefix() {
+        let configured = config(&[("XTDB_LOGGING_LEVEL_TX", "debug"), ("XTDB_LOGGING_LEVEL_TX_TRANSACT", "error")]).unwrap();
+        assert!(!configured.enabled("rtdb_tx::transact", Level::WARN));
+        assert!(configured.enabled("rtdb_tx::transact", Level::ERROR));
+        assert!(configured.enabled("rtdb_tx::resolver", Level::DEBUG));
     }
 
     #[test]

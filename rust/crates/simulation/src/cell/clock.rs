@@ -1,5 +1,4 @@
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicI64, Ordering};
 
 use rtdb_value::instant_text::Instant as QueryInstant;
 use rtdb_value::timestamp::Timestamp;
@@ -11,11 +10,12 @@ pub struct ClockReading {
     pub monotonic_micros: i64,
 }
 
+/// Constant-skew virtual clock view for a simulation component; has no setter.
 pub struct VirtualClock {
     boot: Instant,
     wall_at_boot: Timestamp,
     rate_ppm: NonZeroU32,
-    wall_offset_micros: AtomicI64,
+    wall_offset_micros: i64,
 }
 
 impl VirtualClock {
@@ -29,13 +29,8 @@ impl VirtualClock {
             boot,
             wall_at_boot,
             rate_ppm,
-            wall_offset_micros: AtomicI64::new(wall_offset_micros),
+            wall_offset_micros,
         }
-    }
-
-    pub fn set_wall_offset(&self, offset_micros: i64) {
-        self.wall_offset_micros
-            .store(offset_micros, Ordering::Relaxed);
     }
 
     pub fn sample(&self) -> ClockReading {
@@ -65,8 +60,7 @@ impl VirtualClock {
     }
 
     fn wall_nanos(&self, elapsed: i128) -> i128 {
-        let offset = self.wall_offset_micros.load(Ordering::Relaxed);
-        let wall = (i128::from(self.wall_at_boot.0) + i128::from(offset)) * 1_000 + elapsed;
+        let wall = (i128::from(self.wall_at_boot.0) + i128::from(self.wall_offset_micros)) * 1_000 + elapsed;
         wall.clamp(i128::from(i64::MIN) * 1_000, i128::from(i64::MAX) * 1_000)
     }
 }

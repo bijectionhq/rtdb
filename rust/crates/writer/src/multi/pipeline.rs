@@ -37,7 +37,7 @@ use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
-use rtdb_observe::diagnostic_trace::{self, StoreGate};
+use rtdb_observe::diagnostic_trace;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::{memory::MemoryReservation, kernel::LabelScope},
@@ -699,26 +699,6 @@ impl Authority {
                 Some((*at, trace_digest(&record.bytes), fields))
             }).collect::<Vec<_>>()
         });
-        let gate = diagnostic_trace::trace().and_then(|trace| {
-            ["before_choice", "after_choice"].into_iter()
-                .find_map(|stage| trace.store_gate(stage).map(|gate| (stage, gate)))
-        });
-        let stage = gate.map(|(stage, _)| stage);
-        let store_fields = stage.and_then(|stage| {
-            writes.iter().zip(&records).find_map(|(write, (position, record))| {
-                let Record::Tx { payload, .. } = &write.entry.record else { return None };
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
-                let request = tx.canonical_request()?.decode().ok()?;
-                let before = request.store_append()?.window.before?;
-                Some(serde_json::json!({
-                    "stage": stage, "key_sha256": trace_digest(&request.key),
-                    "stream_id": format!("{:032x}", self.db_log.number()), "epoch": self.writer_epoch.epoch.0,
-                    "position": position.0, "payload_sha256": trace_digest(&record.bytes),
-                    "before_micros": before.0,
-                }))
-            })
-        });
-        hold_store_gate(gate, store_fields.as_ref(), "before_choice").await;
         if let (Some(registers), Some(seat)) = (&self.quarantine_registers, self.db_log.seat()) {
             let cell = Cell::new(seat.log.db.cell.as_str());
             let db = Db(self.db_log.database);
@@ -753,7 +733,6 @@ impl Authority {
                 });
             }
         }
-        hold_store_gate(gate, store_fields.as_ref(), "after_choice").await;
         Ok(Appended { upper, accepted, frame_digests, restore_opening })
     }
 }
@@ -783,16 +762,6 @@ pub(super) fn record_min_commit_ts(record: &Record) -> Option<Timestamp> {
             }).min()
         }
         _ => None,
-    }
-}
-
-// Ordinary Store requests carry their window inside Op::Store. Their single
-// log acknowledgement decides the write and its original Store receipt.
-async fn hold_store_gate(gate: Option<(&str, &dyn StoreGate)>, fields: Option<&serde_json::Value>, stage: &str) {
-    if let (Some((selected, gate)), Some(fields)) = (gate, fields) && selected == stage {
-        diagnostic_trace::record("store_gate_held", || fields.clone());
-        gate.await_release().await;
-        diagnostic_trace::record("store_gate_released", || fields.clone());
     }
 }
 
@@ -2890,30 +2859,6 @@ mod waiting_tests {
         let retry = retry_answer.await.unwrap().unwrap();
         assert_eq!(retry, Receipt { replayed: true, ..original });
         assert_eq!(changed_answer.await.unwrap().unwrap_err().code, "rtdb/idempotency-key");
-    }
-
-    #[tokio::test]
-    async fn the_store_gate_waits_only_at_the_selected_append_stage() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        #[derive(Default)]
-        struct Gate(AtomicUsize);
-
-        #[async_trait::async_trait]
-        impl StoreGate for Gate {
-            async fn await_release(&self) {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-
-        let gate = Gate::default();
-        let armed = Some(("after_choice", &gate as &dyn StoreGate));
-        let fields = serde_json::json!({"position": 3});
-        hold_store_gate(armed, Some(&fields), "before_choice").await;
-        hold_store_gate(armed, None, "after_choice").await;
-        assert_eq!(gate.0.load(Ordering::Relaxed), 0);
-        hold_store_gate(armed, Some(&fields), "after_choice").await;
-        assert_eq!(gate.0.load(Ordering::Relaxed), 1);
     }
 
     fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {

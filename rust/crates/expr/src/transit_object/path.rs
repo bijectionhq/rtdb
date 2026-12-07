@@ -15,7 +15,7 @@ impl Path {
         match representation { T::String(text) => Self::read(text), _ => Err(invalid()) }
     }
     pub(super) fn read(text: &str) -> Result<Self> {
-        Self::read_with_provider(text, if cfg!(windows) { FileProvider::Windows } else { FileProvider::Unix })
+        Self::read_with_provider(text, FileProvider::Unix)
     }
     fn read_with_provider(text: &str, provider: FileProvider) -> Result<Self> {
         let uri = UriParts::parse(text)?;

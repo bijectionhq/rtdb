@@ -1,6 +1,6 @@
 //! Installs a Flight request's W3C `traceparent` as the current Arrow-flow
 //! trace context while its handler and its response body are polled, so
-//! sampled events join the Bijection request that caused them.
+//! sampled events join the client request that caused them.
 
 use std::{future::Future, pin::Pin, task::{Context, Poll}};
 use http_body::{Body, Frame, SizeHint};

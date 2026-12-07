@@ -161,16 +161,8 @@ fn cell_clock_wall_steps_preserve_monotonic_time() {
             monotonic_micros: 2_002_000,
         }
     );
-    clock.set_wall_offset(-17);
-    assert_eq!(
-        clock.sample_at(elapsed),
-        ClockReading {
-            wall: Timestamp(2_091_983),
-            monotonic_micros: 2_002_000,
-        }
-    );
-
-    let restarted = VirtualClock::new(elapsed, Timestamp(2_090_000), rate, 0);
+    let restarted = VirtualClock::new(elapsed, Timestamp(2_090_000), rate, -17);
+    assert_eq!(restarted.sample_at(elapsed).wall, Timestamp(2_089_983));
     assert_eq!(restarted.sample_at(elapsed).monotonic_micros, 0);
 }
 

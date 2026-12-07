@@ -61,11 +61,7 @@ fn path_text_calls_use_the_registered_provider_and_print_policy() {
     {
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let context = EvalContext { allocation: Some(&scope), ..Default::default() };
-        let (input, display, printed) = if cfg!(windows) {
-            ("file:///C:/group%20dir/a//", r"C:\group dir\a", r#"#xt/path "C:\\group dir\\a""#)
-        } else {
-            ("file:/group%20dir/a//", "/group dir/a", r#"#xt/path "/group dir/a""#)
-        };
+        let (input, display, printed) = ("file:/group%20dir/a//", "/group dir/a", r#"#xt/path "/group dir/a""#);
         let value = V::Transit(encode_msgpack(&path(input)).unwrap());
         let utf8 = LogicalType::Scalar(ScalarType::Utf8);
         assert_eq!(cast(&value, &utf8, "UTC").unwrap(), V::Utf8(printed.into()));

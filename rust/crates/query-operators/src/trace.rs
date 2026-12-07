@@ -1,6 +1,5 @@
 use rtdb_observe::{TraceSpan, TraceValue};
 
-#[allow(dead_code, reason = "Operator producer changes land independently of the trace contract")]
 pub enum OperatorCounter {
     PeakMemoryBytes,
     InnerExecutions,

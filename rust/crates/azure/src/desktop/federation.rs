@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
+use std::collections::BTreeMap;
 use base64::{Engine, engine::general_purpose::URL_SAFE};
 use futures::StreamExt;
 use url::Url;
@@ -17,7 +17,6 @@ const SOAP: &str = "http://www.w3.org/2003/05/soap-envelope";
 const TRUST: &str = "http://docs.oasis-open.org/ws-sx/ws-trust/200512";
 const TRUST_2005: &str = "http://schemas.xmlsoap.org/ws/2005/02/trust";
 const SAML1: &str = "urn:oasis:names:tc:SAML:1.0:assertion";
-static SECURITY_NAMESPACE_CHANGED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Version { Trust13, Trust2005 }
@@ -25,7 +24,7 @@ impl Version {
     fn namespace(self) -> &'static str { match self { Self::Trust13 => TRUST, Self::Trust2005 => TRUST_2005 } }
     fn action(self) -> &'static str { match self { Self::Trust13 => "http://docs.oasis-open.org/ws-sx/ws-trust/200512/RST/Issue", Self::Trust2005 => "http://schemas.xmlsoap.org/ws/2005/02/trust/RST/Issue" } }
 }
-struct Policy { endpoint: Url, address: String, version: Version }
+struct Policy { endpoint: Url, address: String, version: Version, security_namespace: &'static str }
 #[derive(Clone)]
 struct Candidate { id: String, endpoint: Option<String>, version: Option<Version> }
 struct Realm { federated: bool, metadata: Option<String>, audience: Option<String> }
@@ -43,7 +42,7 @@ pub(super) async fn discover(client: &reqwest::Client, realm_endpoint: Url, user
     if response.status() != reqwest::StatusCode::OK { return Err(invalid("Azure federation metadata discovery failed")); }
     let bytes = read_body(response).await?;
     let text = rtdb_value::utf8::decode_java_utf8(&bytes);
-    let policy = parse_policy(&text, SECURITY_NAMESPACE_CHANGED.load(Ordering::Acquire), true)?;
+    let policy = parse_policy(&text)?;
     let body = request(&policy, username, password, realm.audience.as_deref(), chrono::Utc::now(), &uuid()?, &uuid()?);
     if body.len() > MAX_RESPONSE_BYTES { return Err(invalid("Azure federation request exceeds its byte limit")); }
     let response = client.post(policy.endpoint.clone())
@@ -117,12 +116,16 @@ fn map_order(candidates: &[Candidate]) -> Result<Vec<usize>> {
         |left, right| left.encode_utf16().cmp(right.encode_utf16())).ok_or_else(|| invalid("Azure federation policy map exceeds its capacity"))
 }
 
-fn parse_policy(text: &str, legacy_namespace: bool, publish_namespace: bool) -> Result<Policy> {
+fn parse_policy(text: &str) -> Result<Policy> {
     let document = Document::parse(text)?;
     let definitions = document.descendants(WSDL, "definitions");
     let policies = document.path(definitions.clone(), &[(POLICY, "Policy")]);
-    let mut candidates = select_policies(&document, &policies, if legacy_namespace { SECURITY_2005 } else { SECURITY }, "SignedEncryptedSupportingTokens");
-    if publish_namespace { SECURITY_NAMESPACE_CHANGED.store(true, Ordering::Release); }
+    let modern = select_policies(&document, &policies, SECURITY, "SignedEncryptedSupportingTokens");
+    let (mut candidates, security_namespace) = if !modern.is_empty() {
+        (modern, SECURITY)
+    } else {
+        (select_policies(&document, &policies, SECURITY_2005, "SignedEncryptedSupportingTokens"), SECURITY_2005)
+    };
     let second = select_policies(&document, &policies, SECURITY_2005, "SignedSupportingTokens");
     let second = map_order(&second)?.into_iter().map(|index| second[index].clone()).collect::<Vec<_>>();
     let addition_keys = second.iter().map(|candidate| &candidate.id).collect::<Vec<_>>();
@@ -170,7 +173,7 @@ fn parse_policy(text: &str, legacy_namespace: bool, publish_namespace: bool) -> 
         else { return Err(invalid("Azure federation metadata has no username/password trust endpoint")); };
     let address = endpoint.to_owned();
     let endpoint = Url::parse(endpoint).map_err(|_| invalid("Azure federation trust endpoint is invalid"))?;
-    Ok(Policy { endpoint, address, version })
+    Ok(Policy { endpoint, address, version, security_namespace })
 }
 
 fn select_policies(document: &Document, policies: &[usize], namespace: &str, tokens: &str) -> Vec<Candidate> {

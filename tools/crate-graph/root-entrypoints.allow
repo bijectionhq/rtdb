@@ -397,7 +397,6 @@ rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn 
 rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn query_at	Supplies deterministic time to the simulation harness.
 rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn sample	Supplies deterministic time to the simulation harness.
 rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn sample_at	Supplies deterministic time to the simulation harness.
-rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	impl VirtualClock > fn set_wall_offset	Supplies deterministic time to the simulation harness.
 rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	struct ClockReading	Supplies deterministic time to the simulation harness.
 rtdb-simulation	rust/crates/simulation/src/cell/clock.rs	struct VirtualClock	Supplies deterministic time to the simulation harness.
 rtdb-simulation	rust/crates/simulation/src/cell/fault.rs	enum FaultTransition	Selects and records deterministic simulated faults.

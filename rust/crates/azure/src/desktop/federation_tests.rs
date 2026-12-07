@@ -48,49 +48,48 @@ fn java_version_syntax_accepts_suffixes_hex_specials_and_signed_exponents() {
 fn mex_prefers_trust13_and_supports_both_policy_namespaces() {
     for (security, supporting) in [(SECURITY, "SignedEncryptedSupportingTokens"), (SECURITY_2005, "SignedSupportingTokens")] {
         let text = mex(&[("new", "https://example.org/new", Version::Trust13), ("old", "https://example.org/old", Version::Trust2005)], security, supporting);
-        let selected = parse_policy(&text, false, false).unwrap();
+        let selected = parse_policy(&text).unwrap();
         assert_eq!(selected.version, Version::Trust13);
         assert_eq!(selected.endpoint.as_str(), "https://example.org/new");
     }
     let text = mex(&[("old", "https://example.org/old", Version::Trust2005)], SECURITY_2005, "SignedSupportingTokens");
-    assert_eq!(parse_policy(&text, true, false).unwrap().version, Version::Trust2005);
+    assert_eq!(parse_policy(&text).unwrap().version, Version::Trust2005);
 }
 
 #[test]
-fn mex_namespace_mutation_changes_later_signed_encrypted_policy_selection() {
+fn mex_derives_security_namespace_per_document_without_process_state() {
     let modern = mex(&[("modern", "https://example.org/modern", Version::Trust13)], SECURITY, "SignedEncryptedSupportingTokens");
-    assert!(parse_policy(&modern, false, false).is_ok());
-    assert!(parse_policy(&modern, true, false).is_err());
+    assert_eq!(parse_policy(&modern).unwrap().security_namespace, SECURITY);
     let legacy = mex(&[("legacy", "https://example.org/legacy", Version::Trust13)], SECURITY_2005, "SignedEncryptedSupportingTokens");
-    assert!(parse_policy(&legacy, false, false).is_err());
-    assert!(parse_policy(&legacy, true, false).is_ok());
+    assert_eq!(parse_policy(&legacy).unwrap().security_namespace, SECURITY_2005);
+    assert_eq!(parse_policy(&modern).unwrap().security_namespace, SECURITY);
 }
 
 #[test]
 fn mex_last_hashmap_policy_wins_and_duplicates_retain_position() {
     let entries = [("z", "https://example.org/z", Version::Trust13), ("a", "https://example.org/a", Version::Trust13)];
-    let selected = parse_policy(&mex(&entries, SECURITY_2005, "SignedSupportingTokens"), false, false).unwrap();
+    let selected = parse_policy(&mex(&entries, SECURITY_2005, "SignedSupportingTokens")).unwrap();
     assert_eq!(selected.endpoint.as_str(), "https://example.org/z");
     let duplicate = mex(&[("same", "https://example.org/first", Version::Trust13), ("same", "https://example.org/second", Version::Trust13)], SECURITY_2005, "SignedSupportingTokens");
-    assert_eq!(parse_policy(&duplicate, false, false).unwrap().endpoint.as_str(), "https://example.org/first");
+    assert_eq!(parse_policy(&duplicate).unwrap().endpoint.as_str(), "https://example.org/first");
 }
 
 #[test]
 fn mex_requires_https_first_address_transport_and_exact_wsu_attribute_name() {
     let text = mex(&[("p", "https://example.org/trust", Version::Trust13)], SECURITY_2005, "SignedSupportingTokens");
-    assert!(parse_policy(&text.replace("https://example.org/trust", "http://example.org/trust"), false, false).is_err());
-    assert!(parse_policy(&text.replace("https://example.org/trust", " https://example.org/trust"), false, false).is_err());
-    assert!(parse_policy(&text.replace("http://schemas.xmlsoap.org/soap/http", "urn:wrong"), false, false).is_err());
-    assert!(parse_policy(&text.replace("<a:Address>", "<a:Wrong>").replace("</a:Address>", "</a:Wrong>"), false, false).is_err());
-    assert!(parse_policy(&text.replace("wsu:", "utility:").replace("xmlns:wsu=", "xmlns:utility="), false, false).is_err());
-    assert!(parse_policy(&text.replace("wsu:Id='p'", "wsu:Id='different'"), false, false).is_err());
+    assert!(parse_policy(&text.replace("https://example.org/trust", "http://example.org/trust")).is_err());
+    assert!(parse_policy(&text.replace("https://example.org/trust", " https://example.org/trust")).is_err());
+    assert!(parse_policy(&text.replace("http://schemas.xmlsoap.org/soap/http", "urn:wrong")).is_err());
+    assert!(parse_policy(&text.replace("<a:Address>", "<a:Wrong>").replace("</a:Address>", "</a:Wrong>")).is_err());
+    assert!(parse_policy(&text.replace("wsu:", "utility:").replace("xmlns:wsu=", "xmlns:utility=")).is_err());
+    assert!(parse_policy(&text.replace("wsu:Id='p'", "wsu:Id='different'")).is_err());
 }
 
 #[test]
 fn soap_versions_preserve_request_fields_escape_credentials_and_ten_minute_timestamp() {
     let now = chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05.678Z").unwrap().with_timezone(&chrono::Utc);
     for version in [Version::Trust13, Version::Trust2005] {
-        let policy = Policy { endpoint: Url::parse("https://example.org/trust").unwrap(), address: "https://example.org/trust".into(), version };
+        let policy = Policy { endpoint: Url::parse("https://example.org/trust").unwrap(), address: "https://example.org/trust".into(), version, security_namespace: SECURITY };
         let body = request(&policy, "user<&\"'", "pass<&\"'", Some(" "), now, "message-id", "token-id");
         assert!(body.contains("<a:messageID>urn:uuid:message-id</a:messageID>"));
         assert!(body.contains("<o:UsernameToken u:Id='uuid-token-id'>"));

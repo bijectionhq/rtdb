@@ -1,13 +1,19 @@
-pub(crate) const MILLIS: i64 = 60_000;
+use std::time::Duration;
+
+pub(crate) const STEP: Duration = Duration::from_secs(60);
+
+fn step_index(now_millis: i64) -> i64 {
+    now_millis / (STEP.as_millis() as i64)
+}
 
 #[derive(Clone, Copy)]
 pub struct Counter { total: f64, current: f64, previous: f64, position: i64 }
 impl Counter {
-    pub fn new(now: i64) -> Self { Self { total: 0.0, current: 0.0, previous: 0.0, position: now / MILLIS } }
+    pub fn new(now: i64) -> Self { Self { total: 0.0, current: 0.0, previous: 0.0, position: step_index(now) } }
     pub fn add(&mut self, amount: u64) { self.total += amount as f64; self.current += amount as f64; }
     pub fn poll(&mut self, now: i64, closing: bool) {
         if self.position == i64::MAX { return; }
-        let step = now / MILLIS;
+        let step = step_index(now);
         if closing || step > self.position {
             let current = std::mem::take(&mut self.current);
             self.previous = if closing || self.position == step - 1 { current } else { 0.0 };
@@ -35,11 +41,11 @@ impl Number for i64 { fn add(self, other: Self) -> Self { self.wrapping_add(othe
 impl Number for f64 { fn add(self, other: Self) -> Self { self + other } }
 pub(crate) struct Pair<T> { current: (i64, T), previous: (i64, T), position: i64 }
 impl<T: Number> Pair<T> {
-    pub fn new(now: i64) -> Self { Self { current: (0, T::default()), previous: (0, T::default()), position: now / MILLIS } }
+    pub fn new(now: i64) -> Self { Self { current: (0, T::default()), previous: (0, T::default()), position: step_index(now) } }
     pub fn add(&mut self, value: T) { self.current.0 = self.current.0.wrapping_add(1); self.current.1 = self.current.1.add(value); }
     pub fn poll(&mut self, now: i64, closing: bool) {
         if self.position == i64::MAX { return; }
-        let step = now / MILLIS;
+        let step = step_index(now);
         if closing || step > self.position {
             self.previous = if closing || self.position == step - 1 { std::mem::replace(&mut self.current, (0, T::default())) } else { (0, T::default()) };
             self.position = if closing { i64::MAX } else { step };
