@@ -28,13 +28,14 @@ pub(super) struct StoreResolve<'a> {
     /// The time the grant assigned against the database-wide predecessor at the writer's sample (SHARD-v1 §5); `None`
     /// where no grant assigned one.
     pub(super) time: Option<crate::transact::GrantedTime>,
+    pub(super) commit_ts: Option<Timestamp>,
     pub(super) now: Timestamp,
     pub(super) timed_store: Option<TimedStoreEvidence>,
     pub(super) derive_work_capacity: u64,
 }
 
 pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: &dyn ClaimVerifier) -> Result<Decision> {
-    let StoreResolve { request, append, fingerprint, canonical_request, position, time, now, timed_store, derive_work_capacity } = resolve;
+    let StoreResolve { request, append, fingerprint, canonical_request, position, time, commit_ts, now, timed_store, derive_work_capacity } = resolve;
     let meta = view.meta();
     let store = &view.reads.store(meta, view.cut);
     let (guards, writer) = match request.guards.split_last() {
@@ -343,12 +344,13 @@ pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: 
         position
     };
     let cut = Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time };
+    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let record_decision = |outcome, effects| Decision::Append {
         position,
         tx: ResolvedTransact {
             fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects,
             before: timed_store.map(|timing| timing.before),
-            receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
+            receipt_namespace: None, admitted_at: sample, commit_ts, workload: None, workload_digest: None,
             request: Some(canonical_request), timed_store, adapter_frame: None, receipt_elsewhere: false,
         },
         cut,

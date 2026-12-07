@@ -71,19 +71,24 @@ pub struct Frame {
     /// For an explicit time the grant refused beyond its lead or out of times (an adapter submission's): the observed
     /// time the decision falls back to. `None` for every other frame.
     pub fallback: Option<GrantedTime>,
+    /// The batch's recorded keeper-witnessed commit time for census moments.
+    pub commit_ts: Option<Timestamp>,
 }
 
 impl Frame {
     /// The frame of a decision that publishes at its own version.
-    pub fn at(position: Version) -> Self { Self { position, terminal: None, time: None, fallback: None } }
+    pub fn at(position: Version) -> Self { Self { position, terminal: None, time: None, fallback: None, commit_ts: None } }
 
     /// The frame of a timed write at `position`, whose terminal record takes the next version.
     pub fn timed(position: Version) -> Result<Self> {
-        Ok(Self { position, terminal: Some(Version(position.0.checked_add(1).ok_or_else(exhausted)?)), time: None, fallback: None })
+        Ok(Self { position, terminal: Some(Version(position.0.checked_add(1).ok_or_else(exhausted)?)), time: None, fallback: None, commit_ts: None })
     }
 
     /// This frame with the time its grant assigned.
     pub fn granted(self, time: GrantedTime) -> Self { Self { time: Some(time), ..self } }
+
+    /// This frame with the keeper-witnessed commit time recorded for its batch.
+    pub fn with_commit_ts(self, commit_ts: Timestamp) -> Self { Self { commit_ts: Some(commit_ts), ..self } }
 }
 
 /// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
@@ -204,11 +209,12 @@ impl TransactPipeline {
 
     /// Folds the metadata effect of home's global record on a shard other than home (SHARD-v1 V6), stamped at `time`,
     /// the system time home's record took ([`TransactState::fold_global`]).
-    pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {
-        self.durable.fold_global(effect.clone(), time)?;
+    pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp, commit_ts: Timestamp) -> Result<()> {
+        self.durable.fold_global(effect.clone(), time, commit_ts)?;
         self.update_staged_meta(|meta| {
             let mut next = meta.apply_global(effect.clone(), time)?;
             if let FoldMetaEffect::RevokeCustodyGroup { group } = &effect {
+                next.census_fold_mut().advance_moment_time(commit_ts);
                 next.census_fold_mut().revoke_custody_group(*group)?;
             }
             Ok(Arc::new(next))
@@ -344,7 +350,7 @@ impl TransactPipeline {
         let staged = (|| {
             address_close::scan::require_writer(&view, writer)?;
             let Some(scan) = address_close::scan::PreparedScan::take(&view, route)? else { return Ok(None); };
-            let (tx, cut) = scan.stage(&view, writer, position, frame.time, now)?;
+            let (tx, cut) = scan.stage(&view, writer, position, frame.time, frame.commit_ts, now)?;
             if view.receipt_at(tx.anchor(), tx.receipt_namespace, &tx.receipt.key)?.is_some() {
                 return Err(invalid_record());
             }
@@ -355,7 +361,7 @@ impl TransactPipeline {
         let Some((tx, cut)) = staged? else { return Ok(None); };
         let key = TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() };
         let row = StoredReceipt::of(tx.receipt.clone(), &tx).row(tx.receipt_namespace)?;
-        let Staged { write, meta } = stage(&head, cut, &tx.effects, Some(row), self.durable.memory(), tx.adapter_frame.is_some())?;
+        let Staged { write, meta } = stage(&head, cut, tx.commit_ts, &tx.effects, Some(row), self.durable.memory(), tx.adapter_frame.is_some())?;
         let record = TransactionRecord::Tx(tx.clone()).encode()?;
         self.push_staged(position, write.clone(), meta.clone(), cut);
         self.deciding.insert(key.clone(), position);
@@ -403,7 +409,7 @@ impl TransactPipeline {
         authority: Option<ScopedTransact<'_>>,
     ) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, time: None, fallback: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
+            request, position: 0, time: None, fallback: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
             derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
@@ -412,7 +418,7 @@ impl TransactPipeline {
     pub fn decide_workload(&mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, time: None, fallback: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
+            request, position: 0, time: None, fallback: None, commit_ts: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
@@ -425,7 +431,7 @@ impl TransactPipeline {
     ) -> Result<Decision> {
         let FundedDecisionInput { frame, request, now, features, authority, funding, record_limit } = input;
         self.decide_with(frame, Input {
-            request, position: 0, time: None, fallback: None, now, features, claims, authority, workload: None, funding: Some(funding),
+            request, position: 0, time: None, fallback: None, commit_ts: None, now, features, claims, authority, workload: None, funding: Some(funding),
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, Some(record_limit))
     }
@@ -442,7 +448,7 @@ impl TransactPipeline {
     fn preview_timed_store_pair_with_derive_capacity(
         &self, pair: TimedStorePair<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier, derive_work_capacity: u64,
     ) -> Result<(Decision, Decision)> {
-        let TimedStorePair { position, companion, effect, now, features, cutoff } = pair;
+        let TimedStorePair { position, companion, effect, now, commit_ts, features, cutoff } = pair;
         self.require_store_pair_prefix()?;
         self.require_after_decided(position)?;
         if companion.key == effect.key || companion.readmission_epoch_seeds().is_some()
@@ -453,7 +459,7 @@ impl TransactPipeline {
         let memory = self.durable.memory();
         type Staged = (Decision, PreparedAppend, Arc<StagedWrite>);
         let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
-            let input = Input { request, position, time: None, fallback: None, now, features, claims, authority: None, workload: None, funding: None,
+            let input = Input { request, position, time: None, fallback: None, commit_ts, now, features, claims, authority: None, workload: None, funding: None,
                 timed_store: timing, derive_work_capacity };
             match state::resolve(head, Settlement::Ready, memory, self.durable.adapter_receipt_retention(), reads, input)? {
                 Resolved::NeedReads(keys) => Ok(Err(keys)),
@@ -520,7 +526,7 @@ impl TransactPipeline {
         let TimedStoreDecisionInput { frame, request, now, features, cutoff, derive_work_capacity } = input;
         self.require_store_pair_prefix()?;
         let decision = self.decide_with(frame, Input {
-            request, position: 0, time: None, fallback: None, now, features, claims, authority: None, workload: None, funding: None,
+            request, position: 0, time: None, fallback: None, commit_ts: None, now, features, claims, authority: None, workload: None, funding: None,
             timed_store: Some(cutoff.into()), derive_work_capacity,
         }, reads, None)?;
         match decision {
@@ -561,7 +567,7 @@ impl TransactPipeline {
         let position = frame.position.0;
         self.require_after_decided(position)?;
         let head = self.speculative()?;
-        let input = Input { position, time: frame.time, fallback: frame.fallback, ..input };
+        let input = Input { position, time: frame.time, fallback: frame.fallback, commit_ts: frame.commit_ts, ..input };
         let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, input)? {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
@@ -1301,7 +1307,7 @@ mod reclaim_tests {
 
     #[test]
     fn a_timed_frame_reserves_the_position_after_its_own() {
-        assert_eq!(Frame::timed(Version(7)).unwrap(), Frame { position: Version(7), terminal: Some(Version(8)), time: None, fallback: None });
+        assert_eq!(Frame::timed(Version(7)).unwrap(), Frame { position: Version(7), terminal: Some(Version(8)), time: None, fallback: None, commit_ts: None });
         assert!(Frame::timed(Version(u64::MAX)).is_err());
         let granted = Frame::at(Version(7)).granted(Ok(Timestamp(9)));
         assert_eq!((granted.position, granted.terminal, granted.time), (Version(7), None, Some(Ok(Timestamp(9)))));

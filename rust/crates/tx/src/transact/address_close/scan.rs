@@ -490,7 +490,8 @@ impl PreparedScan {
     /// Stages the scan at `position`, at the time its grant assigned (SHARD-v1 §5), or, where none did, at `now` past
     /// the predecessor's time: the grant's own rule, whose floor is `now`.
     pub(in crate::transact) fn stage(
-        self, index: &View<'_>, writer: StoreWriterClaim, position: u64, time: Option<crate::transact::GrantedTime>, now: Timestamp,
+        self, index: &View<'_>, writer: StoreWriterClaim, position: u64, time: Option<crate::transact::GrantedTime>,
+        commit_ts: Option<Timestamp>, now: Timestamp,
     ) -> Result<(ResolvedTransact, Cut)>
     {
         let format = CANONICAL;
@@ -555,7 +556,8 @@ impl PreparedScan {
         candidate.execute(&ops, &key)?;
         let receipt = Receipt { key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then,
             replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None };
-        let record = ResolvedTransact { fingerprint, receipt, effects: candidate.into_effects(), admitted_at: now,
+        let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(index.meta().census_fold().moment_time()));
+        let record = ResolvedTransact { fingerprint, receipt, effects: candidate.into_effects(), admitted_at: now, commit_ts,
             request: Some(request), receipt_namespace: Some(receipt_namespace()), before: None, timed_store: None, adapter_frame: None, receipt_elsewhere: false,
             workload: None, workload_digest: None };
         Ok((record, cut))

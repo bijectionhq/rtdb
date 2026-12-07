@@ -255,6 +255,7 @@ pub(super) struct AdapterResolve<'a> {
     /// where it refused it (SHARD-v1 §5); `None` where no grant assigned one, and the adapter's rule assigns it here.
     pub(super) time: Option<GrantedTime>,
     pub(super) fallback: Option<GrantedTime>,
+    pub(super) commit_ts: Option<Timestamp>,
     pub(super) now: Timestamp,
     pub(super) canonical_request: CanonicalRequest,
     pub(super) receipt_retention: std::time::Duration,
@@ -263,7 +264,7 @@ pub(super) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, fallback, now, canonical_request, receipt_retention } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, fallback, commit_ts, now, canonical_request, receipt_retention } = input;
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
         || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
         || !request.requires.is_empty() || request.custody_request_digest.is_some()
@@ -308,10 +309,11 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
     };
+    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     Ok(Decision::Append {
         position,
         tx: ResolvedTransact {
-            fingerprint: *batch.fingerprint(), receipt, effects, before: None, receipt_namespace: None, admitted_at: now,
+            fingerprint: *batch.fingerprint(), receipt, effects, before: None, receipt_namespace: None, admitted_at: now, commit_ts,
             workload: None, workload_digest: None, request: Some(canonical_request), timed_store: None,
             adapter_frame: Some(frame), receipt_elsewhere: false,
         },
@@ -482,7 +484,7 @@ mod tests {
                 key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
                 replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
             },
-            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120),
+            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120), commit_ts: batch.time(),
             workload: None, workload_digest: None, request: Some(request.canonical_request().unwrap()), timed_store: None,
             adapter_frame: Some(frame), receipt_elsewhere: false,
         }

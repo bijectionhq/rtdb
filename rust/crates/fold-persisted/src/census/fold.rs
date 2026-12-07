@@ -74,7 +74,7 @@ impl CensusFold {
         &mut self, table: &TableRef, definition: Option<&crate::meta::BranchTable>, table_id: Iid, at: Timestamp, event: StoredEvent,
     ) -> Result<()> {
         let id = (table_id, event.iid);
-        self.advance(at)?;
+        self.advance_timeline(at)?;
         let system_from = event.system_from;
         let ordinal = event.header().ordinal();
         let custody_group = rtdb_format::custody_group(&event);
@@ -98,14 +98,14 @@ impl CensusFold {
                 let contribution = Contribution { size, counter, system_from, ordinal, custody_group };
                 self.put_version(id, &key, counter_slots, event.valid_time, contribution)
             }
-            StoredOperation::Delete => self.delete(id, at, event.valid_time),
+            StoredOperation::Delete => self.delete_at(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
-            StoredOperation::Redacted => self.delete(id, at, event.valid_time),
+            StoredOperation::Redacted => self.delete_at(id, at, event.valid_time),
         }
     }
 
     pub fn update_index_bytes(&mut self, id: RowId, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
-        self.advance(at)?;
+        self.advance_timeline(at)?;
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
         next.timeline.reindex(at, segments)?;
@@ -113,10 +113,29 @@ impl CensusFold {
     }
 
     pub fn advance(&mut self, at: Timestamp) -> Result<()> {
+        self.advance_at(at, self.moment_time.max(at))
+    }
+
+    pub fn advance_at(&mut self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
         if at < self.time {
             return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
         }
-        let moment_time = self.moment_time.max(at);
+        if moment_time < self.moment_time {
+            return Err(rtdb_value::error::Anomaly::fault("rtdb.census/moment-regressed", "The census fold lies above the requested commit time"));
+        }
+        self.moment_time = moment_time;
+        self.advance_timeline(at)
+    }
+
+    pub fn advance_moment_time(&mut self, moment_time: Timestamp) {
+        self.moment_time = self.moment_time.max(moment_time);
+    }
+
+    fn advance_timeline(&mut self, at: Timestamp) -> Result<()> {
+        if at < self.time {
+            return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
+        }
+        let moment_time = self.moment_time;
         loop {
             let first = self.due.iter().next().copied();
             let Some((_, id)) = first.filter(|&(time, _)| time <= at) else { break; };
@@ -126,7 +145,6 @@ impl CensusFold {
             self.replace(id, Some(&row), next, moment_time)?;
         }
         self.time = at;
-        self.moment_time = moment_time;
         Ok(())
     }
 
@@ -151,6 +169,11 @@ impl CensusFold {
 
     pub fn delete(&mut self, id: RowId, at: Timestamp, valid: Interval) -> Result<()> {
         self.advance(at)?;
+        self.delete_at(id, at, valid)
+    }
+
+    fn delete_at(&mut self, id: RowId, at: Timestamp, valid: Interval) -> Result<()> {
+        self.advance_timeline(at)?;
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
         next.timeline.write(at, valid, None)?;

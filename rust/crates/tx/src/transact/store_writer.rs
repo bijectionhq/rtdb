@@ -116,6 +116,7 @@ pub(super) struct WriterChangeResolve<'a> {
     pub(super) position: u64,
     /// The time the grant of `position` assigned, `None` where no grant assigned one.
     pub(super) time: Option<super::pipeline::GrantedTime>,
+    pub(super) commit_ts: Option<Timestamp>,
     pub(super) now: Timestamp,
     pub(super) fingerprint: [u8; 32],
     pub(super) canonical_request: CanonicalRequest,
@@ -123,7 +124,7 @@ pub(super) struct WriterChangeResolve<'a> {
 }
 
 pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<'_>) -> Result<decide::Decision> {
-    let WriterChangeResolve { request, command, position, time, now, fingerprint, canonical_request, prior } = input;
+    let WriterChangeResolve { request, command, position, time, commit_ts, now, fingerprint, canonical_request, prior } = input;
     view.settlement.require_ready()?;
     let WriterCommand { database_id, change } = command;
     let head = view.cut;
@@ -192,9 +193,10 @@ pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<
         ).map(Timestamp),
     }.map_err(crate::system_time::time_refusal)?;
     let cut = Cut { basis: Basis::new(database_id, position), system_time };
+    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(meta.census_fold().moment_time()));
     let tx = ResolvedTransact {
         fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,
-        receipt_namespace: namespace, admitted_at: now, workload: None, workload_digest: None,
+        receipt_namespace: namespace, admitted_at: now, commit_ts, workload: None, workload_digest: None,
         request: Some(canonical_request), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
     };
     Ok(decide::Decision::Append { position, tx, cut })

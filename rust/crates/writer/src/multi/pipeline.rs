@@ -1676,10 +1676,11 @@ impl Writes<'_> {
         self.database.erasure().require_armed_erasure()?;
         let stream = self.database.state().stream;
         let now = (self.database.clock)();
+        let commit_ts = self.database.commit_time().await?;
         let decision = loop {
             let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
             let grant = writer.grant(stream, GrantRequest::observed(now, false))?;
-            match writer.pipeline.decide_closure_scan(grant.frame(), route, claim, &reads, now)? {
+            match writer.pipeline.decide_closure_scan(grant.frame().with_commit_ts(commit_ts), route, claim, &reads, now)? {
                 None => return Ok(ScanStep::Stalled(route)),
                 Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
                 Some(decision) => {
@@ -1735,10 +1736,12 @@ impl Writes<'_> {
         }
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
+        let commit_ts = self.database.commit_time().await?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let ask = GrantRequest::of(request, now, request.takes_terminal(None));
-        let decision = resolve_at_next(writer, stream, ask, &buffers, request, scope, &mut admission, decide).await?;
+        let decision = resolve_at_next(writer, stream, ask, &buffers, request, scope, &mut admission,
+            |pipeline, frame, reads| decide(pipeline, frame.with_commit_ts(commit_ts), reads)).await?;
         plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
 
@@ -1749,6 +1752,7 @@ impl Writes<'_> {
     ) -> Result<Vec<Result<Planned>>> {
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
+        let commit_ts = self.database.commit_time().await?;
         let stream = self.database.state().stream;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
@@ -1759,8 +1763,9 @@ impl Writes<'_> {
                 let now = self.database.write_view().sample_ordering_clock(request).await;
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+                let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
-                    pipeline.decide(frame, request, reads, now, features, claims);
+                    pipeline.decide(frame.with_commit_ts(commit_ts), request, reads, now, features, claims);
                 let ask = GrantRequest::of(request, now, request.takes_terminal(None));
                 let decision = resolve_at_next(writer, stream, ask, &buffers, request, None, &mut admission, decide).await?;
                 plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
@@ -1825,10 +1830,11 @@ impl Writes<'_> {
         } else {
             now
         };
+        let commit_ts = self.database.commit_time().await?.max(upper);
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
-            pipeline.decide_workload(frame, &transaction, reads, now, &features, &claims, &admission);
+            pipeline.decide_workload(frame.with_commit_ts(commit_ts), &transaction, reads, now, &features, &claims, &admission);
         let ask = GrantRequest::observed(now, transaction.takes_terminal(Some(&admission)));
         let decision = resolve_at_next(writer, stream, ask, &buffers, &transaction, None, &mut held, decide).await?;
         let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {

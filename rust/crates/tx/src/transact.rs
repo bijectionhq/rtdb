@@ -712,6 +712,7 @@ pub struct TimedStorePair<'a> {
     pub companion: &'a Transact,
     pub effect: &'a Transact,
     pub now: Timestamp,
+    pub commit_ts: Option<Timestamp>,
     pub features: &'a [&'a str],
     pub cutoff: TimedLogCutoff,
 }
@@ -810,6 +811,7 @@ pub struct ResolvedTransact {
     before: Option<Timestamp>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
+    commit_ts: Timestamp,
     workload: Option<WorkloadFamily>,
     workload_digest: Option<[u8; 32]>,
     request: Option<CanonicalRequest>,
@@ -829,6 +831,9 @@ impl ResolvedTransact {
     pub fn admission(&self) -> (&[u8], Timestamp, [u8; 32]) {
         (&self.receipt.key, self.admitted_at, self.fingerprint)
     }
+
+    /// The batch's recorded keeper-witnessed commit timestamp, weighting census moments.
+    pub fn commit_ts(&self) -> Timestamp { self.commit_ts }
 
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
 

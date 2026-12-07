@@ -95,6 +95,7 @@ impl Writes<'_> {
         let mut admission = self.database.write_view().admit(&preview)?;
         let claims = self.database.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
         let now = self.database.write_view().sample_ordering_clock(&preview).await;
+        let commit_ts = self.database.commit_time().await?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let head = writer.pipeline.read_head(&preview)?;
         let keys: BTreeSet<_> = writer.pipeline.read_keys(&preview, None).into_iter()
@@ -102,7 +103,7 @@ impl Writes<'_> {
         let buffers = Arc::clone(&self.database.buffers);
         let mut reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
 
-        let (_, candidate) = self.database.write_view().preview_pair(&preview, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
+        let (_, candidate) = self.database.write_view().preview_pair(&preview, &effect, &mut reads, now, commit_ts, &claims, log_cutoff, &mut admission).await?;
         let commitment = TimedStoreCommitment {
             db_log,
             database_id: self.database.options.database,
@@ -115,7 +116,7 @@ impl Writes<'_> {
             return Err(invalid("The Kernel changed its original authorization key"));
         }
         let (confirmed_companion, confirmed_effect) =
-            self.database.write_view().preview_pair(&confirmed, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
+            self.database.write_view().preview_pair(&confirmed, &effect, &mut reads, now, commit_ts, &claims, log_cutoff, &mut admission).await?;
         require_same_append(&candidate, &confirmed_effect)?;
         require_separate_writes(&confirmed_companion, &confirmed_effect)?;
         self.database.write_view().admit_timed(decision_before, log_cutoff).await?;
@@ -124,7 +125,7 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant(stream, GrantRequest::observed(now, confirmed.takes_terminal(None)))?;
-        let decision = writer.pipeline.decide(grant.frame(), &confirmed, &reads, now, features, &claims)?;
+        let decision = writer.pipeline.decide(grant.frame().with_commit_ts(commit_ts), &confirmed, &reads, now, features, &claims)?;
         writer.took(stream, grant, &decision)?;
         let mut write = plan(decision, writer_epoch, stream).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
@@ -143,7 +144,7 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         // The effect is a before-T write, so it reserves its terminal.
         let grant = writer.grant(stream, GrantRequest::observed(now, true))?;
-        let decision = writer.pipeline.decide_timed_store(grant.frame(), &effect, &reads, now, features, &claims, log_cutoff)?;
+        let decision = writer.pipeline.decide_timed_store(grant.frame().with_commit_ts(commit_ts), &effect, &reads, now, features, &claims, log_cutoff)?;
         writer.took(stream, grant, &decision)?;
         let mut write = plan(decision, writer_epoch, stream).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
@@ -192,7 +193,7 @@ impl WriteView<'_> {
     /// Decides the authorization and its effect at the durable head, prefetching both requests' reads.
     #[expect(clippy::too_many_arguments, reason = "the pair, the reads and admission it charges, and the decision's inputs are each the caller's own")]
     async fn preview_pair(
-        &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
+        &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp, commit_ts: Timestamp,
         claims: &rtdb_unit_store::crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
         admission: &mut rtdb_fold_persisted::table_catalog::Admission,
     ) -> Result<(Append, Append)> {
@@ -204,7 +205,7 @@ impl WriteView<'_> {
         let cut = head.cut();
         loop {
             let position = writer.grant(stream, GrantRequest::observed(now, false))?.version.0;
-            let pair = TimedStorePair { position, companion, effect, now, features, cutoff };
+            let pair = TimedStorePair { position, companion, effect, now, commit_ts: Some(commit_ts), features, cutoff };
             match writer.pipeline.preview_timed_store_pair(pair, reads, claims)? {
                 (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
                     reads.merge(prefetch(&head, &self.database.buffers, &more, cut, admission).await?)?;

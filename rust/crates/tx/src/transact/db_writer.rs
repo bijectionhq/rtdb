@@ -401,7 +401,7 @@ pub(crate) struct Staged {
 /// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
 /// over an estimate first and again over the oids its write gives when the estimate missed.
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
+    base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
 ) -> Result<Staged> {
     let catalog = base.snapshot.table_catalog();
     let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
@@ -410,23 +410,24 @@ pub(crate) fn stage(
     }).collect();
     let renewed = renewed_tables(&base.meta, effects);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, effects, receipt, memory, adapter_batch);
+        return stage_over(base, catalog, cut, commit_ts, effects, receipt, memory, adapter_batch);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, effects, receipt.clone(), memory, adapter_batch)?;
+    let staged = stage_over(base, &estimate, cut, commit_ts, effects, receipt.clone(), memory, adapter_batch)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, effects, receipt, memory, adapter_batch)?;
+    let restaged = stage_over(base, &written, cut, commit_ts, effects, receipt, memory, adapter_batch)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
     }
     Ok(restaged)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
 ) -> Result<Staged> {
     let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -502,6 +503,7 @@ fn stage_over(
     let renewed = renewed_tables(before, effects);
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     let keys = base.snapshot.lineage_keys();
+    meta.census_fold_mut().advance_at(cut.system_time, commit_ts)?;
     for table in &renewed {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
     }

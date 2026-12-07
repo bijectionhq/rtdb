@@ -913,11 +913,12 @@ impl Committed {
     /// took, as a shard applies a global record.
     fn fold_global_effects(&mut self, tx: &crate::transact::ResolvedTransact) -> Result<()> {
         let time = tx.receipt().system_time;
+        let commit_ts = tx.commit_ts();
         for effect in tx.effects() {
             if let Effect::Meta(change) = effect
                 && change.addressed_table().is_none()
             {
-                self.transactions.fold_global(change.clone(), time)?;
+                self.transactions.fold_global(change.clone(), time, commit_ts)?;
             }
         }
         Ok(())

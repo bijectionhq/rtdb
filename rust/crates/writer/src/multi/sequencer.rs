@@ -103,7 +103,7 @@ pub(super) struct Grant {
 impl Grant {
     /// The frame the transaction is decided in: its versions and its time.
     pub(super) fn frame(self) -> Frame {
-        Frame { position: self.version, terminal: self.terminal, time: Some(self.time), fallback: self.fallback }
+        Frame { position: self.version, terminal: self.terminal, time: Some(self.time), fallback: self.fallback, commit_ts: None }
     }
 
     /// The highest version the grant takes.
@@ -455,7 +455,7 @@ mod tests {
         let after = Predecessor { next_lsn: Lsn(2), time: Some(Timestamp(5)) };
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(2));
         assert_eq!(first[0].frame(), Frame {
-            position: Version(1), terminal: None, time: Some(Err(TimeRefusal::Exhausted)), fallback: None,
+            position: Version(1), terminal: None, time: Some(Err(TimeRefusal::Exhausted)), fallback: None, commit_ts: None,
         });
     }
 

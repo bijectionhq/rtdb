@@ -54,6 +54,12 @@ pub trait HomeLog: Send + Sync {
     /// nothing late.
     fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
 
+    /// Keeper-witnessed commit timestamp for batches granted by home.
+    /// Logs without a keeper clock fall back to `fallback`.
+    async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
+        Ok(fallback)
+    }
+
     /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
     /// writer reopens its stream after a submission whose outcome is unknown ([`super::ShardPort::reopen`]). A log that
     /// reads no frame back refuses.
@@ -101,6 +107,12 @@ impl HomeLog for SegmentHomeLog {
     /// The seat's newest witness, as today's writer reads it at its own append (`Authority::witnessed_lower`).
     fn witnessed_lower(&self) -> Timestamp {
         self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+    }
+
+    async fn commit_time(&self, _fallback: Timestamp) -> Result<Timestamp> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let keepers = rtdb_log::KeeperWitness::new(&seat.log);
+        Ok(rtdb_log::signed_time::fresh(&keepers).await?.upper)
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
@@ -229,6 +241,10 @@ impl HomeLog for MemoryHomeLog {
     fn next(&self) -> Lsn { self.state.lock().unwrap_or_else(|error| error.into_inner()).next }
 
     fn witnessed_lower(&self) -> Timestamp { self.lower.as_ref().map_or(Timestamp::MIN, |lower| lower()) }
+
+    async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
+        Ok(self.witness.as_ref().map_or(fallback, |witness| witness()))
+    }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await

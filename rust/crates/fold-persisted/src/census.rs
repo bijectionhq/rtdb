@@ -62,6 +62,8 @@ pub struct Moment([u8; 16]);
 impl Moment {
     pub fn value(self) -> u128 { u128::from_be_bytes(self.0) }
 
+    pub fn to_be_bytes(self) -> [u8; 16] { self.0 }
+
     fn add(self, delta: u128) -> Self {
         Self(self.value().wrapping_add(delta).to_be_bytes())
     }

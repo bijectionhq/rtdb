@@ -264,9 +264,10 @@ impl TransactState {
 
     /// Folds the metadata effect of home's global record on a shard other than home (SHARD-v1 V6), stamped at `time`,
     /// the system time home's record took ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
-    pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {
+    pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp, commit_ts: Timestamp) -> Result<()> {
         let mut meta = self.head.meta.apply_global(effect.clone(), time)?;
         if let FoldMetaEffect::RevokeCustodyGroup { group } = effect {
+            meta.census_fold_mut().advance_moment_time(commit_ts);
             meta.census_fold_mut().revoke_custody_group(group)?;
         }
         self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
@@ -322,7 +323,7 @@ impl TransactState {
         &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
-        let input = Input { request, position, time: None, fallback: None, now, features, claims, authority, workload: None, funding: None,
+        let input = Input { request, position, time: None, fallback: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
@@ -408,6 +409,8 @@ impl TransactState {
             || Some(receipt.basis.position()) != expected
             || receipt.basis.database_id() != head.basis.database_id()
             || receipt.system_time == Timestamp::MAX
+            || tx.commit_ts == Timestamp::MAX
+            || tx.commit_ts < self.head.meta.census_fold().moment_time()
             || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || !booking
@@ -453,7 +456,7 @@ impl TransactState {
         let stored = StoredReceipt::of(receipt.clone(), tx);
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
-        let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), row, &self.memory, tx.adapter_frame.is_some())?;
+        let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &with_store_reading(&receipt, &effects), row, &self.memory, tx.adapter_frame.is_some())?;
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
@@ -661,6 +664,8 @@ pub(super) struct Input<'a> {
     pub(super) time: Option<super::pipeline::GrantedTime>,
     /// The observed time the grant falls back to where it refused an explicit time ([`super::pipeline::Frame::fallback`]).
     pub(super) fallback: Option<super::pipeline::GrantedTime>,
+    /// The keeper-witnessed commit time recorded for the batch.
+    pub(super) commit_ts: Option<Timestamp>,
     pub(super) now: Timestamp,
     pub(super) features: &'a [&'a str],
     pub(super) claims: &'a dyn ClaimVerifier,
@@ -689,7 +694,7 @@ pub(super) fn resolve(
         super::decide::Decision::Append { position, tx, cut } => {
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
-            let Staged { write, meta } = stage(head, cut, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory, tx.adapter_frame.is_some())?;
+            let Staged { write, meta } = stage(head, cut, tx.commit_ts, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory, tx.adapter_frame.is_some())?;
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
         }

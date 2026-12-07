@@ -693,6 +693,15 @@ impl MultiDatabase {
         let keepers = rtdb_log::KeeperWitness::new(&seat.log);
         rtdb_log::signed_time::fresh(&keepers).await
     }
+
+    /// Keeper-witnessed commit timestamp for the next batch, monotonic across the database's census moments.
+    pub(super) async fn commit_time(&self) -> Result<Timestamp> {
+        let witnessed = self.keeper_time().await?.upper;
+        let previous = self.write_state.writer.as_ref()
+            .map(|writer| writer.pipeline.meta().census_fold().moment_time())
+            .unwrap_or_else(|| self.state().transactions.head().meta.census_fold().moment_time());
+        Ok(witnessed.max(previous))
+    }
 }
 
 fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {

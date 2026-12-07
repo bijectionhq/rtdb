@@ -77,6 +77,8 @@ struct HomeState {
     sequencer: Sequencer,
     /// The time of the last grant handed out: the database-wide predecessor (SHARD-v1 §5).
     previous: Option<Timestamp>,
+    /// The highest keeper-witnessed commit timestamp granted or observed across shards.
+    commit_ts: Timestamp,
     /// The fold metadata home keeps of its own global records: the placement map.
     meta: FoldMeta,
     /// The highest version appended to home's log, of any stream.
@@ -194,6 +196,8 @@ pub struct HomeResume {
     pub last: Version,
     /// The highest system time a transaction of the log took, of any stream: every later grant's time lies above it.
     pub last_time: Option<Timestamp>,
+    /// The highest keeper-witnessed commit timestamp a transaction of the log recorded.
+    pub last_commit_ts: Timestamp,
     /// The last version each stream holds; a stream it does not name holds none.
     pub streams: BTreeMap<ShardId, Version>,
     /// The committed global records of home's stream, in version order, which home ships to every shard whose
@@ -212,7 +216,7 @@ impl HomeResume {
     /// A home over a log that holds nothing above `last`, whose last transaction took `last_time`.
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
-            last, last_time, streams: BTreeMap::new(), globals: Vec::new(), home_epoch: 0, timed: TimedGlobals::default(),
+            last, last_time, last_commit_ts: Timestamp::MIN, streams: BTreeMap::new(), globals: Vec::new(), home_epoch: 0, timed: TimedGlobals::default(),
             slots: SlotLedger::default(),
         }
     }
@@ -261,13 +265,23 @@ impl HomeResume {
         Ok((resume, meta))
     }
 
-    /// Raises `last_time` to the time `record` took, where it is a transaction.
+    /// Raises `last_time` and `last_commit_ts` to the timestamps `record` took, where it is a transaction or share.
     fn observe(&mut self, record: &Record) -> Result<()> {
-        if let Record::Tx { payload, .. } = record
-            && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(payload)?
-        {
+        let tx = match record {
+            Record::Tx { payload, .. } => match rtdb_tx::transact::TransactionRecord::decode(payload)? {
+                rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
+                _ => None,
+            },
+            Record::Shard(ShardRecord::Apply { share, .. }) => match rtdb_tx::log_entry::share_transaction(share)? {
+                rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(tx) = tx {
             let time = tx.receipt().system_time;
             self.last_time = Some(self.last_time.map_or(time, |last| last.max(time)));
+            self.last_commit_ts = self.last_commit_ts.max(tx.commit_ts());
         }
         Ok(())
     }
@@ -333,7 +347,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, streams, globals, timed, slots, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, streams, globals, timed, slots, .. } = resume;
         // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
@@ -343,6 +357,7 @@ impl Home {
             Some(lease) => Some(last_time.map_or(Timestamp(lease.through_micros), |time| time.max(Timestamp(lease.through_micros)))),
             None => last_time,
         };
+        let commit_ts = meta.census_fold().moment_time().max(last_commit_ts);
         let unknown_through = match lease {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
             None => BTreeMap::new(),
@@ -354,6 +369,7 @@ impl Home {
             state: Mutex::new(HomeState {
                 sequencer: Sequencer::home(home_epoch, last),
                 previous: last_time,
+                commit_ts,
                 meta,
                 appended: last,
                 content: last,
@@ -385,6 +401,12 @@ impl Home {
     pub fn raise_time(&self, time: Timestamp) {
         let mut state = self.lock();
         state.previous = Some(state.previous.map_or(time, |previous| previous.max(time)));
+    }
+
+    /// Raises the database-wide keeper-witnessed commit timestamp floor so every later grant is at or above `time`.
+    pub fn raise_commit_ts(&self, time: Timestamp) {
+        let mut state = self.lock();
+        state.commit_ts = state.commit_ts.max(time);
     }
 
     /// Adds the global records among `frames`, committed frames of home's own stream read from the log, to those home
@@ -1224,6 +1246,8 @@ impl Home {
         let requests = ask.asks.iter().map(|ask| GrantRequest {
             floor: ask.floor, time: ask.time, lead: ask.lead, slots: Slots::of(ask.framed),
         }).collect::<Vec<_>>();
+        let fallback = ask.asks.iter().map(|ask| ask.floor).max().unwrap_or(Timestamp::MIN);
+        let witnessed = self.log.commit_time(fallback).await?;
         let mut committed = self.globals_committed.subscribe();
         loop {
             let kick = 'step: {
@@ -1270,9 +1294,11 @@ impl Home {
                         .map(|shard| state.globals_applied.get(&shard).copied().unwrap_or(Version(0)))
                         .min().unwrap_or(state.appended);
                     state.globals.retain(|global| global.version > oldest);
+                    let commit_ts = witnessed.max(state.commit_ts);
+                    state.commit_ts = commit_ts;
                     let grants = grants.into_iter().map(|grant| ShardGrant {
                         version: grant.version, terminal: grant.terminal, time: grant.time, fallback: grant.fallback,
-                        shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
+                        commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
                     return Ok(Some(Granted { grants, globals, stream }));
@@ -1299,6 +1325,7 @@ impl Home {
     /// [`Home::grant_for`].
     pub(crate) async fn grant_slot_for(&self, ask: SlotAsk, own: bool) -> Result<Option<Granted>> {
         let request = [GrantRequest { floor: ask.ask.floor, time: ask.ask.time, lead: ask.ask.lead, slots: Slots::Framed }];
+        let witnessed = self.log.commit_time(ask.ask.floor).await?;
         let mut committed = self.globals_committed.subscribe();
         loop {
             let (granted, kick) = 'step: {
@@ -1374,10 +1401,12 @@ impl Home {
                     let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
                     let lead = self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
+                    let commit_ts = witnessed.max(state.commit_ts);
+                    state.commit_ts = commit_ts;
                     let granted = Granted {
                         grants: vec![ShardGrant {
                             version: grant.version, terminal: grant.terminal, time: grant.time, fallback: grant.fallback,
-                            shard: grant.shard, epoch: grant.epoch, home_epoch,
+                            commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,
                         }],
                         globals, stream,
                     };

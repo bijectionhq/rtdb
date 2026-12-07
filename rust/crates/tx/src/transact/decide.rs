@@ -15,7 +15,7 @@ pub(super) enum Decision {
 }
 
 pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, fallback, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
+    let Input { request, position, time, fallback, commit_ts, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
     validate_key(&request.key)?;
     if request.contains_source_command() {
         if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
@@ -61,7 +61,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(adapter_resolve::adapter_shape());
         }
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, principal, submit, stored: stored.as_ref(), position, time, fallback, now,
+            request, principal, submit, stored: stored.as_ref(), position, time, fallback, commit_ts, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention,
         });
     }
@@ -88,7 +88,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(store_append_shape());
         }
         return store_writer::resolve_change(view, store_writer::WriterChangeResolve {
-            request, command, position, time, now, fingerprint, canonical_request, prior: stored.as_ref(),
+            request, command, position, time, commit_ts, now, fingerprint, canonical_request, prior: stored.as_ref(),
         });
     }
     if let Some(stored) = &stored && appointment.is_none() {
@@ -113,7 +113,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             return Err(store_append_shape());
         }
         let resolve = store_resolve::StoreResolve {
-            request, append, fingerprint, canonical_request, position, time, now, timed_store, derive_work_capacity,
+            request, append, fingerprint, canonical_request, position, time, commit_ts, now, timed_store, derive_work_capacity,
         };
         return store_resolve::resolve_store(view, resolve, claims);
     }
@@ -269,8 +269,9 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if validation {
         return Ok(Decision::Answer(receipt));
     }
+    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let mut tx = ResolvedTransact {
-        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, workload: family,
+        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, commit_ts, workload: family,
         workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
     };
     if funded_terminal {

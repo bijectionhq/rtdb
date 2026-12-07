@@ -89,6 +89,8 @@ pub struct ShardGrant {
     pub time: GrantedTime,
     /// The observed time an explicit time refused beyond its lead falls back to ([`Frame::fallback`]).
     pub fallback: Option<GrantedTime>,
+    /// The keeper-witnessed commit time recorded for the batch.
+    pub commit_ts: Timestamp,
     pub shard: ShardId,
     pub epoch: u64,
     pub home_epoch: Epoch,
@@ -97,7 +99,10 @@ pub struct ShardGrant {
 impl ShardGrant {
     /// The frame the transaction is decided in.
     pub fn frame(self) -> Frame {
-        Frame { position: self.version, terminal: self.terminal, time: Some(self.time), fallback: self.fallback }
+        Frame {
+            position: self.version, terminal: self.terminal, time: Some(self.time), fallback: self.fallback,
+            commit_ts: Some(self.commit_ts),
+        }
     }
 }
 

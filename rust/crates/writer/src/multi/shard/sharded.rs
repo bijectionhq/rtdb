@@ -630,6 +630,7 @@ impl MultiDatabase {
             sharded.commit_census_snapshots(rebuilt, &publication, &names, &store, |census| {
                 Record::CensusRegister { previous, declaration, census }
             }).await?;
+            sharded.home.raise_commit_ts(time);
         }
         for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
         sharded.flush_all().await?;
@@ -655,6 +656,7 @@ impl MultiDatabase {
         sharded.commit_census_snapshots(folded, &publication, &names, &store, |census| {
             Record::LineageMask { erases, revocations, census }
         }).await?;
+        sharded.home.raise_commit_ts(time);
         for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
         sharded.flush_all().await?;
         Ok(())
@@ -758,6 +760,7 @@ impl MultiDatabase {
             let mut writer = ShardWriter::open(sharded.parts(shard, epoch, committed.transactions, globals_through)?).await?;
             // Home resumes above the log's maximum time, which this shard's stream may hold (SHARD-v1 §5).
             home.raise_time(writer.head().cut().system_time);
+            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
             if let Some(root) = listed.iter().find(|root| root.shard == shard) {
                 // Its next root resumes no earlier than this one; frames above it the replay skips at or below the frontier.
                 writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
@@ -829,6 +832,7 @@ impl MultiDatabase {
             }
             writer.replay_stream(&frames, globals, globals_through).await?;
             home.raise_time(writer.head().cut().system_time);
+            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
             home.resumed_own(shard, writer.stream_through());
             match &listed {
                 // A root above the shard's `Stream` covers frames of its own log, through a position of that log.

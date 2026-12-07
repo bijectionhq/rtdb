@@ -96,6 +96,7 @@ impl Writes<'_> {
         if let Some(appointment) = managed {
             self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
         }
+        let commit_ts = self.database.commit_time().await?;
         let stream = self.database.state().stream;
         let now = (self.database.clock)();
         let features = if managed.is_some() { MANAGED_APPOINTMENT_FEATURES }
@@ -104,7 +105,7 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| {
             pipeline.decide_funded(FundedDecisionInput {
-                frame, request, now, features, authority: scope, funding, record_limit,
+                frame: frame.with_commit_ts(commit_ts), request, now, features, authority: scope, funding, record_limit,
             }, reads, &claims)
         };
         // A managed appointment's receiver time is a floor of the grant's time, as it was of the decision's own.

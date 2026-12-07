@@ -180,11 +180,12 @@ fn fold_table_free_meta(state: &mut TransactState, record: &Record) -> Result<()
     let Record::Tx { payload, .. } = record else { return Ok(()) };
     if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
         let time = tx.receipt().system_time;
+        let commit_ts = tx.commit_ts();
         for effect in tx.effects() {
             if let Effect::Meta(change) = effect
                 && change.addressed_table().is_none()
             {
-                state.fold_global(change.clone(), time)?;
+                state.fold_global(change.clone(), time, commit_ts)?;
             }
         }
     }

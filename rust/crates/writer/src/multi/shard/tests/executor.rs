@@ -338,3 +338,57 @@ async fn a_home_reseated_with_an_open_slot_voids_it_and_the_transaction_commits_
         || streams_of(&database.log, slot).2.contains(&0), "home's own stream ends the voided slot");
     assert!(reseated.complete_through(ShardId::HOME, Version(slot)));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let keeper_clock = Arc::new(AtomicI64::new(50_000));
+    let clock_reader = Arc::clone(&keeper_clock);
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let registry = Arc::new(Registry::default());
+    let mut writers = Vec::new();
+    for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
+        let mut writer = database.writer_claiming(shard, epoch, home_port(&database, shard), Arc::new(NoClaims)).await;
+        registry.join(&mut writer);
+        writers.push(writer);
+    }
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+
+    let ids1 = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
+    let r1 = writers[0].transact(&[put(b"x1", Place::Home, &ids1)]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+    assert_ne!(r1.system_time, Timestamp(50_000), "keeper commit_ts differs from local system_time");
+    assert_eq!(writers[0].head().meta.census_fold().moment_time(), Timestamp(50_000));
+    assert_eq!(writers[1].head().meta.census_fold().moment_time(), Timestamp(50_000));
+
+    keeper_clock.store(80_000, Ordering::SeqCst);
+    let ids2 = [
+        (ids1[0] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
+            writers[0].head().snapshot.lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+        ).shard == ShardId::HOME).unwrap(),
+        (ids1[1] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
+            writers[0].head().snapshot.lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+        ).shard == ShardId(1)).unwrap(),
+    ];
+    writers[0].transact(&[put(b"x2", Place::Home, &ids2)]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+    assert_eq!(writers[0].head().meta.census_fold().moment_time(), Timestamp(80_000));
+    assert_eq!(writers[1].head().meta.census_fold().moment_time(), Timestamp(80_000));
+
+    let mut merged = rtdb_fold_persisted::census::Aggregate::empty(writers[0].head().meta.census_register().clone());
+    merged.merge(writers[0].head().meta.census_aggregate()).unwrap();
+    merged.merge(writers[1].head().meta.census_aggregate()).unwrap();
+    let ungrouped = merged.ungrouped_moments();
+    assert_eq!(ungrouped.totals.live_keys, 4);
+    assert_eq!(ungrouped.moments[0].value(), 2u128 * 50_000 + 2u128 * 80_000);
+}

@@ -155,7 +155,7 @@ fn store_record() -> (ResolvedTransact, FoldMeta) {
     receipt.store_reading = Some(Timestamp(20));
     let tx = ResolvedTransact {
         fingerprint: Sha256::digest(canonical.as_bytes()).into(), receipt, effects: Vec::new(), before: None,
-        receipt_namespace: None, admitted_at: Timestamp(20), workload: None, workload_digest: None,
+        receipt_namespace: None, admitted_at: Timestamp(20), commit_ts: Timestamp(20), workload: None, workload_digest: None,
         request: Some(canonical), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
     };
     (tx, FoldMeta::new([7; 16]))

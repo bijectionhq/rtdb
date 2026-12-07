@@ -879,11 +879,12 @@ impl ShardWriter {
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
                     let time = tx.receipt().system_time;
+                    let commit_ts = tx.commit_ts();
                     for effect in tx.effects() {
                         if let Effect::Meta(change) = effect
                             && change.addressed_table().is_none()
                         {
-                            self.pipeline.fold_global(change.clone(), time)?;
+                            self.pipeline.fold_global(change.clone(), time, commit_ts)?;
                         }
                     }
                 }

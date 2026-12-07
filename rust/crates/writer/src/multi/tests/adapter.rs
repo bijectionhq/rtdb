@@ -97,13 +97,16 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let mut expected = 0i64;
     let mut moment = 0u128;
-    for (retry, delta) in [(1, -3), (2, 10), (3, -1)] {
+    for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
+        cell.logs.log().lock().unwrap().set_time(keeper_ts);
         let add = adapter::BoundedAdd { key: key(b"account"), delta, min: -10, max: 10 };
         let request = submission(&cell, &writer, retry, vec![], vec![adapter::Op::Add(add)]);
         let receipt = submit(&mut writer, epoch, request).await;
+        assert_ne!(receipt.system_time, Timestamp(keeper_ts), "keeper commit_ts is independent of bitemporal system_time");
         expected += delta;
-        moment = moment.wrapping_add((delta as u128).wrapping_mul(receipt.system_time.0 as u128));
+        moment = moment.wrapping_add((delta as u128).wrapping_mul(keeper_ts as u128));
         let head = writer.head();
+        assert_eq!(head.meta.census_fold().moment_time(), Timestamp(keeper_ts));
         let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
         assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
     }
@@ -112,6 +115,105 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let head = reader.head();
     let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
     assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
+}
+
+#[tokio::test]
+async fn census_moment_equals_brute_force_integral_over_scripted_history_with_restore_and_erase() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup, CensusRegister};
+
+    let cell = Cell::new();
+    let register = CensusRegister::with_counters(
+        1,
+        vec![CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() }],
+        vec![CensusCounter {
+            name: "balance".into(), table: bytes_table(), key: b"acct".to_vec(), field: COUNTER_FIELD.into(),
+        }],
+    ).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register).unwrap();
+    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+
+    let snapshot_state = |writer: &MultiDatabase| {
+        let aggregate = writer.head().meta.census_aggregate();
+        let rows = aggregate.groups().next().unwrap().1.values();
+        let ungrouped = aggregate.ungrouped().values();
+        let counter = aggregate.counters().next().unwrap().1.value;
+        (rows, ungrouped, counter)
+    };
+    let mut history: Vec<(i64, [u64; 4], [u64; 4], i64)> = Vec::new();
+    let mut push_state = |t: i64, writer: &MultiDatabase| {
+        let (rows, ungrouped, counter) = snapshot_state(writer);
+        history.push((t, rows, ungrouped, counter));
+    };
+
+    cell.logs.log().lock().unwrap().set_time(10_000);
+    let r1 = submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![
+        put_value(b"d/one", b"alpha"),
+        put_value(b"u/one", b"beta"),
+        adapter::Op::Add(adapter::BoundedAdd { key: key(b"acct"), delta: 7, min: -100, max: 100 }),
+    ])).await;
+    push_state(10_000, &writer);
+
+    cell.logs.log().lock().unwrap().set_time(25_000);
+    submit(&mut writer, epoch, submission(&cell, &writer, 2, vec![], vec![
+        put_value(b"d/one", b"alpha-longer"),
+        put_value(b"d/two", b"gamma"),
+        adapter::Op::Add(adapter::BoundedAdd { key: key(b"acct"), delta: -4, min: -100, max: 100 }),
+    ])).await;
+    push_state(25_000, &writer);
+
+    cell.logs.log().lock().unwrap().set_time(40_000);
+    submit(&mut writer, epoch, submission(&cell, &writer, 3, vec![], vec![
+        adapter::Op::Delete(key(b"u/one")),
+    ])).await;
+    push_state(40_000, &writer);
+
+    // Restore back to step 1 at keeper time 60_000: S reverts, M stays continuous.
+    cell.logs.log().lock().unwrap().set_time(60_000);
+    writer.forks().restore_to(r1.system_time, None).await.unwrap();
+    push_state(60_000, &writer);
+
+    // Erase d/one at keeper time 85_000: continuous across erase.
+    cell.logs.log().lock().unwrap().set_time(85_000);
+    writer.apply_transaction(&request(4, Op::Erase {
+        table: bytes_table(), ids: vec![EntityId::Binary(b"d/one".to_vec())], permit_digest: None,
+    })).await.unwrap();
+    push_state(85_000, &writer);
+
+    let t_end = 100_000_i64;
+    let mut brute_rows = [0u128; 4];
+    let mut brute_ungrouped = [0u128; 4];
+    let mut brute_counter = 0i128;
+    for window in history.windows(2) {
+        let dt = (window[1].0 - window[0].0) as u128;
+        for i in 0..4 {
+            brute_rows[i] = brute_rows[i].wrapping_add(u128::from(window[0].1[i]).wrapping_mul(dt));
+            brute_ungrouped[i] = brute_ungrouped[i].wrapping_add(u128::from(window[0].2[i]).wrapping_mul(dt));
+        }
+        brute_counter += i128::from(window[0].3) * i128::from(window[1].0 - window[0].0);
+    }
+    let last = history.last().unwrap();
+    let tail_dt = (t_end - last.0) as u128;
+    for i in 0..4 {
+        brute_rows[i] = brute_rows[i].wrapping_add(u128::from(last.1[i]).wrapping_mul(tail_dt));
+        brute_ungrouped[i] = brute_ungrouped[i].wrapping_add(u128::from(last.2[i]).wrapping_mul(tail_dt));
+    }
+    brute_counter += i128::from(last.3) * i128::from(t_end - last.0);
+
+    writer.park().await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    let aggregate = reader.head().meta.census_aggregate();
+    let rows_group = aggregate.group_moments().next().unwrap().1;
+    let ungrouped = aggregate.ungrouped_moments();
+    let counter = aggregate.counters().next().unwrap().1;
+    let t = t_end as u128;
+    for i in 0..4 {
+        assert_eq!(u128::from(rows_group.totals.values()[i]).wrapping_mul(t).wrapping_sub(rows_group.moments[i].value()), brute_rows[i]);
+        assert_eq!(u128::from(ungrouped.totals.values()[i]).wrapping_mul(t).wrapping_sub(ungrouped.moments[i].value()), brute_ungrouped[i]);
+    }
+    assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), brute_counter as u128);
 }
 
 #[tokio::test]
