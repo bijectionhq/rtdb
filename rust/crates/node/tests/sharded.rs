@@ -196,9 +196,8 @@ fn refusal(written: Result<rtdb_format::transaction_result::TransactionResult>) 
 /// At `shards` shards a session write whose rows lie on several shards commits as one cross-shard transaction (SHARD-v1
 /// §6), resolved against every shard's part of its read as one read: a multi-row insert, an `INSERT … SELECT` reading
 /// and writing every shard, one reading home's rows and writing the last shard's, and an update of every shard's rows.
-/// An update moving a row to another shard's place is refused `rtdb.shard/cross-shard` and changes nothing; a write
-/// spanning shards whose `ASSERT` fails on a row of another shard aborts on every shard, and one whose `ASSERT` holds
-/// commits.
+/// An update moving a row to another shard's place moves it there and back, bounded or not; a write spanning shards
+/// whose `ASSERT` fails on a row of another shard aborts on every shard, and one whose `ASSERT` holds commits.
 async fn session_dml_spanning_shards(shards: u32) {
     tokio::time::timeout(Duration::from_secs(60), async {
         let placed = Placed::start(local()).await;
@@ -250,15 +249,17 @@ async fn session_dml_spanning_shards(shards: u32) {
         let notes = rows(session.query_sql("SELECT note FROM orders WHERE _id < 100 ORDER BY _id", vec![]).await.unwrap()).await;
         assert_eq!(notes, vec![note("updated"); customers.len()]);
 
-        // An update moving home's row to the second shard's place is refused, bounded or not, and moves nothing.
-        for moving in [format!("UPDATE orders SET customer = {} WHERE _id = 1", customers[1]),
-            format!("UPDATE orders SET customer = {} WHERE customer = {first} AND _id = 1", customers[1])]
+        // An update moving home's row to the second shard's place moves it there, and a bounded one moves it back.
+        for (moving, to) in [(format!("UPDATE orders SET customer = {} WHERE _id = 1", customers[1]), customers[1]),
+            (format!("UPDATE orders SET customer = {first} WHERE customer = {} AND _id = 1", customers[1]), first)]
         {
-            let refused = session.state_mut().execute_tx(vec![sql(&moving)], options()).await;
-            assert_eq!(refusal(refused), "rtdb.shard/cross-shard", "{moving}");
+            let moved = session.state_mut().execute_tx(vec![sql(&moving)], options()).await.unwrap();
+            assert!(moved.committed(), "{moving}: {:?}", moved.error());
+            let at = rows(session.query_sql("SELECT customer FROM orders WHERE _id = 1", vec![]).await.unwrap()).await;
+            assert_eq!(at, [vec![Value::I64(to)]], "{moving}: one row, at its new place");
         }
-        let kept = rows(session.query_sql("SELECT customer FROM orders WHERE _id = 1", vec![]).await.unwrap()).await;
-        assert_eq!(kept, [vec![Value::I64(first)]]);
+        let counted = rows(session.query_sql("SELECT COUNT(*) FROM orders", vec![]).await.unwrap()).await;
+        assert_eq!(counted, [vec![Value::I64(i64::from(2 * shards) + 2)]], "a move leaves no row behind");
 
         // A write on home and the last shard whose ASSERT reads the second shard's row: it fails, and nothing lands.
         let spanning = sql(&format!("INSERT INTO orders (_id, customer, note) VALUES (900, {first}, 'asserted'), (901, {last}, 'asserted')"));
@@ -357,6 +358,91 @@ async fn sql_delete_of_placed_rows(shards: u32) {
         drop(session);
         placed.stop().await;
     }).await.unwrap();
+}
+
+/// Whether a write committed.
+fn landed(written: &Result<rtdb_format::transaction_result::TransactionResult>) -> bool {
+    matches!(written, Ok(result) if result.committed())
+}
+
+/// The `customer` and `note` of every row with `_id` `id`.
+async fn row_of(session: &mut Session, id: i64) -> Vec<Vec<Value>> {
+    rows(session.query_sql(&format!("SELECT customer, note FROM orders WHERE _id = {id}"), vec![]).await.unwrap()).await
+}
+
+/// At `shards` shards an update moving rows of a table placed by a column to places on other shards commits as one
+/// cross-shard transaction (SHARD-v1 §6, §7): it deletes each row at its old place and puts it at its new one, so one
+/// row with its `_id` stays, at its new place; one moving rows from every shard to home's place does the same. A move
+/// whose `ASSERT` fails aborts on every shard and leaves the row where it was. A move racing an update of the same row
+/// from another session leaves one row: at its new place where the move committed, with the other's note where that
+/// committed, and both where both did, in either order. The move is a delete plus an insert: the spec is silent on a
+/// row's identity across places, and its iid changes with its place.
+async fn cross_shard_moves(shards: u32) {
+    tokio::time::timeout(Duration::from_secs(120), async {
+        let placed = Placed::start(local()).await;
+        let (mut session, customers) = placed_orders(&placed, shards).await;
+        let options = AutonomousTxOptions::default;
+        let (first, last) = (customers[0], customers[customers.len() - 1]);
+        let inserted = session.state_mut().execute_tx(vec![sql(&format!(
+            "INSERT INTO orders (_id, customer, note) VALUES (1, {first}, 'one'), (2, {last}, 'two')"))], options()).await.unwrap();
+        assert!(inserted.committed(), "{:?}", inserted.error());
+
+        // A move from home's place to the last shard's.
+        let moved = session.state_mut().execute_tx(vec![sql(&format!("UPDATE orders SET customer = {last} WHERE _id = 1"))], options()).await.unwrap();
+        assert!(moved.committed(), "{:?}", moved.error());
+        assert_eq!(row_of(&mut session, 1).await, [vec![Value::I64(last), Value::Utf8("one".into())]]);
+        let left = single(rows(session.query_sql(&format!("SELECT COUNT(*) FROM orders WHERE customer = {first}"), vec![]).await.unwrap()).await);
+        assert_eq!(left, Value::I64(0), "no row stays live at its old place");
+
+        // A move whose ASSERT fails lands on no shard.
+        let aborted = session.state_mut().execute_tx(vec![
+            sql(&format!("UPDATE orders SET customer = {first} WHERE _id = 1")),
+            sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2) = 0"),
+        ], options()).await;
+        assert_eq!(refusal(aborted), "xtdb/assert-failed");
+        assert_eq!(row_of(&mut session, 1).await, [vec![Value::I64(last), Value::Utf8("one".into())]], "an aborted move moves nothing");
+
+        // A move of every row, from every shard, to home's place.
+        let gathered = session.state_mut().execute_tx(vec![sql(&format!("UPDATE orders SET customer = {first}"))], options()).await.unwrap();
+        assert!(gathered.committed(), "{:?}", gathered.error());
+        let at_home = rows(session.query_sql("SELECT _id, customer FROM orders ORDER BY _id", vec![]).await.unwrap()).await;
+        assert_eq!(at_home, [vec![Value::I64(1), Value::I64(first)], vec![Value::I64(2), Value::I64(first)]]);
+
+        // A move racing an update of the same row from another session.
+        let mut other = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+        let (mut at, mut noted) = (first, "one".to_owned());
+        for (round, to) in [last, first, last].into_iter().enumerate() {
+            let note = format!("raced {round}");
+            let moving = sql(&format!("UPDATE orders SET customer = {to} WHERE _id = 1"));
+            let noting = sql(&format!("UPDATE orders SET note = '{note}' WHERE _id = 1"));
+            let (moved, renoted) = tokio::join!(
+                session.state_mut().execute_tx(vec![moving], options()),
+                other.state_mut().execute_tx(vec![noting], options()),
+            );
+            if landed(&moved) {
+                at = to;
+            }
+            if landed(&renoted) {
+                noted = note;
+            }
+            assert_eq!(row_of(&mut session, 1).await, [vec![Value::I64(at), Value::Utf8(noted.clone().into())]],
+                "round {round}: one row, as the writes that committed left it ({moved:?}, {renoted:?})");
+        }
+        let counted = single(rows(session.query_sql("SELECT COUNT(*) FROM orders", vec![]).await.unwrap()).await);
+        assert_eq!(counted, Value::I64(2), "no move leaves a row behind");
+        drop((session, other));
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_update_moving_rows_across_two_shards_commits_as_one_cross_shard_transaction() {
+    cross_shard_moves(2).await;
+}
+
+#[tokio::test]
+async fn an_update_moving_rows_across_four_shards_commits_as_one_cross_shard_transaction() {
+    cross_shard_moves(4).await;
 }
 
 /// Customers at `count` distinct places of the shard `shard` of `shards`, by `orders`' keys in `placed`'s head.

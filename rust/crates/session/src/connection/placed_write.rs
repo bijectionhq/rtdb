@@ -86,7 +86,7 @@ struct Across {
 }
 
 impl Across {
-    /// Adds the places `operation` names, refusing a move of a row across shards.
+    /// Adds the places `operation` names: a move of a row across shards names its old place and its new one.
     fn name(&mut self, database: &str, operation: &TxOp) -> Result<()> {
         let named = operation_places_in(database, &self.view, operation)?;
         self.places = match (self.places.take(), named) {
