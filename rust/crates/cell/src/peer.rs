@@ -158,7 +158,7 @@ pub enum Answer {
     FeedSplit { split: Vec<u8> },
     FeedRouteReset,
     Refused { code: String, message: String },
-    FootprintRoot(Option<rtdb_identity::capability::Root>),
+    FootprintRoot(Option<rtdb_trust::capability::Root>),
 }
 
 impl Answer {

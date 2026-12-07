@@ -1,4 +1,4 @@
-use rtdb_value::rights::{Right, RightSet};
+use rtdb_trust::rights::{Right, RightSet};
 mod support;
 
 use std::sync::{Arc, atomic::Ordering};

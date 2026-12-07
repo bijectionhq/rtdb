@@ -1,5 +1,5 @@
 use minicbor::{Decoder, Encoder, data::Type};
-use rtdb_identity::capability::Attestable;
+use rtdb_trust::capability::Attestable;
 use rtdb_value::id::TableRef;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -72,7 +72,7 @@ impl Attestable for RowDueStatement {
 mod tests {
     use super::*;
     use rtdb_crypto::signed::Signed;
-    use rtdb_identity::capability::{Attestation, DUE_TICKET_MICROS, DueSigner};
+    use rtdb_trust::capability::{Attestation, DUE_TICKET_MICROS, PoolSigner};
     use rtdb_value::timestamp::Timestamp;
 
     #[test]
@@ -83,13 +83,13 @@ mod tests {
             purpose: "expire".into(), at_micros: 100_000, fired_at_micros: 110_000,
             event_id: [2; 16], edit_generation: [3; 16], certificate: Some([4; 32]),
         };
-        let signer = DueSigner::new(1, &[5; 32]);
+        let signer = PoolSigner::new(1, &[5; 32]);
         let ticket = signer.attest(statement.clone(), Timestamp(1)).unwrap();
         let root = signer.root();
         assert_eq!(ticket.verify_at(&root, Timestamp(2)).unwrap().statement, statement);
         assert!(ticket.verify_at(&root, Timestamp(1 + DUE_TICKET_MICROS)).is_err());
-        assert!(ticket.verify_at(&DueSigner::new(2, &[5; 32]).root(), Timestamp(2)).is_err());
-        assert!(ticket.verify_at(&DueSigner::new(1, &[6; 32]).root(), Timestamp(2)).is_err());
+        assert!(ticket.verify_at(&PoolSigner::new(2, &[5; 32]).root(), Timestamp(2)).is_err());
+        assert!(ticket.verify_at(&PoolSigner::new(1, &[6; 32]).root(), Timestamp(2)).is_err());
 
         let legacy = br#"{"claims":{"writer_epoch":7},"root_version":1}"#;
         assert!(Signed::<Attestation<RowDueStatement>>::from_bytes(legacy).unwrap().verify_at(&root, Timestamp(2)).is_err());

@@ -133,7 +133,7 @@ impl ControlPlane {
 
     fn registers(&self) -> &Registers { &self.control.registers }
 
-    pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_identity::capability::RootEdit) -> Result<()> {
+    pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_trust::capability::RootEdit) -> Result<()> {
         let pool = peer::data_pool(pool)?;
         self.grant_roots.edit(&self.control.cell, &pool, version, edit).await?;
         self.push_grant_roots(&pool, version).await;

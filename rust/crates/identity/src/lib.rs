@@ -27,7 +27,6 @@ mod port;
 mod renewal;
 mod subject;
 mod trust;
-pub mod trust_roots;
 
 pub use certificate::{Certificate, Leaf};
 pub use issuance::T_CERT;
@@ -37,5 +36,3 @@ pub use port::IdentityPort;
 pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
 pub use subject::{CONTROL_POOL, Certified, KEEPERS_POOL, NodeId, Scope, Subject, valid_name};
 pub use trust::{Trust, Usage};
-
-pub mod capability;

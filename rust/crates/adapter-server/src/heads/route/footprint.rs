@@ -1,8 +1,8 @@
-use rtdb_identity::trust_roots::{CapabilityAdmission, TrustRootFreshness};
+use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
 use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
 }, head_evidence::NameGone};
-use rtdb_identity::capability::{RootSet, Target};
+use rtdb_trust::capability::{RootSet, Target};
 
 use super::*;
 use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};

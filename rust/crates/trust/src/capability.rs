@@ -18,8 +18,8 @@ pub trait RootRotationFeed: Send + Sync {
 }
 
 pub trait SignerCustody: Send + Sync {
-    fn stage(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<DueSigner>> + Send;
-    fn open(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<DueSigner>> + Send;
+    fn stage(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<PoolSigner>> + Send;
+    fn open(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<PoolSigner>> + Send;
 }
 
 pub const DUE_ROOT_ID: &str = "rtdb-due";
@@ -470,13 +470,13 @@ fn invalid_attestation() -> rtdb_value::error::Anomaly {
     )
 }
 
-pub struct DueSigner {
+pub struct PoolSigner {
     version: u64,
     key: Ed25519KeyPair,
     public_key: PublicKey,
 }
 
-impl DueSigner {
+impl PoolSigner {
     pub fn new(version: u64, seed: &[u8; 32]) -> Self {
         let key = Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed");
         let public_key = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref())
@@ -513,7 +513,7 @@ impl DueSigner {
     }
 }
 
-impl Signer for DueSigner {
+impl Signer for PoolSigner {
     fn sign(&self, message: &[u8]) -> rtdb_value::error::Result<Vec<u8>> {
         Ok(self.key.sign(message).as_ref().to_vec())
     }

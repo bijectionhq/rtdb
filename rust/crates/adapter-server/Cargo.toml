@@ -10,7 +10,7 @@ publish.workspace = true
 minicbor = { version = "=2.3.1", features = ["alloc"] }
 rtdb-store.workspace = true
 rtdb-budget.workspace = true
-rtdb-identity.workspace = true
+rtdb-trust.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
 rtdb-tx.workspace = true
@@ -48,6 +48,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-identity.workspace = true
 rtdb-crypto.workspace = true
 keyhome.workspace = true
 logkeeper.workspace = true

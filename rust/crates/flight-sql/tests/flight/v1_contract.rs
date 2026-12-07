@@ -1,4 +1,4 @@
-use rtdb_value::rights::{Right, RightSet};
+use rtdb_trust::rights::{Right, RightSet};
 use super::*;
 use rtdb_unit_store::cache::BufferPool;
 
@@ -7,8 +7,8 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     use base64::Engine as _;
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
-    use rtdb_identity::trust_roots::TrustRootFreshness;
-    use rtdb_identity::capability::{DueSigner, RootSet};
+    use rtdb_trust::trust_roots::TrustRootFreshness;
+    use rtdb_trust::capability::{PoolSigner, RootSet};
     use rtdb_store_api::v1 as store;
     use serde_json::{Value, json};
     use tonic::Code;
@@ -42,7 +42,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>> {
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
             let roots = TrustRootFreshness::new(self.clock);
-            roots.install(RootSet::default().replace_due(DueSigner::new(1, &[9; 32]).root()).unwrap(), self.clock.steady_now());
+            roots.install(RootSet::default().replace_due(PoolSigner::new(1, &[9; 32]).root()).unwrap(), self.clock.steady_now());
             Ok(Arc::new(roots))
         }
     }
@@ -70,7 +70,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         .with_single_cert(vec![server_cert.der().clone()], PrivatePkcs8KeyDer::from(server_key.serialize_der()).into()).unwrap();
     let certificate: [u8; 32] = Sha256::digest(client_cert.der().as_ref()).into();
     let thumbprint = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(certificate);
-    let capability = DueSigner::new(1, &[9; 32]).issue("cell", "pool", database_id, certificate, Timestamp(expiry - 30_000_000)).unwrap();
+    let capability = PoolSigner::new(1, &[9; 32]).issue("cell", "pool", database_id, certificate, Timestamp(expiry - 30_000_000)).unwrap();
     let body = json!({
         "sub": "declaration-reader",
         "rtdb_workload_grant": {

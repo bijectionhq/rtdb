@@ -3,7 +3,7 @@ use rtdb_native_api::error;
 use prost::Message;
 use rtdb_store::writer::{StoreWriterFence, StoreWriterHandoff};
 use rtdb_auth::{PlacementFence, WorkloadScopeLookup};
-use rtdb_identity::capability::Target;
+use rtdb_trust::capability::Target;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_cell::database_handle::store_writer::{StoreWriterCommand, StoreWriterOutcome, StoreWriterSettlement};
 use tonic::Status;

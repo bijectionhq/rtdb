@@ -30,7 +30,6 @@ pub mod ordered;
 pub mod ordered_hex;
 pub mod pg;
 pub mod position;
-pub mod rights;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod spatial_geometry;

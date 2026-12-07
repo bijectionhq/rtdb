@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_identity::trust_roots::CapabilityAdmission;
+use rtdb_trust::trust_roots::CapabilityAdmission;
 use rtdb_auth::{Clock as _, VerifiedWorkloadGrant};
 use rtdb_cell::pool_watch::{
     ChangeKind, PoolWatchLog,
@@ -10,7 +10,7 @@ use rtdb_cell::pool_watch::{
     row_feed::{RowChangesOutcome, RowDelta, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, matches_row_selections},
 };
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, RowAddress};
-use rtdb_identity::capability::Target;
+use rtdb_trust::capability::Target;
 use rtdb_log::head_feed::RowDueNotice;
 use rtdb_log::feed_key::FeedInterval;
 use rtdb_value::id::TableRef;

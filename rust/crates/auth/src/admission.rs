@@ -1,4 +1,5 @@
-use rtdb_value::{error::Result, rights::{Right, RightSet}, timestamp::Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_trust::rights::{Right, RightSet};
 
 use super::{Authority, DatabaseAccess, GrantKind, Principal, Scope, VerifiedLabelScope, VerifiedWorkloadGrant, forbidden};
 

@@ -12,7 +12,7 @@ remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
 rtdb-budget.workspace = true
-rtdb-identity.workspace = true
+rtdb-trust.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true
 rtdb-keys.workspace = true

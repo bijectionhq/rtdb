@@ -17,7 +17,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history java-date observe pg-codec text value',
-    'Storage and log': 'azure gcs identity keys log s3 store store-fs tls unit-store',
+    'Storage and log': 'azure gcs identity keys log s3 store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
@@ -62,9 +62,10 @@ LOWER_LAYERS = {
 # Named production dependencies narrower than an entire layer.
 USES = {
     'fold-persisted': 'fold-core',
-    'identity': 'log tls',
+    'identity': 'tls',
+    'trust': 'log',
     'store': 'log',
-    'unit-store': 'identity keys log store',
+    'unit-store': 'keys log store trust',
     'azure': 'keys store unit-store',
     'gcs': 'keys store unit-store',
     's3': 'keys store unit-store',
@@ -85,12 +86,12 @@ USES = {
     'query-scan': 'expr keys unit-store plan query-columnar query-functions store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
-    'auth': 'fold-persisted identity log plan store tx',
+    'auth': 'fold-persisted trust log plan store tx',
     'session': 'auth cell fold-persisted keys log store tx',
-    'adapter-server': 'fold-persisted identity log store tx',
-    'flight-sql': 'fold-persisted identity keys log store tx',
+    'adapter-server': 'fold-persisted trust log store tx',
+    'flight-sql': 'fold-persisted trust keys log store tx',
     'store-api': 'native-api plan store',
-    'native-api': 'fold-persisted identity keys plan tx',
+    'native-api': 'fold-persisted trust keys plan tx',
     'conformance': 'host',
     'ffi': 'host',
     'filesystem-observer': 'host',

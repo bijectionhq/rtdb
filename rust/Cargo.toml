@@ -77,6 +77,7 @@ rtdb-native-api = { path = "crates/native-api" }
 rtdb-flight-sql = { path = "crates/flight-sql" }
 rtdb-ffi = { path = "crates/ffi" }
 rtdb-tls = { path = "crates/tls" }
+rtdb-trust = { path = "crates/trust" }
 logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }
 logkeeper-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "644aec8981fcf51c2ebf5eafbadb8b527d38147e" }

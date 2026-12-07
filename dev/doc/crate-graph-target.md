@@ -30,7 +30,7 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
-**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-store` owns the byte-store contract, including conditional puts and tagged reads.
 A create-only put claims an absent key.
@@ -46,7 +46,8 @@ Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns lineage secret derivation, claims and protected-read tokens.
 `rtdb-unit-store` owns authenticated unit I/O, unit names and envelope codecs, keyring state, cache admission and storage custody ports.
-`rtdb-identity` owns capability proofs and certificate identity.
+`rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
+`rtdb-identity` owns certificate identity.
 `rtdb-tls` supplies TLS material and validates certificate paths.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 Filesystem and cloud adapters carry bytes.
@@ -57,8 +58,8 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 **Allowed dependencies.** Foundation plus these named edges within this layer.
 
 - `rtdb-unit-store -> rtdb-keys` for authenticated unit sealing and opening.
-- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-identity` for protected reads, and `rtdb-log` for log evidence.
-- `rtdb-identity` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
+- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
+- `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
 - The host assembles certificate identity with the keeper transport.
 - `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-store`, `rtdb-keys` and `rtdb-unit-store` to implement the object and versioned-storage ports.
 

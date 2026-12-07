@@ -1,4 +1,4 @@
-use rtdb_value::rights::{Right, RightSet};
+use rtdb_trust::rights::{Right, RightSet};
 #![cfg(feature = "hosted")]
 
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
@@ -506,7 +506,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_adapter_server::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
-    use rtdb_identity::capability::Attestation;
+    use rtdb_trust::capability::Attestation;
     use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
     use rtdb_store::directory::registers::terminal::TerminalCause;
     use rtdb_testkit::TestHostClock;
@@ -568,7 +568,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let route = || {
         let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
         let source = GrantSource::new(registers.shared().clone(), pool.clone());
-        let roots = rtdb_identity::trust_roots::follower::TrustRootFollower::new(&TestHostClock, source, due_keys());
+        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&TestHostClock, source, due_keys());
         heads.attach_pool_watch(pool.to_string(), &TestHostClock, roots);
         heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
         HeadsRoute(heads)

@@ -1,0 +1,25 @@
+[package]
+name = "rtdb-trust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-lc-rs = "=1.19.0"
+base64.workspace = true
+minicbor = { version = "=2.3.1", features = ["alloc"] }
+rtdb-budget.workspace = true
+rtdb-crypto.workspace = true
+rtdb-log.workspace = true
+rtdb-observe.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[lints]
+workspace = true

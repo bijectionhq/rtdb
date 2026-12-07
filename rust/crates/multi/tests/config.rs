@@ -1,4 +1,4 @@
-use rtdb_value::rights::{Right, RightSet};
+use rtdb_trust::rights::{Right, RightSet};
 use std::time::Duration;
 use rtdb_auth::{AuthConfig, Method};
 use chrono::TimeDelta;

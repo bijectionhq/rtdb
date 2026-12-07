@@ -176,7 +176,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
 }
 
 pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
-    use rtdb_identity::capability::DUE_ROOT_ID;
+    use rtdb_trust::capability::DUE_ROOT_ID;
 
     let scope = rtdb_identity::Scope::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;

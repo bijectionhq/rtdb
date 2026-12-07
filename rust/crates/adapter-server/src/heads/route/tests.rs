@@ -1,4 +1,4 @@
-use rtdb_value::rights::{Right, RightSet};
+use rtdb_trust::rights::{Right, RightSet};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -258,7 +258,7 @@ impl Fixture {
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
-        let roots = rtdb_identity::trust_roots::follower::TrustRootFollower::new(&rtdb_testkit::TestHostClock, source, due_keys);
+        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&rtdb_testkit::TestHostClock, source, due_keys);
         heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, roots);
         Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
     }
@@ -403,14 +403,14 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_auth::Clock as _;
-    use rtdb_identity::capability::{DUE_ROOT_ID, DueSigner, RootRule, Scope};
+    use rtdb_trust::capability::{DUE_ROOT_ID, PoolSigner, RootRule, Scope};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
     let pool = Pool::new("pool");
-    let first = DueSigner::new(1, &[1; 32]);
-    let second = DueSigner::new(2, &[2; 32]);
+    let first = PoolSigner::new(1, &[1; 32]);
+    let second = PoolSigner::new(2, &[2; 32]);
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
     grants.replace_due(&pool, first.root()).await.unwrap();
@@ -418,7 +418,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
     ).await.unwrap();
-    let principal = |signer: &DueSigner, pool| {
+    let principal = |signer: &PoolSigner, pool| {
         let ticket = signer.issue("cell", pool, [1; 16], [7; 32], now).unwrap();
         auth.authenticate_capability_chain(&serde_json::to_vec(&ticket).unwrap(), Some([7; 32]), now).unwrap()
     };
@@ -507,7 +507,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_crypto::PublicKey;
-    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{PoolSigner, RootDefinition, RootRule, Scope, Signature};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -525,7 +526,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     })].into()).await.unwrap();
     let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
-    let mut chain = DueSigner::new(1, &[1; 32]).issue("cell", "pool", *allowed.0.as_bytes(), [7; 32], now).unwrap();
+    let mut chain = PoolSigner::new(1, &[1; 32]).issue("cell", "pool", *allowed.0.as_bytes(), [7; 32], now).unwrap();
     chain.root_id = "billing".into();
     chain.links[0].scope = scoped;
     let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
@@ -917,13 +918,13 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use std::sync::atomic::Ordering;
     use rtdb_auth::Clock as _;
-    use rtdb_identity::capability::DueSigner;
+    use rtdb_trust::capability::PoolSigner;
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
-    let signer = DueSigner::new(1, &[1; 32]);
+    let signer = PoolSigner::new(1, &[1; 32]);
     rtdb_cell::grant_roots::GrantRoots::new(store, &rtdb_testkit::TestHostClock).replace_due(&pool, signer.root()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     watch.roots.for_version(1).await.unwrap();
@@ -975,7 +976,8 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
 async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_crypto::PublicKey;
-    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{PoolSigner, RootDefinition, RootRule, Scope, Signature};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -990,7 +992,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
-    let due = DueSigner::new(2, &[1; 32]);
+    let due = PoolSigner::new(2, &[1; 32]);
     let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
     chain.root_id = "range-reader".into();
     chain.root_version = 1;
@@ -1044,7 +1046,8 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     };
     use rtdb_cell::{grant_roots::GrantRoots, pool_watch::{KeeperWatch, KeeperWatchEntry, KeeperWatchPage}};
     use rtdb_crypto::PublicKey;
-    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{PoolSigner, RootDefinition, RootRule, Scope, Signature};
     use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
 
     struct ReplayOwner {
@@ -1190,7 +1193,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
-    let due = DueSigner::new(2, &[1; 32]);
+    let due = PoolSigner::new(2, &[1; 32]);
     let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
     chain.root_id = "range-reader".into();
     chain.root_version = 1;
@@ -1886,7 +1889,8 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
         RowChangesOutcome, RowDelta, RowFeedReader, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, RowSnapshotPage,
     };
     use rtdb_crypto::PublicKey;
-    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{PoolSigner, RootDefinition, RootRule, Scope, Signature};
     use rtdb_log::feed_key::FeedInterval;
     use rtdb_value::id::TableRef;
 
@@ -1938,7 +1942,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     let now = (&watch.clock).now();
-    let due = DueSigner::new(2, &[1; 32]);
+    let due = PoolSigner::new(2, &[1; 32]);
     let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
     chain.root_id = "range-reader".into();
     chain.root_version = 1;
@@ -2227,7 +2231,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     };
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_crypto::PublicKey;
-    use rtdb_identity::{NodeKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{PoolSigner, RootDefinition, RootRule, Scope, Signature};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -2290,7 +2295,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
     ).await.unwrap();
     let issue = |scope: Scope| {
-        let mut chain = DueSigner::new(1, &[1; 32]).issue("cell", "pool", *moved.0.as_bytes(), [7; 32], now).unwrap();
+        let mut chain = PoolSigner::new(1, &[1; 32]).issue("cell", "pool", *moved.0.as_bytes(), [7; 32], now).unwrap();
         chain.root_id = "billing".into();
         chain.links[0].scope = scope;
         let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();

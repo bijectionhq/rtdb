@@ -9,7 +9,7 @@ use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
 use rtdb_store::{ObjectStore};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
-    rtdb_identity::capability::{RootRotationFeed, RootRegisterRead, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope},
+    rtdb_trust::capability::{RootRotationFeed, RootRegisterRead, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope},
 };
 
 /// Reads a public verification root through a cell control replica.
@@ -116,7 +116,7 @@ impl GrantRoots {
 mod tests {
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::timestamp::Timestamp, rtdb_identity::capability::{DUE_ROOT_ID, DueSigner, Target}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{DUE_ROOT_ID, PoolSigner, Target}};
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
@@ -132,9 +132,9 @@ mod tests {
         birth.feed_key = vec![3];
         grants.registers.named_records().create_named(&cell, db, &birth).await.unwrap();
 
-        let due = DueSigner::new(1, &[1; 32]).root();
+        let due = PoolSigner::new(1, &[1; 32]).root();
         grants.replace_due(&pool, due.clone()).await.unwrap();
-        let mut definition = DueSigner::new(2, &[2; 32]).root().definition;
+        let mut definition = PoolSigner::new(2, &[2; 32]).root().definition;
         definition.maximum_scope = Scope::DatabaseId { database_id };
         let register = || RootEdit::Register { root_id: "custodian".into(), definition: definition.clone() };
         let widen = |maximum_scope| RootEdit::Widen { root_id: "custodian".into(), maximum_scope };
@@ -152,7 +152,7 @@ mod tests {
         assert!(grants.edit(&cell, &pool, 4, widen(definition.maximum_scope)).await.is_err());
         assert!(grants.edit(&cell, &pool, 4, remove(DUE_ROOT_ID)).await.is_err());
         assert!(grants.replace(&pool, 4, BTreeMap::from([
-            ("custodian".into(), DueSigner::new(4, &[4; 32]).root().definition),
+            ("custodian".into(), PoolSigner::new(4, &[4; 32]).root().definition),
         ])).await.is_err());
         grants.edit(&cell, &pool, 4, remove("custodian")).await.unwrap();
         let held = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
@@ -169,7 +169,7 @@ mod tests {
         let grants = GrantRoots::new(Arc::new(MemoryStore::default()), &rtdb_testkit::TestHostClock);
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
-        let roots = |seed| BTreeMap::from([("root".into(), DueSigner::new(1, &[seed; 32]).root().definition)]);
+        let roots = |seed| BTreeMap::from([("root".into(), PoolSigner::new(1, &[seed; 32]).root().definition)]);
         let (one, other) = tokio::join!(grants.replace(&pool, 1, roots(1)), grants.replace(&pool, 1, roots(1)));
         assert_ne!(one.is_ok(), other.is_ok());
         assert_eq!(grants.feed.roots_rotated_after(&scope, 0).await.unwrap(), Some((1, 1)));
@@ -187,8 +187,8 @@ mod tests {
         let grants = GrantRoots::new(Arc::new(MemoryStore::default()), &rtdb_testkit::TestHostClock);
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
-        let first = DueSigner::new(1, &[1; 32]);
-        let second = DueSigner::new(2, &[2; 32]);
+        let first = PoolSigner::new(1, &[1; 32]);
+        let second = PoolSigner::new(2, &[2; 32]);
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
         let target = Target::Database(db, &[0]);
         let old = first.issue("cell", pool.as_str(), db, cert, now).unwrap();

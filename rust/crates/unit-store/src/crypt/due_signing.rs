@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use keyhome::{Error, Key32, KeyBucket, Kms, Precondition, Result};
-use rtdb_identity::capability::{DueSigner, SignerCustody};
+use rtdb_trust::capability::{PoolSigner, SignerCustody};
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 const FORMAT: &[u8] = b"RDS1";
@@ -32,7 +32,7 @@ impl DueSigningKeys {
     fn path(&self, version: u64) -> String { format!("{}/{version}", self.prefix) }
 
     /// Stages a key in both buckets before its public key can be published.
-    pub async fn stage(&self, version: u64) -> Result<DueSigner> {
+    pub async fn stage(&self, version: u64) -> Result<PoolSigner> {
         let path = self.path(version);
         let (wrapped, generated) = match self.primary.get(&path).await? {
             Some((wrapped, _)) => (wrapped, None),
@@ -52,10 +52,10 @@ impl DueSigningKeys {
             None => self.unwrap(&path, &wrapped).await?,
         };
         self.mirror(&path, wrapped).await?;
-        Ok(DueSigner::new(version, key.as_bytes()))
+        Ok(PoolSigner::new(version, key.as_bytes()))
     }
 
-    pub async fn open(&self, version: u64) -> Result<DueSigner> {
+    pub async fn open(&self, version: u64) -> Result<PoolSigner> {
         let path = self.path(version);
         let held = match self.primary.get(&path).await {
             Err(Error::Unavailable(_)) => self.replica.get(&path).await?,
@@ -63,7 +63,7 @@ impl DueSigningKeys {
         };
         let (wrapped, _) = held.ok_or_else(missing)?;
         let key = self.unwrap(&path, &wrapped).await?;
-        Ok(DueSigner::new(version, key.as_bytes()))
+        Ok(PoolSigner::new(version, key.as_bytes()))
     }
 
     async fn unwrap(&self, path: &str, wrapped: &[u8]) -> Result<Key32> {
@@ -85,11 +85,11 @@ impl DueSigningKeys {
 }
 
 impl SignerCustody for DueSigningKeys {
-    async fn stage(&self, version: u64) -> rtdb_value::error::Result<DueSigner> {
+    async fn stage(&self, version: u64) -> rtdb_value::error::Result<PoolSigner> {
         Self::stage(self, version).await.map_err(unavailable)
     }
 
-    async fn open(&self, version: u64) -> rtdb_value::error::Result<DueSigner> {
+    async fn open(&self, version: u64) -> rtdb_value::error::Result<PoolSigner> {
         Self::open(self, version).await.map_err(unavailable)
     }
 }

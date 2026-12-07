@@ -3,9 +3,9 @@ use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
 use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
-use rtdb_identity::capability::{Chain, Confirmation, RootSet, Target};
+use rtdb_trust::capability::{Chain, Confirmation, RootSet, Target};
 
-use rtdb_identity::trust_roots::{CapabilityAdmission, TrustRootFreshness};
+use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_log::feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
 use rtdb_tx::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
@@ -350,7 +350,7 @@ impl VerifiedWorkloadGrant {
         let grant = Self {
             database: String::new(),
             database_id: [0; 16],
-            permission: if matches!(leaf.scope, rtdb_identity::capability::Scope::Footprint { .. }) {
+            permission: if matches!(leaf.scope, rtdb_trust::capability::Scope::Footprint { .. }) {
                 Permission::Footprint
             } else {
                 Permission::Direct
@@ -767,7 +767,7 @@ mod tests {
     use super::*;
 
     fn due_chain(cell: &str, pool: &str, database_id: [u8; 16]) -> Chain {
-        rtdb_identity::capability::DueSigner::new(1, &[5; 32])
+        rtdb_trust::capability::PoolSigner::new(1, &[5; 32])
             .issue(cell, pool, database_id, [7; 32], Timestamp(0)).unwrap()
     }
 
@@ -1027,9 +1027,9 @@ mod tests {
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>> {
             let clock = &HostTime;
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
-            let signer = rtdb_identity::capability::DueSigner::new(1, &[5; 32]);
+            let signer = rtdb_trust::capability::PoolSigner::new(1, &[5; 32]);
             let roots = TrustRootFreshness::new(clock);
-            roots.install(rtdb_identity::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
+            roots.install(rtdb_trust::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
             Ok(Arc::new(roots))
         }
     }

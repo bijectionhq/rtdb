@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use super::{ROOT_SET_REFRESH, TrustRootFreshness};
-use crate::capability::{Attestable, Attestation, Chain, DueSigner, RootRegisterRead, RootRotationFeed, SignerCustody};
+use crate::capability::{Attestable, Attestation, Chain, PoolSigner, RootRegisterRead, RootRotationFeed, SignerCustody};
 use rtdb_crypto::signed::Signed;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
@@ -75,7 +75,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
         self.cached.install_signer(signer)
     }
 
-    async fn sign_due<T>(&self, sign: impl FnOnce(&DueSigner) -> Option<T> + Send) -> Result<T> {
+    async fn sign_due<T>(&self, sign: impl FnOnce(&PoolSigner) -> Option<T> + Send) -> Result<T> {
         if self.cached.signer().is_none() {
             tokio::time::timeout(READ_TIMEOUT, self.open_signer()).await.map_err(|_| unavailable())??;
         }

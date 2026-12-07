@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use rtdb_auth::{AddressBlock, AuthConfig, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
 use rtdb_format::config::{Yaml, YamlFields, scalar_string};
 use rtdb_tx::transaction_api::workload::Point;
-use rtdb_value::{error::{Anomaly, Result}, rights::{Right, RightSet}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_trust::rights::{Right, RightSet};
 use super::invalid;
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig { AuthConfig::SingleRootUser { password: environment("XTDB_PASSWORD").map(Secret::new) } }

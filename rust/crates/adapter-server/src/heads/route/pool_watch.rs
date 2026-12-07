@@ -9,12 +9,12 @@ use prost::Message;
 use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
-use rtdb_identity::trust_roots::{CapabilityAdmission, follower::TrustRootFollower};
+use rtdb_trust::trust_roots::{CapabilityAdmission, follower::TrustRootFollower};
 use rtdb_auth::{Clock, VerifiedWorkloadGrant};
 use rtdb_cell::grant_roots::GrantSource;
 use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
-use {rtdb_identity::capability::Target, rtdb_log::feed_key::FeedInterval};
+use {rtdb_trust::capability::Target, rtdb_log::feed_key::FeedInterval};
 
 use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
 

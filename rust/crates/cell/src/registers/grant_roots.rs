@@ -1,4 +1,4 @@
-use {rtdb_value::error::{Anomaly, Result}, rtdb_identity::capability::RootSet};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_trust::capability::RootSet};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

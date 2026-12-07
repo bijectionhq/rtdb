@@ -266,7 +266,7 @@ impl HeadsBackend for BoundHeads {
                     {
                         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                         if grant.admit_capability(self.heads.as_ref(), source_pool,
-                            rtdb_identity::capability::Target::Database(*db.as_bytes(), &birth_key), &watch.clock).await.is_ok()
+                            rtdb_trust::capability::Target::Database(*db.as_bytes(), &birth_key), &watch.clock).await.is_ok()
                         {
                             return Err(super::name_gone(NameGone::Moved(pool)));
                         }
@@ -275,7 +275,7 @@ impl HeadsBackend for BoundHeads {
                 }
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 grant.admit_capability(self.heads.as_ref(), pool.as_str(),
-                    rtdb_identity::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
+                    rtdb_trust::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
                     .await.map_err(|error| refusal(&error))?;
             }
             (db, pool)
@@ -315,9 +315,9 @@ impl WorkloadScopeLookup for NodeHeads {
         let feed_key = rtdb_log::feed_key::at_birth(&feed_key, db);
         Ok(CurrentWorkloadScope { pool, database_id: *db.as_bytes(), writer_epoch, feed_key })
     }
-    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_identity::trust_roots::TrustRootFreshness>> {
+    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())
-            .ok_or_else(rtdb_identity::trust_roots::follower::unavailable)?;
+            .ok_or_else(rtdb_trust::trust_roots::follower::unavailable)?;
         watch.roots.for_version(version).await
     }
 

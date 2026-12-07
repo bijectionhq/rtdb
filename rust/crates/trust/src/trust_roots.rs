@@ -4,7 +4,7 @@ use rtdb_budget::runtime::HostClock;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio::sync::watch;
 
-use crate::capability::{Chain, DueSigner, DUE_ROOT_ID, Root, RootSet, Target};
+use crate::capability::{Chain, PoolSigner, DUE_ROOT_ID, Root, RootSet, Target};
 
 pub mod follower;
 
@@ -12,7 +12,7 @@ pub const ROOT_SET_REFRESH: Duration = Duration::from_secs(30);
 
 enum Observation {
     Unobserved,
-    Fresh { set: Arc<RootSet>, until: Instant, signer: Option<Arc<DueSigner>> },
+    Fresh { set: Arc<RootSet>, until: Instant, signer: Option<Arc<PoolSigner>> },
     Stale { last: Option<Arc<RootSet>>, required: u64 },
 }
 
@@ -101,7 +101,7 @@ impl TrustRootFreshness {
         }).await.map(drop).map_err(|_| invalid_grant())
     }
 
-    pub fn install_signer(&self, opened: DueSigner) -> Result<()> {
+    pub fn install_signer(&self, opened: PoolSigner) -> Result<()> {
         let root = opened.root();
         let installed = self.observation.send_if_modified(|observation| {
             let Observation::Fresh { set, until, signer } = observation else { return false; };
@@ -114,7 +114,7 @@ impl TrustRootFreshness {
         if installed { Ok(()) } else { Err(invalid_grant()) }
     }
 
-    pub fn signer(&self) -> Option<Arc<DueSigner>> {
+    pub fn signer(&self) -> Option<Arc<PoolSigner>> {
         match &*self.observation.borrow() {
             Observation::Fresh { until, signer, .. } if self.clock.steady_now() < *until => signer.clone(),
             _ => None,
@@ -195,14 +195,14 @@ mod tests {
         fn wall_now(&self) -> SystemTime { SystemTime::UNIX_EPOCH }
     }
 
-    fn set(due: &DueSigner, version: u64) -> RootSet {
+    fn set(due: &PoolSigner, version: u64) -> RootSet {
         RootSet { version, roots: BTreeMap::from([("root".into(), due.root())]) }
     }
 
     fn cached() -> (&'static Time, Arc<TrustRootFreshness>, CapabilityAdmission) {
         let clock = Box::leak(Box::new(Time(Mutex::new(Instant::now()))));
         let cached = Arc::new(TrustRootFreshness::new(clock));
-        cached.install(set(&DueSigner::new(1, &[1; 32]), 1), clock.steady_now());
+        cached.install(set(&PoolSigner::new(1, &[1; 32]), 1), clock.steady_now());
         let live = CapabilityAdmission { roots: cached.clone(), id: "root".into(), version: 1, expires_at: Timestamp(60_000_000) };
         (clock, cached, live)
     }
@@ -213,9 +213,9 @@ mod tests {
         assert!(live.check(Timestamp(1)).is_ok());
         cached.observe_rotation(2);
         assert!(live.check(Timestamp(1)).is_err());
-        cached.install(set(&DueSigner::new(2, &[2; 32]), 2), clock.steady_now());
+        cached.install(set(&PoolSigner::new(2, &[2; 32]), 2), clock.steady_now());
         assert!(live.check(Timestamp(1)).is_err());
-        cached.install(set(&DueSigner::new(1, &[1; 32]), 1), clock.steady_now());
+        cached.install(set(&PoolSigner::new(1, &[1; 32]), 1), clock.steady_now());
         assert_eq!(cached.version(), 2);
     }
 
@@ -228,7 +228,7 @@ mod tests {
         assert!(live.check(Timestamp(29_000_000)).is_ok());
         *clock.0.lock().unwrap() += Duration::from_secs(1);
         assert!(live.check(Timestamp(30_000_000)).is_err());
-        cached.install(set(&DueSigner::new(2, &[2; 32]), 2), clock.steady_now());
+        cached.install(set(&PoolSigner::new(2, &[2; 32]), 2), clock.steady_now());
         assert!(live.check(Timestamp(30_000_000)).is_err());
     }
 
@@ -236,8 +236,8 @@ mod tests {
     fn observing_a_due_root_rotation_invalidates_previously_admitted_tickets() {
         let clock = Box::leak(Box::new(Time(Mutex::new(Instant::now()))));
         let roots = Arc::new(TrustRootFreshness::new(clock));
-        let first = DueSigner::new(1, &[1; 32]);
-        let second = DueSigner::new(2, &[2; 32]);
+        let first = PoolSigner::new(1, &[1; 32]);
+        let second = PoolSigner::new(2, &[2; 32]);
         let installed = RootSet::default().replace_due(first.root()).unwrap();
         roots.install(installed.clone(), clock.steady_now());
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
@@ -256,12 +256,12 @@ mod tests {
     async fn rotation_withdraws_the_signer_and_wakes_waiters_only_for_fresh_roots() {
         let clock = Box::leak(Box::new(Time(Mutex::new(Instant::now()))));
         let monitor = TrustRootFreshness::new(clock);
-        let first = DueSigner::new(1, &[1; 32]);
-        let second = DueSigner::new(2, &[2; 32]);
+        let first = PoolSigner::new(1, &[1; 32]);
+        let second = PoolSigner::new(2, &[2; 32]);
         let initial = RootSet::default().replace_due(first.root()).unwrap();
         let next = initial.replace_due(second.root()).unwrap();
         monitor.install(initial.clone(), clock.steady_now());
-        assert!(monitor.install_signer(DueSigner::new(1, &[9; 32])).is_err());
+        assert!(monitor.install_signer(PoolSigner::new(1, &[9; 32])).is_err());
         assert_eq!(monitor.due_root().unwrap(), Some(first.root()));
         monitor.install_signer(first).unwrap();
         assert_eq!(monitor.signer().unwrap().version(), 1);
@@ -274,7 +274,7 @@ mod tests {
             monitor.wait_for_version(2),
             async { monitor.install(next, clock.steady_now()); Ok(()) },
         ).unwrap();
-        assert!(monitor.install_signer(DueSigner::new(1, &[1; 32])).is_err());
+        assert!(monitor.install_signer(PoolSigner::new(1, &[1; 32])).is_err());
         monitor.install_signer(second).unwrap();
         assert_eq!(monitor.signer().unwrap().version(), 2);
     }

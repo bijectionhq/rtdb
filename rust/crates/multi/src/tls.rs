@@ -110,11 +110,11 @@ mod grant_rotation_tests {
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
-    use rtdb_identity::trust_roots::follower::TrustRootFollower;
+    use rtdb_trust::trust_roots::follower::TrustRootFollower;
     use rtdb_store::directory::Pool;
     use rtdb_cell::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::timestamp::Timestamp, rtdb_identity::capability::{DueSigner, Target}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{PoolSigner, Target}};
 
     fn pool_tls_key() -> rcgen::KeyPair {
         let key = rcgen::KeyPair::generate().unwrap();
@@ -154,7 +154,7 @@ mod grant_rotation_tests {
         let mut seed = zeroize::Zeroizing::new([0; 32]);
         prk.expand(&[b"cell/pool"], ring::hkdf::HKDF_SHA256).unwrap().fill(seed.as_mut()).unwrap();
         for version in [0, current.version] {
-            let forged = DueSigner::new(version, &seed).issue("cell", "pool", db, cert, now).unwrap();
+            let forged = PoolSigner::new(version, &seed).issue("cell", "pool", db, cert, now).unwrap();
             assert!(forged.admit(&current, target, cert, now).is_none());
         }
     }

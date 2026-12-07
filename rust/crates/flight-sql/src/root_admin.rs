@@ -93,7 +93,7 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_native_api::admin::v1 as proto;
-    use rtdb_identity::capability::{DueSigner, RootEdit, RootSet, Scope};
+    use rtdb_trust::capability::{PoolSigner, RootEdit, RootSet, Scope};
 
     #[derive(Default)]
     struct Grants(std::sync::Mutex<RootSet>);
@@ -125,7 +125,7 @@ mod tests {
         });
         let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
         let mut flight = FlightServiceClient::new(channel);
-        let signed = DueSigner::new(1, &[3; 32]).root().definition.rule;
+        let signed = PoolSigner::new(1, &[3; 32]).root().definition.rule;
         let (pool, root_id) = ("pool".to_owned(), "custodian".to_owned());
         let register = proto::RegisterGrantRootRequest {
             pool: pool.clone(), root_id: root_id.clone(), version: 1,
