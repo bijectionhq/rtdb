@@ -1,4 +1,4 @@
-use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, MANAGED_WORKLOAD, OPEN_EXACT_READ, RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
+use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, MANAGED_WORKLOAD, OPEN_EXACT_READ, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData};
@@ -8,7 +8,7 @@ use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, ROW_VISIBILITY};
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, GrantKind, Verb};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
-use rtdb_tx::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use {rtdb_value::timestamp::Timestamp, rtdb_native_api::capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
 
@@ -18,7 +18,6 @@ mod changes;
 pub(crate) mod exact_read;
 mod query;
 mod scoped_hold;
-pub(crate) mod appointment;
 mod workload;
 
 const API: &str = "rtdb.v1";
@@ -33,27 +32,6 @@ pub(crate) struct State {
     plans: ReadPlanCache,
 }
 
-fn requires_live_funding(request: &proto::TransactRequest) -> bool {
-    request.require.iter().any(|feature| matches!(feature.as_str(), DECISION_CLOCK_OFFER | FUNDED_APPOINTMENT))
-}
-
-fn requests_funding(request: &proto::TransactRequest) -> bool {
-    request.decision_clock_offer.is_some() || request.funded_appointment.is_some() || requires_live_funding(request)
-}
-
-fn funding_owner(call: &Call) -> Option<[u8; 32]> {
-    use sha2::{Digest, Sha256};
-
-    let caller = &call.session.caller;
-    if let Some(scope) = caller.principal.label_scope() {
-        return Some(scope.receipt_namespace());
-    }
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.v1/decision-clock-owner\0");
-    digest.update(caller.principal.user_id()?.as_bytes());
-    Some(digest.finalize().into())
-}
-
 impl Service {
     pub(crate) async fn v1_action(
         &self,
@@ -63,10 +41,6 @@ impl Service {
         // Each arm boxes its own future, so a call allocates its arm's state rather than the
         // largest arm's.
         let outcome = match action.r#type.as_str() {
-            CAPABILITIES if appointment::is_managed(&call) => Box::pin(async {
-                decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
-                self.managed_appointment_capabilities(&call).await
-            }).await,
             CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
                 decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 self.require_workload_root_read(&call).await?;
@@ -160,7 +134,6 @@ impl Service {
             CLOSE_EXACT_READ => decode_action_body::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             SCOPED_HOLD => rtdb_budget::future::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
-            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transaction_api::branches_retired())),
             TRANSACT => rtdb_budget::future::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_budget::future::boxed(|| self.managed_workload_action(&call, action.body)).await,
             TX_STATUS => match decode_action_body(action.body) {
@@ -177,19 +150,6 @@ impl Service {
     async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {
         let request: proto::TransactRequest = decode_action_body(source)?;
         check_key(&request.key)?;
-        if request.funded_appointment.is_some() {
-            if request.decision_clock_offer.is_some() {
-                return Err(error::incorrect("Transact may consume one funding instrument"));
-            }
-            return Err(error::funding_kernel_unavailable());
-        }
-        if let Some(booking) = &request.decision_clock_offer {
-            if appointment::is_managed(call) { return Err(appointment::denied()); }
-            <[u8; 16]>::try_from(booking.as_slice()).map_err(|_| error::incorrect("Invalid DecisionClock booking"))?;
-            return Err(error::funding_kernel_unavailable());
-        }
-        if requires_live_funding(&request) { return Err(error::funding_kernel_unavailable()); }
-        if appointment::is_managed(call) { return Err(appointment::denied()); }
         let access = if request.ops.is_empty() && request.otherwise.is_empty() {
             DatabaseAccess::Read
         } else {
@@ -213,7 +173,7 @@ impl Service {
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Verb::TxStatus).await?;
         let admitted = self.admit_attached(call, &database, Verb::TxStatus)?;
-        match admitted.tx_status(request.key, anchor, funding_owner(call), appointment::owner(call)).await.map_err(error::anomaly)? {
+        match admitted.tx_status(request.key, anchor, None, None).await.map_err(error::anomaly)? {
             AdmittedStatus::Unscoped(status) => Ok(transact::transaction_status(status, false)?.encode_to_vec()),
             AdmittedStatus::Labelled(status) => Ok(transact::transaction_status(status, true)?.encode_to_vec()),
             AdmittedStatus::Workload(receipt) => Ok(transact::receipt(receipt).encode_to_vec()),

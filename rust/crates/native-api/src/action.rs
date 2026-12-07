@@ -10,12 +10,6 @@ pub const MANAGED_WORKLOAD: &str = "rtdb.v1.ManagedWorkload";
 pub const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub const TRANSACT: &str = "rtdb.v1.Transact";
 pub const TX_STATUS: &str = "rtdb.v1.TxStatus";
-pub const OFFER_DECISION_CLOCK: &str = "rtdb.v1.OfferDecisionClock";
-pub const RETIRED_BRANCH_ACTIONS: [&str; 3] = [
-    "rtdb.v1.OriginalFamilyLanding",
-    "rtdb.v1.ManagedOriginalFamilyReadback",
-    "rtdb.v1.OriginalPrivateReplay",
-];
 pub const ACTIONS: [&str; 6] = [
     CAPABILITIES,
     OPEN_EXACT_READ,
@@ -27,8 +21,6 @@ pub const ACTIONS: [&str; 6] = [
 
 pub const OPEN_EXACT_READ: &str = "rtdb.v1.OpenExactRead";
 pub const CLOSE_EXACT_READ: &str = "rtdb.v1.CloseExactRead";
-pub const PREPARE_FUNDED_APPOINTMENT: &str = "rtdb.v1.PrepareFundedAppointment";
-pub const ACTIVATE_FUNDED_APPOINTMENT: &str = "rtdb.v1.ActivateFundedAppointment";
 pub const SCOPED_HOLD: &str = "rtdb.v1.ScopedHold";
 
 pub enum Ticket {
@@ -51,12 +43,7 @@ pub fn is_admin_action(name: &str) -> bool {
 }
 
 pub fn is_action(name: &str) -> bool {
-    ACTIONS.contains(&name) || name == SCOPED_HOLD
-        || RETIRED_BRANCH_ACTIONS.contains(&name) || is_admin_action(name)
-}
-
-pub fn requests_funded_offer(name: &str) -> bool {
-    matches!(name, OFFER_DECISION_CLOCK | PREPARE_FUNDED_APPOINTMENT | ACTIVATE_FUNDED_APPOINTMENT)
+    ACTIONS.contains(&name) || name == SCOPED_HOLD || is_admin_action(name)
 }
 
 pub fn decode_action_body<M: Message + Default + Name>(bytes: Bytes) -> Result<M, Status> {

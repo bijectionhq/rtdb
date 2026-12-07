@@ -741,9 +741,6 @@ impl FlightService for Service {
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
-        if native_action::requests_funded_offer(name) {
-            return Err(rtdb_native_api::error::funding_kernel_unavailable());
-        }
         if native_action::is_action(name) {
             let kind = match name {
                 native_action::CAPABILITIES => CallKind::V1Capabilities,

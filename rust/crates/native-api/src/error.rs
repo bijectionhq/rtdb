@@ -90,10 +90,6 @@ fn code(category: Category) -> &'static str {
     }
 }
 
-pub fn funding_kernel_unavailable() -> Status {
-    anomaly(rtdb_tx::transaction_api::funding_kernel_unavailable())
-}
-
 pub fn anomaly(native: Anomaly) -> Status {
     as_status(detail(native))
 }
