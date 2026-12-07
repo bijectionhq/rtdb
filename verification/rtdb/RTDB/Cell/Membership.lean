@@ -146,18 +146,18 @@ structure Config where
 
 /-- The displaced exit of `MembershipAgent::run`: the park-all drain runs under `timeout(parkDeadline, …)` and the
 agent then exits `Displaced`. Any other presence keeps running and drains nothing. -/
-def exitDrain {Tag : Type} (config : Config) (drainTakes : Int) : Presence Tag → Option Int
-  | .displaced => some (min drainTakes config.parkDeadline)
+def exitDrain {Tag : Type} (membershipConfig : Config) (drainTakes : Int) : Presence Tag → Option Int
+  | .displaced => some (min drainTakes membershipConfig.parkDeadline)
   | _ => none
 
-theorem a_displaced_agent_exits_within_its_park_deadline {Tag : Type} (config : Config) (drainTakes : Int) :
-    ∃ spent, exitDrain config drainTakes (Presence.displaced : Presence Tag) = some spent ∧
-      spent ≤ config.parkDeadline ∧ (0 ≤ drainTakes → 0 ≤ spent) := by
-  refine ⟨min drainTakes config.parkDeadline, rfl, Int.min_le_right _ _, fun started => ?_⟩
-  exact Int.le_min.mpr ⟨started, Int.le_of_lt config.positive.2⟩
+theorem a_displaced_agent_exits_within_its_park_deadline {Tag : Type} (membershipConfig : Config) (drainTakes : Int) :
+    ∃ spent, exitDrain membershipConfig drainTakes (Presence.displaced : Presence Tag) = some spent ∧
+      spent ≤ membershipConfig.parkDeadline ∧ (0 ≤ drainTakes → 0 ≤ spent) := by
+  refine ⟨min drainTakes membershipConfig.parkDeadline, rfl, Int.min_le_right _ _, fun started => ?_⟩
+  exact Int.le_min.mpr ⟨started, Int.le_of_lt membershipConfig.positive.2⟩
 
-theorem only_a_displaced_agent_drains {Tag : Type} (config : Config) (drainTakes : Int) (presence : Presence Tag)
-    (live : presence ≠ .displaced) : exitDrain config drainTakes presence = none := by
+theorem only_a_displaced_agent_drains {Tag : Type} (membershipConfig : Config) (drainTakes : Int) (presence : Presence Tag)
+    (live : presence ≠ .displaced) : exitDrain membershipConfig drainTakes presence = none := by
   cases presence with
   | displaced => exact absurd rfl live
   | starting => rfl
@@ -300,11 +300,11 @@ private def drainWithoutTimeout (drainTakes : Int) : Presence Nat → Option Int
   | .displaced => some drainTakes
   | _ => none
 
-private def config : Config := ⟨15000, 5000, by decide⟩
+private def membershipConfig : Config := ⟨15000, 5000, by decide⟩
 
 theorem a_drain_without_its_timeout_outlasts_the_deadline :
-    drainWithoutTimeout 9000 .displaced = some 9000 ∧ ¬ (9000 : Int) ≤ config.parkDeadline ∧
-      exitDrain config 9000 (Presence.displaced : Presence Nat) = some 5000 := by decide
+    drainWithoutTimeout 9000 .displaced = some 9000 ∧ ¬ (9000 : Int) ≤ membershipConfig.parkDeadline ∧
+      exitDrain membershipConfig 9000 (Presence.displaced : Presence Nat) = some 5000 := by decide
 
 /-- A missing or stale snapshot collapsed into `Absent` (`a_missing_or_stale_snapshot_is_unknown`). -/
 private def lookupCollapsingStale (maxStale now : Int) (keyed : Nat → Bool) (expiresAt : Nat → Int)

@@ -7,7 +7,7 @@ Pass C3: `LifecycleDesk` typed receipt idempotence under `ReceiptKey` and the si
 watermark.
 
 Production correspondence (`shells/lifecycle-receipts.json`):
-- `rust/crates/cell/src/lifecycle/desk.rs`: `LifecycleDesk::admit` (`admit`).
+- `rust/crates/cell/src/lifecycle/desk.rs`: `LifecycleDesk::admit` (`admitRequest`).
 - `rust/crates/cell/src/records.rs`: `ReceiptKey::check_admission` (`checks`), `ControlRecords::begin_receipt`
   (`begin`), `ControlRecords::finish_receipt` (`finish`), `ControlRecords::advance_receipt_watermark` (`advance`).
 
@@ -67,7 +67,7 @@ def advance {Key Out : Type} (pool : Pool Key Out) (through : Int) : Pool Key Ou
 
 /-- `LifecycleDesk::admit` after its scope, access and history-policy checks, with `dispatchedOutcome` the act's
 report should it dispatch. -/
-def admit {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out) (key : Key) (issuedAt now maxSkew : Int)
+def admitRequest {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out) (key : Key) (issuedAt now maxSkew : Int)
     (fingerprint : Nat) (dispatchedOutcome : Out) : Answer Out × Pool Key Out :=
   match checks issuedAt now maxSkew pool.expiredThrough with
   | some refusal => (refusal, pool)
@@ -98,9 +98,9 @@ theorem update_other {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out) (k
   simp [update, different]
 
 theorem a_recorded_outcome_is_never_overwritten {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
-    (key : Key) (fingerprint : Nat) (outcome : Out) (recorded : Receipt Out) (done : recorded.outcome ≠ none)
+    (key : Key) (fingerprint : Nat) (outcome : Out) (recorded : Receipt Out) (finishedBefore : recorded.outcome ≠ none)
     (held : pool.receipts key = some recorded) : (finish pool key fingerprint outcome).receipts key = some recorded := by
-  simp [finish, held, done]
+  simp [finish, held, finishedBefore]
 
 theorem checks_refuses {Out : Type} {issuedAt now maxSkew expiredThrough : Int} {refusal : Answer Out}
     (refused : checks issuedAt now maxSkew expiredThrough = some refusal) :
@@ -114,14 +114,14 @@ theorem checks_refuses {Out : Type} {issuedAt now maxSkew expiredThrough : Int} 
 
 theorem a_finished_admission_records_its_outcome {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
     (key : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome outcome : Out)
-    (answered : (admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome).1 = .dispatched outcome) :
-    (admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome).2.receipts key =
+    (answered : (admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome).1 = .dispatched outcome) :
+    (admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome).2.receipts key =
       some ⟨fingerprint, some outcome⟩ := by
   cases admission : checks (Out := Out) issuedAt now maxSkew pool.expiredThrough with
   | some refusal =>
     have refusedAnswer :
-        admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (refusal, pool) := by
-      simp [admit, admission]
+        admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (refusal, pool) := by
+      simp [admitRequest, admission]
     rw [refusedAnswer] at answered
     rcases checks_refuses admission with expired | skewed
     · subst expired
@@ -131,9 +131,9 @@ theorem a_finished_admission_records_its_outcome {Key Out : Type} [DecidableEq K
   | none =>
     cases held : pool.receipts key with
     | none =>
-      have created : admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome =
+      have created : admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome =
           (.dispatched dispatchedOutcome, finish (begin pool key fingerprint) key fingerprint dispatchedOutcome) := by
-        simp [admit, admission, held]
+        simp [admitRequest, admission, held]
       rw [created] at answered ⊢
       have value : dispatchedOutcome = outcome := by simpa using answered
       subst value
@@ -142,21 +142,21 @@ theorem a_finished_admission_records_its_outcome {Key Out : Type} [DecidableEq K
       by_cases same : receipt.fingerprint = fingerprint
       · cases unfinished : receipt.outcome with
         | some recorded =>
-          have replay : admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome =
+          have replay : admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome =
               (.replayed recorded, pool) := by
-            simp [admit, admission, held, same, unfinished]
+            simp [admitRequest, admission, held, same, unfinished]
           rw [replay] at answered
           simp at answered
         | none =>
-          have resumed : admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome =
+          have resumed : admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome =
               (.dispatched dispatchedOutcome, finish pool key fingerprint dispatchedOutcome) := by
-            simp [admit, admission, held, same, unfinished]
+            simp [admitRequest, admission, held, same, unfinished]
           rw [resumed] at answered ⊢
           have value : dispatchedOutcome = outcome := by simpa using answered
           subst value
           simp [finish, held, same, unfinished, update]
-      · have conflicting : admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.conflict, pool) := by
-          simp [admit, admission, held, same]
+      · have conflicting : admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.conflict, pool) := by
+          simp [admitRequest, admission, held, same]
         rw [conflicting] at answered
         simp at answered
 
@@ -164,39 +164,39 @@ theorem a_recorded_key_replays_without_dispatching {Key Out : Type} [DecidableEq
     (key : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome outcome : Out)
     (admitted : checks (Out := Out) issuedAt now maxSkew pool.expiredThrough = none)
     (held : pool.receipts key = some ⟨fingerprint, some outcome⟩) :
-    admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.replayed outcome, pool) := by
-  simp [admit, admitted, held]
+    admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.replayed outcome, pool) := by
+  simp [admitRequest, admitted, held]
 
 /-- Typed receipt idempotence: once an admission answers with an outcome, every later admission of the same request
 under the same key answers that outcome and changes nothing, whatever a fresh dispatch would have reported. -/
 theorem a_repeated_request_answers_the_first_outcome {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
-    (key : Key) (issuedAt now later maxSkew : Int) (fingerprint : Nat) (first again outcome : Out)
-    (answered : (admit pool key issuedAt now maxSkew fingerprint first).1 = .dispatched outcome)
+    (key : Key) (issuedAt now later maxSkew : Int) (fingerprint : Nat) (firstOutcome again outcome : Out)
+    (answered : (admitRequest pool key issuedAt now maxSkew fingerprint firstOutcome).1 = .dispatched outcome)
     (stillAdmitted : checks (Out := Out) issuedAt later maxSkew
-      (admit pool key issuedAt now maxSkew fingerprint first).2.expiredThrough = none) :
-    admit (admit pool key issuedAt now maxSkew fingerprint first).2 key issuedAt later maxSkew fingerprint again =
-      (.replayed outcome, (admit pool key issuedAt now maxSkew fingerprint first).2) :=
+      (admitRequest pool key issuedAt now maxSkew fingerprint firstOutcome).2.expiredThrough = none) :
+    admitRequest (admitRequest pool key issuedAt now maxSkew fingerprint firstOutcome).2 key issuedAt later maxSkew fingerprint again =
+      (.replayed outcome, (admitRequest pool key issuedAt now maxSkew fingerprint firstOutcome).2) :=
   a_recorded_key_replays_without_dispatching _ key issuedAt later maxSkew fingerprint again outcome stillAdmitted
-    (a_finished_admission_records_its_outcome pool key issuedAt now maxSkew fingerprint first outcome answered)
+    (a_finished_admission_records_its_outcome pool key issuedAt now maxSkew fingerprint firstOutcome outcome answered)
 
 theorem a_key_reused_for_another_request_conflicts {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
     (key : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome : Out) (held : Receipt Out)
     (admitted : checks (Out := Out) issuedAt now maxSkew pool.expiredThrough = none)
     (stored : pool.receipts key = some held) (different : held.fingerprint ≠ fingerprint) :
-    admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.conflict, pool) := by
-  simp [admit, admitted, stored, different]
+    admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.conflict, pool) := by
+  simp [admitRequest, admitted, stored, different]
 
 theorem an_expired_key_is_refused_before_any_write {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
     (key : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome : Out)
     (expired : issuedAt ≤ pool.expiredThrough) :
-    admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.expired, pool) := by
-  simp [admit, checks, expired]
+    admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.expired, pool) := by
+  simp [admitRequest, checks, expired]
 
 theorem a_key_beyond_the_skew_is_refused_before_any_write {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
     (key : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome : Out)
     (current : pool.expiredThrough < issuedAt) (ahead : now + maxSkew < issuedAt) :
-    admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.skewed, pool) := by
-  simp [admit, checks, Int.not_le.mpr current, ahead]
+    admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome = (.skewed, pool) := by
+  simp [admitRequest, checks, Int.not_le.mpr current, ahead]
 
 theorem the_watermark_never_regresses {Key Out : Type} (pool : Pool Key Out) (through : Int) :
     pool.expiredThrough ≤ (advance pool through).expiredThrough ∧ through ≤ (advance pool through).expiredThrough ∧
@@ -210,7 +210,7 @@ theorem the_watermark_never_regresses {Key Out : Type} (pool : Pool Key Out) (th
 theorem an_expired_key_stays_expired {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out) (through : Int)
     (key : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome : Out)
     (expired : issuedAt ≤ pool.expiredThrough) :
-    admit (advance pool through) key issuedAt now maxSkew fingerprint dispatchedOutcome =
+    admitRequest (advance pool through) key issuedAt now maxSkew fingerprint dispatchedOutcome =
       (.expired, advance pool through) :=
   an_expired_key_is_refused_before_any_write _ key issuedAt now maxSkew fingerprint dispatchedOutcome
     (Int.le_trans expired (the_watermark_never_regresses pool through).1)
@@ -218,9 +218,9 @@ theorem an_expired_key_stays_expired {Key Out : Type} [DecidableEq Key] (pool : 
 theorem admission_touches_only_its_own_key {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
     (key other : Key) (issuedAt now maxSkew : Int) (fingerprint : Nat) (dispatchedOutcome : Out)
     (different : other ≠ key) :
-    (admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome).2.receipts other = pool.receipts other ∧
-      (admit pool key issuedAt now maxSkew fingerprint dispatchedOutcome).2.expiredThrough = pool.expiredThrough := by
-  unfold admit
+    (admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome).2.receipts other = pool.receipts other ∧
+      (admitRequest pool key issuedAt now maxSkew fingerprint dispatchedOutcome).2.expiredThrough = pool.expiredThrough := by
+  unfold admitRequest
   cases checks (Out := Out) issuedAt now maxSkew pool.expiredThrough with
   | some _ => exact ⟨rfl, rfl⟩
   | none =>
@@ -264,7 +264,7 @@ private def admitWithoutFingerprint (pool : Pool Nat Nat) (key : Nat) (issuedAt 
 
 theorem a_reused_key_without_its_fingerprint_check_replays_another_request :
     admitWithoutFingerprint finished 1 20 20 5 8 4 = .replayed 3 ∧
-      (admit finished 1 20 20 5 8 4).1 = .conflict := by decide
+      (admitRequest finished 1 20 20 5 8 4).1 = .conflict := by decide
 
 /-- `admit` that dispatches again over a recorded outcome (`a_repeated_request_answers_the_first_outcome`). -/
 private def admitRedispatching (pool : Pool Nat Nat) (key : Nat) (issuedAt now maxSkew : Int)
@@ -277,9 +277,9 @@ private def admitRedispatching (pool : Pool Nat Nat) (key : Nat) (issuedAt now m
     | none => .dispatched dispatchedOutcome
 
 theorem a_retry_that_dispatches_again_answers_a_new_outcome :
-    (admit empty 1 20 20 5 7 3).1 = .dispatched 3 ∧
-      admitRedispatching (admit empty 1 20 20 5 7 3).2 1 20 21 5 7 4 = .dispatched 4 ∧
-      (admit (admit empty 1 20 20 5 7 3).2 1 20 21 5 7 4).1 = .replayed 3 := by decide
+    (admitRequest empty 1 20 20 5 7 3).1 = .dispatched 3 ∧
+      admitRedispatching (admitRequest empty 1 20 20 5 7 3).2 1 20 21 5 7 4 = .dispatched 4 ∧
+      (admitRequest (admitRequest empty 1 20 20 5 7 3).2 1 20 21 5 7 4).1 = .replayed 3 := by decide
 
 /-- The watermark comparison made strict (`an_expired_key_is_refused_before_any_write`). -/
 private def checksStrict (issuedAt now maxSkew expiredThrough : Int) : Option (Answer Nat) :=
