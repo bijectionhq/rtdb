@@ -735,18 +735,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 let qualifier = alias.as_ref().map(|alias| identifier(&alias.name).normalized()).unwrap_or_else(|| binding.name.table.table.clone());
                 let mut visible = alias.as_ref().filter(|alias| !alias.columns.is_empty()).map(|alias| alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>())
                     .unwrap_or_else(|| binding.columns.keys().cloned().collect());
-                let archive_column = |name: &str| {
-                    rtdb_format::SystemColumn::from_name(name)
-                        .is_some_and(|col| col.addressability() == rtdb_format::Addressability::ArchiveScope)
-                };
                 let written_basis = rtdb_format::SystemColumn::WrittenBasis.name();
                 let mut seen = BTreeSet::new();
                 visible.retain(|name| {
                     !rtdb_format::SystemColumn::from_name(name).is_some_and(|col| {
-                        matches!(
-                            col.addressability(),
-                            rtdb_format::Addressability::ArchiveScope | rtdb_format::Addressability::Internal
-                        )
+                        col.addressability() == rtdb_format::Addressability::Internal
                     }) && seen.insert(name.clone())
                 });
                 let mut requested = visible.clone();
@@ -759,10 +752,6 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 }
                 if purpose != TablePurpose::Erase {
                     for name in self.queries.input.period_columns {
-                        if archive_column(name) && (!matches!(&system_time, TemporalFilter::All)
-                            || purpose != TablePurpose::Query || !binding.columns.contains_key(name)) {
-                            continue;
-                        }
                         if !requested.contains(name) { requested.push(name.clone()); }
                     }
                 }

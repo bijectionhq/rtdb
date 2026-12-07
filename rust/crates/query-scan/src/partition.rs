@@ -15,7 +15,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, CandidateScores, Head, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
@@ -66,8 +66,6 @@ pub struct ScanPolicy {
 pub enum ScanHistory {
     Legacy,
     Admitted(Basis),
-    Archive,
-    ArchiveDenied,
 }
 
 pub fn projects_retained_metadata(scan: &Scan) -> bool {
@@ -435,13 +433,6 @@ impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
 }
 
-pub fn projects_archive_history(scan: &Scan) -> bool {
-    scan.columns.iter().any(|field| {
-        rtdb_format::SystemColumn::from_name(&field.name)
-            .is_some_and(|col| col.addressability() == rtdb_format::Addressability::ArchiveScope)
-    })
-}
-
 fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String> {
     scan.columns.iter().map(|field| &field.name)
         .chain(scan.access.matches().iter().map(|matched| &matched.column))
@@ -451,7 +442,6 @@ fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn can_filter_before_gather(&self) -> bool {
         self.read.scan.access.is_plain()
-            && !projects_archive_history(&self.read.scan)
             && !projects_retained_metadata(&self.read.scan)
             && !self.read.policy.range_event_positions
     }
@@ -479,8 +469,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         };
         PruningOptions { bounds: self.read.bounds, projects_temporal_columns: self.read.scan.columns.iter().any(|field| matches!(field.name.as_str(), "_valid_from" | "_valid_to" | "_system_from" | "_system_to")),
             clamp_valid_time: self.read.scan.clamp_valid_time,
-            bypass_temporal_pruning: self.read.policy.bypass_temporal_pruning
-                || projects_archive_history(&self.read.scan),
+            bypass_temporal_pruning: self.read.policy.bypass_temporal_pruning,
             iid }
     }
     fn path_matches(&self, lower: Iid, upper: Iid) -> bool {
@@ -930,28 +919,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if let (Some(batch), [index]) = (batch, selected.as_slice()) {
             self.read_ahead = Some(ScanReadAhead { next_index: index + 1, batch });
         }
-        let mut resolver_bounds = self.read.bounds;
-        let (archive_history, admitted) = match self.read.policy.history {
-            ScanHistory::Legacy => (false, None),
-            ScanHistory::Admitted(basis) => (false, Some(basis)),
-            ScanHistory::Archive => {
-                // The held SQL cap limits input events. Resolve their system dimension by transaction position.
-                resolver_bounds.system_time = Interval::ALL;
-                (true, None)
-            }
-            ScanHistory::ArchiveDenied => return Err(invalid("archive-history", "The scan has no frozen archive authority")),
+        let admitted = match self.read.policy.history {
+            ScanHistory::Legacy => None,
+            ScanHistory::Admitted(basis) => Some(basis),
         };
-        let new_resolver = |bounds| {
+        let bounds = self.read.bounds;
+        let mut resolver = {
             let memory = Arc::clone(self.read.evaluator.memory());
             match admitted {
                 Some(basis) => HistoryResolver::new_with_basis(bounds, self.read.scan.clamp_valid_time, memory, basis),
                 None => Ok(HistoryResolver::new_in(bounds, self.read.scan.clamp_valid_time, memory)),
             }
-        };
-        let mut resolver = new_resolver(resolver_bounds)?;
-        let mut as_of = if archive_history { None } else {
-            point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, admitted)?
-        };
+        }?;
+        let mut as_of = point_resolver(bounds, self.read.scan.clamp_valid_time, admitted)?;
         let mut visited = 0usize;
         let active: Vec<&ActiveRows> = selected.iter().map(|index| &self.loaded[index].rows).collect();
         let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
@@ -1004,13 +984,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from, head.header.ordinal(), head.header.valid_time) {
                 continue;
             }
-            let mut header = head.header;
-            if archive_history {
-                if !self.read.bounds.system_time.contains(header.system_from) { continue; }
-                let position = header.position.filter(|position| (0..i64::MAX).contains(&position.transaction.0))
-                    .ok_or_else(|| invalid("archive-event-position", "An archive control lacks its original position"))?;
-                header.system_from = Timestamp(position.transaction.0);
-            }
+            let header = head.header;
             let point = if let Some(resolver) = &mut as_of {
                 match resolver.resolve(header)? {
                     ControlFlow::Continue(()) => continue,
@@ -1111,7 +1085,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     async fn gather_group(&mut self, page: usize, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
-        let archive_history = projects_archive_history(&self.read.scan);
         let evidence = self.read.policy.range_event_positions;
         let mut metadata = crate::retained_metadata::MetadataRead {
             read: &self.read, metadata_time: &mut self.metadata_time,
@@ -1134,10 +1107,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             if let Some(ranking) = &self.ranking && field.id == ranking.output {
                 return self.rank_column(ranking, rows, batches).map(|column| Some((column, None)));
             }
-            if let Some((column, charge)) = history_column(&field.name, rows, batches, archive_history, evidence, memory)? {
+            if let Some((column, charge)) = history_column(&field.name, rows, batches, evidence, memory)? {
                 return Ok(Some((column, Some(charge))));
             }
-            if !archive_history && field.name == "user_metadata" && let Some((column, charge)) = metadata.take() {
+            if field.name == "user_metadata" && let Some((column, charge)) = metadata.take() {
                 return Ok(Some((column, Some(charge))));
             }
             if let Some(slot) = self.slots[position] {

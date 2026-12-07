@@ -70,7 +70,7 @@ pub(crate) async fn open_primary_partition(
     let ScanAdmission { scan, kind, iids } = admission;
     let pushdowns = match kind {
         ScanKind::Table => pushdowns,
-        ScanKind::Archive | ScanKind::RetainedMetadata => None,
+        ScanKind::RetainedMetadata => None,
     };
     let canonical = scan.access.points().is_none() && iids.candidates().is_none()
         && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
@@ -107,7 +107,7 @@ impl ScanCursor {
         )?;
         let pushdowns = match kind {
             ScanKind::Table => pushdowns,
-            ScanKind::Archive | ScanKind::RetainedMetadata => None,
+            ScanKind::RetainedMetadata => None,
         };
         // A read across shards keeps each partition's scan to the rows its shard owns, which no index narrowing knows;
         // without acceleration no fragmenter splits it either.

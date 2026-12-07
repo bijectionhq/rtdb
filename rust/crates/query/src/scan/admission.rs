@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Scan, TemporalFilter, access::TableKeys};
-use rtdb_query_scan::{CandidateIids, has_retained_metadata, projects_archive_history, projects_retained_metadata};
+use rtdb_plan::{Scan, access::TableKeys};
+use rtdb_query_scan::{CandidateIids, has_retained_metadata, projects_retained_metadata};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 use std::collections::BTreeSet;
 
@@ -32,7 +32,6 @@ pub(crate) struct ScanAdmission<'a> {
 
 pub(super) enum ScanKind {
     Table,
-    Archive,
     RetainedMetadata,
 }
 
@@ -66,13 +65,6 @@ impl<'a> ScanAdmission<'a> {
             (None, None) => IidAdmission::Nominate,
         };
         Self::require_table(catalog, &scan)?;
-        let archive_history = projects_archive_history(&scan);
-        if archive_history && (!catalog.admits_archive_history(&scan.table.name)
-            || !matches!(&scan.system_time, TemporalFilter::All)
-            || !scan.access.is_plain())
-        {
-            return Err(invalid("archive-history", "An admitted archive relation with FOR ALL SYSTEM_TIME is required"));
-        }
         let virtual_metadata = projects_retained_metadata(&scan)
             && partitions.iter().any(has_retained_metadata);
         if virtual_metadata {
@@ -84,9 +76,7 @@ impl<'a> ScanAdmission<'a> {
         {
             scan.access.restrict(iids);
         }
-        let kind = if virtual_metadata { ScanKind::RetainedMetadata }
-            else if archive_history { ScanKind::Archive }
-            else { ScanKind::Table };
+        let kind = if virtual_metadata { ScanKind::RetainedMetadata } else { ScanKind::Table };
         Ok(Self { scan, kind, iids })
     }
 }

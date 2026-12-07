@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arrow_array::{Array, StructArray, TimestampMicrosecondArray, UnionArray, builder::{BinaryBuilder, BooleanBuilder, Int64Builder, TimestampMicrosecondBuilder}};
+use arrow_array::{Array, StructArray, UnionArray, builder::{BinaryBuilder, BooleanBuilder}};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -116,27 +116,12 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str) -> R
     gather_cells(children, cells, name)
 }
 
-pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], archive: bool,
+pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     evidence: bool, memory: &Arc<MemoryBudget>) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let headers = || rows.iter().map(move |row| batches[row.source.0 as usize].header(row.source.1 as usize));
     let len = rows.len();
-    let temporal_bytes = size_of::<i64>() + 1;
     let column = match SystemColumn::from_name(name) {
-        Some(SystemColumn::ArchiveTxFrom) if archive => history_integers(name, len, false, memory,
-            rows.iter().map(|row| Ok(Some(row.system_time.lower().0))))?,
-        Some(SystemColumn::ArchiveTxTo) if archive => history_integers(name, len, true, memory, rows.iter().map(|row| {
-            let end = row.system_time.upper();
-            Ok((end != Timestamp::MAX).then_some(end.0))
-        }))?,
-        Some(SystemColumn::SystemFrom) if archive => history_vector(name, len, temporal_bytes, false, memory, || {
-            let mut times = TimestampMicrosecondBuilder::with_capacity(len);
-            for header in headers() { times.append_value(header?.system_from.0); }
-            Ok(times.finish().with_timezone("UTC"))
-        })?,
-        Some(SystemColumn::SystemTo) if archive => history_vector(name, len, temporal_bytes, true, memory, || {
-            Ok(TimestampMicrosecondArray::from_iter((0..len).map(|_| None::<i64>)).with_timezone("UTC"))
-        })?,
-        Some(SystemColumn::RangeEventPosition) if !archive && evidence => {
+        Some(SystemColumn::RangeEventPosition) if evidence => {
             let width = EventPosition::WIDTH as usize;
             let max_positions = i32::MAX as usize / width;
             history_vector(name, len, width + size_of::<i32>() + 1, true, memory, || {
@@ -159,15 +144,6 @@ pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[A
         _ => return Ok(None),
     };
     Ok(Some(column))
-}
-
-fn history_integers(name: &str, len: usize, nullable: bool, memory: &Arc<MemoryBudget>,
-    cells: impl Iterator<Item = Result<Option<i64>>>) -> Result<(Column, Arc<MemoryReservation>)> {
-    history_vector(name, len, size_of::<i64>() + 1, nullable, memory, || {
-        let mut integers = Int64Builder::with_capacity(len);
-        for cell in cells { integers.append_option(cell?); }
-        Ok(integers.finish())
-    })
 }
 
 fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize, nullable: bool,

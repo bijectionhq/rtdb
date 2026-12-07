@@ -1,6 +1,6 @@
 use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 
-use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy, IidProbe, PageSource, projects_archive_history};
+use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy, IidProbe, PageSource};
 
 pub(crate) mod admission;
 pub(crate) mod open;
@@ -180,13 +180,9 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     bounds: TemporalBounds) -> Result<PartitionRead<Execution>> {
     let context = &execution.context;
     let database = &scan.table.name.database;
-    let history = if projects_archive_history(&scan) {
-        if context.catalog.admits_archive_history(&scan.table.name) { ScanHistory::Archive } else { ScanHistory::ArchiveDenied }
-    } else {
-        match context.catalog.read_admission(database)? {
-            Some(read) => ScanHistory::Admitted(read.for_window(bounds.system_time.upper())?),
-            None => ScanHistory::Legacy,
-        }
+    let history = match context.catalog.read_admission(database)? {
+        Some(read) => ScanHistory::Admitted(read.for_window(bounds.system_time.upper())?),
+        None => ScanHistory::Legacy,
     };
     let policy = ScanPolicy {
         history,
@@ -256,7 +252,7 @@ impl ScanCursor {
 
 pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
     ScanAdmission::require_table(&execution.context.catalog, scan)?;
-    if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some() { return Ok(None); }
+    if execution.context.label_filter(&scan.table.name).is_some() { return Ok(None); }
     let Some(output) = AccessPathSelection::ordered(scan, execution, offset..limit, positions).await? else { return Ok(None); };
     let cursor = open_ordered(output, scan, execution, offset..limit, positions)?;
     if let Some(analysis) = &execution.analysis { analysis.record_scan_path(rtdb_plan::ScanPath::Ordered)?; }
@@ -3684,64 +3680,23 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
 
     #[tokio::test]
-    async fn frozen_control_history_resolves_ties_by_position_and_respects_erase() {
+    async fn bj_table_binding_exposes_no_archive_position_columns() {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "bj_archive_fixture");
-        let memory = MemoryBudget::new(1 << 24);
-        for (id, value) in [(0, 9), (1, 10)] {
-            let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(100) };
-            let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-            for entity in [1, 2] {
-                write.put(table.clone(), StructFields::from([
-                    ("_id".into(), Value::I64(entity)), ("v".into(), Value::I64(value)),
-                ]), Interval::ALL).unwrap();
-            }
-            state.apply(&write.stage().unwrap()).unwrap();
-        }
-        let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(100) };
-        let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-        write.erase(table.clone(), &EntityId::Integer(2)).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
+        let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory).unwrap();
+        write.put(table.clone(), StructFields::from([
+            ("_id".into(), Value::I64(1)), ("v".into(), Value::I64(9)),
+        ]), Interval::ALL).unwrap();
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let name = QualifiedTable { database: "xtdb".into(), table };
-        let archive_from = rtdb_format::SystemColumn::ArchiveTxFrom.name();
-        let archive_to = rtdb_format::SystemColumn::ArchiveTxTo.name();
-        assert!(!catalog.table(&name).unwrap().unwrap().columns.contains_key(archive_from));
-        let catalog = catalog.with_archive_history();
-        let binding = catalog.table(&name).unwrap().unwrap();
-        let columns = ["v", archive_from, archive_to, rtdb_format::SystemColumn::SystemFrom.name(), rtdb_format::SystemColumn::SystemTo.name()].into_iter().enumerate()
-            .map(|(index, name)| Field {
-                id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false,
-                unnamed: false, data_type: binding.scan_column_type(name),
-            }).collect();
-        let scan = Scan {
-            table: binding, columns, valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
-        };
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let execution = Execution {
-            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
-        };
-        let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
-        let mut rows = Vec::new();
-        while let Some(page) = cursor.next_batch().await.unwrap() {
-            let timestamp = DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into()));
-            for (column, ty) in page.columns[1..].iter().zip([DataType::Int64, DataType::Int64, timestamp.clone(), timestamp]) {
-                assert!(matches!(column, Column::Arrow { array, .. } if array.data_type() == &ty));
-            }
-            for row in 0..page.len {
-                rows.push(page.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>());
-            }
-        }
-        let time = Value::Timestamp { value: 100, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
-        assert_eq!(rows, [
-            vec![Value::I64(10), Value::I64(1), Value::Null, time.clone(), Value::Null],
-            vec![Value::I64(9), Value::I64(0), Value::I64(1), time, Value::Null],
-        ]);
+        let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
+        assert!(!binding.columns.contains_key("_rtdb_archive_tx_from"));
+        assert!(!binding.columns.contains_key("_rtdb_archive_tx_to"));
     }
 
     #[tokio::test]

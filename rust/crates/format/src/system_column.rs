@@ -46,7 +46,7 @@ impl Period {
     }
 }
 
-/// Lower (`From`) or upper (`To`) endpoint of a temporal or archive interval.
+/// Lower (`From`) or upper (`To`) endpoint of a temporal interval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Bound {
     From,
@@ -78,7 +78,6 @@ pub enum EventKind {
 pub enum SystemColumnClass {
     Identity(IdentityKind),
     Temporal { axis: Period, bound: Bound },
-    Archive { bound: Bound },
     Protected(ProtectedKind),
     Event(EventKind),
 }
@@ -90,8 +89,6 @@ pub enum Addressability {
     Wildcard,
     /// Excluded from wildcard expansion; addressable explicitly by name (`_iid`, `_valid_*`, `_system_*`).
     Named,
-    /// Visible only inside archive-scoped history scans (`_rtdb_archive_tx_from`, `_rtdb_archive_tx_to`).
-    ArchiveScope,
     /// Internal storage/evidence metadata; never bindable from SQL or XTQL.
     Internal,
 }
@@ -114,8 +111,6 @@ pub enum SystemColumn {
     ValidTo,
     SystemFrom,
     SystemTo,
-    ArchiveTxFrom,
-    ArchiveTxTo,
     WrittenBasis,
     RangeEventPosition,
 }
@@ -128,8 +123,6 @@ impl SystemColumn {
         Self::ValidTo,
         Self::SystemFrom,
         Self::SystemTo,
-        Self::ArchiveTxFrom,
-        Self::ArchiveTxTo,
         Self::WrittenBasis,
         Self::RangeEventPosition,
     ];
@@ -152,8 +145,6 @@ impl SystemColumn {
             Self::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },
             Self::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },
             Self::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },
-            Self::ArchiveTxFrom => SystemColumnClass::Archive { bound: Bound::From },
-            Self::ArchiveTxTo => SystemColumnClass::Archive { bound: Bound::To },
             Self::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),
             Self::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),
         }
@@ -168,8 +159,6 @@ impl SystemColumn {
             SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To } => "_valid_to",
             SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From } => "_system_from",
             SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To } => "_system_to",
-            SystemColumnClass::Archive { bound: Bound::From } => "_rtdb_archive_tx_from",
-            SystemColumnClass::Archive { bound: Bound::To } => "_rtdb_archive_tx_to",
             SystemColumnClass::Protected(ProtectedKind::WrittenBasis) => "_rtdb_written_basis",
             SystemColumnClass::Event(EventKind::RangeEventPosition) => "_rtdb_range_event_position",
         }
@@ -184,8 +173,6 @@ impl SystemColumn {
             "_valid_to" => Some(Self::ValidTo),
             "_system_from" => Some(Self::SystemFrom),
             "_system_to" => Some(Self::SystemTo),
-            "_rtdb_archive_tx_from" => Some(Self::ArchiveTxFrom),
-            "_rtdb_archive_tx_to" => Some(Self::ArchiveTxTo),
             "_rtdb_written_basis" => Some(Self::WrittenBasis),
             "_rtdb_range_event_position" => Some(Self::RangeEventPosition),
             _ => None,
@@ -203,7 +190,6 @@ impl SystemColumn {
             SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,
             SystemColumnClass::Identity(IdentityKind::Iid)
             | SystemColumnClass::Temporal { .. } => Addressability::Named,
-            SystemColumnClass::Archive { .. } => Addressability::ArchiveScope,
             SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,
         }
     }
@@ -213,7 +199,6 @@ impl SystemColumn {
         match self.class() {
             SystemColumnClass::Temporal { axis, .. } => Some(axis),
             SystemColumnClass::Identity(_)
-            | SystemColumnClass::Archive { .. }
             | SystemColumnClass::Protected(_)
             | SystemColumnClass::Event(_) => None,
         }
@@ -226,7 +211,6 @@ impl SystemColumn {
             SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,
             SystemColumnClass::Identity(IdentityKind::Iid)
             | SystemColumnClass::Temporal { axis: Period::System, .. }
-            | SystemColumnClass::Archive { .. }
             | SystemColumnClass::Protected(_)
             | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,
         }
@@ -247,12 +231,6 @@ impl SystemColumn {
             }
             SystemColumnClass::Temporal { bound: Bound::From, .. } => Some(utc_micros()),
             SystemColumnClass::Temporal { bound: Bound::To, .. } => Some(utc_micros().maybe()),
-            SystemColumnClass::Archive { bound: Bound::From } => {
-                Some(LogicalType::Scalar(ScalarType::I64))
-            }
-            SystemColumnClass::Archive { bound: Bound::To } => {
-                Some(LogicalType::Scalar(ScalarType::I64).maybe())
-            }
             SystemColumnClass::Protected(ProtectedKind::WrittenBasis) => {
                 Some(LogicalType::Scalar(ScalarType::Binary))
             }
@@ -277,8 +255,8 @@ mod tests {
         for &col in SystemColumn::NAMED {
             assert_eq!(col.addressability(), Addressability::Named);
         }
-        assert_eq!(SystemColumn::ArchiveTxFrom.addressability(), Addressability::ArchiveScope);
-        assert_eq!(SystemColumn::ArchiveTxTo.addressability(), Addressability::ArchiveScope);
+        assert_eq!(SystemColumn::from_name("_rtdb_archive_tx_from"), None);
+        assert_eq!(SystemColumn::from_name("_rtdb_archive_tx_to"), None);
         assert_eq!(SystemColumn::WrittenBasis.addressability(), Addressability::Internal);
         assert_eq!(SystemColumn::RangeEventPosition.addressability(), Addressability::Internal);
     }

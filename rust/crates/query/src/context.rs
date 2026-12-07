@@ -274,7 +274,6 @@ pub struct CatalogSnapshot {
     pub(crate) default_database: String,
     databases: Arc<BTreeMap<String, DatabaseCapture>>,
     transaction_scoped: bool,
-    archive_history: bool,
     restricted_table: Option<(QualifiedTable, Option<CandidateIids>)>,
     pub(crate) runtime: Option<Arc<dyn CatalogRuntime>>,
     pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
@@ -304,22 +303,8 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.snapshot().resolves_one_read()) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), statement_residency: None })
     }
-    /// Enable explicit positional control history on a dedicated archive reader.
-    pub fn with_archive_history(mut self) -> Self {
-        self.archive_history = true;
-        self
-    }
-
-    pub(crate) fn admits_archive_history(&self, name: &QualifiedTable) -> bool {
-        self.archive_history && self.restricted_table.is_none()
-            && self.read_admission(&name.database).is_ok_and(|admission| admission.is_none())
-            && name.database == self.default_database
-            && name.table.schema == "public"
-            && name.table.table.starts_with("bj_")
-    }
-
 
     pub fn with_runtime(mut self, runtime: Arc<dyn CatalogRuntime>) -> Self { self.runtime = Some(runtime); self }
     pub fn with_ordered_indexes(mut self, inventory: Arc<dyn OrderedIndexInventory>) -> Self {
@@ -503,12 +488,7 @@ impl CatalogSnapshot {
             let next = snapshot.column_types(table);
             columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
         }
-        let mut columns = columns.unwrap_or_default();
-        if self.admits_archive_history(&binding.name) {
-            for col in [rtdb_format::SystemColumn::ArchiveTxFrom, rtdb_format::SystemColumn::ArchiveTxTo] {
-                columns.insert(col.name().into(), col.logical_type().expect("archive columns have fixed types"));
-            }
-        }
+        let columns = columns.unwrap_or_default();
         binding.oid = oid;
         binding.columns = columns;
         Ok(Some(binding))

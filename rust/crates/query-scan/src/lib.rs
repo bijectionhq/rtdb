@@ -34,7 +34,7 @@ pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork,
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
-    ProjectionEvidence, RankProjection, ScanMatch, point_resolver, projects_archive_history, projects_retained_metadata};
+    ProjectionEvidence, RankProjection, ScanMatch, point_resolver, projects_retained_metadata};
 
 mod scores;
 pub use scores::{CandidateScores, SnapshotRow};
