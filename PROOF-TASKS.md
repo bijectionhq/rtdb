@@ -1192,7 +1192,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F1: `accepts_erase_position` compares versions
 
-- status: claimed RT-A 2026-12-07T19:25
+- status: written b72438e2ec
 - files: `rust/crates/fold-core/src/publish_step.rs` (`accepts_erase_position`, spec `erase_position_matches`), caller `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::step`, the `Erase` and `Revoke` arms), `rust/crates/tx/src/replay.rs` (`step_catalog`, which steps at `stream.version(lsn)`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/catalog_publish/Equivalences.lean`.
 - obligation: the catalog folds each event at the version of its record under the stream map, so `catalog`, `applying` and `erase` are all versions and `applying == erase` holds exactly when the erase's catalog event folds at its own transaction record. State the spec over versions, and add the split-stream form the engine audit A40 names for when the catalog folds at log positions: `accepts_erase_position(catalog_folded: Lsn, applying: Lsn, erase: Version, erase_lsn: Lsn) = catalog_folded <= applying && applying == erase_lsn`, with `erase_lsn = stream.lsn(erase)`. Prove that with an aligned map (`version = lsn + d`) the two forms agree, and that with `d = 0` the existing proof is the instance.
 - maps-to: SHARD-v1 §11 F1 (engine audit A39, A40); `dev/doc/db.allium` erasure.
@@ -1200,7 +1200,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F1: `expected_readiness` reads the head as a version
 
-- status: todo
+- status: claimed RT-A 2026-12-07T19:45
 - files: `rust/crates/fold-core/src/ready.rs` (`readiness`, spec `expected_readiness`), `verification/verus/fold/projections.rs`, `verification/rtdb/link/areas/fold/Equivalences.lean`.
 - obligation: `cut` is a reader's version and `head` is the log head, a log position (engine audit A49). Restate the spec with `head` replaced by the head's frontier, `stream.version(head)`, so `Regressed`, `Fresh` and `Replaying` compare versions only. The function has no production caller yet: whoever wires it passes `stream.version(head)`. Prove that with `d = 0` the existing statement is the instance.
 - maps-to: SHARD-v1 §4 and §11 F1 (engine audit A49).
