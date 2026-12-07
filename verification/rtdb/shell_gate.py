@@ -1931,6 +1931,14 @@ class ShellTests(unittest.TestCase):
             ("disposal never drops a forked genesis without a durable birth copy",
              "self.ensure_durable_fork_birth(epoch, log, segment, through).await", "Ok(())"),
             ("a scoped head encodes birth and restore evidence slots", "let (birth, bytes) = take_evidence(bytes)?;", "let birth = &[];"),
+            ("a pool move carries the source's birth slot to the destination head",
+             "(register.birth.clone(), register.restores.clone())", "(Bytes::new(), register.restores.clone())"),
+            ("a pool move carries the source's birth slot to the destination head",
+             "Ok(BirthEvidence { birth: &self.birth, restores: &self.restores })",
+             "Ok(BirthEvidence { birth: &[], restores: &self.restores })"),
+            ("a pool move carries the source's birth slot to the destination head",
+             "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);",
+             "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), BirthEvidence::default(), next.version);"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (
