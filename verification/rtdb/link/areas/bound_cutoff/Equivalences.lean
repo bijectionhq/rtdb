@@ -19,10 +19,14 @@ theorem link_iid_before (descending : Bool) (row bound : Nat) :
     iid_before descending row bound ↔ iidBefore descending row bound := by
   cases descending <;> rfl
 
-theorem link_row_before (descending : Bool) (key : Comparison)
+-- The Rust `Comparison` is carried as Lean's `Ordering` (`link/mappings.py`). The tie case
+-- rewrites through `link_iid_before` rather than unfolding `iid_before`, so a mutation of the
+-- `_iid` order breaks only `link_iid_before`.
+theorem link_row_before (descending : Bool) (key : Ordering)
     (rowIid boundIid : Option Nat) :
     row_before descending key rowIid boundIid ↔
       rowBefore descending key rowIid boundIid := by
-  cases key <;> cases rowIid <;> cases boundIid <;> cases descending <;> rfl
+  cases key <;> cases rowIid <;> cases boundIid <;>
+    simp [row_before, rowBefore, link_iid_before]
 
 end RTDB.Link.bound_cutoff

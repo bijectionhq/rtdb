@@ -92,6 +92,139 @@ theorem keeping_first_rows_preserves_top_k {Row : Type} (keep : Row → Bool)
         fun row member => preserved row (by simp [member])
       simp [keepsFirst, ih rest keepsRest]
 
+/-!
+The early-stop decision of a sorted run (`query-operators/src/sort/bound_cutoff.rs`).
+A run may stop once its `limit`-th ordered row, the cutoff row, strictly precedes the order
+bound of the remaining input. The cutoff row's first key is compared with the bound's key in
+the bound's direction (`Ordering`, the Rust `Comparison`); a key tie is broken only by a
+known `_iid` on both sides, compared in the sort's direction.
+-/
+
+/-- The run consults the bound only over a key in the bound's direction and type, with a
+cutoff row present: `1 ≤ limit ≤ ordered`. -/
+def mayConsult (directionsAgree comparable : Bool) (limit ordered : Nat) : Prop :=
+  ((directionsAgree = true ∧ comparable = true) ∧ 1 ≤ limit) ∧ limit ≤ ordered
+
+/-- The sort's single tail column is `_iid`, ordered in the first key's direction. -/
+def breaksTiesByIid (keyDescending tieDescending iidColumn : Bool) : Prop :=
+  keyDescending = tieDescending ∧ iidColumn = true
+
+/-- `row` strictly precedes `bound` in the sort's `_iid` direction. -/
+def iidBefore : Bool → Nat → Nat → Prop
+  | true, row, bound => bound < row
+  | false, row, bound => row < bound
+
+/-- The cutoff row strictly precedes the bound: an earlier key, or an equal key with both
+`_iid`s known and the row's strictly earlier. -/
+def rowBefore (descending : Bool) : Ordering → Option Nat → Option Nat → Prop
+  | .lt, _, _ => True
+  | .eq, none, _ => False
+  | .eq, some _, none => False
+  | .eq, some row, some bound => iidBefore descending row bound
+  | .gt, _, _ => False
+
+theorem a_short_run_never_consults (directionsAgree comparable : Bool) (limit ordered : Nat)
+    (short : ordered < limit) : ¬ mayConsult directionsAgree comparable limit ordered := by
+  intro consult
+  obtain ⟨_, within⟩ := consult
+  omega
+
+theorem an_empty_limit_never_consults (directionsAgree comparable : Bool) (ordered : Nat) :
+    ¬ mayConsult directionsAgree comparable 0 ordered := by
+  intro consult
+  obtain ⟨⟨_, positive⟩, _⟩ := consult
+  omega
+
+theorem a_consulted_run_holds_its_cutoff_row (directionsAgree comparable : Bool)
+    (limit ordered : Nat) (consult : mayConsult directionsAgree comparable limit ordered) :
+    limit - 1 < ordered := by
+  obtain ⟨⟨_, positive⟩, within⟩ := consult
+  omega
+
+theorem a_misdirected_or_incomparable_key_never_consults (directionsAgree comparable : Bool)
+    (limit ordered : Nat) (refused : directionsAgree = false ∨ comparable = false) :
+    ¬ mayConsult directionsAgree comparable limit ordered := by
+  intro consult
+  obtain ⟨⟨⟨agree, compares⟩, _⟩, _⟩ := consult
+  cases refused with
+  | inl misdirected =>
+    rw [agree] at misdirected
+    cases misdirected
+  | inr incomparable =>
+    rw [compares] at incomparable
+    cases incomparable
+
+theorem a_misdirected_or_foreign_tie_column_never_breaks_ties
+    (keyDescending tieDescending iidColumn : Bool)
+    (refused : keyDescending ≠ tieDescending ∨ iidColumn = false) :
+    ¬ breaksTiesByIid keyDescending tieDescending iidColumn := by
+  intro ties
+  obtain ⟨same, iid⟩ := ties
+  cases refused with
+  | inl opposed => exact opposed same
+  | inr foreign =>
+    rw [iid] at foreign
+    cases foreign
+
+theorem an_iid_never_precedes_itself (descending : Bool) (iid : Nat) :
+    ¬ iidBefore descending iid iid := by
+  cases descending <;> exact Nat.lt_irrefl iid
+
+theorem iid_precedence_is_asymmetric (descending : Bool) (row bound : Nat)
+    (before : iidBefore descending row bound) : ¬ iidBefore descending bound row := by
+  cases descending <;> simp only [iidBefore] at before ⊢ <;> omega
+
+theorem an_earlier_key_always_stops (descending : Bool) (rowIid boundIid : Option Nat) :
+    rowBefore descending .lt rowIid boundIid := by
+  simp [rowBefore]
+
+theorem a_later_key_never_stops (descending : Bool) (rowIid boundIid : Option Nat) :
+    ¬ rowBefore descending .gt rowIid boundIid := by
+  simp [rowBefore]
+
+theorem an_equal_key_without_a_tie_column_never_stops (descending : Bool)
+    (boundIid : Option Nat) : ¬ rowBefore descending .eq none boundIid := by
+  simp [rowBefore]
+
+theorem an_equal_key_without_a_bound_iid_never_stops (descending : Bool)
+    (rowIid : Option Nat) : ¬ rowBefore descending .eq rowIid none := by
+  cases rowIid <;> simp [rowBefore]
+
+theorem a_strictly_earlier_iid_stops_on_an_equal_key (descending : Bool) (row bound : Nat)
+    (before : iidBefore descending row bound) :
+    rowBefore descending .eq (some row) (some bound) :=
+  before
+
+theorem an_equal_or_later_iid_blocks_the_cutoff (descending : Bool) (row bound : Nat)
+    (notBefore : ¬ iidBefore descending row bound) :
+    ¬ rowBefore descending .eq (some row) (some bound) :=
+  notBefore
+
+/-- A tie stops only on known `_iid`s with the row's strictly earlier, so every unread row at
+the bound's key, whose `_iid` is the bound's or later, sorts after the cutoff row. -/
+theorem an_iid_bound_excludes_every_later_row_at_its_key (descending : Bool)
+    (rowIid boundIid : Option Nat) (stops : rowBefore descending .eq rowIid boundIid) :
+    ∃ row bound, rowIid = some row ∧ boundIid = some bound ∧
+      iidBefore descending row bound ∧
+      ∀ unread, (unread = bound ∨ iidBefore descending bound unread) →
+        iidBefore descending row unread := by
+  cases rowIid with
+  | none => exact absurd stops (an_equal_key_without_a_tie_column_never_stops descending boundIid)
+  | some row =>
+    cases boundIid with
+    | none => exact absurd stops (an_equal_key_without_a_bound_iid_never_stops descending (some row))
+    | some bound =>
+      refine ⟨row, bound, rfl, rfl, stops, ?_⟩
+      intro unread later
+      have before : iidBefore descending row bound := stops
+      cases descending with
+      | false =>
+        simp only [iidBefore] at before later ⊢
+        omega
+      | true =>
+        simp only [iidBefore] at before later ⊢
+        omega
+
 #print axioms pending_tie_blocks_cutoff
 #print axioms unread_tie_blocks_cutoff
 #print axioms known_uuid_ties_can_stop
@@ -102,5 +235,19 @@ theorem keeping_first_rows_preserves_top_k {Row : Type} (keep : Row → Bool)
 #print axioms unverified_row_prevents_cutoff
 #print axioms idealized_bm25_term_bound
 #print axioms keeping_first_rows_preserves_top_k
+#print axioms a_short_run_never_consults
+#print axioms an_empty_limit_never_consults
+#print axioms a_consulted_run_holds_its_cutoff_row
+#print axioms a_misdirected_or_incomparable_key_never_consults
+#print axioms a_misdirected_or_foreign_tie_column_never_breaks_ties
+#print axioms an_iid_never_precedes_itself
+#print axioms iid_precedence_is_asymmetric
+#print axioms an_earlier_key_always_stops
+#print axioms a_later_key_never_stops
+#print axioms an_equal_key_without_a_tie_column_never_stops
+#print axioms an_equal_key_without_a_bound_iid_never_stops
+#print axioms a_strictly_earlier_iid_stops_on_an_equal_key
+#print axioms an_equal_or_later_iid_blocks_the_cutoff
+#print axioms an_iid_bound_excludes_every_later_row_at_its_key
 
 end RTDB.Query.RankCutoff
