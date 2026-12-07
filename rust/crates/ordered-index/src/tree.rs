@@ -11,6 +11,7 @@ use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::{TryStreamExt, stream::FuturesOrdered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::FundedAllocation;
 use rtdb_unit_store::IoRegion;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{AnomalyKind, Result}, time::{EventHeader, Interval}, id::Iid, timestamp::Timestamp};
@@ -583,18 +584,18 @@ impl Page {
         }
     }
 
-    fn decoded_bytes(&self, backing: &Buffer) -> Result<usize> {
+    fn decoded_bytes(&self, backing: Option<&Arc<FundedAllocation>>) -> usize {
         let heap = match self {
             Self::Leaf(leaf) => {
-                let postings = leaf.postings.as_ref()
-                    .map(|postings| postings.heap_bytes_excluding(backing))
-                    .transpose()?
-                    .unwrap_or(0);
+                let postings = leaf
+                    .postings
+                    .as_ref()
+                    .map_or(0, |postings| postings.heap_bytes_excluding(backing));
                 postings.saturating_add(leaf.metadata_bytes())
             }
             Self::Branch(children) => children.capacity().saturating_mul(size_of::<Link>()),
         };
-        Ok(heap.saturating_add(size_of::<Node>() + ARC_HEADER_BYTES))
+        heap.saturating_add(size_of::<Node>() + ARC_HEADER_BYTES)
     }
 }
 
@@ -607,7 +608,7 @@ struct Leaf {
 }
 
 impl Leaf {
-    fn from_entries(entries: &[EntryView<'_>]) -> Result<Self> {
+    fn from_entries(entries: &[EntryView<'_>], budget: &Arc<MemoryBudget>) -> Result<Self> {
         let count = entries.partition_point(|entry| matches!(entry.key, KeyRef::Posting(..)));
         let (keys, metadata) = entries.split_at(count);
         let postings = if keys.is_empty() {
@@ -627,9 +628,9 @@ impl Leaf {
                 edits.push((bucket, tuple, address));
             }
             if edits.len() == keys.len() {
-                Some(Postings::build(&edits)?)
+                Some(Postings::build(&edits, budget)?)
             } else {
-                let edits = (!edits.is_empty()).then(|| Postings::build(&edits)).transpose()?;
+                let edits = (!edits.is_empty()).then(|| Postings::build(&edits, budget)).transpose()?;
                 let mut positions = edit_rows.into_iter().enumerate().peekable();
                 let selected = keys.iter().enumerate().map(|(index, entry)| {
                     if let Some(&(row, position)) = positions.peek() && position == index {
@@ -639,7 +640,7 @@ impl Leaf {
                         entry.posting.expect("survivors have a posting batch")
                     }
                 }).collect::<Vec<_>>();
-                Some(Postings::interleave(&selected)?)
+                Some(Postings::interleave(&selected, budget)?)
             }
         };
         Self::new(
@@ -753,7 +754,7 @@ const ARROW_LEAF_HEADER: [u8; 16] = {
 pub(super) fn encode_leaf(
     postings: Option<&Postings>, metadata: &[Entry], grant: &Arc<MemoryReservation>,
 ) -> Result<Vec<u8>> {
-    let correction = correction::CorrectionPage::prepare(metadata)?;
+    let correction = correction::CorrectionPage::prepare(metadata, grant.budget())?;
     let correction_batch = correction
         .as_ref()
         .map(|page| page.stage(grant))
@@ -840,30 +841,12 @@ impl Tree {
     }
 
     fn leaf_link(&self, entries: Vec<EntryView<'_>>) -> Result<Link> {
-        let bytes = entries.iter().map(|entry| match entry.key {
-            KeyRef::Posting(..) => entry.bytes(),
-            KeyRef::Row(address) => size_of::<Entry>().saturating_add(address.key.len()),
-            KeyRef::Revision(_) => size_of::<Entry>(),
-        }).fold(0, usize::saturating_add);
-        let width = match entries.first().map(|entry| entry.key) {
-            Some(KeyRef::Posting(_, tuple, _)) => tuple.len(),
-            _ => 0,
-        };
-        let mut scratch = self.memory.reserve(
-            bytes
-                .saturating_mul(4)
-                .saturating_add(width.saturating_mul(8192))
-                .saturating_add(4096),
-        )?;
-        let mut leaf = Leaf::from_entries(&entries)?;
-        let mut retained = leaf.metadata_bytes().saturating_add(size_of::<Node>() + ARC_HEADER_BYTES);
-        let grant = Arc::get_mut(&mut scratch).expect("the leaf builder owns its workspace");
-        if let Some(postings) = &mut leaf.postings {
-            retained = retained.saturating_add(postings.fund_new(
-                grant, entries.iter().filter_map(|entry| entry.posting.map(|(postings, _)| postings)),
-            )?);
-        }
-        Self::link(Page::Leaf(leaf), grant.split_off(retained)?)
+        let leaf = Leaf::from_entries(&entries, &self.memory)?;
+        let retained = leaf
+            .metadata_bytes()
+            .saturating_add(size_of::<Node>() + ARC_HEADER_BYTES)
+            .saturating_add(leaf.postings.as_ref().map_or(0, Postings::metadata_bytes));
+        Self::link(Page::Leaf(leaf), self.memory.reserve(retained)?)
     }
 
     fn branch_link(&self, children: Vec<Link>) -> Result<Link> {
@@ -1352,7 +1335,7 @@ impl Tree {
                                 _ => Err(format_error("Ordered index revision leaf contains other entries")),
                             })
                             .collect::<Result<Vec<_>>>()?;
-                        ipc::encode(&references::encode(&revisions)?)?
+                        ipc::encode(references::encode(&revisions, &self.memory)?.as_record_batch())?
                     };
                     (encoding, encoded)
                 }
@@ -1371,7 +1354,7 @@ impl Tree {
                         .expect("branch encoding owns its reservation")
                         .grow_to(Self::page_encoding_bound(node.page.bytes()))?;
                     let references = pointers.iter().map(|pointer| (None, Some(pointer.as_ref()))).collect::<Vec<_>>();
-                    let encoded = ipc::encode(&references::encode(&references)?)?;
+                    let encoded = ipc::encode(references::encode(&references, &self.memory)?.as_record_batch())?;
                     (encoding, encoded)
                 }
             };
@@ -1470,34 +1453,41 @@ fn decode(
         return Err(format_error("An ordered index page requires Arrow IPC"));
     }
 
-    // Provider Bytes can hide a larger allocation. Use one known backing for all Arrow views of the page.
-    let buffer = Buffer::from_vec(Vec::from(bytes).into_boxed_slice().into_vec());
+    // Provider Bytes can hide a larger allocation. Use one 64-byte aligned backing for all Arrow views of the page.
+    let buffer = Buffer::from_slice_ref(bytes.as_ref());
     let charge = opening.split_off(buffer.capacity())?;
-    let backing = rtdb_columnar::retain_buffer(&buffer, &charge);
+    let (backing, backing_owner) = rtdb_columnar::ipc::fund_ipc_body(&buffer, charge, None);
     drop(buffer);
-    let page = decode_arrow(&backing, generation, opening)?;
-    let sidecars = page.decoded_bytes(&backing)?;
-    drop(backing);
-    if let Some(mut unused) = Arc::into_inner(charge) {
-        opening.absorb(&mut unused)?;
-    }
+    let page = decode_arrow(&backing, backing_owner.as_ref(), generation, opening)?;
+    let sidecars = page.decoded_bytes(backing_owner.as_ref());
+    drop((backing, backing_owner));
     Ok((page, sidecars))
 }
 
-fn decode_arrow(backing: &Buffer, generation: i64, opening: &mut MemoryReservation) -> Result<Page> {
+fn decode_arrow(
+    backing: &Buffer,
+    backing_owner: Option<&Arc<FundedAllocation>>,
+    generation: i64,
+    opening: &mut MemoryReservation,
+) -> Result<Page> {
     let (postings, metadata) = if backing.starts_with(&ARROW_LEAF_HEADER) {
-        let (postings, suffix) = Postings::decode(backing.slice(ARROW_LEAF_HEADER.len()), FANOUT)?;
+        let (postings, suffix) = Postings::decode(
+            backing.slice(ARROW_LEAF_HEADER.len()),
+            backing_owner,
+            FANOUT,
+            opening.budget(),
+        )?;
         let metadata = if suffix.is_empty() {
             Vec::new()
         } else {
-            correction::decode(suffix, FANOUT - postings.len(), opening)?
+            correction::decode(suffix, backing_owner, FANOUT - postings.len(), opening)?
         };
         (Some(postings), metadata)
     } else if backing.starts_with(&correction::HEADER) {
-        (None, correction::decode(backing.clone(), FANOUT, opening)?)
+        (None, correction::decode(backing.clone(), backing_owner, FANOUT, opening)?)
     } else {
-        let batch = ipc::decode_buffer(backing.clone(), FANOUT)?;
-        let parents = references::decode_page(batch, FANOUT, backing, opening)?;
+        let batch = ipc::decode_buffer_funded(backing, backing_owner, FANOUT, opening.budget())?;
+        let parents = references::decode_page(batch, FANOUT, backing_owner, opening)?;
         if parents.first().is_some_and(|(time, _)| time.is_some()) {
             (
                 None,

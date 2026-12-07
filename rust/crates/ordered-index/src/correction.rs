@@ -3,7 +3,9 @@ use std::sync::Arc;
 use arrow_array::Int64Array;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::credit::Credit;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{FundedAllocation, FundedColumnBuilder, FundedInt64Builder};
 use rtdb_value::{id::Iid, time::Interval, error::Result, timestamp::Timestamp};
 
 use super::{
@@ -29,13 +31,14 @@ pub(super) struct CorrectionPage<'a> {
 }
 
 impl<'a> CorrectionPage<'a> {
-    pub fn prepare(entries: &'a [Entry]) -> Result<Option<Self>> {
+    pub fn prepare(entries: &'a [Entry], budget: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         if entries.is_empty() {
             return Ok(None);
         }
+        let credit = Credit::with_chunk(budget, 0);
         let mut groups_len = 0usize;
-        let mut from = Vec::new();
-        let mut to = Vec::new();
+        let mut from = FundedInt64Builder::new(&credit);
+        let mut to = FundedInt64Builder::new(&credit);
         let mut tuples = Vec::new();
         for entry in entries {
             let (Key::Row(address), Item::Row(spans)) = (&entry.key, &entry.item) else {
@@ -52,18 +55,16 @@ impl<'a> CorrectionPage<'a> {
                 .and_then(|len| len.checked_add(key_len))
                 .ok_or_else(invalid)?;
             for span in spans.iter() {
-                from.push(span.valid.lower().0);
-                to.push(span.valid.upper().0);
+                from.append_value(span.valid.lower().0)?;
+                to.append_value(span.valid.upper().0)?;
                 tuples.push(span.tuple.view());
             }
         }
         let batch = KeyBatch::gather(
             &tuples,
             BatchKind::Correction,
-            vec![
-                Arc::new(Int64Array::from(from)),
-                Arc::new(Int64Array::from(to)),
-            ],
+            vec![from.finish()?, to.finish()?],
+            budget,
         )?;
         Ok(Some(Self {
             entries,
@@ -92,6 +93,7 @@ impl<'a> CorrectionPage<'a> {
 
 pub(super) fn decode(
     bytes: Buffer,
+    backing_owner: Option<&Arc<FundedAllocation>>,
     max_entries: usize,
     opening: &mut MemoryReservation,
 ) -> Result<Vec<Entry>> {
@@ -99,14 +101,20 @@ pub(super) fn decode(
     if !bytes.starts_with(&HEADER) {
         return Err(invalid());
     }
-    let (batch, mut groups) =
-        KeyBatch::decode(bytes.slice(HEADER.len()), max_rows, BatchKind::Correction)?;
+    let (batch, mut groups) = KeyBatch::decode(
+        bytes.slice(HEADER.len()),
+        backing_owner,
+        max_rows,
+        BatchKind::Correction,
+        opening.budget(),
+    )?;
     if groups.is_empty() {
         return Err(invalid());
     }
     let max_entries = max_entries.min(groups.len() / GROUP_HEADER_BYTES);
     let rows = batch.batch().num_rows();
-    let keys_bytes = batch.bytes_excluding(&bytes)?
+    let keys_bytes = batch
+        .bytes_excluding(backing_owner)
         .saturating_add(ProjectedKeys::allocation_bytes());
     if keys_bytes
         .saturating_add(max_entries.saturating_mul(size_of::<Entry>() + Spans::allocation_bytes(0)))
@@ -189,7 +197,7 @@ mod tests {
         let retained = [Atom::Text("retained".into())];
         let omitted = [Atom::Text("omitted-key".into())];
         let cells = [Tuple::Owned(&retained), Tuple::Owned(&omitted)];
-        let batch = KeyBatch::build(&cells, BatchKind::Keys, Vec::new()).unwrap();
+        let batch = KeyBatch::build(&cells, BatchKind::Keys, Vec::new(), &budget).unwrap();
         let reservation = budget.reserve(16 << 10).unwrap();
         let keys = ProjectedKeys::new(batch, reservation.clone());
         let span = Span {
@@ -223,21 +231,25 @@ mod tests {
         );
         assert_eq!(&bytes[group_start + GROUP_HEADER_BYTES..], handle.as_slice());
 
-        let postings = Postings::build(&[(
-            Bucket { level: 64, start: 0 },
-            cells[0],
-            address.view(),
-        )]).unwrap();
+        let postings = Postings::build(
+            &[(Bucket { level: 64, start: 0 }, cells[0], address.view())],
+            &budget,
+        )
+        .unwrap();
         let leaf = encode_leaf(Some(&postings), &entries, &encoding).unwrap();
-        let (_, suffix) = Postings::decode(Buffer::from_vec(leaf).slice(16), 64).unwrap();
+        let leaf_raw = Buffer::from_vec(leaf);
+        let leaf_charge = budget.reserve(leaf_raw.len()).unwrap();
+        let (leaf_backing, leaf_owner) = rtdb_columnar::ipc::fund_ipc_body(&leaf_raw, leaf_charge, None);
+        let (_, suffix) = Postings::decode(leaf_backing.slice(16), leaf_owner.as_ref(), 64, &budget).unwrap();
         assert_eq!(suffix.as_ref(), bytes.as_slice());
 
         let mut opening = budget.reserve(16 << 10).unwrap();
         let opening = Arc::get_mut(&mut opening).unwrap();
         let buffer = Buffer::from_vec(bytes);
         let source = buffer[group_start + GROUP_HEADER_BYTES..].as_ptr();
-        let backing = rtdb_columnar::retain_buffer(&buffer, &opening.split_off(buffer.capacity()).unwrap());
-        let entries = decode(backing, 64, opening).unwrap();
+        let (backing, backing_owner) =
+            rtdb_columnar::ipc::fund_ipc_body(&buffer, opening.split_off(buffer.capacity()).unwrap(), None);
+        let entries = decode(backing, backing_owner.as_ref(), 64, opening).unwrap();
         assert_eq!(entries[0].key, Key::Row(address));
         let Key::Row(address) = &entries[0].key else { unreachable!() };
         assert_eq!(address.view().key.as_ptr(), source);

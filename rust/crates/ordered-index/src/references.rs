@@ -1,14 +1,19 @@
 use std::{cell::OnceCell, sync::Arc};
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, Int64Array, RecordBatch, StringArray, StructArray,
+    Array, BinaryArray, FixedSizeBinaryArray, Int64Array, StringArray, StructArray,
     UInt8Array, UInt64Array,
-    builder::{BinaryBuilder, FixedSizeBinaryBuilder, StringBuilder},
 };
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::credit::Credit;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{
+    FundedAllocation, FundedBatch, FundedBinaryBuilder, FundedColumn, FundedColumnBuilder,
+    FundedFixedSizeBinaryBuilder, FundedInt64Builder, FundedStringBuilder, FundedUInt8Builder,
+    FundedUInt64Builder,
+};
 use rtdb_value::{id::Iid, error::Result, timestamp::Timestamp};
 
 use super::{
@@ -59,7 +64,10 @@ fn fence_fields() -> Vec<Field> {
     ]
 }
 
-pub(super) fn encode(references: &[(Option<IndexRevision>, Option<&Pointer>)]) -> Result<RecordBatch> {
+pub(super) fn encode(
+    references: &[(Option<IndexRevision>, Option<&Pointer>)],
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
     let width = references
         .iter()
         .filter_map(|(_, pointer)| *pointer)
@@ -71,61 +79,73 @@ pub(super) fn encode(references: &[(Option<IndexRevision>, Option<&Pointer>)]) -
         .max()
         .unwrap_or(0);
     let rows = references.len();
-    let mut revisions = Vec::with_capacity(rows);
-    let mut revision_transactions = Vec::with_capacity(rows);
-    let mut digests = StringBuilder::with_capacity(rows, 64 * rows);
-    let mut generations = Vec::with_capacity(rows);
-    let mut sizes = Vec::with_capacity(rows);
-    let mut counts = Vec::with_capacity(rows);
-    let mut measure_counts = Vec::with_capacity(rows);
-    let mut measure_domains = FixedSizeBinaryBuilder::with_capacity(rows, 3);
-    let mut measure_sums = FixedSizeBinaryBuilder::with_capacity(rows, 32);
+    let credit = Credit::with_chunk(budget, 0);
+    let mut revisions = FundedInt64Builder::with_capacity(&credit, rows)?;
+    let mut revision_transactions = FundedInt64Builder::with_capacity(&credit, rows)?;
+    let mut digests = FundedStringBuilder::with_capacity(&credit, rows, 64 * rows)?;
+    let mut generations = FundedInt64Builder::with_capacity(&credit, rows)?;
+    let mut sizes = FundedUInt64Builder::with_capacity(&credit, rows)?;
+    let mut counts = FundedUInt64Builder::with_capacity(&credit, rows)?;
+    let mut measure_counts = FundedUInt64Builder::with_capacity(&credit, rows)?;
+    let mut measure_domains = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 3)?;
+    let mut measure_sums = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 32)?;
     for &(revision, pointer) in references {
-        revisions.push(revision.map(|revision| revision.time.0));
-        revision_transactions.push(revision.map(|revision| revision.transaction));
-        digests.append_option(pointer.map(|pointer| pointer.digest.as_str()));
-        generations.push(pointer.map(|pointer| pointer.generation));
-        sizes.push(pointer.map(|pointer| pointer.size as u64));
-        counts.push(pointer.map(|pointer| pointer.entries));
-        measure_counts.push(pointer.map(|pointer| pointer.measure.count));
+        revisions.append_option(revision.map(|revision| revision.time.0))?;
+        revision_transactions.append_option(revision.map(|revision| revision.transaction))?;
+        digests.append_option(pointer.map(|pointer| pointer.digest.as_str()))?;
+        generations.append_option(pointer.map(|pointer| pointer.generation))?;
+        sizes.append_option(pointer.map(|pointer| pointer.size as u64))?;
+        counts.append_option(pointer.map(|pointer| pointer.entries))?;
+        measure_counts.append_option(pointer.map(|pointer| pointer.measure.count))?;
         if let Some(pointer) = pointer {
-            measure_domains.append_value(measure_domain_bytes(pointer.measure.domain)).map_err(format_error)?;
-            measure_sums.append_value(pointer.measure.sum).map_err(format_error)?;
+            measure_domains.append_value(&measure_domain_bytes(pointer.measure.domain))?;
+            measure_sums.append_value(&pointer.measure.sum)?;
         } else {
-            measure_domains.append_null();
-            measure_sums.append_null();
+            measure_domains.append_null()?;
+            measure_sums.append_null()?;
         }
     }
-    let first = encode_fences(width, references.iter().map(|(_, pointer)| pointer.map(|p| p.first.view())))?;
-    let last = encode_fences(width, references.iter().map(|(_, pointer)| pointer.map(|p| p.last.view())))?;
+    let first = encode_fences(
+        width,
+        references.iter().map(|(_, pointer)| pointer.map(|p| p.first.view())),
+        budget,
+    )?;
+    let last = encode_fences(
+        width,
+        references.iter().map(|(_, pointer)| pointer.map(|p| p.last.view())),
+        budget,
+    )?;
     let schema = Arc::new(Schema::new(fields(first.data_type().clone(), last.data_type().clone())));
-    let arrays: Vec<ArrayRef> = vec![
-        Arc::new(Int64Array::from(revisions)),
-        Arc::new(Int64Array::from(revision_transactions)),
-        Arc::new(digests.finish()),
-        Arc::new(Int64Array::from(generations)),
-        Arc::new(UInt64Array::from(sizes)),
-        Arc::new(UInt64Array::from(counts)),
-        Arc::new(UInt64Array::from(measure_counts)),
-        Arc::new(measure_domains.finish()),
-        Arc::new(measure_sums.finish()),
-        Arc::new(first),
-        Arc::new(last),
+    let columns = vec![
+        revisions.finish()?,
+        revision_transactions.finish()?,
+        digests.finish()?,
+        generations.finish()?,
+        sizes.finish()?,
+        counts.finish()?,
+        measure_counts.finish()?,
+        measure_domains.finish()?,
+        measure_sums.finish()?,
+        first,
+        last,
     ];
-    RecordBatch::try_new(schema, arrays).map_err(format_error)
+    FundedBatch::from_columns(schema, columns, rows)
 }
 
 fn encode_fences<'a>(
-    width: usize, fences: impl ExactSizeIterator<Item = Option<KeyRef<'a>>>,
-) -> Result<StructArray> {
+    width: usize,
+    fences: impl ExactSizeIterator<Item = Option<KeyRef<'a>>>,
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
     let rows = fences.len();
-    let mut kinds = Vec::with_capacity(rows);
-    let mut levels = Vec::with_capacity(rows);
-    let mut starts = Vec::with_capacity(rows);
-    let mut iids = FixedSizeBinaryBuilder::with_capacity(rows, 16);
-    let mut addresses = BinaryBuilder::new();
-    let mut times = Vec::with_capacity(rows);
-    let mut transactions = Vec::with_capacity(rows);
+    let credit = Credit::with_chunk(budget, 0);
+    let mut kinds = FundedUInt8Builder::with_capacity(&credit, rows)?;
+    let mut levels = FundedUInt8Builder::with_capacity(&credit, rows)?;
+    let mut starts = FundedUInt64Builder::with_capacity(&credit, rows)?;
+    let mut iids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 16)?;
+    let mut addresses = FundedBinaryBuilder::new(&credit);
+    let mut times = FundedInt64Builder::with_capacity(&credit, rows)?;
+    let mut transactions = FundedInt64Builder::with_capacity(&credit, rows)?;
     let mut keys = Vec::with_capacity(rows);
     for fence in fences {
         let (kind, level, start, address, time, tuple) = match fence {
@@ -137,35 +157,37 @@ fn encode_fences<'a>(
             Some(KeyRef::Revision(time)) => (2, None, None, None, Some(time), Tuple::Nulls(width)),
             None => (3, None, None, None, None, Tuple::Nulls(width)),
         };
-        kinds.push(kind);
-        levels.push(level);
-        starts.push(start);
+        kinds.append_value(kind)?;
+        levels.append_option(level)?;
+        starts.append_option(start)?;
         if let Some(address) = address {
-            iids.append_value(address.iid.as_bytes()).map_err(format_error)?;
+            iids.append_value(address.iid.as_bytes())?;
         } else {
-            iids.append_null();
+            iids.append_null()?;
         }
-        addresses.append_option(address.map(|address| address.key));
-        times.push(time.map(|revision| revision.time.0));
-        transactions.push(time.map(|revision| revision.transaction));
+        addresses.append_option(address.map(|address| address.key))?;
+        times.append_option(time.map(|revision| revision.time.0))?;
+        transactions.append_option(time.map(|revision| revision.transaction))?;
         keys.push(tuple);
     }
-    let arrays: Vec<ArrayRef> = vec![
-        Arc::new(UInt8Array::from(kinds)),
-        Arc::new(UInt8Array::from(levels)),
-        Arc::new(UInt64Array::from(starts)),
-        Arc::new(iids.finish()),
-        Arc::new(addresses.finish()),
-        Arc::new(Int64Array::from(times)),
-        Arc::new(Int64Array::from(transactions)),
+    let columns = vec![
+        kinds.finish()?,
+        levels.finish()?,
+        starts.finish()?,
+        iids.finish()?,
+        addresses.finish()?,
+        times.finish()?,
+        transactions.finish()?,
     ];
-    let keys = KeyBatch::build_with_prefix(&keys, fence_fields(), arrays)?;
-    Ok(StructArray::from(keys.batch().clone()))
+    let batch = KeyBatch::build_with_prefix(&keys, fence_fields(), columns, budget)?.into_funded_batch();
+    let fields = batch.schema().fields().clone();
+    let child_cols = batch.columns().to_vec();
+    FundedColumn::from_struct(fields, child_cols, None, rows)
 }
 
 #[cfg(test)]
 fn decode(
-    batch: RecordBatch,
+    batch: FundedBatch,
     max: usize,
     memory: &Arc<MemoryReservation>,
 ) -> Result<Vec<Reference>> {
@@ -178,13 +200,13 @@ fn decode(
 }
 
 pub(super) fn decode_page(
-    batch: RecordBatch,
+    batch: FundedBatch,
     max: usize,
-    backing: &Buffer,
+    backing_owner: Option<&Arc<FundedAllocation>>,
     opening: &mut MemoryReservation,
 ) -> Result<Vec<Reference>> {
     let mut references = decode_with_memory(batch, max, |keys, retains_batch| {
-        let bytes = keys.bytes_excluding(backing)?;
+        let bytes = keys.bytes_excluding(backing_owner);
         if bytes > opening.bytes() {
             return Err(invalid());
         }
@@ -215,24 +237,27 @@ fn revision_key(time: &Int64Array, transaction: &Int64Array, row: usize) -> Resu
 }
 
 fn decode_with_memory(
-    batch: RecordBatch,
+    batch: FundedBatch,
     max: usize,
     mut reserve: impl FnMut(&KeyBatch, bool) -> Result<Arc<MemoryReservation>>,
 ) -> Result<Vec<Reference>> {
-    let columns = batch.columns();
-    if batch.num_rows() == 0 || batch.num_rows() > max || columns.len() != 11 {
+    let record = batch.as_record_batch();
+    let columns = record.columns();
+    if record.num_rows() == 0 || record.num_rows() > max || columns.len() != 11 {
         return Err(invalid());
     }
-    let first = arrow::<StructArray>(columns[9].as_ref())?;
-    let last = arrow::<StructArray>(columns[10].as_ref())?;
+    let first_col = batch.column(9)?;
+    let last_col = batch.column(10)?;
+    let first = arrow::<StructArray>(first_col.array().as_ref())?;
+    let last = arrow::<StructArray>(last_col.array().as_ref())?;
     let expected = fields(first.data_type().clone(), last.data_type().clone());
     if first.null_count() != 0 || last.null_count() != 0 || first.fields().len() != last.fields().len()
-        || batch.schema_ref().fields().iter().zip(expected).any(|(actual, expected)| actual.as_ref() != &expected)
+        || record.schema_ref().fields().iter().zip(expected).any(|(actual, expected)| actual.as_ref() != &expected)
     {
         return Err(invalid());
     }
-    let first = decode_fences(first, &mut reserve)?;
-    let last = decode_fences(last, &mut reserve)?;
+    let first = decode_fences(first_col, &mut reserve)?;
+    let last = decode_fences(last_col, &mut reserve)?;
     let revisions = arrow::<Int64Array>(columns[0].as_ref())?;
     let revision_transactions = arrow::<Int64Array>(columns[1].as_ref())?;
     let digests = arrow::<StringArray>(columns[2].as_ref())?;
@@ -309,10 +334,10 @@ fn decode_with_memory(
 }
 
 fn decode_fences(
-    rows: &StructArray,
+    rows: &FundedColumn,
     reserve: &mut impl FnMut(&KeyBatch, bool) -> Result<Arc<MemoryReservation>>,
 ) -> Result<Vec<Option<Key>>> {
-    let keys = KeyBatch::from_batch(RecordBatch::from(rows.clone()), &fence_fields())?;
+    let keys = KeyBatch::from_funded_batch(rows.struct_into_batch()?, &fence_fields())?;
     let columns = keys.batch().columns().to_vec();
     let kinds = arrow::<UInt8Array>(columns[0].as_ref())?;
     let memory = reserve(&keys, kinds.values().contains(&0))?;
@@ -444,14 +469,15 @@ mod tests {
             last: Key::Row(last),
             ..pointer.clone()
         };
+        let encode_budget = MemoryBudget::new(1 << 20);
         let encode_both = |posting: &Pointer, rows: &Pointer| {
-            ipc::encode(&encode(&[(None, Some(posting)), (None, Some(rows))]).unwrap()).unwrap()
+            ipc::encode(encode(&[(None, Some(posting)), (None, Some(rows))], &encode_budget).unwrap().as_record_batch()).unwrap()
         };
         let encoded = Bytes::from(encode_both(&pointer, &rows));
-        let batch = ipc::decode(encoded.clone(), 2).unwrap();
+        let batch = ipc::decode(encoded.clone(), 2, &encode_budget).unwrap();
         assert_eq!(batch.num_rows(), 2);
-        let first = arrow::<StructArray>(batch.column(9).as_ref()).unwrap();
-        let last = arrow::<StructArray>(batch.column(10).as_ref()).unwrap();
+        let first = arrow::<StructArray>(batch.as_record_batch().column(9).as_ref()).unwrap();
+        let last = arrow::<StructArray>(batch.as_record_batch().column(10).as_ref()).unwrap();
         let addresses = [first, last].map(|fence| arrow::<BinaryArray>(fence.column(4).as_ref()).unwrap().clone());
         let budget = MemoryBudget::new(1 << 20);
         let reservation = budget.reserve(64 << 10).unwrap();
@@ -483,9 +509,9 @@ mod tests {
     #[test]
     fn an_absent_root_keeps_its_revision_in_one_reference_row() {
         let revision = IndexRevision { time: Timestamp(42), transaction: 104 };
-        let encoded = encode(&[(Some(revision), None)]).unwrap();
-        assert_eq!(encoded.num_rows(), 1);
         let budget = MemoryBudget::new(1 << 20);
+        let encoded = encode(&[(Some(revision), None)], &budget).unwrap();
+        assert_eq!(encoded.num_rows(), 1);
         let grant = budget.reserve(16 << 10).unwrap();
         assert_eq!(decode(encoded, 1, &grant).unwrap(), [(Some(revision), None)]);
     }

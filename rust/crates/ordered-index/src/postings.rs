@@ -2,24 +2,26 @@ use std::{cmp::Ordering, collections::HashMap, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, Decimal128Array, FixedSizeBinaryArray, Int64Array,
-    NullArray, RecordBatch, StringArray, TimestampMicrosecondArray, UInt8Array, UInt64Array,
-    UnionArray,
-    builder::{BinaryBuilder, FixedSizeBinaryBuilder, StringBuilder},
+    RecordBatch, StringArray, TimestampMicrosecondArray, UInt8Array, UInt64Array, UnionArray,
 };
 use arrow_buffer::Buffer;
 use arrow_ipc::{
-    MetadataVersion,
-    reader::read_record_batch,
-    root_as_message,
+    MetadataVersion, root_as_message,
     writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions},
 };
 use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 #[cfg(test)]
 use bytes::Bytes;
-use rtdb_columnar::RetainedArray;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::credit::Credit;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{
+    FundedAllocation, FundedBatch, FundedBinaryBuilder, FundedBooleanBuilder, FundedBufferBuilder,
+    FundedColumn, FundedColumnBuilder, FundedDecimal128Builder, FundedFixedSizeBinaryBuilder,
+    FundedInt64Builder, FundedNullBuilder, FundedStringBuilder, FundedUInt8Builder,
+    FundedUInt64Builder,
+};
 use rtdb_format::ipc::RecordSpans;
-use rtdb_value::{id::Iid, error::Result};
+use rtdb_value::{error::Result, id::Iid};
 
 use super::{
     format_error,
@@ -104,86 +106,116 @@ impl Kind {
         }
     }
 
-    fn build<'a>(self, cells: impl ExactSizeIterator<Item = AtomRef<'a>>, bytes: usize) -> Result<ArrayRef> {
-        macro_rules! primitive {
-            ($array:ty, $variant:ident) => {
-                Arc::new(
-                    cells
-                        .map(|cell| match cell {
-                            AtomRef::$variant(value) => Some(value),
-                            _ => None,
-                        })
-                        .collect::<$array>(),
-                )
-            };
-        }
-        Ok(match self {
-            Self::Bool => primitive!(BooleanArray, Bool),
-            Self::Day => primitive!(Int64Array, Day),
-            Self::InstantMicros => primitive!(Int64Array, InstantMicros),
-            Self::FloatOrder => primitive!(UInt64Array, FloatOrder),
+    fn build<'a>(
+        self,
+        cells: impl ExactSizeIterator<Item = AtomRef<'a>>,
+        bytes: usize,
+        credit: &Credit,
+    ) -> Result<FundedColumn> {
+        let len = cells.len();
+        match self {
+            Self::Bool => {
+                let mut builder = FundedBooleanBuilder::with_capacity(credit, len)?;
+                for cell in cells {
+                    match cell {
+                        AtomRef::Bool(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
+                    }
+                }
+                builder.finish()
+            }
+            Self::Day => {
+                let mut builder = FundedInt64Builder::with_capacity(credit, len)?;
+                for cell in cells {
+                    match cell {
+                        AtomRef::Day(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
+                    }
+                }
+                builder.finish()
+            }
+            Self::InstantMicros => {
+                let mut builder = FundedInt64Builder::with_capacity(credit, len)?;
+                for cell in cells {
+                    match cell {
+                        AtomRef::InstantMicros(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
+                    }
+                }
+                builder.finish()
+            }
+            Self::FloatOrder => {
+                let mut builder = FundedUInt64Builder::with_capacity(credit, len)?;
+                for cell in cells {
+                    match cell {
+                        AtomRef::FloatOrder(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
+                    }
+                }
+                builder.finish()
+            }
             Self::Integer => {
-                let values = cells
-                    .map(|cell| match cell {
-                        AtomRef::Integer(value) => Some(value),
-                        _ => None,
-                    })
-                    .collect::<Decimal128Array>();
-                Arc::new(
-                    values
-                        .with_precision_and_scale(INTEGER_PRECISION, 0)
-                        .map_err(format_error)?,
-                )
+                let mut builder = FundedDecimal128Builder::with_capacity(credit, len)?
+                    .with_data_type(DataType::Decimal128(INTEGER_PRECISION, 0));
+                for cell in cells {
+                    match cell {
+                        AtomRef::Integer(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
+                    }
+                }
+                builder.finish()
             }
             Self::Decimal128 => {
-                let mut builder = FixedSizeBinaryBuilder::with_capacity(cells.len(), 18);
+                let mut builder = FundedFixedSizeBinaryBuilder::with_capacity(credit, len, 18)?;
                 for cell in cells {
                     if let AtomRef::Decimal128(precision, scale, coefficient) = cell {
-                        let mut bytes = [0; 18];
-                        bytes[0] = precision;
-                        bytes[1] = scale as u8;
-                        bytes[2..].copy_from_slice(&coefficient.to_be_bytes());
-                        builder.append_value(bytes).map_err(format_error)?;
+                        let mut encoded = [0u8; 18];
+                        encoded[0] = precision;
+                        encoded[1] = scale as u8;
+                        encoded[2..].copy_from_slice(&coefficient.to_be_bytes());
+                        builder.append_value(&encoded)?;
                     } else {
-                        builder.append_null();
+                        builder.append_null()?;
                     }
                 }
-                Arc::new(builder.finish())
+                builder.finish()
             }
             Self::Text => {
-                let mut builder = StringBuilder::with_capacity(cells.len(), bytes);
+                let mut builder = FundedStringBuilder::with_capacity(credit, len, bytes)?;
                 for cell in cells {
                     match cell {
-                        AtomRef::Text(value) => builder.append_value(value),
-                        _ => builder.append_null(),
+                        AtomRef::Text(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
                     }
                 }
-                Arc::new(builder.finish())
+                builder.finish()
             }
             Self::Binary => {
-                let mut builder = BinaryBuilder::with_capacity(cells.len(), bytes);
+                let mut builder = FundedBinaryBuilder::with_capacity(credit, len, bytes)?;
                 for cell in cells {
                     match cell {
-                        AtomRef::Binary(value) => builder.append_value(value),
-                        _ => builder.append_null(),
+                        AtomRef::Binary(value) => builder.append_value(value)?,
+                        _ => builder.append_null()?,
                     }
                 }
-                Arc::new(builder.finish())
+                builder.finish()
             }
             Self::Uuid => {
-                let mut builder = FixedSizeBinaryBuilder::with_capacity(cells.len(), 16);
+                let mut builder = FundedFixedSizeBinaryBuilder::with_capacity(credit, len, 16)?;
                 for cell in cells {
                     match cell {
-                        AtomRef::Uuid(value) => {
-                            builder.append_value(value).map_err(format_error)?
-                        }
-                        _ => builder.append_null(),
+                        AtomRef::Uuid(value) => builder.append_value(&value)?,
+                        _ => builder.append_null()?,
                     }
                 }
-                Arc::new(builder.finish())
+                builder.finish()
             }
-            Self::Unordered | Self::Null => Arc::new(NullArray::new(cells.len())),
-        })
+            Self::Unordered | Self::Null => {
+                let mut builder = FundedNullBuilder::new();
+                builder.append_nulls(len)?;
+                builder.finish()
+            }
+        }
     }
 
     fn cell(self, array: &dyn Array, row: usize) -> AtomRef<'_> {
@@ -270,7 +302,8 @@ impl Layout {
     fn build<'a>(
         slot: usize,
         cells: impl ExactSizeIterator<Item = AtomRef<'a>> + Clone,
-    ) -> Result<(Self, ArrayRef)> {
+        credit: &Credit,
+    ) -> Result<(Self, FundedColumn)> {
         let mut counts = [0usize; KINDS.len()];
         let mut payloads = [0usize; KINDS.len()];
         let mut mask = 0;
@@ -288,54 +321,70 @@ impl Layout {
         }
         let layout = Self(mask);
         if let Some(kind) = layout.plain() {
-            return Ok((layout, kind.build(cells, bytes)?));
+            return Ok((layout, kind.build(cells, bytes, credit)?));
         }
 
         let field = layout.field(slot)?;
         let DataType::Union(fields, UnionMode::Dense) = field.data_type() else {
             return Err(invalid());
         };
-        let children = layout.kinds().map(|kind| {
-            let leg = kind as usize;
-            kind.build(LegCells { cells: cells.clone(), kind, remaining: counts[leg] }, payloads[leg])
-        }).collect::<Result<Vec<_>>>()?;
+        let children = layout
+            .kinds()
+            .map(|kind| {
+                let leg = kind as usize;
+                kind.build(
+                    LegCells {
+                        cells: cells.clone(),
+                        kind,
+                        remaining: counts[leg],
+                    },
+                    payloads[leg],
+                    credit,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
 
         let mut positions = [0usize; KINDS.len()];
-        let mut ids = Vec::with_capacity(cells.len());
-        let mut offsets = Vec::with_capacity(cells.len());
+        let mut ids = FundedBufferBuilder::<i8>::with_capacity(credit, cells.len())?;
+        let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, cells.len())?;
         for cell in cells {
             let kind = Kind::of(cell) as usize;
-            ids.push(kind as i8);
-            offsets.push(i32::try_from(positions[kind]).map_err(format_error)?);
+            ids.append(kind as i8)?;
+            offsets.append(i32::try_from(positions[kind]).map_err(format_error)?)?;
             positions[kind] += 1;
         }
-        let union = UnionArray::try_new(fields.clone(), ids.into(), Some(offsets.into()), children)
-            .map_err(format_error)?;
-        Ok((layout, Arc::new(union)))
+        let union = FundedColumn::from_union(
+            fields.clone(),
+            ids.finish_scalar(),
+            Some(offsets.finish_scalar()),
+            children,
+        )?;
+        Ok((layout, union))
     }
 
     fn interleave(
-        sources: &[(Self, &dyn Array)],
+        sources: &[(Self, &FundedColumn)],
         indices: &[(usize, usize)],
         slot: usize,
         share_slices: bool,
-    ) -> Result<(Self, ArrayRef)> {
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<(Self, FundedColumn)> {
         let first = sources[0].0;
         if let Some(kind) = first.plain()
             && first.0 == kind.bit()
             && sources.iter().all(|(layout, _)| *layout == first)
         {
-            let values = sources.iter().map(|&(_, array)| array).collect::<Vec<_>>();
-            return Ok((first, select_array(&values, indices, share_slices)?));
+            let values = sources.iter().map(|&(_, col)| col).collect::<Vec<_>>();
+            return Ok((first, select_column(&values, indices, share_slices, budget)?));
         }
 
         let unions = sources
             .iter()
-            .map(|(layout, array)| {
+            .map(|(layout, col)| {
                 if layout.plain().is_some() {
                     Ok(None)
                 } else {
-                    arrow::<UnionArray>(*array).map(Some)
+                    arrow::<UnionArray>(col.array().as_ref()).map(Some)
                 }
             })
             .collect::<Result<Vec<_>>>()?;
@@ -350,8 +399,8 @@ impl Layout {
                         union.value_offset(row),
                     )
                 } else {
-                    let (layout, array) = sources[source];
-                    (layout.plain().expect("plain source"), array, row)
+                    let (layout, col) = sources[source];
+                    (layout.plain().expect("plain source"), col.array().as_ref(), row)
                 };
                 let kind = if array.is_null(row) { Kind::Null } else { kind };
                 (kind, source, row)
@@ -363,29 +412,36 @@ impl Layout {
                 .fold(0, |mask, (kind, _, _)| mask | kind.bit()),
         );
 
-        let leg = |kind: Kind| {
-            let mut arrays = Vec::new();
+        let leg = |kind: Kind| -> Result<(Vec<FundedColumn>, Vec<usize>)> {
+            let mut cols = Vec::new();
             let mut remap = vec![0; sources.len()];
-            for (source, &(layout, array)) in sources.iter().enumerate() {
+            for (source, &(layout, col)) in sources.iter().enumerate() {
                 if layout.0 & kind.bit() == 0 {
                     continue;
                 }
-                remap[source] = arrays.len();
-                arrays.push(unions[source].map_or(array, |union| union.child(kind as i8).as_ref()));
+                remap[source] = cols.len();
+                let child = if unions[source].is_some() {
+                    col.union_child(kind as i8)?
+                } else {
+                    col.clone()
+                };
+                cols.push(child);
             }
-            (arrays, remap)
+            Ok((cols, remap))
         };
 
+        let credit = Credit::with_chunk(budget, 0);
         if let Some(kind) = layout.plain() {
             if matches!(kind, Kind::Null | Kind::Unordered) {
-                return Ok((layout, Arc::new(NullArray::new(chosen.len()))));
+                let mut builder = FundedNullBuilder::new();
+                builder.append_nulls(chosen.len())?;
+                return Ok((layout, builder.finish()?));
             }
-            let (mut arrays, remap) = leg(kind);
+            let (mut cols, remap) = leg(kind)?;
             let nullable = layout.0 & Kind::Null.bit() != 0;
-            let null = nullable.then(|| arrow_array::new_null_array(&kind.data_type(), 1));
-            let null_source = arrays.len();
-            if let Some(null) = null.as_deref() {
-                arrays.push(null);
+            let null_source = cols.len();
+            if nullable {
+                cols.push(kind.build(std::iter::once(AtomRef::Null), 0, &credit)?);
             }
             let rows = chosen
                 .iter()
@@ -397,21 +453,24 @@ impl Layout {
                     }
                 })
                 .collect::<Vec<_>>();
+            let col_refs = cols.iter().collect::<Vec<_>>();
             return Ok((
                 layout,
-                select_array(&arrays, &rows, share_slices && !nullable)?,
+                select_column(&col_refs, &rows, share_slices && !nullable, budget)?,
             ));
         }
 
         let field = layout.field(slot)?;
-        let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid()); };
+        let DataType::Union(fields, UnionMode::Dense) = field.data_type() else {
+            return Err(invalid());
+        };
         let mut selected: [Vec<_>; KINDS.len()] = std::array::from_fn(|_| Vec::new());
-        let mut tags = Vec::with_capacity(chosen.len());
-        let mut offsets = Vec::with_capacity(chosen.len());
+        let mut tags = FundedBufferBuilder::<i8>::with_capacity(&credit, chosen.len())?;
+        let mut offsets = FundedBufferBuilder::<i32>::with_capacity(&credit, chosen.len())?;
         for (kind, source, row) in chosen {
             let rows = &mut selected[kind as usize];
-            tags.push(kind as i8);
-            offsets.push(i32::try_from(rows.len()).map_err(format_error)?);
+            tags.append(kind as i8)?;
+            offsets.append(i32::try_from(rows.len()).map_err(format_error)?)?;
             rows.push((source, row));
         }
         let mut payload = 0usize;
@@ -420,17 +479,20 @@ impl Layout {
             .map(|kind| {
                 let rows = &mut selected[kind as usize];
                 if matches!(kind, Kind::Null | Kind::Unordered) {
-                    return Ok(Arc::new(NullArray::new(rows.len())) as ArrayRef);
+                    let mut builder = FundedNullBuilder::new();
+                    builder.append_nulls(rows.len())?;
+                    return builder.finish();
                 }
-                let (arrays, remap) = leg(kind);
+                let (cols, remap) = leg(kind)?;
                 for (source, _) in rows.iter_mut() {
                     *source = remap[*source];
                 }
-                let child = select_array(&arrays, rows, share_slices)?;
+                let col_refs = cols.iter().collect::<Vec<_>>();
+                let child = select_column(&col_refs, rows, share_slices, budget)?;
                 payload = payload.saturating_add(match kind {
-                    Kind::Text => byte_span(arrow::<StringArray>(child.as_ref())?.value_offsets()),
+                    Kind::Text => byte_span(arrow::<StringArray>(child.array().as_ref())?.value_offsets()),
                     Kind::Binary => {
-                        byte_span(arrow::<BinaryArray>(child.as_ref())?.value_offsets())
+                        byte_span(arrow::<BinaryArray>(child.array().as_ref())?.value_offsets())
                     }
                     _ => 0,
                 });
@@ -440,10 +502,13 @@ impl Layout {
                 Ok(child)
             })
             .collect::<Result<Vec<_>>>()?;
-        let union =
-            UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children)
-                .map_err(format_error)?;
-        Ok((layout, Arc::new(union)))
+        let union = FundedColumn::from_union(
+            fields.clone(),
+            tags.finish_scalar(),
+            Some(offsets.finish_scalar()),
+            children,
+        )?;
+        Ok((layout, union))
     }
 
     fn cell(self, array: &dyn Array, row: usize) -> AtomRef<'_> {
@@ -482,10 +547,19 @@ impl<'a, I: Iterator<Item = AtomRef<'a>>> Iterator for LegCells<I> {
 
 impl<'a, I: Iterator<Item = AtomRef<'a>>> ExactSizeIterator for LegCells<I> {}
 
-fn interleave_array(arrays: &[&dyn Array], indices: &[(usize, usize)]) -> Result<ArrayRef> {
-    arrow_select::interleave::interleave(arrays, indices).map_err(|error| match error {
-        arrow_schema::ArrowError::OffsetOverflowError(_) => invalid(),
-        _ => format_error(error),
+fn interleave_column(
+    columns: &[&FundedColumn],
+    indices: &[(usize, usize)],
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
+    rtdb_columnar::kernel::interleave(columns, indices, budget).map_err(|error| {
+        if error.code == "rtdb/memory-budget-exceeded" {
+            error
+        } else if error.message.as_deref().is_some_and(|msg| msg.contains("overflow")) {
+            invalid()
+        } else {
+            format_error(error)
+        }
     })
 }
 
@@ -493,31 +567,32 @@ fn byte_span(offsets: &[i32]) -> usize {
     (offsets[offsets.len() - 1] - offsets[0]) as usize
 }
 
-fn select_array(
-    arrays: &[&dyn Array],
+fn select_column(
+    columns: &[&FundedColumn],
     indices: &[(usize, usize)],
     share_slices: bool,
-) -> Result<ArrayRef> {
+    budget: &Arc<MemoryBudget>,
+) -> Result<FundedColumn> {
     if share_slices
         && let Some(&(source, start)) = indices.first()
         && indices
             .iter()
             .enumerate()
             .all(|(offset, &index)| index == (source, start + offset))
-        && let Some(slice) = compact_slice(arrays[source], start, indices.len())?
+        && is_compact_slice(columns[source].array().as_ref(), start, indices.len())?
     {
-        return Ok(slice);
+        return columns[source].slice(start, indices.len());
     }
-    interleave_array(arrays, indices)
+    interleave_column(columns, indices, budget)
 }
 
-fn compact_slice(array: &dyn Array, start: usize, len: usize) -> Result<Option<ArrayRef>> {
+fn is_compact_slice(array: &dyn Array, start: usize, len: usize) -> Result<bool> {
     let data = array.to_data();
     // Callers have already established index-owned backing. Arrow may report only a custom view's extent.
     if data.buffers().iter().any(|buffer| buffer.capacity() == 0)
         || data.nulls().is_some_and(|nulls| nulls.buffer().capacity() == 0)
     {
-        return Ok(None);
+        return Ok(false);
     }
     let slice = array.slice(start, len);
     // IPC can carry the rest of a byte through a byte-aligned bitmap slice.
@@ -541,14 +616,13 @@ fn compact_slice(array: &dyn Array, start: usize, len: usize) -> Result<Option<A
             .map(|width| len.saturating_mul(width)),
     };
     // Allow for Arrow buffer rounding when comparing reported capacity with selected bytes.
-    Ok((slice.null_count() == 0
+    Ok(slice.null_count() == 0
         && compact_bytes.is_some_and(|bytes| {
             slice.get_buffer_memory_size() <= bytes.saturating_mul(2).saturating_add(64)
         }))
-    .then_some(slice))
 }
 
-pub(super) struct Postings(KeyBatch, Vec<RetainedArray>);
+pub(super) struct Postings(KeyBatch);
 
 impl std::fmt::Debug for Postings {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -557,93 +631,74 @@ impl std::fmt::Debug for Postings {
 }
 
 impl Postings {
-    pub fn build(keys: &[(Bucket, Tuple<'_>, AddressRef<'_>)]) -> Result<Self> {
-        let levels = UInt8Array::from(
-            keys.iter()
-                .map(|(bucket, _, _)| bucket.level as u8)
-                .collect::<Vec<_>>(),
-        );
-        let starts = UInt64Array::from(
-            keys.iter()
-                .map(|(bucket, _, _)| bucket.start)
-                .collect::<Vec<_>>(),
-        );
-        let iids = rtdb_columnar::build_iids(
-            &keys
-                .iter()
-                .map(|(_, _, address)| address.iid)
-                .collect::<Vec<_>>(),
-            None,
-        )?;
+    pub fn build(
+        keys: &[(Bucket, Tuple<'_>, AddressRef<'_>)],
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let credit = Credit::with_chunk(budget, 0);
+        let mut levels = FundedUInt8Builder::with_capacity(&credit, keys.len())?;
+        let mut starts = FundedUInt64Builder::with_capacity(&credit, keys.len())?;
+        let mut iids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, keys.len(), 16)?;
         let bytes = keys.iter().try_fold(0usize, |sum, (_, _, address)| {
             sum.checked_add(address.key.len()).ok_or_else(invalid)
         })?;
         i32::try_from(bytes).map_err(format_error)?;
-        let mut identities = BinaryBuilder::with_capacity(keys.len(), bytes);
-        for (_, _, address) in keys {
-            identities.append_value(address.key);
+        let mut identities = FundedBinaryBuilder::with_capacity(&credit, keys.len(), bytes)?;
+        for (bucket, _, address) in keys {
+            levels.append_value(bucket.level as u8)?;
+            starts.append_value(bucket.start)?;
+            iids.append_value(address.iid.as_bytes())?;
+            identities.append_value(address.key)?;
         }
         let tuples = keys.iter().map(|(_, tuple, _)| *tuple).collect::<Vec<_>>();
         KeyBatch::gather(
             &tuples,
             BatchKind::Posting,
             vec![
-                Arc::new(levels),
-                Arc::new(starts),
-                iids,
-                Arc::new(identities.finish()),
+                levels.finish()?,
+                starts.finish()?,
+                iids.finish()?,
+                identities.finish()?,
             ],
+            budget,
         )
-        .map(|batch| Self(batch, Vec::new()))
+        .map(Self)
     }
 
-    pub fn interleave(rows: &[(&Self, usize)]) -> Result<Self> {
+    pub fn interleave(rows: &[(&Self, usize)], budget: &Arc<MemoryBudget>) -> Result<Self> {
         let selection: Vec<_> = rows.iter().map(|&(postings, row)| (&postings.0, row)).collect();
-        let (layouts, arrays) = KeyBatch::interleave(&selection, true)?;
-        let batch = RecordBatch::try_new(schema(BatchKind::Posting, &layouts)?, arrays)
-            .map_err(format_error)?;
+        let (layouts, columns) = KeyBatch::interleave(&selection, true, budget)?;
+        let batch = FundedBatch::from_columns(schema(BatchKind::Posting, &layouts)?, columns, rows.len())?;
         Ok(Self(KeyBatch::new(
             layouts,
             batch,
             BatchKind::Posting.prefix(),
             true,
-        )?, Vec::new()))
-    }
-
-    pub fn fund_new<'a>(
-        &mut self,
-        grant: &mut MemoryReservation,
-        sources: impl Iterator<Item = &'a Self> + Clone,
-    ) -> Result<usize> {
-        let batch = &mut self.0.batch;
-        self.1 = batch.columns().iter().map(|column| {
-            RetainedArray::new(column.clone(), grant, |identity| {
-                sources.clone().any(|source| source.1.iter().any(|array| array.funds(identity)))
-            })
-        }).collect::<Result<Vec<_>>>()?;
-        *batch = RecordBatch::try_new(
-            batch.schema(), self.1.iter().map(|array| array.array().clone()).collect(),
-        ).map_err(format_error)?;
-        Ok(self.1.capacity().saturating_mul(size_of::<RetainedArray>())
-            .saturating_add(self.0.layouts.len().saturating_mul(256)))
+        )))
     }
 
     pub fn len(&self) -> usize {
         self.0.batch.num_rows()
     }
+
     pub fn bytes(&self) -> usize {
-        self.0.bytes
+        self.0.retained_bytes()
     }
 
-    pub fn heap_bytes_excluding(&self, backing: &Buffer) -> Result<usize> {
-        Ok(self.0.bytes_excluding(backing)? - size_of::<RecordBatch>())
+    pub fn metadata_bytes(&self) -> usize {
+        self.0.metadata_bytes()
+    }
+
+    pub fn heap_bytes_excluding(&self, backing: Option<&Arc<FundedAllocation>>) -> usize {
+        self.0.bytes_excluding(backing)
     }
 
     pub fn at(&self, row: usize) -> (Bucket, Tuple<'_>, AddressRef<'_>) {
+        let record = self.0.batch();
         let level =
-            arrow::<UInt8Array>(self.0.batch.column(0).as_ref()).expect("validated bucket level");
+            arrow::<UInt8Array>(record.column(0).as_ref()).expect("validated bucket level");
         let start =
-            arrow::<UInt64Array>(self.0.batch.column(1).as_ref()).expect("validated bucket start");
+            arrow::<UInt64Array>(record.column(1).as_ref()).expect("validated bucket start");
         (
             Bucket {
                 level: level.value(row).into(),
@@ -651,8 +706,8 @@ impl Postings {
             },
             Tuple::Arrow(&self.0, row),
             AddressRef {
-                iid: Iid(fixed(self.0.batch.column(2).as_ref(), row)),
-                key: arrow::<BinaryArray>(self.0.batch.column(3).as_ref())
+                iid: Iid(fixed(record.column(2).as_ref(), row)),
+                key: arrow::<BinaryArray>(record.column(3).as_ref())
                     .expect("validated entity key")
                     .value(row),
             },
@@ -661,7 +716,7 @@ impl Postings {
 
     pub fn plain_column(&self, slot: usize) -> Option<&ArrayRef> {
         self.0.layouts.get(slot)?.plain()?;
-        self.0.batch.columns().get(self.0.prefix + slot)
+        self.0.batch().columns().get(self.0.prefix + slot)
     }
 
     pub fn stage<'a>(&'a self, header: &'a [u8], suffix_len: usize, grant: &Arc<MemoryReservation>) -> Result<KeyBatchEncoding<'a>> {
@@ -670,7 +725,7 @@ impl Postings {
 
     #[cfg(test)]
     fn encode(&self, header: &[u8], suffix: &[u8]) -> Result<Vec<u8>> {
-        let grant = rtdb_budget::memory::MemoryBudget::new(32 << 20).reserve(32 << 20)?;
+        let grant = MemoryBudget::new(32 << 20).reserve(32 << 20)?;
         let encoding = self.stage(header, suffix.len(), &grant)?;
         let mut bytes = Vec::with_capacity(encoding.encoded_len());
         encoding.append_batch(&mut bytes)?;
@@ -678,9 +733,15 @@ impl Postings {
         Ok(bytes)
     }
 
-    pub fn decode(bytes: Buffer, max_rows: usize) -> Result<(Self, Buffer)> {
-        let (batch, suffix) = KeyBatch::decode(bytes, max_rows, BatchKind::Posting)?;
-        let postings = Self(batch, Vec::new());
+    pub fn decode(
+        bytes: Buffer,
+        backing_owner: Option<&Arc<FundedAllocation>>,
+        max_rows: usize,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<(Self, Buffer)> {
+        let (batch, suffix) =
+            KeyBatch::decode(bytes, backing_owner, max_rows, BatchKind::Posting, budget)?;
+        let postings = Self(batch);
         for row in 0..postings.len() {
             let (bucket, _, address) = postings.at(row);
             if (!address.key.is_empty()
@@ -798,13 +859,17 @@ impl SelectedColumn<'_> {
         }
     }
 
-    fn build(self, slot: usize, rows: &arrow_array::UInt32Array) -> Result<(Layout, ArrayRef)> {
+    fn build(self, slot: usize, rows: &[u32], credit: &Credit) -> Result<(Layout, FundedColumn)> {
         let bytes = self.payload();
         if bytes > i32::MAX as usize { return Err(invalid()); }
         match self {
-            Self::Typed(Kind::Null, _, _) => Ok((Layout(Kind::Null.bit()), Arc::new(NullArray::new(rows.len())))),
+            Self::Typed(Kind::Null, _, _) => {
+                let mut builder = FundedNullBuilder::new();
+                builder.append_nulls(rows.len())?;
+                Ok((Layout(Kind::Null.bit()), builder.finish()?))
+            }
             Self::Typed(kind, Some(array), _) => {
-                let nulls = rows.values().iter().filter(|&&row| array.is_null(row as usize)).count();
+                let nulls = rows.iter().filter(|&&row| array.is_null(row as usize)).count();
                 let layout = Layout(if nulls == rows.len() {
                     Kind::Null.bit()
                 } else {
@@ -812,56 +877,105 @@ impl SelectedColumn<'_> {
                 });
                 if layout.plain() == Some(Kind::Null) || kind == Kind::Unordered {
                     let values = if layout.plain().is_some() {
-                        Arc::new(NullArray::new(rows.len())) as ArrayRef
+                        let mut builder = FundedNullBuilder::new();
+                        builder.append_nulls(rows.len())?;
+                        builder.finish()?
                     } else {
                         let field = layout.field(slot)?;
                         let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid()); };
                         let mut counts = [0i32; 2];
-                        let (tags, offsets): (Vec<_>, Vec<_>) = rows.values().iter().map(|&row| {
+                        let mut tags = FundedBufferBuilder::<i8>::with_capacity(credit, rows.len())?;
+                        let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, rows.len())?;
+                        for &row in rows {
                             let tag = usize::from(array.is_null(row as usize));
                             let offset = counts[tag];
                             counts[tag] += 1;
-                            ((Kind::Unordered as i8) + tag as i8, offset)
-                        }).unzip();
-                        let children = counts.map(|count| Arc::new(NullArray::new(count as usize)) as ArrayRef);
-                        Arc::new(UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children.into()).map_err(format_error)?)
+                            tags.append((Kind::Unordered as i8) + tag as i8)?;
+                            offsets.append(offset)?;
+                        }
+                        let mut c0 = FundedNullBuilder::new();
+                        c0.append_nulls(counts[0] as usize)?;
+                        let mut c1 = FundedNullBuilder::new();
+                        c1.append_nulls(counts[1] as usize)?;
+                        FundedColumn::from_union(
+                            fields.clone(),
+                            tags.finish_scalar(),
+                            Some(offsets.finish_scalar()),
+                            vec![c0.finish()?, c1.finish()?],
+                        )?
                     };
                     return Ok((layout, values));
                 }
-                let selected = if matches!(
-                    kind,
+                let selected = match kind {
                     Kind::Integer
-                        | Kind::Decimal128
-                        | Kind::Day
-                        | Kind::FloatOrder
-                        | Kind::InstantMicros
-                ) {
-                    kind.gather_execution(array, rows.values())?
-                } else if nulls != 0 {
-                    // A source null can hide arbitrary bytes in its physical value buffer.
-                    let null = arrow_array::new_null_array(array.data_type(), 1);
-                    let indices = rows
-                        .values()
-                        .iter()
-                        .map(|&row| {
+                    | Kind::Decimal128
+                    | Kind::Day
+                    | Kind::FloatOrder
+                    | Kind::InstantMicros => kind.gather_execution(array, rows, credit)?,
+                    Kind::Bool => {
+                        let values = arrow::<BooleanArray>(array)?;
+                        let mut builder = FundedBooleanBuilder::with_capacity(credit, rows.len())?;
+                        for &row in rows {
                             let row = row as usize;
-                            if array.is_null(row) { (1, 0) } else { (0, row) }
-                        })
-                        .collect::<Vec<_>>();
-                    interleave_array(&[array, null.as_ref()], &indices)?
-                } else {
-                    arrow_select::take::take(array, rows, None).map_err(format_error)?
+                            if values.is_null(row) {
+                                builder.append_null()?;
+                            } else {
+                                builder.append_value(values.value(row))?;
+                            }
+                        }
+                        builder.finish()?
+                    }
+                    Kind::Text => {
+                        let values = arrow::<StringArray>(array)?;
+                        let mut builder = FundedStringBuilder::with_capacity(credit, rows.len(), bytes)?;
+                        for &row in rows {
+                            let row = row as usize;
+                            if values.is_null(row) {
+                                builder.append_null()?;
+                            } else {
+                                builder.append_value(values.value(row))?;
+                            }
+                        }
+                        builder.finish()?
+                    }
+                    Kind::Binary => {
+                        let values = arrow::<BinaryArray>(array)?;
+                        let mut builder = FundedBinaryBuilder::with_capacity(credit, rows.len(), bytes)?;
+                        for &row in rows {
+                            let row = row as usize;
+                            if values.is_null(row) {
+                                builder.append_null()?;
+                            } else {
+                                builder.append_value(values.value(row))?;
+                            }
+                        }
+                        builder.finish()?
+                    }
+                    Kind::Uuid => {
+                        let values = arrow::<FixedSizeBinaryArray>(array)?;
+                        let mut builder = FundedFixedSizeBinaryBuilder::with_capacity(credit, rows.len(), 16)?;
+                        for &row in rows {
+                            let row = row as usize;
+                            if values.is_null(row) {
+                                builder.append_null()?;
+                            } else {
+                                builder.append_value(values.value(row))?;
+                            }
+                        }
+                        builder.finish()?
+                    }
+                    Kind::Null | Kind::Unordered => unreachable!("handled above"),
                 };
                 Ok((layout, selected))
             }
             Self::Typed(_, None, _) => unreachable!("a missing column has null type"),
-            Self::Cells(cells) => Layout::build(slot, cells.iter().copied()),
+            Self::Cells(cells) => Layout::build(slot, cells.iter().copied(), credit),
         }
     }
 }
 
 impl Kind {
-    fn gather_execution(self, array: &dyn Array, rows: &[u32]) -> Result<ArrayRef> {
+    fn gather_execution(self, array: &dyn Array, rows: &[u32], credit: &Credit) -> Result<FundedColumn> {
         use arrow_array::{
             Date32Array, Date64Array, Float32Array, Float64Array, Int8Array, Int16Array,
             Int32Array, UInt16Array, UInt32Array,
@@ -880,6 +994,7 @@ impl Kind {
                         }
                     }),
                     0,
+                    credit,
                 )
             }};
         }
@@ -898,23 +1013,23 @@ impl Kind {
             Self::Decimal128 => {
                 let values = arrow::<Decimal128Array>(array)?;
                 let (precision, scale) = (values.precision(), values.scale());
-                let mut builder = FixedSizeBinaryBuilder::with_capacity(rows.len(), 18);
+                let mut builder = FundedFixedSizeBinaryBuilder::with_capacity(credit, rows.len(), 18)?;
                 for &row in rows {
                     let row = row as usize;
                     if values.is_null(row) {
-                        builder.append_null();
+                        builder.append_null()?;
                         continue;
                     }
                     let coefficient = values.value(row);
                     if !super::key::decimal_coefficient_fits(precision, coefficient) {
                         return Err(format_error("Decimal128 coefficient exceeds its path declaration"));
                     }
-                    let mut bytes = [precision; 18];
-                    bytes[1] = scale as u8;
-                    bytes[2..].copy_from_slice(&coefficient.to_be_bytes());
-                    builder.append_value(bytes).map_err(format_error)?;
+                    let mut encoded = [precision; 18];
+                    encoded[1] = scale as u8;
+                    encoded[2..].copy_from_slice(&coefficient.to_be_bytes());
+                    builder.append_value(&encoded)?;
                 }
-                Ok(Arc::new(builder.finish()))
+                builder.finish()
             }
             Self::Day if array.data_type() == &DataType::Date32 => {
                 gather!(Date32Array, Day, i64::from)
@@ -940,9 +1055,8 @@ impl Kind {
 #[derive(Debug)]
 pub(super) struct KeyBatch {
     layouts: Vec<Layout>,
-    batch: RecordBatch,
+    batch: FundedBatch,
     prefix: usize,
-    bytes: usize,
     share_slices: bool,
 }
 
@@ -986,24 +1100,30 @@ impl KeyBatchEncoding<'_> {
 }
 
 impl KeyBatch {
-    pub fn gather(tuples: &[Tuple<'_>], kind: BatchKind, mut prefix: Vec<ArrayRef>) -> Result<Self> {
+    pub fn gather(
+        tuples: &[Tuple<'_>],
+        kind: BatchKind,
+        mut prefix: Vec<FundedColumn>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         let selection = tuples.iter().map(|tuple| match tuple {
             Tuple::Arrow(keys, row) => Some((*keys, *row)),
             _ => None,
         }).collect::<Option<Vec<_>>>();
         if let Some(selection) = selection {
-            let (layouts, keys) = Self::interleave(&selection, false)?;
+            let (layouts, keys) = Self::interleave(&selection, false, budget)?;
             prefix.extend(keys);
-            let batch = RecordBatch::try_new(schema(kind, &layouts)?, prefix).map_err(format_error)?;
-            return Self::new(layouts, batch, kind.prefix(), true);
+            let batch = FundedBatch::from_columns(schema(kind, &layouts)?, prefix, tuples.len())?;
+            return Ok(Self::new(layouts, batch, kind.prefix(), true));
         }
-        Self::build(tuples, kind, prefix)
+        Self::build(tuples, kind, prefix, budget)
     }
 
     fn interleave(
         selection: &[(&Self, usize)],
         prefix: bool,
-    ) -> Result<(Vec<Layout>, Vec<ArrayRef>)> {
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<(Vec<Layout>, Vec<FundedColumn>)> {
         let &(first, _) = selection.first().ok_or_else(invalid)?;
         if first.layouts.is_empty() {
             return Err(invalid());
@@ -1025,45 +1145,52 @@ impl KeyBatch {
         let mut output = Vec::new();
         if prefix {
             for column in 0..first.prefix {
-                let values = sources.iter().map(|source| source.batch.column(column).as_ref()).collect::<Vec<_>>();
-                output.push(select_array(&values, &indices, share_slices)?);
+                let values = sources
+                    .iter()
+                    .map(|source| source.batch.column(column))
+                    .collect::<Result<Vec<_>>>()?;
+                output.push(select_column(&values, &indices, share_slices, budget)?);
             }
         }
         let mut layouts = Vec::with_capacity(first.layouts.len());
         for slot in 0..first.layouts.len() {
             let values = sources
                 .iter()
-                .map(|source| {
-                    (
-                        source.layouts[slot],
-                        source.batch.column(slot + source.prefix).as_ref(),
-                    )
-                })
-                .collect::<Vec<_>>();
-            let (layout, array) = Layout::interleave(&values, &indices, slot, share_slices)?;
+                .map(|source| Ok((source.layouts[slot], source.batch.column(slot + source.prefix)?)))
+                .collect::<Result<Vec<_>>>()?;
+            let (layout, array) = Layout::interleave(&values, &indices, slot, share_slices, budget)?;
             layouts.push(layout);
             output.push(array);
         }
         Ok((layouts, output))
     }
 
-    pub fn project(columns: Vec<SelectedColumn<'_>>, rows: Vec<u32>) -> Result<Self> {
+    pub fn project(
+        columns: Vec<SelectedColumn<'_>>,
+        rows: Vec<u32>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         if columns.is_empty() || rows.is_empty() {
             return Err(invalid());
         }
-        let rows = arrow_array::UInt32Array::from(rows);
+        let credit = Credit::with_chunk(budget, 0);
         let mut layouts = Vec::with_capacity(columns.len());
         let mut arrays = Vec::with_capacity(columns.len());
         for (slot, column) in columns.into_iter().enumerate() {
-            let (layout, array) = column.build(slot, &rows)?;
+            let (layout, array) = column.build(slot, &rows, &credit)?;
             layouts.push(layout);
             arrays.push(array);
         }
-        let batch = RecordBatch::try_new(schema(BatchKind::Keys, &layouts)?, arrays).map_err(format_error)?;
-        Self::new(layouts, batch, 0, true)
+        let batch = FundedBatch::from_columns(schema(BatchKind::Keys, &layouts)?, arrays, rows.len())?;
+        Ok(Self::new(layouts, batch, 0, true))
     }
 
-    pub fn build(tuples: &[Tuple<'_>], kind: BatchKind, mut arrays: Vec<ArrayRef>) -> Result<Self> {
+    pub fn build(
+        tuples: &[Tuple<'_>],
+        kind: BatchKind,
+        mut arrays: Vec<FundedColumn>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         let width = tuples.first().ok_or_else(invalid)?.len();
         if width == 0
             || tuples.iter().any(|tuple| tuple.len() != width)
@@ -1071,42 +1198,46 @@ impl KeyBatch {
         {
             return Err(invalid());
         }
+        let credit = Credit::with_chunk(budget, 0);
         let mut layouts = Vec::with_capacity(width);
         for slot in 0..width {
-            let (layout, values) = Layout::build(slot, tuples.iter().map(|tuple| tuple.cell(slot)))?;
+            let (layout, values) =
+                Layout::build(slot, tuples.iter().map(|tuple| tuple.cell(slot)), &credit)?;
             arrays.push(values);
             layouts.push(layout);
         }
         let schema = schema(kind, &layouts)?;
-        let batch = RecordBatch::try_new(schema, arrays).map_err(format_error)?;
-        Self::new(layouts, batch, kind.prefix(), true)
+        let batch = FundedBatch::from_columns(schema, arrays, tuples.len())?;
+        Ok(Self::new(layouts, batch, kind.prefix(), true))
     }
 
     pub fn build_with_prefix(
         tuples: &[Tuple<'_>],
         mut fields: Vec<Field>,
-        mut arrays: Vec<ArrayRef>,
+        mut arrays: Vec<FundedColumn>,
+        budget: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let width = tuples.first().ok_or_else(invalid)?.len();
         if tuples.iter().any(|tuple| tuple.len() != width) || arrays.len() != fields.len() {
             return Err(invalid());
         }
         let prefix = fields.len();
+        let credit = Credit::with_chunk(budget, 0);
         let mut layouts = Vec::with_capacity(width);
         for slot in 0..width {
-            let (layout, values) = Layout::build(slot, tuples.iter().map(|tuple| tuple.cell(slot)))?;
+            let (layout, values) =
+                Layout::build(slot, tuples.iter().map(|tuple| tuple.cell(slot)), &credit)?;
             let field = layout.field(slot)?.with_name(format!("{slot}_{:x}", layout.0));
             arrays.push(values);
             fields.push(field);
             layouts.push(layout);
         }
-        let batch =
-            RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).map_err(format_error)?;
-        Self::new(layouts, batch, prefix, false)
+        let batch = FundedBatch::from_columns(Arc::new(Schema::new(fields)), arrays, tuples.len())?;
+        Ok(Self::new(layouts, batch, prefix, false))
     }
 
-    pub fn from_batch(batch: RecordBatch, prefix: &[Field]) -> Result<Self> {
-        let fields = batch.schema_ref().fields();
+    pub fn from_funded_batch(batch: FundedBatch, prefix: &[Field]) -> Result<Self> {
+        let fields = batch.schema().fields();
         if batch.num_rows() == 0
             || fields.len() < prefix.len()
             || fields
@@ -1114,6 +1245,7 @@ impl KeyBatch {
                 .zip(prefix)
                 .any(|(actual, expected)| actual.as_ref() != expected)
             || batch
+                .as_record_batch()
                 .columns()
                 .iter()
                 .zip(prefix)
@@ -1137,49 +1269,60 @@ impl KeyBatch {
                 Ok(layout)
             })
             .collect::<Result<Vec<_>>>()?;
-        Self::new(layouts, batch, prefix.len(), false)
+        Ok(Self::new(layouts, batch, prefix.len(), false))
     }
 
     fn new(
         layouts: Vec<Layout>,
-        batch: RecordBatch,
+        batch: FundedBatch,
         prefix: usize,
         share_slices: bool,
-    ) -> Result<Self> {
-        let bytes = rtdb_columnar::shared_allocation_size(&batch)?
-            .saturating_add(layouts.len().saturating_mul(256));
-        Ok(Self {
+    ) -> Self {
+        Self {
             layouts,
             batch,
             prefix,
-            bytes,
             share_slices,
-        })
+        }
     }
 
     pub fn retained_bytes(&self) -> usize {
-        self.bytes
+        self.batch
+            .retained_bytes()
+            .saturating_add(self.metadata_bytes())
     }
 
-    pub fn bytes_excluding(&self, backing: &Buffer) -> Result<usize> {
-        Ok(rtdb_columnar::shared_allocation_size_excluding(&self.batch, backing)?
-            .saturating_add(self.layouts.len().saturating_mul(256)))
+    pub fn metadata_bytes(&self) -> usize {
+        self.layouts.len().saturating_mul(256)
+    }
+
+    pub fn bytes_excluding(&self, backing: Option<&Arc<FundedAllocation>>) -> usize {
+        match backing {
+            Some(owner) => self.batch.retained_bytes_excluding(owner),
+            None => self.batch.retained_bytes(),
+        }
+        .saturating_add(self.metadata_bytes())
     }
 
     pub fn batch(&self) -> &RecordBatch {
-        &self.batch
+        self.batch.as_record_batch()
+    }
+
+    pub fn into_funded_batch(self) -> FundedBatch {
+        self.batch
     }
 
     // One schema-bound IPC record batch. The short layout prefix identifies its typed columns.
     pub fn stage<'a>(&'a self, header: &'a [u8], suffix_len: usize, grant: &Arc<MemoryReservation>) -> Result<KeyBatchEncoding<'a>> {
-        let (metadata, body_len, body) = if let Some(spans) = RecordSpans::ordered_leaf(&self.batch, Arc::clone(grant))? {
+        let record = self.batch.as_record_batch();
+        let (metadata, body_len, body) = if let Some(spans) = RecordSpans::ordered_leaf(record, Arc::clone(grant))? {
             let (metadata, body_len) = spans.metadata()?;
             (metadata, body_len, KeyBatchBody::Spans(spans))
         } else {
             let options = IpcWriteOptions::try_new(ALIGNMENT, false, MetadataVersion::V5)
                 .map_err(format_error)?;
             let (dictionaries, data) = IpcDataGenerator::default().encode(
-                &self.batch,
+                record,
                 &mut DictionaryTracker::new(false),
                 &options,
                 &mut CompressionContext::default(),
@@ -1217,7 +1360,13 @@ impl KeyBatch {
         })
     }
 
-    pub fn decode(bytes: Buffer, max_rows: usize, kind: BatchKind) -> Result<(Self, Buffer)> {
+    pub fn decode(
+        bytes: Buffer,
+        backing_owner: Option<&Arc<FundedAllocation>>,
+        max_rows: usize,
+        kind: BatchKind,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<(Self, Buffer)> {
         let length = |offset| -> Result<usize> {
             let raw = bytes.get(offset..offset + 4).ok_or_else(invalid)?;
             Ok(u32::from_le_bytes(raw.try_into().map_err(format_error)?) as usize)
@@ -1317,28 +1466,32 @@ impl KeyBatch {
             return Err(invalid());
         }
         let body = bytes.slice_with_length(body_start, body_len);
-        let body = if body.as_ptr().align_offset(ALIGNMENT) == 0 {
-            body
-        } else {
-            Buffer::from_slice_ref(body.as_ref())
-        };
-        let batch = read_record_batch(
+        let batch = rtdb_columnar::ipc::decode_funded_record_batch(
             &body,
+            backing_owner,
             record,
             schema(kind, &layouts)?,
             &HashMap::new(),
             None,
             &MetadataVersion::V5,
+            budget,
+            None,
         )
-        .map_err(format_error)?;
+        .map_err(|error| {
+            if error.code == "rtdb/memory-budget-exceeded" {
+                error
+            } else {
+                format_error(error)
+            }
+        })?;
         if batch.num_rows() != rows
-            || batch.columns()[..kind.prefix()]
+            || batch.as_record_batch().columns()[..kind.prefix()]
                 .iter()
                 .any(|array| array.null_count() != 0)
         {
             return Err(invalid());
         }
-        let keys = Self::new(layouts, batch, kind.prefix(), false)?;
+        let keys = Self::new(layouts, batch, kind.prefix(), false);
         Ok((keys, bytes.slice(body_end)))
     }
 }
@@ -1390,7 +1543,7 @@ impl<'a> Tuple<'a> {
             Self::Cells(cells) => cells.get(slot).copied(),
             Self::Nulls(width) => (slot < width).then_some(AtomRef::Null),
             Self::Arrow(postings, row) => postings.layouts.get(slot).map(|layout| {
-                layout.cell(postings.batch.column(slot + postings.prefix).as_ref(), row)
+                layout.cell(postings.batch().column(slot + postings.prefix).as_ref(), row)
             }),
         }
     }
@@ -1408,7 +1561,7 @@ impl<'a> Tuple<'a> {
         if postings.layouts.get(slot)?.plain()? != kind {
             return None;
         }
-        Some(postings.batch.column(postings.prefix + slot).as_ref())
+        Some(postings.batch().column(postings.prefix + slot).as_ref())
     }
 
     pub fn compare(self, other: Tuple<'_>) -> Ordering {
@@ -1430,7 +1583,9 @@ pub(super) struct ProjectedKeys {
 
 impl ProjectedKeys {
     pub fn allocation_bytes() -> usize {
-        size_of::<Self>() - size_of::<RecordBatch>() + 2 * size_of::<usize>()
+        size_of::<Self>()
+            .saturating_sub(size_of::<RecordBatch>())
+            .saturating_add(2 * size_of::<usize>())
     }
 
     pub fn new(batch: KeyBatch, memory: Arc<MemoryReservation>) -> Arc<Self> {
@@ -1489,6 +1644,19 @@ impl Ord for KeyRow {
 mod tests {
     use super::*;
 
+    fn test_budget() -> Arc<MemoryBudget> {
+        MemoryBudget::new(32 << 20)
+    }
+
+    fn funded_i64_col(values: impl IntoIterator<Item = i64>, budget: &Arc<MemoryBudget>) -> FundedColumn {
+        let credit = Credit::with_chunk(budget, 0);
+        let mut builder = FundedInt64Builder::new(&credit);
+        for v in values {
+            builder.append_value(v).unwrap();
+        }
+        builder.finish().unwrap()
+    }
+
     fn encode_keys(keys: &KeyBatch) -> Vec<u8> {
         let grant = rtdb_budget::memory::MemoryBudget::new(32 << 20).reserve(32 << 20).unwrap();
         let encoding = keys.stage(&[], 0, &grant).unwrap();
@@ -1525,8 +1693,9 @@ mod tests {
             fields.iter().zip(arrays).map(|(field, array)| AtomRef::from_arrow(field, array, row as usize).unwrap())
                 .collect::<Vec<_>>()
         }).collect::<Vec<_>>();
-        let typed = KeyBatch::project(columns, selection).unwrap();
-        let legacy = KeyBatch::build(&scalar.iter().map(|row| Tuple::Cells(row)).collect::<Vec<_>>(), BatchKind::Keys, Vec::new()).unwrap();
+        let budget = test_budget();
+        let typed = KeyBatch::project(columns, selection, &budget).unwrap();
+        let legacy = KeyBatch::build(&scalar.iter().map(|row| Tuple::Cells(row)).collect::<Vec<_>>(), BatchKind::Keys, Vec::new(), &budget).unwrap();
         for row in 0..typed.batch().num_rows() {
             assert_eq!(Tuple::Arrow(&typed, row).compare(Tuple::Arrow(&legacy, row)), Ordering::Equal);
         }
@@ -1536,7 +1705,9 @@ mod tests {
         );
         let independently_gathered = KeyBatch::gather(
             &[Tuple::Arrow(&typed, 0), Tuple::Arrow(&typed, 2)],
-            BatchKind::Correction, vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(Int64Array::from(vec![3, 4]))],
+            BatchKind::Correction,
+            vec![funded_i64_col([1, 2], &budget), funded_i64_col([3, 4], &budget)],
+            &budget,
         ).unwrap();
         assert_eq!(Tuple::Arrow(&independently_gathered, 1).compare(Tuple::Arrow(&legacy, 2)), Ordering::Equal);
     }
@@ -1564,7 +1735,8 @@ mod tests {
             .zip(arrays)
             .map(|(field, array)| KeyColumn::new(Some((field, array))).select(&rows).unwrap())
             .collect();
-        let projected = KeyBatch::project(columns, rows).unwrap();
+        let budget = test_budget();
+        let projected = KeyBatch::project(columns, rows, &budget).unwrap();
         for (slot, source) in arrays.into_iter().enumerate() {
             let source_data = source.to_data();
             let output_data = projected.batch().column(slot).to_data();
@@ -1584,7 +1756,7 @@ mod tests {
             AtomRef::InstantMicros(-7),
         ];
         let copied =
-            KeyBatch::build(&[Tuple::Cells(&canonical); 8], BatchKind::Keys, vec![]).unwrap();
+            KeyBatch::build(&[Tuple::Cells(&canonical); 8], BatchKind::Keys, vec![], &budget).unwrap();
         assert_eq!(
             encode_keys(&projected),
             encode_keys(&copied)
@@ -1592,7 +1764,7 @@ mod tests {
         let tuples = (0..8)
             .map(|row| Tuple::Arrow(&projected, row))
             .collect::<Vec<_>>();
-        let rebuilt = KeyBatch::gather(&tuples, BatchKind::Keys, vec![]).unwrap();
+        let rebuilt = KeyBatch::gather(&tuples, BatchKind::Keys, vec![], &budget).unwrap();
         let text_data = rebuilt.batch().column(0).to_data();
         assert_ne!(text_data.buffers()[1].data_ptr(), text.values().data_ptr());
         assert_eq!(
@@ -1626,11 +1798,14 @@ mod tests {
         let field = Field::new("key", DataType::Utf8, false);
         let rows = vec![0];
         let column = KeyColumn::new(Some((&field, &strings))).select(&rows)?;
-        let projected = KeyBatch::project(vec![column], rows)?;
+        let proj_budget = test_budget();
+        let projected = KeyBatch::project(vec![column], rows, &proj_budget)?;
         assert_eq!(memory.used_bytes(), size);
         drop(strings);
         assert_eq!(memory.used_bytes(), 0);
         assert!(matches!(Tuple::Arrow(&projected, 0).cell(0), AtomRef::Text("key")));
+        drop(projected);
+        assert_eq!(proj_budget.used_bytes(), 0);
         Ok(())
     }
 
@@ -1646,9 +1821,10 @@ mod tests {
             .zip(arrays)
             .map(|(field, array)| KeyColumn::new(Some((field, array))).select(&rows).unwrap())
             .collect();
-        let projected = KeyBatch::project(columns, rows).unwrap();
+        let budget = test_budget();
+        let projected = KeyBatch::project(columns, rows, &budget).unwrap();
         let canonical = [AtomRef::Text("kept"), AtomRef::Bool(true)];
-        let copied = KeyBatch::build(&[Tuple::Cells(&canonical)], BatchKind::Keys, vec![]).unwrap();
+        let copied = KeyBatch::build(&[Tuple::Cells(&canonical)], BatchKind::Keys, vec![], &budget).unwrap();
         assert_eq!(
             encode_keys(&projected),
             encode_keys(&copied)
@@ -1677,7 +1853,8 @@ mod tests {
             .zip(arrays)
             .map(|(field, array)| KeyColumn::new(Some((field, array))).select(&rows).unwrap())
             .collect();
-        let projected = KeyBatch::project(columns, rows).unwrap();
+        let budget = test_budget();
+        let projected = KeyBatch::project(columns, rows, &budget).unwrap();
         let valid = [
             AtomRef::Text("one"),
             AtomRef::Bool(true),
@@ -1688,6 +1865,7 @@ mod tests {
             &[Tuple::Cells(&valid), Tuple::Cells(&null)],
             BatchKind::Keys,
             vec![],
+            &budget,
         )
         .unwrap();
         assert_eq!(
@@ -1703,15 +1881,18 @@ mod tests {
             [AtomRef::Integer(2), AtomRef::Null],
             [AtomRef::Null, AtomRef::Integer(3)],
         ];
+        let budget = test_budget();
         let batch = KeyBatch::build(&mixed.iter().map(|row| Tuple::Cells(row)).collect::<Vec<_>>(),
-            BatchKind::Keys, Vec::new()).unwrap();
+            BatchKind::Keys, Vec::new(), &budget).unwrap();
         for selection in [&[2, 1, 0][..], &[2, 0][..], &[1][..]] {
             let keys = selection.iter().map(|&row| Tuple::Arrow(&batch, row)).collect::<Vec<_>>();
             let scalar = selection.iter().map(|&row| Tuple::Cells(&mixed[row])).collect::<Vec<_>>();
-            let prefix: Vec<ArrayRef> = vec![Arc::new(Int64Array::from_iter_values(0..selection.len() as i64)),
-                Arc::new(Int64Array::from_iter_values(1..=selection.len() as i64))];
-            let typed = KeyBatch::gather(&keys, BatchKind::Correction, prefix.clone()).unwrap();
-            let canonical = KeyBatch::build(&scalar, BatchKind::Correction, prefix).unwrap();
+            let prefix = vec![
+                funded_i64_col(0..selection.len() as i64, &budget),
+                funded_i64_col(1..=selection.len() as i64, &budget),
+            ];
+            let typed = KeyBatch::gather(&keys, BatchKind::Correction, prefix.clone(), &budget).unwrap();
+            let canonical = KeyBatch::build(&scalar, BatchKind::Correction, prefix, &budget).unwrap();
             assert_eq!(encode_keys(&typed), encode_keys(&canonical));
         }
     }
@@ -1731,16 +1912,18 @@ mod tests {
             AtomRef::InstantMicros(6),
             AtomRef::Unordered,
         ];
+        let budget = test_budget();
         let mixed_keys = KeyBatch::build(
             &[Tuple::Cells(&mixed[0]), Tuple::Cells(&mixed[1])],
             BatchKind::Keys,
             vec![],
+            &budget,
         )
         .unwrap();
-        let plain_keys = KeyBatch::build(&[Tuple::Cells(&plain)], BatchKind::Keys, vec![]).unwrap();
-        let prefix: Vec<ArrayRef> = vec![
-            Arc::new(Int64Array::from(vec![0, 1, 2])),
-            Arc::new(Int64Array::from(vec![1, 2, 3])),
+        let plain_keys = KeyBatch::build(&[Tuple::Cells(&plain)], BatchKind::Keys, vec![], &budget).unwrap();
+        let prefix = vec![
+            funded_i64_col([0, 1, 2], &budget),
+            funded_i64_col([1, 2, 3], &budget),
         ];
         let typed = KeyBatch::gather(
             &[
@@ -1750,6 +1933,7 @@ mod tests {
             ],
             BatchKind::Correction,
             prefix.clone(),
+            &budget,
         )
         .unwrap();
         let canonical = KeyBatch::build(
@@ -1760,12 +1944,14 @@ mod tests {
             ],
             BatchKind::Correction,
             prefix.clone(),
+            &budget,
         )
         .unwrap();
         let combined = KeyBatch::gather(
             &[Tuple::Arrow(&mixed_keys, 1), Tuple::Cells(&plain), Tuple::Arrow(&mixed_keys, 1)],
             BatchKind::Correction,
             prefix,
+            &budget,
         ).unwrap();
         assert_eq!(
             encode_keys(&typed),
@@ -1799,8 +1985,9 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        let source = Postings::build(&keys).unwrap();
-        let selected = Postings::interleave(&[(&source, 1), (&source, 2)]).unwrap();
+        let budget = test_budget();
+        let source = Postings::build(&keys, &budget).unwrap();
+        let selected = Postings::interleave(&[(&source, 1), (&source, 2)], &budget).unwrap();
         assert_eq!(selected.at(0).1.cell(0), AtomRef::Text("one"));
         let AtomRef::Text(selected_text) = selected.at(0).1.cell(0) else {
             unreachable!()
@@ -1811,7 +1998,7 @@ mod tests {
         assert_eq!(selected_text.as_ptr(), source_text.as_ptr());
         assert!(selected.bytes() >= source.plain_column(0).unwrap().get_buffer_memory_size());
         drop(source);
-        let canonical = Postings::build(&keys[1..3]).unwrap();
+        let canonical = Postings::build(&keys[1..3], &budget).unwrap();
         assert_eq!(
             selected.encode(b"", b"").unwrap(),
             canonical.encode(b"", b"").unwrap()
@@ -1843,10 +2030,11 @@ mod tests {
         }
         let first_keys = first.iter().map(key).collect::<Vec<_>>();
         let edit_keys = edit.iter().map(key).collect::<Vec<_>>();
-        let existing = Postings::build(&first_keys).unwrap();
-        let edits = Postings::build(&edit_keys).unwrap();
-        let result = Postings::interleave(&[(&existing, 0), (&edits, 0), (&existing, 1)]).unwrap();
-        let scalar = Postings::build(&[first_keys[0], edit_keys[0], first_keys[1]]).unwrap();
+        let budget = test_budget();
+        let existing = Postings::build(&first_keys, &budget).unwrap();
+        let edits = Postings::build(&edit_keys, &budget).unwrap();
+        let result = Postings::interleave(&[(&existing, 0), (&edits, 0), (&existing, 1)], &budget).unwrap();
+        let scalar = Postings::build(&[first_keys[0], edit_keys[0], first_keys[1]], &budget).unwrap();
         assert_eq!(result.encode(b"header", b"suffix").unwrap(), scalar.encode(b"header", b"suffix").unwrap());
     }
 
@@ -1903,13 +2091,17 @@ mod tests {
                 )
             })
             .collect();
-        let encoded = Postings::build(&keys)
+        let budget = test_budget();
+        let encoded = Postings::build(&keys, &budget)
             .unwrap()
             .encode(&[], b"suffix")
             .unwrap();
         let mut unaligned = vec![0];
         unaligned.extend_from_slice(&encoded);
-        let (postings, suffix) = Postings::decode(Buffer::from_vec(unaligned).slice(1), 64).unwrap();
+        let raw = Buffer::from_vec(unaligned).slice(1);
+        let charge = budget.reserve(raw.len()).unwrap();
+        let (backing, owner) = rtdb_columnar::ipc::fund_ipc_body(&raw, charge, None);
+        let (postings, suffix) = Postings::decode(backing, owner.as_ref(), 64, &budget).unwrap();
         assert_eq!(suffix.as_ref(), b"suffix");
         assert_eq!(postings.len(), rows.len());
         for (row, &(bucket, tuple, iid)) in keys.iter().enumerate() {
@@ -1938,7 +2130,8 @@ mod tests {
                 key: &[],
             },
         )];
-        let encoded = Postings::build(&keys).unwrap().encode(&[], &[]).unwrap();
+        let budget = test_budget();
+        let encoded = Postings::build(&keys, &budget).unwrap().encode(&[], &[]).unwrap();
         let aligned = Buffer::from_slice_ref(&encoded);
         struct Aligned(Buffer);
         impl AsRef<[u8]> for Aligned {
@@ -1947,7 +2140,10 @@ mod tests {
             }
         }
         let bytes = Bytes::from_owner(Aligned(aligned));
-        let (postings, _) = Postings::decode(Buffer::from(bytes.clone()), 64).unwrap();
+        let raw = Buffer::from(bytes.clone());
+        let charge = budget.reserve(raw.len()).unwrap();
+        let (backing, owner) = rtdb_columnar::ipc::fund_ipc_body(&raw, charge, None);
+        let (postings, _) = Postings::decode(backing, owner.as_ref(), 64, &budget).unwrap();
         let AtomRef::Text(value) = postings.at(0).1.cell(0) else {
             panic!("expected text");
         };
@@ -1958,5 +2154,8 @@ mod tests {
             bytes.get(start..start + value.len()),
             Some(b"value".as_slice())
         );
+        assert_eq!(postings.heap_bytes_excluding(owner.as_ref()), postings.metadata_bytes());
+        drop((postings, backing, owner));
+        assert_eq!(budget.used_bytes(), 0);
     }
 }

@@ -6,8 +6,8 @@ use arrow_array::{
 };
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_columnar::retain_buffer_with_owner;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -94,8 +94,9 @@ pub(super) async fn latest(
         return Err(format_error("An ordered index checkpoint requires Arrow IPC"));
     }
     // A pointer can keep an Arrow fence slice after the manifest is decoded.
-    let backing = retain_buffer_with_owner(&Buffer::from(bytes), retained);
-    let mut checkpoint = decode_manifest(ipc::decode_buffer(backing.clone(), 1)?, &backing, &mut opening)?;
+    let (backing, backing_owner) = rtdb_columnar::ipc::fund_ipc_body(&Buffer::from(bytes), retained, None);
+    let batch = ipc::decode_buffer_funded(&backing, backing_owner.as_ref(), 1, opening.budget())?;
+    let mut checkpoint = decode_manifest(batch, backing_owner.as_ref(), &mut opening)?;
     checkpoint.validate(span)?;
     checkpoint.manifest_bytes = size as u64;
     Ok(Some(checkpoint))
@@ -168,7 +169,7 @@ pub(super) fn encode(
         manifest_bytes: 0,
     };
     let _scratch = tree.memory.reserve(32 << 10)?;
-    let encoded = ipc::encode(&encode_manifest(&checkpoint)?)?;
+    let encoded = ipc::encode(&encode_manifest(&checkpoint, &tree.memory)?)?;
     if cancellation.is_cancelled() {
         return Err(cancelled());
     }
@@ -218,7 +219,7 @@ fn manifest_checksum(checkpoint: &Checkpoint) -> Result<[u8; 32]> {
     Ok(digest.finalize().into())
 }
 
-fn encode_manifest(checkpoint: &Checkpoint) -> Result<RecordBatch> {
+fn encode_manifest(checkpoint: &Checkpoint, budget: &Arc<MemoryBudget>) -> Result<RecordBatch> {
     let mut checksum = FixedSizeBinaryBuilder::with_capacity(1, 32);
     checksum
         .append_value(manifest_checksum(checkpoint)?)
@@ -226,7 +227,7 @@ fn encode_manifest(checkpoint: &Checkpoint) -> Result<RecordBatch> {
     let mut erase_mask = FixedSizeBinaryBuilder::with_capacity(1, 32);
     erase_mask.append_value(checkpoint.erase_mask).map_err(format_error)?;
     let revisions = match checkpoint.revisions.as_deref() {
-        Some(pointer) => ipc::list(references::encode(&[(None, Some(pointer))])?)?,
+        Some(pointer) => ipc::list(references::encode(&[(None, Some(pointer))], budget)?.as_record_batch().clone())?,
         None => Arc::new(NullArray::new(1)) as ArrayRef,
     };
     let schema = Schema::new(manifest_fields(revisions.data_type().clone()).to_vec());
@@ -244,21 +245,26 @@ fn encode_manifest(checkpoint: &Checkpoint) -> Result<RecordBatch> {
     .map_err(format_error)
 }
 
-fn decode_manifest(batch: RecordBatch, backing: &Buffer, opening: &mut MemoryReservation) -> Result<Checkpoint> {
+fn decode_manifest(
+    batch: FundedBatch,
+    backing_owner: Option<&Arc<FundedAllocation>>,
+    opening: &mut MemoryReservation,
+) -> Result<Checkpoint> {
     let invalid = || format_error("Invalid ordered index checkpoint");
-    let Some(revisions) = batch.columns().get(5) else {
+    let record = batch.as_record_batch();
+    let Some(revisions) = record.columns().get(5) else {
         return Err(invalid());
     };
     let fields = manifest_fields(revisions.data_type().clone());
-    if batch.num_rows() != 1
-        || batch.num_columns() != fields.len()
-        || batch
+    if record.num_rows() != 1
+        || record.num_columns() != fields.len()
+        || record
             .schema_ref()
             .fields()
             .iter()
             .zip(fields)
             .any(|(actual, expected)| actual.as_ref() != &expected)
-        || batch.columns()[..5]
+        || record.columns()[..5]
             .iter()
             .any(|column| column.null_count() != 0)
     {
@@ -267,21 +273,26 @@ fn decode_manifest(batch: RecordBatch, backing: &Buffer, opening: &mut MemoryRes
     let root = if revisions.data_type() == &DataType::Null {
         None
     } else {
-        let mut roots = references::decode_page(ipc::unlist(revisions.as_ref())?, 1, backing, opening)?;
+        let mut roots = references::decode_page(
+            ipc::unlist_funded(batch.column(5)?)?,
+            1,
+            backing_owner,
+            opening,
+        )?;
         let Some((None, Some(root))) = roots.pop() else {
             return Err(invalid());
         };
         Some(root)
     };
     let checkpoint = Checkpoint {
-        through: arrow::<Int64Array>(batch.column(0).as_ref())?.value(0),
-        scope: arrow::<UInt64Array>(batch.column(1).as_ref())?.value(0),
-        source_rows: arrow::<Int64Array>(batch.column(2).as_ref())?.value(0),
-        erase_mask: arrow::<FixedSizeBinaryArray>(batch.column(4).as_ref())?.value(0).try_into().map_err(format_error)?,
+        through: arrow::<Int64Array>(record.column(0).as_ref())?.value(0),
+        scope: arrow::<UInt64Array>(record.column(1).as_ref())?.value(0),
+        source_rows: arrow::<Int64Array>(record.column(2).as_ref())?.value(0),
+        erase_mask: arrow::<FixedSizeBinaryArray>(record.column(4).as_ref())?.value(0).try_into().map_err(format_error)?,
         revisions: root,
         manifest_bytes: 0,
     };
-    let checksum = arrow::<FixedSizeBinaryArray>(batch.column(3).as_ref())?.value(0);
+    let checksum = arrow::<FixedSizeBinaryArray>(record.column(3).as_ref())?.value(0);
     if checksum != manifest_checksum(&checkpoint)? {
         return Err(invalid());
     }

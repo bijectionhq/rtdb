@@ -457,20 +457,9 @@ impl Changes {
                 None
             } else {
                 let selected = projection.iter().map(|column| column.select(&rows)).collect::<Result<Vec<_>>>()?;
-                let payload = selected.iter().map(|column| column.payload()).fold(0usize, usize::saturating_add);
-                let mut allocation = memory.reserve(
-                    payload
-                        .saturating_mul(3)
-                        .saturating_add(columns.len().saturating_mul(4096))
-                        .saturating_add(
-                            rows.len().saturating_mul(columns.len()).saturating_mul(64),
-                        ),
-                )?;
-                let keys = KeyBatch::project(selected, rows)?;
-                Arc::get_mut(&mut allocation)
-                    .expect("key builder owns its reservation")
-                    .shrink_to(keys.retained_bytes())?;
-                Some(ProjectedKeys::new(keys, allocation))
+                let keys = KeyBatch::project(selected, rows, memory)?;
+                let metadata = memory.reserve(keys.metadata_bytes())?;
+                Some(ProjectedKeys::new(keys, metadata))
             };
             for (header, address, row) in retained {
                 let allocation = memory.reserve(256)?;

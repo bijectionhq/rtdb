@@ -435,6 +435,51 @@ impl FundedColumn {
             owners: Arc::clone(&self.owners),
         })
     }
+
+    /// Extracts one child leg of a `UnionArray` column, keeping the column's allocation owners.
+    pub fn union_child(&self, type_id: i8) -> Result<Self> {
+        let union = self
+            .array
+            .as_any()
+            .downcast_ref::<UnionArray>()
+            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected UnionArray column"))?;
+        Ok(Self {
+            array: Arc::clone(union.child(type_id)),
+            owners: Arc::clone(&self.owners),
+        })
+    }
+
+    /// Extracts the flattened values array of a 32-bit `ListArray` column, keeping the column's allocation owners.
+    pub fn list_values(&self) -> Result<Self> {
+        let list = self
+            .array
+            .as_any()
+            .downcast_ref::<ListArray>()
+            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected ListArray column"))?;
+        Ok(Self {
+            array: Arc::clone(list.values()),
+            owners: Arc::clone(&self.owners),
+        })
+    }
+
+    /// Unpacks a `StructArray` column into a [`FundedBatch`], keeping the column's allocation owners.
+    pub fn struct_into_batch(&self) -> Result<FundedBatch> {
+        let structure = self
+            .array
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected StructArray column"))?;
+        let schema = Arc::new(Schema::new(structure.fields().clone()));
+        let columns = structure
+            .columns()
+            .iter()
+            .map(|child| Self {
+                array: Arc::clone(child),
+                owners: Arc::clone(&self.owners),
+            })
+            .collect();
+        FundedBatch::from_columns(schema, columns, structure.len())
+    }
 }
 
 /// Immutable Arrow record batch currency carried between operators, decoders and spill readers.
@@ -574,6 +619,17 @@ impl FundedBatch {
     /// Exact retained byte charge summed across distinct [`FundedAllocation`] owners (by `Arc::ptr_eq`).
     pub fn retained_bytes(&self) -> usize {
         retained_bytes_of(self.columns.iter().flat_map(|col| col.owners().iter()))
+    }
+
+    /// Exact retained byte charge summed across distinct [`FundedAllocation`] owners,
+    /// excluding `excluded` (identified by `Arc::ptr_eq`).
+    pub fn retained_bytes_excluding(&self, excluded: &Arc<FundedAllocation>) -> usize {
+        retained_bytes_of(
+            self.columns
+                .iter()
+                .flat_map(|col| col.owners().iter())
+                .filter(|owner| !Arc::ptr_eq(owner, excluded)),
+        )
     }
 
     /// Projects the batch to `indices`, dropping allocation owners of unselected columns.
