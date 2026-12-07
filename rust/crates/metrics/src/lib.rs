@@ -25,8 +25,9 @@ pub use trace::{
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 use parking_lot::Mutex;
+use rtdb_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReclaimObserver};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
@@ -73,6 +74,8 @@ impl Drop for MetricRegistration { fn drop(&mut self) { self.providers.lock().en
 pub struct Registry {
     node_id: String,
     memory: Arc<MemoryBudget>,
+    monotonic: Arc<dyn Monotonic>,
+    origin: Tick,
     state: Mutex<State>,
     shards: Box<[Shard]>,
     processor: Mutex<processor::CpuSampler>,
@@ -82,16 +85,24 @@ pub struct Registry {
 }
 impl Registry {
     /// Registry allocations and returned catalog snapshots share the supplied execution budget.
+    /// Step windows roll on the injected [`Monotonic`] timeline.
     /// Callbacks allocate no metric names or labels; source registrations retain their own charges until removed.
-    pub fn new(node_id: &str, memory: Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    pub fn new(node_id: &str, memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Result<Arc<Self>> {
         let samples = (2 * SAMPLE_SHARDS * SHARD_SAMPLES * std::mem::size_of::<Sample>()).checked_add(SAMPLE_SHARDS * std::mem::size_of::<Shard>()).ok_or_else(overflow)?;
         let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(TIMERS.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
-        let now = wall_time_millis();
-        Ok(Arc::new(Self { node_id: node_id.to_owned(), memory,
+        let origin = monotonic.now();
+        let now = 0i64;
+        Ok(Arc::new(Self { node_id: node_id.to_owned(), memory, monotonic, origin,
             state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
             shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), reclaim: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
         }))
     }
+    /// Elapsed milliseconds since this registry was created, measured on its [`Monotonic`] port.
+    pub fn now_ms(&self) -> i64 {
+        self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64
+    }
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.monotonic }
+    pub fn origin(&self) -> Tick { self.origin }
     /// The budget every provider registered here charges its rows and registrations to.
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub fn node_id(&self) -> &str { &self.node_id }
@@ -109,13 +120,13 @@ impl Registry {
     }
 }
 impl ExecutionObserver for Registry {
-    fn timer_instant(&self) -> std::time::Instant { std::time::Instant::now() }
+    fn timer_instant(&self) -> std::time::Instant { self.monotonic.now().into_std() }
 
     fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration) {
         let index = match timer { ExecutionTimer::Query => 0, ExecutionTimer::TxAwait => 1, ExecutionTimer::TxSubmit => 2, ExecutionTimer::TxExecute => 3, ExecutionTimer::PgwireTransaction => 4, ExecutionTimer::TxOp => 5, ExecutionTimer::CompactorJob => 6, ExecutionTimer::DurableCommitLag => 7, ExecutionTimer::StagedCommitLag => 8, ExecutionTimer::BlockUpload => 9, ExecutionTimer::TrieDelete => 10, ExecutionTimer::BlockFileDelete => 11, ExecutionTimer::TableBlockFileDelete => 12, ExecutionTimer::OffloadedPayloadDelete => 13,
             ExecutionTimer::SourceAppend => 14, ExecutionTimer::ResolveSource => 15,
             ExecutionTimer::ReplicaAppend => 16, ExecutionTimer::ReadBackApply => 17 };
-        let sample = Sample { timer: index, elapsed, now_ms: wall_time_millis() };
+        let sample = Sample { timer: index, elapsed, now_ms: self.now_ms() };
         let shard = &self.shards[shard_index()];
         loop {
             let mut pending = shard.0.lock();
@@ -165,7 +176,11 @@ mod reclaim_tests {
 
     #[test]
     fn reclaim_unknown_bytes_is_a_per_database_gauge() {
-        let registry = Registry::new("node", MemoryBudget::new(1 << 22)).unwrap();
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(1),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let registry = Registry::new("node", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         registry.record_bytes_held_unknown("a", 19);
         registry.record_bytes_held_unknown("b", 26);
         registry.record_bytes_held_unknown("a", 0);
@@ -200,7 +215,7 @@ impl Registry {
         let mut rows = Vec::with_capacity(count);
         let mut state = self.state.lock();
         state.absorb(&self.shards);
-        let now = wall_time_millis();
+        let now = self.now_ms();
         for (timer, value) in TIMERS.into_iter().zip(&mut state.timers) {
             let snapshot = if step { value.step_snapshot(now) } else { value.snapshot(now) };
             rows.push(CatalogMetric::Timer { name: timer.name().into(), tags: self.tags(), count: snapshot.count, total_ns: snapshot.total, percentiles_ns: snapshot.percentiles,
@@ -276,16 +291,22 @@ impl rtdb_budget::runtime::HostClock for ProcessClock {
     fn wall_now(&self) -> SystemTime { SystemTime::now() }
 }
 
-pub fn wall_time_millis() -> i64 { match SystemTime::now().duration_since(UNIX_EPOCH) { Ok(elapsed) => elapsed.as_millis().min(i64::MAX as u128) as i64, Err(error) => -(error.duration().as_millis().min(i64::MAX as u128) as i64) } }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    fn test_effects() -> DeterministicEffects {
+        DeterministicEffects::new(Seed(42), FaultPlan::empty()).unwrap()
+    }
+
     #[test]
     fn registry_initialization_and_sampling_fit_a_small_worker_stack() {
-        std::thread::Builder::new().stack_size(128 << 10).spawn(|| {
+        let det = test_effects();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
             let memory = MemoryBudget::new(1 << 22);
-            let registry = Registry::new("embedded", Arc::clone(&memory)).unwrap();
+            let registry = Registry::new("embedded", Arc::clone(&memory), monotonic).unwrap();
             registry.record_duration(ExecutionTimer::Query, Duration::from_millis(1));
             assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Timer { count: 1, .. })));
             drop(registry);
@@ -294,8 +315,9 @@ mod tests {
     }
     #[test]
     fn durations_recorded_across_threads_report_as_one_serial_timer() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 24)).unwrap();
-        let now = wall_time_millis();
+        let det = test_effects();
+        let registry = Registry::new("node-1", MemoryBudget::new(1 << 24), Arc::clone(det.effects().monotonic())).unwrap();
+        let now = registry.now_ms();
         let mut serial = histogram::Timer::new(now);
         let durations: Vec<_> = (0..4 * SAMPLE_SHARDS * SHARD_SAMPLES).map(|index| Duration::from_nanos(1024 + (index as u64 * 37) % 1024)).collect();
         for elapsed in &durations { serial.record(*elapsed, now); }
@@ -305,7 +327,7 @@ mod tests {
                 scope.spawn(move || for elapsed in chunk { registry.record_duration(ExecutionTimer::Query, *elapsed); });
             }
         });
-        let expected = serial.snapshot(wall_time_millis());
+        let expected = serial.snapshot(registry.now_ms());
         let rows = registry.metrics().unwrap();
         let Some(CatalogMetric::Timer { count, total_ns, percentiles_ns, max_ns, mean_ns, .. }) = rows.rows().iter().find(|row| row.name() == "query.timer") else { panic!("query timer"); };
         assert_eq!((*count, *total_ns, *max_ns, *mean_ns), (expected.count, expected.total, Some(expected.maximum), Some(expected.mean)));
@@ -314,7 +336,8 @@ mod tests {
     }
     #[test]
     fn query_warnings_are_counted_from_zero() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
+        let det = test_effects();
+        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         let warnings = |registry: &Registry| registry.metrics().unwrap().rows().iter().find_map(|row| match row { CatalogMetric::Counter { name, count, .. } if name == "query.warning" => Some(*count), _ => None });
         assert_eq!(warnings(&registry), Some(0.0));
         registry.record_query_warning();
@@ -323,12 +346,14 @@ mod tests {
     }
     #[test]
     fn the_processor_count_is_a_gauge() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
+        let det = test_effects();
+        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Gauge { name, value, .. } if name == "system.cpu.count" && *value >= 1.0)));
     }
     #[test]
     fn processor_gauges_are_listed_with_micrometer_names() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
+        let det = test_effects();
+        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         let rows = registry.metrics().unwrap();
         for expected in ["system.cpu.usage", "process.cpu.usage", "system.load.average.1m"] {
             assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Gauge { name, unit: None, .. } if name == expected)), "{expected}");
@@ -336,7 +361,8 @@ mod tests {
     }
     #[test]
     fn reference_timers_are_listed_before_their_first_observation() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
+        let det = test_effects();
+        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         let rows = registry.metrics().unwrap();
         for expected in ["query.timer", "tx.op.timer", "compactor.job.timer", "block.upload.timer"] {
             assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 0, .. } if name == expected)), "{expected}");
@@ -347,29 +373,35 @@ mod tests {
     }
     #[test]
     fn the_collector_timers_are_listed_before_their_first_observation() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
+        let det = test_effects();
+        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         for expected in ["xtdb.gc.tries.delete.timer", "xtdb.gc.block_files.delete.timer", "xtdb.gc.table_block_files.delete.timer", "xtdb.gc.offloaded_payloads.delete.timer"] {
             assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 0, .. } if name == expected)), "{expected}");
         }
     }
-    #[tokio::test]
-    async fn closing_step_preserves_cumulative_catalog_totals_and_timer_percentiles() {
-        let memory = MemoryBudget::new(1 << 22);
-        let registry = Registry::new("fixture", memory).unwrap();
-        registry.record_error(ExecutionError::Transaction);
-        registry.record_duration(ExecutionTimer::Query, Duration::from_nanos(500));
-        registry.roll_step(wall_time_millis(), true);
-        let step = registry.sample_step().await.unwrap();
-        assert!(step.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 1.0)));
-        assert!(step.rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 1, total_ns: 500.0, percentiles_ns, .. } if name == "query.timer" && percentiles_ns[0] > 0.0)));
-        registry.record_error(ExecutionError::Transaction);
-        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 2.0)));
-        assert!(registry.sample_step().await.unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 1.0)));
+    #[test]
+    fn closing_step_preserves_cumulative_catalog_totals_and_timer_percentiles() {
+        let det = test_effects();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let memory = MemoryBudget::new(1 << 22);
+            let registry = Registry::new("fixture", memory, monotonic).unwrap();
+            registry.record_error(ExecutionError::Transaction);
+            registry.record_duration(ExecutionTimer::Query, Duration::from_nanos(500));
+            registry.roll_step(registry.now_ms(), true);
+            let step = registry.sample_step().await.unwrap();
+            assert!(step.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 1.0)));
+            assert!(step.rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 1, total_ns: 500.0, percentiles_ns, .. } if name == "query.timer" && percentiles_ns[0] > 0.0)));
+            registry.record_error(ExecutionError::Transaction);
+            assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 2.0)));
+            assert!(registry.sample_step().await.unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 1.0)));
+        });
     }
     #[test]
     fn connection_metrics_share_counters_and_snapshot_retains_charge() {
+        let det = test_effects();
         let memory = MemoryBudget::new(1 << 22);
-        let registry = Registry::new("node-1", Arc::clone(&memory)).unwrap();
+        let registry = Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
         registry.record_duration(ExecutionTimer::Query, Duration::from_nanos(25));
         registry.record_error(ExecutionError::Transaction); registry.record_error(ExecutionError::Transaction);
         let baseline = memory.used_bytes();
@@ -388,8 +420,9 @@ mod tests {
     }
     #[test]
     fn provider_registration_is_scoped_and_snapshots_keep_common_tags() {
+        let det = test_effects();
         let memory = MemoryBudget::new(1 << 22);
-        let registry = Registry::new("node", Arc::clone(&memory)).unwrap();
+        let registry = Registry::new("node", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
         let guard = registry.register_provider(Arc::new(Fixed { memory })).unwrap();
         let duplicate = registry.register_provider(Arc::new(Fixed { memory: Arc::clone(&registry.memory) })).unwrap();
         let snapshot = registry.metrics().unwrap();
@@ -412,19 +445,23 @@ mod tests {
             std::future::pending().await
         }
     }
-    #[tokio::test]
-    async fn cancelled_registry_sample_drops_provider_io_and_all_temporary_charges() {
-        let memory = MemoryBudget::new(1 << 22);
-        let registry = Registry::new("node", Arc::clone(&memory)).unwrap();
-        let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let registration = registry.register_provider(Arc::new(PendingProvider { memory: Arc::clone(&memory), dropped: Arc::clone(&dropped) })).unwrap();
-        let baseline = memory.used_bytes();
-        let mut sample = Box::pin(registry.sample());
-        tokio::select! { biased; _ = &mut sample => panic!("pending provider completed"), _ = std::future::ready(()) => {} }
-        assert!(memory.used_bytes() > baseline);
-        drop(sample);
-        assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(memory.used_bytes(), baseline);
-        drop(registration);
+    #[test]
+    fn cancelled_registry_sample_drops_provider_io_and_all_temporary_charges() {
+        let det = test_effects();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let memory = MemoryBudget::new(1 << 22);
+            let registry = Registry::new("node", Arc::clone(&memory), monotonic).unwrap();
+            let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let registration = registry.register_provider(Arc::new(PendingProvider { memory: Arc::clone(&memory), dropped: Arc::clone(&dropped) })).unwrap();
+            let baseline = memory.used_bytes();
+            let mut sample = Box::pin(registry.sample());
+            tokio::select! { biased; _ = &mut sample => panic!("pending provider completed"), _ = std::future::ready(()) => {} }
+            assert!(memory.used_bytes() > baseline);
+            drop(sample);
+            assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(memory.used_bytes(), baseline);
+            drop(registration);
+        });
     }
 }

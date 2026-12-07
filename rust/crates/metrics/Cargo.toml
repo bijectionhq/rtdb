@@ -12,6 +12,7 @@ checkpoint-bench = []
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value.workspace = true
 rtdb-columnar.workspace = true
 rtdb-observe.workspace = true

@@ -11,6 +11,7 @@ versioning = ["dep:rtdb-budget", "dep:rtdb-columnar", "dep:base64", "dep:bytes",
 
 [dependencies]
 rtdb-budget = { workspace = true, optional = true }
+rtdb-effects.workspace = true
 rtdb-value.workspace = true
 rtdb-unit-store = { workspace = true, features = ["remote"] }
 rtdb-store = { workspace = true }

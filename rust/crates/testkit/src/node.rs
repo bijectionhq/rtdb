@@ -110,7 +110,8 @@ pub fn trace_recording(
     query: bool,
     transaction: bool,
 ) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
-    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction)
+    let clock = Arc::new(crate::TestHostClock);
+    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, Arc::clone(&clock), Arc::clone(&clock), clock)
 }
 
 pub fn enable_diagnostic_recording() {

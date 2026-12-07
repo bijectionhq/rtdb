@@ -88,13 +88,18 @@ pub(crate) async fn require_enrollment(store: &RemoteStore, root: &ObjectKey, sc
 
 impl S3Config {
     /// Installs provisioning evidence in a fresh, qualified terminal allocation.
-    pub async fn enroll_terminal_cell(&self, remotes: &dyn S3CredentialResolver, evidence: Bytes) -> Result<Uuid> {
+    pub async fn enroll_terminal_cell(
+        &self,
+        remotes: &dyn S3CredentialResolver,
+        evidence: Bytes,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<Uuid> {
         let scope = self.terminal_scope.as_ref().ok_or_else(|| invalid("S3 terminal enrollment requires a terminal allocation"))?;
         let root = self.cell_root()?;
         let physical_root = self.object_prefix(&root)?;
         let inventory = self.open_inventory(&root, remotes).await?;
         authenticate(&evidence, inventory.namespace(), &physical_root, scope)?;
-        let store = self.open_store(&root, remotes, IoRegion::new(), crate::StoreKind::Cell).await?;
+        let store = self.open_store(&root, remotes, IoRegion::new(), crate::StoreKind::Cell, wall).await?;
         if store.versioning().map(|versioning| versioning.namespace()) != Some(inventory.namespace()) {
             return Err(invalid("The store and inventory resolve to different S3 namespaces"));
         }
@@ -179,14 +184,14 @@ mod tests {
         let root = terminal.cell_root().unwrap();
         let remotes = std::collections::BTreeMap::new();
         let mut legacy = S3Config::new(&terminal.bucket);
-        assert!(legacy.open(&root, &remotes, IoRegion::new()).await.is_err());
-        assert!(legacy.open_cell(&root, &remotes, IoRegion::new()).await.is_err());
-        assert!(legacy.versioned_inventory(&root, &remotes).await.is_err());
+        assert!(legacy.open(&root, &remotes, IoRegion::new(), crate::test_wall()).await.is_err());
+        assert!(legacy.open_cell(&root, &remotes, IoRegion::new(), crate::test_wall()).await.is_err());
+        assert!(legacy.versioned_inventory(&root, &remotes, crate::test_wall()).await.is_err());
         legacy.prefix = Some(format!("{root}/inside"));
         assert!(legacy.cell_root().is_err());
         legacy.prefix = Some(format!("other/{root}/inside"));
         assert!(legacy.cell_root().is_ok());
-        assert!(terminal.open_cell(&ObjectKey::new("cell").unwrap(), &remotes, IoRegion::new()).await.is_err());
+        assert!(terminal.open_cell(&ObjectKey::new("cell").unwrap(), &remotes, IoRegion::new(), crate::test_wall()).await.is_err());
     }
 
     #[test]
@@ -223,7 +228,7 @@ mod tests {
             let root = config.cell_root().unwrap();
             let inventory = config.open_inventory(&root, &remotes).await.unwrap();
             let evidence = sign(&config, inventory.namespace(), &key);
-            let raw = config.open_store(&root, &remotes, IoRegion::new(), crate::StoreKind::Cell).await.unwrap();
+            let raw = config.open_store(&root, &remotes, IoRegion::new(), crate::StoreKind::Cell, crate::test_wall()).await.unwrap();
             if matches!(case, "resume" | "dirty-resume") {
                 raw.put(&qualification, evidence.clone()).await.unwrap();
             }
@@ -231,22 +236,22 @@ mod tests {
                 raw.put(&object, Bytes::from_static(b"existing bytes")).await.unwrap();
             }
             if case == "outstanding-upload" { reserve(&inventory, &config, &root).await; }
-            assert!(config.open_cell(&root, &remotes, IoRegion::new()).await.is_err());
-            assert!(config.versioned_inventory(&root, &remotes).await.is_err());
+            assert!(config.open_cell(&root, &remotes, IoRegion::new(), crate::test_wall()).await.is_err());
+            assert!(config.versioned_inventory(&root, &remotes, crate::test_wall()).await.is_err());
 
-            let enrolled = config.enroll_terminal_cell(&remotes, evidence.clone()).await;
+            let enrolled = config.enroll_terminal_cell(&remotes, evidence.clone(), crate::test_wall()).await;
             if matches!(case, "fresh" | "resume") {
                 let allocation = config.terminal_scope.as_ref().unwrap().allocation;
                 assert_eq!(enrolled.unwrap(), allocation, "{case}");
-                let store = config.open_cell(&root, &remotes, IoRegion::new()).await.unwrap();
+                let store = config.open_cell(&root, &remotes, IoRegion::new(), crate::test_wall()).await.unwrap();
                 assert_eq!(store.read_object(&marker, ObjectRead::Whole).await.unwrap().as_ref(), allocation.as_bytes());
                 let Some(rtdb_value::position::PhysicalObjectPublication::Terminal(publication)) =
                     store.put_if(&object, Bytes::from_static(b"after enrollment"), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&object).unwrap()
                 else { panic!("the terminal provider returned no publication identity"); };
-                assert_eq!(config.enroll_terminal_cell(&remotes, evidence).await.unwrap(), allocation);
+                assert_eq!(config.enroll_terminal_cell(&remotes, evidence, crate::test_wall()).await.unwrap(), allocation);
                 let release = ObjectKey::new("release").unwrap();
                 store.put(&release, Bytes::from_static(b"installed release")).await.unwrap();
-                let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
+                let inventory = config.versioned_inventory(&root, &remotes, crate::test_wall()).await.unwrap();
                 let matched = inventory.terminal_release_targets(&object, &release, &publication).await.unwrap().unwrap();
                 assert_eq!(matched[0].condition, crate::tombstone_target::S3TombstoneCondition::Matches(publication.etag.clone()));
                 let foreign = rtdb_value::position::TerminalObjectPublication { allocation: Uuid::new_v4(), ..publication.clone() };

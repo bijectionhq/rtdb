@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::{Entropy, Monotonic, WallClock};
 use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -13,27 +14,41 @@ impl TraceExportHandle {
     pub fn close(&self) { self.recorder.close(); self.drain.cancel(); }
 }
 pub struct TraceExporter {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn Monotonic>,
     handle: TraceExportHandle, receiver: TraceReceiver, client: reqwest::Client,
     endpoint: url::Url, service: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation>,
 }
 impl TraceExporter {
     /// Construction starts no work; the owner starts `run`, then closes admission before joining it.
-    pub fn open(settings: &crate::config::TracingSettings, memory: Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(TraceExportHandle, Self)> {
+    pub fn open(
+        settings: &crate::config::TracingSettings,
+        memory: Arc<MemoryBudget>,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
+        entropy: Arc<dyn Entropy>,
+    ) -> Result<(TraceExportHandle, Self)> {
         let reservation = memory.reserve(settings.endpoint.len().checked_add(settings.service_name.len()).and_then(|bytes| bytes.checked_mul(8)).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(size_error)?)?;
         let endpoint = url::Url::parse(&settings.endpoint).map_err(|_| invalid("Invalid OTLP endpoint"))?;
         if !matches!(endpoint.scheme(), "http" | "https") || endpoint.host_str().is_none() { return Err(invalid("OTLP endpoint must be an HTTP or HTTPS URL")); }
         let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_| invalid("Failed to initialize OTLP HTTP client"))?;
-        let (recorder, receiver) = TraceRecorder::new(Arc::clone(&memory), 1024, settings.query_tracing, settings.transaction_tracing)?;
+        let (recorder, receiver) = TraceRecorder::new(Arc::clone(&memory), 1024, settings.query_tracing, settings.transaction_tracing, Arc::clone(&monotonic), wall, entropy)?;
         let handle = TraceExportHandle { recorder, drain: CancellationToken::new() };
-        Ok((handle.clone(), Self { handle, receiver, client, endpoint, clock, service: settings.service_name.clone(), memory, _reservation: reservation }))
+        Ok((handle.clone(), Self { handle, receiver, client, endpoint, monotonic, service: settings.service_name.clone(), memory, _reservation: reservation }))
     }
     pub async fn run(mut self) {
         let drain = self.handle.drain.clone();
+        let monotonic = Arc::clone(&self.monotonic);
         let work = self.export_all(); tokio::pin!(work);
         tokio::select! {
             _ = &mut work => (),
-            _ = drain.cancelled() => { if tokio::time::timeout(Duration::from_secs(30), &mut work).await.is_err() { ::tracing::warn!("Trace export drain timed out"); } }
+            _ = drain.cancelled() => {
+                let deadline = monotonic.now().saturating_add(Duration::from_secs(30));
+                tokio::select! {
+                    biased;
+                    _ = &mut work => (),
+                    _ = monotonic.sleep_until(deadline) => ::tracing::warn!("Trace export drain timed out"),
+                }
+            }
         }
     }
     async fn export_all(&mut self) {
@@ -46,7 +61,7 @@ impl TraceExporter {
     }
     async fn export(&self, record: &TraceRecord) -> Result<()> {
         let payload = record.encode(&self.service, &self.memory)?.into_bytes();
-        let deadline = tokio::time::Instant::from_std(self.clock.runtime_now()) + Duration::from_secs(10);
+        let deadline = self.monotonic.now().saturating_add(Duration::from_secs(10));
         let work = async {
             for attempt in 0..5 {
                 let response = self.client.post(self.endpoint.clone()).header("content-type", rtdb_metrics::OTLP_PROTOBUF_CONTENT_TYPE).body(payload.clone()).send().await;
@@ -78,11 +93,15 @@ impl TraceExporter {
                     Err(_) => (),
                 }
                 if attempt == 4 { return Err(unavailable()); }
-                tokio::time::sleep(delay).await;
+                self.monotonic.sleep(delay).await;
             }
             Err(unavailable())
         };
-        tokio::time::timeout_at(deadline, work).await.map_err(|_| unavailable())?
+        tokio::select! {
+            biased;
+            res = work => res,
+            _ = self.monotonic.sleep_until(deadline) => Err(unavailable()),
+        }
     }
 }
 impl Drop for TraceExporter { fn drop(&mut self) { self.handle.close(); } }

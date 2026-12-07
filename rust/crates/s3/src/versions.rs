@@ -912,7 +912,7 @@ mod tests {
             secret_key: "test-secret".into(),
         });
         let inventory = config
-            .versioned_inventory(&ObjectKey::new("root").unwrap(), &BTreeMap::new())
+            .versioned_inventory(&ObjectKey::new("root").unwrap(), &BTreeMap::new(), crate::test_wall())
             .await
             .unwrap();
         let inventory = Arc::new(inventory);
@@ -1027,7 +1027,7 @@ mod tests {
         config.endpoint = Some(endpoint.clone());
         config.region = Some("us-east-1".into());
         config.credentials = Some(S3Credentials { access_key: "test".into(), secret_key: "test-secret".into() });
-        let inventory = config.versioned_inventory(&ObjectKey::new("encoded root").unwrap(), &BTreeMap::new()).await.unwrap();
+        let inventory = config.versioned_inventory(&ObjectKey::new("encoded root").unwrap(), &BTreeMap::new(), crate::test_wall()).await.unwrap();
         let key = ObjectKey::new("data/object").unwrap();
         let observed = PhysicalObjectVersion {
             namespace: S3ObjectNamespace { bucket: "cell".into(), endpoint: Some(format!("{endpoint}/")), region: config.region },
@@ -1116,7 +1116,7 @@ mod tests {
         config.path_style_access_enabled = true;
         let root = ObjectKey::new("cell").unwrap();
         let remotes = BTreeMap::new();
-        let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
+        let inventory = config.versioned_inventory(&root, &remotes, crate::test_wall()).await.unwrap();
         let bucket = &inventory.namespace.bucket;
         inventory.client.create_bucket().bucket(bucket).send().await.unwrap();
         inventory.client.put_bucket_versioning().bucket(bucket)
@@ -1134,7 +1134,7 @@ mod tests {
         assert!(staging.choose_replay_base(old.clone()).await.unwrap());
         assert!(!staging.choose_replay_base(retry.clone()).await.unwrap());
         let io = IoRegion::new();
-        let store = config.open(&root, &remotes, Arc::clone(&io)).await.unwrap();
+        let store = config.open(&root, &remotes, Arc::clone(&io), crate::test_wall()).await.unwrap();
         assert_eq!(store.read_object(source, ObjectRead::FreshExact(old.len())).await.unwrap(), old);
         assert_eq!(inventory.data_versions(source).await.unwrap().len(), 1);
         assert_eq!(store.read_object(base, ObjectRead::FreshExact(old.len())).await.unwrap(), old);
@@ -1164,13 +1164,13 @@ mod tests {
             config
         };
         let unversioned = format!("rtdb-epoch-plain-{}", uuid::Uuid::new_v4().simple());
-        let plain = open(&unversioned).versioned_inventory(&root, &remotes).await.unwrap();
+        let plain = open(&unversioned).versioned_inventory(&root, &remotes, crate::test_wall()).await.unwrap();
         plain.client.create_bucket().bucket(&unversioned).send().await.unwrap();
         assert!(plain.require_versioned().await.is_err(), "an unversioned bucket cannot retire exact versions");
 
         let bucket = format!("rtdb-epoch-test-{}", uuid::Uuid::new_v4().simple());
         let config = open(&bucket);
-        let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
+        let inventory = config.versioned_inventory(&root, &remotes, crate::test_wall()).await.unwrap();
         let client = &inventory.client;
         client.create_bucket().bucket(&bucket).send().await.unwrap();
         client.put_bucket_versioning().bucket(&bucket)
@@ -1216,14 +1216,14 @@ mod tests {
         config.prefix = Some("cells/encoded root/~org".into());
         let root = ObjectKey::new("cell").unwrap();
         let remotes = BTreeMap::<String, S3Credentials>::new();
-        let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
+        let inventory = config.versioned_inventory(&root, &remotes, crate::test_wall()).await.unwrap();
         let client = &inventory.client;
         client.create_bucket().bucket(&bucket).send().await.unwrap();
         client.put_bucket_versioning().bucket(&bucket)
             .versioning_configuration(VersioningConfiguration::builder().status(BucketVersioningStatus::Enabled).build())
             .send().await.unwrap();
 
-        let cell = config.open_cell(&root, &remotes, rtdb_unit_store::IoRegion::new()).await.unwrap();
+        let cell = config.open_cell(&root, &remotes, rtdb_unit_store::IoRegion::new(), crate::test_wall()).await.unwrap();
         let observed_key = ObjectKey::new("observed/logical ~file").unwrap();
         let physical_key = Path::from(format!("{}/{observed_key}", inventory.root)).to_string();
         assert_eq!(cell.retirement_version(&observed_key).await.unwrap(), None);

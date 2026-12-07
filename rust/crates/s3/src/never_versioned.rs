@@ -443,7 +443,7 @@ mod tests {
             secret_key: "test-secret".to_owned(),
         });
         let inventory = config
-            .versioned_inventory(&ObjectKey::new("cell").unwrap(), &BTreeMap::new())
+            .versioned_inventory(&ObjectKey::new("cell").unwrap(), &BTreeMap::new(), crate::test_wall())
             .await
             .unwrap();
         let server = tokio::spawn(async move {

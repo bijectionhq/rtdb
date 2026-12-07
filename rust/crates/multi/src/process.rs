@@ -66,7 +66,7 @@ pub async fn domain_storage(
             let mut objects = rtdb_s3::S3Config::new(bucket.clone());
             objects.prefix = prefix.clone();
             objects.region = aws.region().map(|region| region.as_ref().to_owned());
-            objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?
+            objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new(), Arc::clone(crate::host_effects::os_effects().wall())).await?
         }
         DomainObjects::Cloud(objects) => {
             open_cloud_objects(objects, &ObjectKey::new(format!("data/{domain}"))?, IoRegion::new()).await?

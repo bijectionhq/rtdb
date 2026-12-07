@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
-use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use prost::Message;
+use rtdb_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use tokio::sync::Notify;
@@ -163,8 +163,8 @@ pub struct TraceRecord {
     pub context: SpanContext,
     pub parent: Option<SpanContext>,
     pub name: String,
-    pub started: SystemTime,
-    pub ended: SystemTime,
+    pub started: WallTime,
+    pub ended: WallTime,
     attributes: Vec<Attribute>,
     dropped_attributes: u32,
     _reservation: Arc<MemoryReservation>,
@@ -216,6 +216,7 @@ impl TracePayload { pub fn into_bytes(self) -> bytes::Bytes { bytes::Bytes::from
 struct Queue { closed: bool, records: VecDeque<TraceRecord> }
 struct Shared {
     queue: Mutex<Queue>, ready: Notify, capacity: usize, memory: Arc<MemoryBudget>,
+    monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, entropy: Arc<dyn Entropy>,
     dropped: AtomicU64, exported: AtomicU64, failed: AtomicU64, _reservation: Arc<MemoryReservation>,
 }
 pub struct TraceRecorder { shared: Arc<Shared>, query: bool, transaction: bool }
@@ -224,12 +225,24 @@ pub struct TraceReceiver { shared: Arc<Shared> }
 pub struct TraceStats { pub dropped: u64, pub exported: u64, pub failed: u64 }
 impl TraceRecorder {
     /// Capacity bounds completed spans; active spans and their attribute copies charge the shared budget.
+    /// Span start timestamps come from `wall`, durations from `monotonic`, and trace/span IDs from `entropy`.
     /// Keep the receiver with its exporter owner; closing it discards subsequent completed spans.
-    pub fn new(memory: Arc<MemoryBudget>, capacity: usize, query: bool, transaction: bool) -> Result<(Arc<Self>, TraceReceiver)> {
+    pub fn new(
+        memory: Arc<MemoryBudget>,
+        capacity: usize,
+        query: bool,
+        transaction: bool,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
+        entropy: Arc<dyn Entropy>,
+    ) -> Result<(Arc<Self>, TraceReceiver)> {
         if capacity == 0 { return Err(Anomaly::incorrect("rtdb.tracing/capacity", "Trace capacity must be positive")); }
         let reservation = memory.reserve(capacity.checked_mul(std::mem::size_of::<TraceRecord>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
-        let shared = Arc::new(Shared { queue: Mutex::new(Queue { closed: false, records: VecDeque::with_capacity(capacity) }), ready: Notify::new(), capacity, memory,
-            dropped: AtomicU64::new(0), exported: AtomicU64::new(0), failed: AtomicU64::new(0), _reservation: reservation });
+        let shared = Arc::new(Shared {
+            queue: Mutex::new(Queue { closed: false, records: VecDeque::with_capacity(capacity) }),
+            ready: Notify::new(), capacity, memory, monotonic, wall, entropy,
+            dropped: AtomicU64::new(0), exported: AtomicU64::new(0), failed: AtomicU64::new(0), _reservation: reservation,
+        });
         Ok((Arc::new(Self { shared: Arc::clone(&shared), query, transaction }), TraceReceiver { shared }))
     }
     /// Closes admission to the queue; its receiver drains records already admitted.
@@ -243,15 +256,34 @@ impl Tracer for TraceRecorder {
         if self.shared.queue.lock().closed { return None; }
         let bytes = name.len().checked_add(4096 + ATTRIBUTES * std::mem::size_of::<Attribute>())?;
         let reservation = match self.shared.memory.reserve(bytes) { Ok(reservation) => reservation, Err(_) => { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return None; } };
-        let trace_id = parent.map_or_else(|| *uuid::Uuid::new_v4().as_bytes(), |parent| parent.trace_id);
-        let mut span_id = [0; 8]; span_id.copy_from_slice(&uuid::Uuid::new_v4().as_bytes()[..8]);
-        let now = SystemTime::now();
-        let mut span = RecordedSpan { shared: Arc::clone(&self.shared), record: Some(TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started: now, ended: now, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation }) };
+        let trace_id = match parent {
+            Some(parent) => parent.trace_id,
+            None => {
+                let mut id = [0u8; 16];
+                if self.shared.entropy.fill_bytes(&mut id).is_err() {
+                    self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+                id
+            }
+        };
+        let mut span_id = [0u8; 8];
+        if self.shared.entropy.fill_bytes(&mut span_id).is_err() {
+            self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        let started = self.shared.wall.now();
+        let started_tick = self.shared.monotonic.now();
+        let mut span = RecordedSpan {
+            shared: Arc::clone(&self.shared),
+            started_tick,
+            record: Some(TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started, ended: started, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation }),
+        };
         for (name, value) in attributes { span.attribute(name, *value); }
         Some(Box::new(span))
     }
 }
-struct RecordedSpan { shared: Arc<Shared>, record: Option<TraceRecord> }
+struct RecordedSpan { shared: Arc<Shared>, started_tick: Tick, record: Option<TraceRecord> }
 impl TraceSpan for RecordedSpan {
     fn context(&self) -> SpanContext { self.record.as_ref().expect("live span owns its record").context }
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
@@ -277,7 +309,8 @@ impl TraceSpan for RecordedSpan {
 impl Drop for RecordedSpan {
     fn drop(&mut self) {
         let Some(mut record) = self.record.take() else { return; };
-        record.ended = SystemTime::now();
+        let elapsed = self.shared.monotonic.now().saturating_duration_since(self.started_tick);
+        record.ended = record.started.saturating_add(elapsed);
         let mut queue = self.shared.queue.lock();
         if queue.closed || queue.records.len() == self.shared.capacity { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return; }
         queue.records.push_back(record); drop(queue); self.shared.ready.notify_one();
@@ -299,6 +332,8 @@ impl TraceReceiver {
 impl Drop for TraceReceiver {
     fn drop(&mut self) { let mut queue = self.shared.queue.lock(); queue.closed = true; self.shared.dropped.fetch_add(queue.records.len() as u64, Ordering::Relaxed); queue.records.clear(); drop(queue); self.shared.ready.notify_waiters(); }
 }
-fn nanos(time: SystemTime) -> u64 { time.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().min(u64::MAX as u128) as u64 }
+fn nanos(time: WallTime) -> u64 {
+    u64::try_from(time.as_micros().max(0)).unwrap_or(0).saturating_mul(1_000)
+}
 fn size(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tracing/size", "Trace allocation size overflow") }

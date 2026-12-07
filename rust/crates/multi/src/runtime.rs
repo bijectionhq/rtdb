@@ -76,10 +76,24 @@ impl ServerDriver {
         rtdb_metrics::storage_trace::install();
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
-        let metrics = Registry::new(&config.node_id, Arc::clone(&memory))?;
-        let metric_export = crate::metric_export::MetricsExporter::open(&config.modules, metrics.clone(), Arc::clone(&memory), clock).await?;
+        let effects = crate::host_effects::os_effects();
+        let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
+        let metric_export = crate::metric_export::MetricsExporter::open(
+            &config.modules,
+            metrics.clone(),
+            Arc::clone(&memory),
+            Arc::clone(effects.monotonic()),
+            Arc::clone(effects.wall()),
+            Arc::clone(effects.entropy()),
+        ).await?;
         let tracing = if config.tracing.enabled {
-            match crate::tracing::TraceExporter::open(&config.tracing, Arc::clone(&memory), clock) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
+            match crate::tracing::TraceExporter::open(
+                &config.tracing,
+                Arc::clone(&memory),
+                Arc::clone(effects.monotonic()),
+                Arc::clone(effects.wall()),
+                Arc::clone(effects.entropy()),
+            ) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
         let auth = Authenticator::open_native(

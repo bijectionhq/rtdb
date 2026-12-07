@@ -278,7 +278,7 @@ pub async fn register_store(spec: &str, clock: &'static dyn rtdb_budget::runtime
 
 #[cfg(feature = "registers-s3")]
 async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectStore>> {
-    rtdb_s3::registers::open(bucket, root).await
+    rtdb_s3::registers::open(bucket, root, Arc::clone(crate::host_effects::os_effects().wall())).await
 }
 
 #[cfg(not(feature = "registers-s3"))]

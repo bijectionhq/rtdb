@@ -48,6 +48,12 @@ impl rtdb_effects::Monotonic for TestHostClock {
     }
 }
 
+impl rtdb_effects::WallClock for TestHostClock {
+    fn now(&self) -> rtdb_effects::WallTime {
+        rtdb_effects::WallTime::from_system_time(std::time::SystemTime::now())
+    }
+}
+
 impl rtdb_effects::Entropy for TestHostClock {
     fn fill_bytes(&self, dest: &mut [u8]) -> rtdb_value::error::Result<()> {
         for chunk in dest.chunks_mut(16) {

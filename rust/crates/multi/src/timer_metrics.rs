@@ -2,12 +2,15 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 use rtdb_cell::agent::timer_host::{TIMER_FAILURE_SERIES, timer_failure_totals};
-use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
+use rtdb_effects::{Monotonic, Tick};
+use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 struct TimerMetrics {
     memory: Arc<MemoryBudget>,
+    monotonic: Arc<dyn Monotonic>,
+    origin: Tick,
     counters: Mutex<[ObservedCounter; TIMER_FAILURE_SERIES]>,
     _reservation: Arc<MemoryReservation>,
 }
@@ -15,9 +18,13 @@ struct TimerMetrics {
 pub(crate) fn register(registry: &Registry) -> Result<MetricRegistration> {
     let memory = Arc::clone(registry.memory());
     let reservation = memory.reserve(4096)?;
-    let now = wall_time_millis();
+    let now = registry.now_ms();
     registry.register_provider(Arc::new(TimerMetrics {
-        memory, counters: Mutex::new([ObservedCounter::new(now); TIMER_FAILURE_SERIES]), _reservation: reservation,
+        memory,
+        monotonic: Arc::clone(registry.monotonic()),
+        origin: registry.origin(),
+        counters: Mutex::new([ObservedCounter::new(now); TIMER_FAILURE_SERIES]),
+        _reservation: reservation,
     }))
 }
 
@@ -25,7 +32,7 @@ impl TimerMetrics {
     fn rows(&self, step: bool) -> Result<CatalogRows<CatalogMetric>> {
         let reservation = self.memory.reserve(TIMER_FAILURE_SERIES * 512)?;
         let mut counters = self.counters.lock();
-        let now = wall_time_millis();
+        let now = self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64;
         let rows = timer_failure_totals().zip(counters.iter_mut()).map(|((kind, phase, total), counter)| {
             counter.observe(total);
             CatalogMetric::Counter {

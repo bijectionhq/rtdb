@@ -79,7 +79,11 @@ fn build_client(builder: AmazonS3Builder) -> Result<Arc<object_store::aws::Amazo
     builder.build().map(Arc::new).map_err(|error| Anomaly::incorrect("xtdb.aws/invalid-config", error.to_string()))
 }
 
-fn configure_authorization(mut builder: AmazonS3Builder, authorization: S3Authorization) -> Result<AmazonS3Builder> {
+fn configure_authorization(
+    mut builder: AmazonS3Builder,
+    authorization: S3Authorization,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+) -> Result<AmazonS3Builder> {
     Ok(match authorization {
         S3Authorization::Static(credentials) => {
             if credentials.access_key.is_empty() || credentials.secret_key.is_empty() {
@@ -89,7 +93,7 @@ fn configure_authorization(mut builder: AmazonS3Builder, authorization: S3Author
         }
         S3Authorization::Rotating { provider, region } => {
             if let Some(region) = region { builder = builder.with_region(region); }
-            builder.with_credentials(Arc::new(credential::CredentialBridge::new(provider)))
+            builder.with_credentials(Arc::new(credential::CredentialBridge::new(provider, wall)))
         }
     })
 }
@@ -140,27 +144,45 @@ impl S3Config {
     /// `storage_root` is appended to the configured prefix and must already contain the storage version and epoch.
     /// Credential aliases are resolved at opening; default credentials refresh during requests.
     /// The owner closes and joins `io` after store consumers finish and before shutting down the runtime.
-    pub async fn open(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
-        Ok(self.open_classic(storage_root, remotes, io).await?)
+    pub async fn open(
+        &self,
+        storage_root: &ObjectKey,
+        remotes: &dyn S3CredentialResolver,
+        io: Arc<IoRegion>,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<Arc<dyn ObjectStore>> {
+        Ok(self.open_classic(storage_root, remotes, io, wall).await?)
     }
 
-    async fn open_classic(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<RemoteStore>> {
+    async fn open_classic(
+        &self,
+        storage_root: &ObjectKey,
+        remotes: &dyn S3CredentialResolver,
+        io: Arc<IoRegion>,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<Arc<RemoteStore>> {
         if self.terminal_scope.is_some() {
             return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "A terminal S3 allocation must be opened as a cell"));
         }
         self.require_cell_root(storage_root)?;
-        self.open_store(storage_root, remotes, io, StoreKind::Classic).await
+        self.open_store(storage_root, remotes, io, StoreKind::Classic, wall).await
     }
 
     /// Opens the cell's immutable namespace. Any result that leaves an
     /// individual write uncertain belongs to the region's retirement owner.
-    pub async fn open_cell(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<RemoteStore>> {
+    pub async fn open_cell(
+        &self,
+        storage_root: &ObjectKey,
+        remotes: &dyn S3CredentialResolver,
+        io: Arc<IoRegion>,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<Arc<RemoteStore>> {
         self.require_cell_root(storage_root)?;
         #[cfg(not(feature = "versioning"))]
         if self.terminal_scope.is_some() {
             return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "Terminal cells require S3 inventory support"));
         }
-        let store = self.open_store(storage_root, remotes, io, StoreKind::Cell).await?;
+        let store = self.open_store(storage_root, remotes, io, StoreKind::Cell, wall).await?;
         #[cfg(feature = "versioning")]
         if let Some(scope) = &self.terminal_scope {
             terminal::require_enrollment(store.as_ref(), &self.object_prefix(storage_root)?, scope).await?;
@@ -168,14 +190,21 @@ impl S3Config {
         Ok(store)
     }
 
-    async fn open_store(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>, kind: StoreKind) -> Result<Arc<RemoteStore>> {
+    async fn open_store(
+        &self,
+        storage_root: &ObjectKey,
+        remotes: &dyn S3CredentialResolver,
+        io: Arc<IoRegion>,
+        kind: StoreKind,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<Arc<RemoteStore>> {
         if self.bucket.is_empty() { return Err(Anomaly::incorrect("xtdb.aws/invalid-config", "S3 bucket is empty")); }
         let prefix = self.object_prefix(storage_root)?;
         let authorization = match self.resolve_credentials(remotes)? {
             Some(credentials) => S3Authorization::Static(credentials),
             None => self.default_authorization().await?,
         };
-        self.open_authorized(prefix, authorization, io, kind)
+        self.open_authorized(prefix, authorization, io, kind, wall)
     }
 
     async fn default_authorization(&self) -> Result<S3Authorization> {
@@ -192,6 +221,7 @@ impl S3Config {
         authorization: S3Authorization,
         io: Arc<IoRegion>,
         kind: StoreKind,
+        wall: Arc<dyn rtdb_effects::WallClock>,
     ) -> Result<Arc<RemoteStore>> {
         let cell = kind == StoreKind::Cell;
         #[cfg(feature = "versioning")]
@@ -217,7 +247,7 @@ impl S3Config {
             StoreKind::Classic => Some(self.authorized_inventory(prefix.clone(), &authorization)?),
             StoreKind::Cell => None,
         };
-        let ordinary = configure_authorization(builder, authorization)?;
+        let ordinary = configure_authorization(builder, authorization, wall)?;
         let region = ordinary.get_config_value(&AmazonS3ConfigKey::Region);
         let has_ledger_offsets = endpoint.is_none()
             && ordinary
@@ -291,11 +321,16 @@ impl S3Config {
     }
 
     #[cfg(feature = "versioning")]
-    pub async fn versioned_inventory(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver) -> Result<VersionedInventory> {
+    pub async fn versioned_inventory(
+        &self,
+        storage_root: &ObjectKey,
+        remotes: &dyn S3CredentialResolver,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<VersionedInventory> {
         self.require_cell_root(storage_root)?;
         let inventory = self.open_inventory(storage_root, remotes).await?;
         if let Some(scope) = &self.terminal_scope {
-            let store = self.open_cell(storage_root, remotes, IoRegion::new()).await?;
+            let store = self.open_cell(storage_root, remotes, IoRegion::new(), wall).await?;
             if store.versioning().map(|versioning| versioning.namespace()) != Some(inventory.namespace()) {
                 return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "The store and inventory resolve to different S3 namespaces"));
             }
@@ -396,6 +431,17 @@ fn reserved_terminal_root() -> Anomaly {
 }
 
 #[cfg(test)]
+pub(crate) fn test_wall() -> Arc<dyn rtdb_effects::WallClock> {
+    struct FixedWall;
+    impl rtdb_effects::WallClock for FixedWall {
+        fn now(&self) -> rtdb_effects::WallTime {
+            rtdb_effects::WallTime::from_secs(1_700_000_000).expect("valid epoch")
+        }
+    }
+    Arc::new(FixedWall)
+}
+
+#[cfg(test)]
 mod tests {
     use rtdb_store::{ObjectStore as _, ObservedRead};
     use super::*;
@@ -424,7 +470,7 @@ mod tests {
         config.endpoint = Some(format!("http://{}", listener.local_addr().unwrap()));
         config.region = Some("us-east-1".into());
         config.credentials = Some(S3Credentials { access_key: "test".into(), secret_key: "test-secret".into() });
-        let store = config.open_cell(&ObjectKey::new("root").unwrap(), &std::collections::BTreeMap::new(), IoRegion::new()).await.unwrap();
+        let store = config.open_cell(&ObjectKey::new("root").unwrap(), &std::collections::BTreeMap::new(), IoRegion::new(), test_wall()).await.unwrap();
         let file = ObjectKey::new("pack").unwrap();
         let server = tokio::spawn(async move {
             for (method, is_range, reply) in [
@@ -479,7 +525,7 @@ mod tests {
         config.credentials = Some(S3Credentials { access_key: "test".into(), secret_key: "test-secret".into() });
         let root = ObjectKey::new("encoded root").unwrap();
         let file = ObjectKey::new("data/loose file").unwrap();
-        let store = config.open_cell(&root, &std::collections::BTreeMap::new(), IoRegion::new()).await.unwrap();
+        let store = config.open_cell(&root, &std::collections::BTreeMap::new(), IoRegion::new(), test_wall()).await.unwrap();
         let responses = [
             ("200 OK", "x-amz-version-id: version+/=\r\n"),
             ("200 OK", "x-amz-version-id: null\r\n"),

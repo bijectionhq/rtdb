@@ -10,7 +10,11 @@ use rtdb_unit_store::remote::{RemoteStore, TaggedDelete};
 use rtdb_store::{ObjectStore, Tag};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_store::error::Error};
 
-pub async fn open(bucket: &str, prefix: &str) -> Result<Arc<dyn ObjectStore>> {
+pub async fn open(
+    bucket: &str,
+    prefix: &str,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+) -> Result<Arc<dyn ObjectStore>> {
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     let credentials = config.credentials_provider()
         .ok_or_else(|| Anomaly::incorrect("xtdb.aws/credentials", "AWS default credential provider is unavailable"))?;
@@ -24,7 +28,7 @@ pub async fn open(bucket: &str, prefix: &str) -> Result<Arc<dyn ObjectStore>> {
     let builder = super::configure_authorization(builder, super::S3Authorization::Rotating {
         provider: credentials,
         region: config.region().map(|region| region.as_ref().to_owned()),
-    })?;
+    }, wall)?;
     let client = super::build_client(builder)?;
     let delete = Arc::new(S3TaggedDelete { client: Client::new(&config), bucket: bucket.into() });
     Ok(Arc::new(RemoteStore::new_registers(client.clone(), client, prefix.to_owned(), delete)))

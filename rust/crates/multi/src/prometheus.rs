@@ -149,8 +149,12 @@ mod tests {
 
     #[test]
     fn host_registers_keyhome_secondary_repair_counter_with_prometheus_help() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(1),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
         let memory = MemoryBudget::new(1 << 22);
-        let registry = rtdb_metrics::Registry::new("node-1", Arc::clone(&memory)).unwrap();
+        let registry = rtdb_metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
         let _registration = registry.register_observed_counters(
             vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: BTreeMap::new() }],
             Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
