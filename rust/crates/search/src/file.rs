@@ -1429,7 +1429,7 @@ mod tests {
         let source = Arc::new(Remote::default());
         let key = ObjectKey::new("search/docs").unwrap();
         source.put(&key, bytes.clone().into()).await.unwrap();
-        let pool = Arc::new(BufferPool::new(source.clone(), 16 << 20, &rtdb_testkit::TestHostClock));
+        let pool = Arc::new(BufferPool::new(source.clone(), 16 << 20, rtdb_testkit::monotonic()));
         let runtime = crate::SearchRuntime::new(16 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let file = runtime.file_with_locator("db", &pool, &key, &columns, Some(&locator)).await.unwrap();
         let matching = Query::parse("invoice");
@@ -1475,7 +1475,7 @@ mod tests {
         let store = Arc::new(Remote::default());
         let key = ObjectKey::new("search/tree").unwrap();
         store.put(&key, bytes.clone().into()).await.unwrap();
-        let pool = Arc::new(BufferPool::new(store.clone(), 16 << 20, &rtdb_testkit::TestHostClock));
+        let pool = Arc::new(BufferPool::new(store.clone(), 16 << 20, rtdb_testkit::monotonic()));
         let cache = Arc::new(PageCache::new(4 << 20));
         let tree = Arc::new(TreeFile::remote(pool.clone(), key.clone(), cache.clone(), TreeFileSpec { locator: &locator, columns: &columns, identity: "remote-v14", version: 42 }, MemoryBudget::new(64 << 20)).await.unwrap());
         let term = Query::parse("invoice");
@@ -1508,7 +1508,7 @@ mod tests {
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
         let budget = rtdb_budget::memory::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
-            rtdb_unit_store::cache::CacheBudget::with_clock(budget.prepay(16 << 20).unwrap(), &rtdb_testkit::TestHostClock),
+            rtdb_unit_store::cache::CacheBudget::with_clock(budget.prepay(16 << 20).unwrap(), rtdb_testkit::monotonic()),
             budget.prepay(1 << 20).unwrap()));
         let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let scoped_first = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();

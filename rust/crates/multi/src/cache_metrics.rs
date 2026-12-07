@@ -127,7 +127,7 @@ mod tests {
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 22);
             let registry = Registry::new("node", Arc::clone(&memory), monotonic).unwrap();
-            let budget = CacheBudget::new(1 << 20, &rtdb_testkit::TestHostClock);
+            let budget = CacheBudget::new(1 << 20, rtdb_testkit::monotonic());
             let registration = register_memory_cache(&registry, &budget).unwrap();
             let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
             let key = rtdb_blob::key::ObjectKey::new("object").unwrap();

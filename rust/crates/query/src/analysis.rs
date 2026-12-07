@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_budget::{memory::MemoryReservation, runtime::HostClock};
+use rtdb_budget::memory::MemoryReservation;
+use rtdb_effects::Monotonic;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath, TableSource};
 use rtdb_query_operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};
@@ -464,7 +465,7 @@ fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Micr
 
 pub(crate) fn wrap_batches(input: rtdb_columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, context: &QueryContext) -> rtdb_columnar::BoxBatchCursor {
     match node {
-        Some(node) => Box::new(MeasuredBatches { input, node, memory: Arc::clone(&context.memory), clock: context.catalog.host_clock() }),
+        Some(node) => Box::new(MeasuredBatches { input, node, memory: Arc::clone(&context.memory), monotonic: Arc::clone(context.catalog.monotonic()) }),
         None => input,
     }
 }
@@ -473,16 +474,16 @@ struct MeasuredBatches {
     input: rtdb_columnar::BoxBatchCursor,
     node: Arc<AnalysisNode>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 #[async_trait]
 impl rtdb_columnar::BatchCursor for MeasuredBatches {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-        let started = self.clock.steady_now();
+        let started = self.monotonic.now();
         let result = self.input.next_batch().await;
         self.node.observe(
-            self.clock.steady_now().saturating_duration_since(started),
+            self.monotonic.now().saturating_duration_since(started),
             result.as_ref().ok().and_then(|batch| batch.as_ref()).map(|batch| batch.len),
             self.memory.peak_bytes(),
         )?;

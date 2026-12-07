@@ -422,8 +422,11 @@ impl Cell {
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
+        let effects = rtdb_host::host_effects::os_effects();
         let options = DomainOptions {
             runtime_clock: rtdb_host::process_runtime::process_clock(),
+            monotonic: Arc::clone(effects.monotonic()),
+            wall: Arc::clone(effects.wall()),
             drift_micros: 1_000,
             limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),

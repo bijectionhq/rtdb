@@ -341,7 +341,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None, database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -628,7 +628,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
         owned_witness_scope: None,
 
-        database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+        database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),
         indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -698,7 +698,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     let memory = MemoryBudget::new(1 << 26);
     let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
         owned_witness_scope: None, database: "xtdb".into(),
-        storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+        storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,
@@ -734,7 +734,7 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
     let memory = MemoryBudget::new(1 << 26);
     let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
         owned_witness_scope: None, database: "xtdb".into(),
-        storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+        storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,

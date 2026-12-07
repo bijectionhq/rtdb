@@ -6,7 +6,8 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
-use rtdb_budget::{runtime::HostClock, memory::MemoryBudget, memory::MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::Monotonic;
 use std::any::Any;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -130,7 +131,7 @@ impl Lru {
 /// An allocation ceiling shared by every pool drawing on it, over their objects' bytes and their decoded views alike.
 /// A reservation that does not fit evicts the least recently used idle entries of any of those pools until it does.
 pub struct CacheBudget {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
     memory: Arc<MemoryBudget>,
     lru: Mutex<Lru>,
     pools: AtomicU64,
@@ -141,12 +142,12 @@ pub struct CacheBudget {
 }
 
 impl CacheBudget {
-    pub fn new(limit: usize, clock: &'static dyn HostClock) -> Arc<Self> {
-        Self::with_clock(MemoryBudget::new(limit), clock)
+    pub fn new(limit: usize, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
+        Self::with_clock(MemoryBudget::new(limit), monotonic)
     }
 
-    pub fn with_clock(memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Arc<Self> {
-        Arc::new(Self { clock, memory, lru: Mutex::new(Lru::new()), pools: AtomicU64::new(0), misses: AtomicU64::new(0), record_batch_requests: AtomicU64::new(0) })
+    pub fn with_clock(memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
+        Arc::new(Self { monotonic, memory, lru: Mutex::new(Lru::new()), pools: AtomicU64::new(0), misses: AtomicU64::new(0), record_batch_requests: AtomicU64::new(0) })
     }
     pub fn retained_bytes(&self) -> usize { self.memory.used_bytes() }
     pub fn limit_bytes(&self) -> usize { self.memory.limit_bytes() }
@@ -276,10 +277,10 @@ impl ScanTiming {
 }
 
 impl BufferPool {
-    pub fn host_clock(&self) -> &'static dyn HostClock { self.budget.clock }
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.budget.monotonic }
 
-    pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize, clock: &'static dyn HostClock) -> Self {
-        Self::with_budget(store, CacheBudget::new(byte_limit, clock))
+    pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
+        Self::with_budget(store, CacheBudget::new(byte_limit, monotonic))
     }
 
     /// Shares an allocation ceiling across pools; a reservation that does not fit evicts the least recently used idle entries of any of them.
@@ -466,10 +467,10 @@ impl BufferPool {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         if version.is_none() && let Some(lease) = self.held_range(key, &range) { return Ok(lease); }
-        let started = self.budget.clock.steady_now();
+        let started = self.budget.monotonic.now();
         let lease = self.scan_ranges_at_priority(key, length, version, [(range, digest)], priority, fallback)?.next().await
             .ok_or_else(|| Error::Task("scan returned no range".into()))??;
-        self.scan_timing.observe(lease.as_slice().len(), self.budget.clock.steady_now().saturating_duration_since(started));
+        self.scan_timing.observe(lease.as_slice().len(), self.budget.monotonic.now().saturating_duration_since(started));
         Ok(lease)
     }
 
@@ -519,9 +520,9 @@ impl BufferPool {
         let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
-        let started = self.budget.clock.steady_now();
+        let started = self.budget.monotonic.now();
         let allocation = self.store.get_reserved_scan_range(key, range, reservation).await?;
-        self.scan_timing.observe(length, self.budget.clock.steady_now().saturating_duration_since(started));
+        self.scan_timing.observe(length, self.budget.monotonic.now().saturating_duration_since(started));
         Ok(CacheLease { allocation: Arc::new(allocation), range: 0..length })
     }
 
@@ -694,24 +695,24 @@ mod fairness_tests {
 
     #[tokio::test]
     async fn a_scan_samples_its_budget_clock_for_the_merge_gap() {
-        use std::{sync::OnceLock, time::{Duration, Instant, SystemTime}};
+        use std::time::Duration;
 
         struct ScanClock {
-            origin: OnceLock<Instant>,
+            origin: rtdb_effects::Tick,
             samples: AtomicU64,
         }
 
-        impl HostClock for ScanClock {
-            fn runtime_now(&self) -> Instant { self.steady_now() }
-            fn steady_now(&self) -> Instant {
-                let origin = *self.origin.get_or_init(Instant::now);
-                origin + Duration::from_millis(8 * self.samples.fetch_add(1, Ordering::Relaxed))
+        impl Monotonic for ScanClock {
+            fn now(&self) -> rtdb_effects::Tick {
+                self.origin.saturating_add(Duration::from_millis(8 * self.samples.fetch_add(1, Ordering::Relaxed)))
             }
-            fn wall_now(&self) -> SystemTime { SystemTime::UNIX_EPOCH }
+            fn sleep_until(&self, _: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
-        static CLOCK: ScanClock = ScanClock { origin: OnceLock::new(), samples: AtomicU64::new(0) };
-        let budget = CacheBudget::with_clock(MemoryBudget::new(100), &CLOCK);
+        let clock: Arc<dyn Monotonic> = Arc::new(ScanClock { origin: rtdb_testkit::monotonic().now(), samples: AtomicU64::new(0) });
+        let budget = CacheBudget::with_clock(MemoryBudget::new(100), clock);
         let store = Arc::new(MemoryStore::default());
         let key = ObjectKey::new("scan").unwrap();
         store.put(&key, Bytes::from_static(b"scan")).await.unwrap();
@@ -723,7 +724,7 @@ mod fairness_tests {
 
     #[tokio::test]
     async fn one_pools_idle_entries_cannot_starve_another_pool_sharing_its_budget() {
-        let budget = CacheBudget::new(100, &rtdb_testkit::TestHostClock);
+        let budget = CacheBudget::new(100, rtdb_testkit::monotonic());
         let (first_store, second_store) = (Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
         for index in 0..4 { first_store.put(&ObjectKey::new(format!("a{index}")).unwrap(), Bytes::from(vec![1u8; 25])).await.unwrap(); }
         second_store.put(&ObjectKey::new("b").unwrap(), Bytes::from(vec![2u8; 60])).await.unwrap();
@@ -738,7 +739,7 @@ mod fairness_tests {
 
     #[tokio::test]
     async fn a_request_larger_than_the_budget_evicts_nothing() {
-        let budget = CacheBudget::new(100, &rtdb_testkit::TestHostClock);
+        let budget = CacheBudget::new(100, rtdb_testkit::monotonic());
         let (small, large) = (Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
         small.put(&ObjectKey::new("a").unwrap(), Bytes::from(vec![1u8; 50])).await.unwrap();
         large.put(&ObjectKey::new("b").unwrap(), Bytes::from(vec![2u8; 200])).await.unwrap();
@@ -752,13 +753,13 @@ mod fairness_tests {
     #[tokio::test]
     async fn a_prepaid_cache_admits_and_retains_objects_during_ordinary_pressure() {
         let parent = MemoryBudget::new(200);
-        let prepaid = CacheBudget::with_clock(parent.prepay(100).unwrap(), &rtdb_testkit::TestHostClock);
+        let prepaid = CacheBudget::with_clock(parent.prepay(100).unwrap(), rtdb_testkit::monotonic());
         let store = Arc::new(MemoryStore::default());
         let a = ObjectKey::new("a").unwrap();
         let b = ObjectKey::new("b").unwrap();
         store.put(&a, Bytes::from(vec![1; 60])).await.unwrap();
         store.put(&b, Bytes::from(vec![2; 60])).await.unwrap();
-        let ordinary = BufferPool::with_budget(store.clone(), CacheBudget::with_clock(Arc::clone(&parent), &rtdb_testkit::TestHostClock));
+        let ordinary = BufferPool::with_budget(store.clone(), CacheBudget::with_clock(Arc::clone(&parent), rtdb_testkit::monotonic()));
         let audience = BufferPool::with_budget(store, prepaid);
         let held = ordinary.get(&a).await.unwrap();
         let _pressure = parent.reserve(40).unwrap();
@@ -801,7 +802,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn views_and_objects_are_evicted_least_recently_used_first_from_one_budget() {
-        let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
+        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
         let pool = pool_of(&budget, &[("a", 13_000), ("b", 13_000), ("c", 13_000), ("d", 13_000)]).await;
         for name in ["a", "b", "c"] { drop(pool.get(&key(name)).await.unwrap()); }
         assert!(cache_view(&pool, "a", view_page(0), 4_000), "admitting a view evicts the least recently used object");
@@ -816,7 +817,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn a_view_in_use_is_kept_and_a_view_that_cannot_fit_is_not_cached() {
-        let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
+        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
         let pool = pool_of(&budget, &[("a", 32_000)]).await;
         assert!(cache_view(&pool, "f", VIEW_FILE, 4_000));
         let held = pool.view::<Decoded>(&key("f"), VIEW_FILE).unwrap();
@@ -835,7 +836,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn the_budget_is_never_exceeded_across_objects_ranges_and_views() {
-        let budget = CacheBudget::new(50_000, &rtdb_testkit::TestHostClock);
+        let budget = CacheBudget::new(50_000, rtdb_testkit::monotonic());
         let objects: Vec<(String, usize)> = (0..12).map(|index| (format!("o{index}"), 3_000 + 1_000 * index)).collect();
         let named: Vec<(&str, usize)> = objects.iter().map(|(name, size)| (name.as_str(), *size)).collect();
         let pool = pool_of(&budget, &named).await;
@@ -857,7 +858,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn one_pools_fetch_evicts_another_pools_idle_views() {
-        let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
+        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
         let first = pool_of(&budget, &[]).await;
         let second = pool_of(&budget, &[("big", 36_000)]).await;
         for page in 0..4 { assert!(cache_view(&first, "f", view_page(page), 4_000)); }

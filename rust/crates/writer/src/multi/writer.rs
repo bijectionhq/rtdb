@@ -277,6 +277,8 @@ pub struct WriterHandle {
     _task: AbortOnDropHandle<()>,
     database_id: [u8; 16],
     runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn rtdb_effects::WallClock>,
     tokens: TokenAuthority,
     write_features: &'static [&'static str],
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
@@ -332,6 +334,8 @@ impl Observations {
 impl WriterHandle {
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.runtime_clock }
+    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
+    pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
@@ -397,6 +401,8 @@ impl WriterHandle {
     pub(crate) fn new(database: MultiDatabase) -> Self {
         let database_id = database.database_id();
         let runtime_clock = database.runtime_clock();
+        let monotonic = database.monotonic();
+        let wall = database.wall();
         let tokens = database.token_authority();
         let write_features = database.write_view().write_features();
         let buffers = database.buffers();
@@ -422,6 +428,8 @@ impl WriterHandle {
             _task: AbortOnDropHandle::new(task),
             database_id,
             runtime_clock,
+            monotonic,
+            wall,
             tokens,
             write_features,
             buffers,

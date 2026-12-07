@@ -1,25 +1,26 @@
-use std::time::{Duration, Instant};
+use std::{sync::Arc, time::Duration};
 
+use rtdb_effects::{Monotonic, Tick};
 use rtdb_observe::{TraceSpan, TraceValue};
-use rtdb_budget::runtime::HostClock;
 
 pub(crate) struct CursorPull {
-    clock: &'static dyn HostClock,
-    started: Instant,
+    monotonic: Arc<dyn Monotonic>,
+    started: Tick,
 }
 
 impl CursorPull {
-    pub(crate) fn start(clock: &'static dyn HostClock) -> Self {
-        Self { clock, started: clock.steady_now() }
+    pub(crate) fn start(monotonic: Arc<dyn Monotonic>) -> Self {
+        let started = monotonic.now();
+        Self { monotonic, started }
     }
 
     pub(crate) fn elapsed(&self) -> Duration {
-        self.clock.steady_now().saturating_duration_since(self.started)
+        self.monotonic.now().saturating_duration_since(self.started)
     }
 }
 
 pub(super) struct CursorTiming {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
     total: Duration,
     first: Option<Duration>,
     rows: u64,
@@ -27,11 +28,11 @@ pub(super) struct CursorTiming {
 }
 
 impl CursorTiming {
-    pub(super) fn new(clock: &'static dyn HostClock) -> Self {
-        Self { clock, total: Duration::ZERO, first: None, rows: 0, pulls: 0 }
+    pub(super) fn new(monotonic: Arc<dyn Monotonic>) -> Self {
+        Self { monotonic, total: Duration::ZERO, first: None, rows: 0, pulls: 0 }
     }
 
-    pub(super) fn pull(&self) -> CursorPull { CursorPull::start(self.clock) }
+    pub(super) fn pull(&self) -> CursorPull { CursorPull::start(Arc::clone(&self.monotonic)) }
 
     pub(super) fn completed(&mut self, pull: CursorPull, rows: Option<usize>) {
         self.record_duration(pull.elapsed(), rows);

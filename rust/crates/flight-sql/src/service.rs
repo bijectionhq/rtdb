@@ -21,11 +21,16 @@ use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Cr
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
-fn routed_answer_deadline(grant: Option<DeliveryCutoff>, streaming: bool, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Option<DeliveryCutoff> {
+fn routed_answer_deadline(
+    grant: Option<DeliveryCutoff>,
+    streaming: bool,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn WallClock>,
+) -> Option<DeliveryCutoff> {
     if !streaming { return grant; }
     // Later batches may load encrypted objects whose delivery grants last only one answer window.
-    let window = DeliveryCutoff::answer_window(clock);
-    Some(grant.map_or(window, |grant| grant.earlier(window)))
+    let window = DeliveryCutoff::answer_window(monotonic, wall);
+    Some(grant.map_or(window.clone(), |grant| grant.earlier(&window)))
 }
 
 pub(crate) type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
@@ -132,6 +137,8 @@ impl Drop for Call {
 }
 impl Call {
     pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.service.0.node.runtime_clock() }
+    pub(crate) fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { self.service.0.node.monotonic() }
+    pub(crate) fn wall(&self) -> Arc<dyn WallClock> { Arc::clone(self.service.0.node.clock()) }
     pub(crate) fn hold_attachment(&mut self, database: &rtdb_session::node_runtime::Database) {
         if self._active_call.is_none() {
             self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
@@ -151,9 +158,9 @@ impl Call {
     ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
         let mut headers = self.response(())?.metadata().clone();
         let cutoff = if self.routed_delivery {
-            routed_answer_deadline(grant.transport_deadline(), streaming, self.runtime_clock())
+            routed_answer_deadline(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
         } else { None };
-        if let Some(cutoff) = cutoff {
+        if let Some(cutoff) = &cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
             headers.insert(crate::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
         }
@@ -839,20 +846,22 @@ mod tests {
         use std::time::Duration;
         use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
 
-        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
+        let monotonic = rtdb_testkit::monotonic();
+        let wall = rtdb_testkit::wall();
+        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), Arc::clone(&monotonic), Some(Arc::clone(&wall)));
         let long = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
-            Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_testkit::TestHostClock))));
+            Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(60)), Arc::clone(&monotonic)))));
         let long = DeliveryCutoff::from(long.transport_deadline().unwrap());
-        let selected = routed_answer_deadline(Some(long), true, &rtdb_testkit::TestHostClock).unwrap();
-        assert!(long.covers(selected));
-        assert!(!selected.covers(long));
-        assert!(DeliveryCutoff::answer_window(&rtdb_testkit::TestHostClock).covers(selected));
+        let selected = routed_answer_deadline(Some(long.clone()), true, Arc::clone(&monotonic), Arc::clone(&wall)).unwrap();
+        assert!(long.covers(&selected));
+        assert!(!selected.covers(&long));
+        assert!(DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall)).covers(&selected));
 
         let short = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
-            Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_testkit::TestHostClock))));
+            Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(5)), Arc::clone(&monotonic)))));
         let short = DeliveryCutoff::from(short.transport_deadline().unwrap());
-        let selected = routed_answer_deadline(Some(short), true, &rtdb_testkit::TestHostClock).unwrap();
-        assert!(short.covers(selected) && selected.covers(short));
-        assert!(routed_answer_deadline(Some(long), false, &rtdb_testkit::TestHostClock).unwrap().covers(long));
+        let selected = routed_answer_deadline(Some(short.clone()), true, Arc::clone(&monotonic), Arc::clone(&wall)).unwrap();
+        assert!(short.covers(&selected) && selected.covers(&short));
+        assert!(routed_answer_deadline(Some(long.clone()), false, monotonic, wall).unwrap().covers(&long));
     }
 }

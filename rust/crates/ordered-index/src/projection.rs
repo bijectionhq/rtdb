@@ -585,7 +585,7 @@ mod tests {
 
     #[tokio::test]
     async fn ordered_replay_grouping_keeps_the_cut_and_applies_later_erases() -> Result<()> {
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, rtdb_testkit::monotonic()));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(32 << 20);
         let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
@@ -614,7 +614,7 @@ mod tests {
     #[tokio::test]
     async fn a_correction_retracts_the_original_bucket_and_a_pin_keeps_its_root() {
         let pages = PackPages::empty();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();
@@ -656,7 +656,7 @@ mod tests {
     async fn an_ordered_cut_selects_one_of_two_tied_transactions() {
         use rtdb_value::{time::EventPosition, position::TxId};
 
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let pages = PackPages::empty();
         let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
@@ -684,7 +684,7 @@ mod tests {
         use rtdb_value::id::EntityId;
 
         let pages = PackPages::empty();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();
@@ -718,7 +718,7 @@ mod tests {
     #[tokio::test]
     async fn an_erasure_scrubs_older_revisions_and_respects_commit_order() {
         let pages = PackPages::empty();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();

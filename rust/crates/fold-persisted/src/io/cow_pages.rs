@@ -94,7 +94,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let pooled = ObjectPageStore::new(
             Arc::clone(&store),
-            Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)),
+            Arc::new(BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic())),
         );
         let memory = MemoryBudget::new(1 << 20);
         let row = Row {

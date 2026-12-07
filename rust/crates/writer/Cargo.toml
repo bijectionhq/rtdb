@@ -11,6 +11,7 @@ rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-history.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-observe.workspace = true

@@ -26,7 +26,7 @@ pub fn local_services(
         runtime_clock: &TestHostClock,
         cpu: None,
         entropy: Some(Arc::new(TestHostClock)),
-        monotonic: Some(Arc::new(TestHostClock)),
+        monotonic: crate::monotonic(),
         clock: Arc::new(TestHostClock),
         transaction_authorization,
         catalog_users,

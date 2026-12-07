@@ -66,7 +66,7 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
     ]).collect();
-    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(crate::host_effects::OsHost), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), entropy: Some(Arc::new(crate::host_effects::OsHost)), monotonic: Some(Arc::new(crate::host_effects::OsHost)), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(crate::host_effects::OsHost), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), entropy: Some(Arc::new(crate::host_effects::OsHost)), monotonic: Arc::new(crate::host_effects::OsHost), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
         indexes: search.indexes.into_iter()
             .chain([

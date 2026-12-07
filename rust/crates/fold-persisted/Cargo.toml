@@ -10,6 +10,7 @@ publish.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-fold-core.workspace = true
 arrow-buffer.workspace = true

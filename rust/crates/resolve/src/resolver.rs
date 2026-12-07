@@ -781,7 +781,7 @@ mod tests {
             owned_witness_scope: None,
 
             database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)),
+            storage: Arc::new(BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
             indexes: Default::default(),
@@ -816,7 +816,7 @@ mod tests {
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None,
 
-            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
             indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -878,7 +878,7 @@ mod tests {
             decision_clock: Some(Arc::new(FixedDecisionClock(observation))),
             owned_witness_scope: None,
 
-            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -909,7 +909,7 @@ mod tests {
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None,
 
-            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
             indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -1012,7 +1012,7 @@ mod tests {
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None, database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
@@ -1046,7 +1046,7 @@ mod tests {
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None, database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),

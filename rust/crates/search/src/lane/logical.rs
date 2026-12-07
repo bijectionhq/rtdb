@@ -1545,7 +1545,7 @@ mod tests {
 
     fn builder(store: Arc<dyn ObjectStore>, staging: SearchStaging) -> SearchBuilder {
         let budget = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-        SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)), budget,
+        SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic())), budget,
             Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager), staging)
     }
 

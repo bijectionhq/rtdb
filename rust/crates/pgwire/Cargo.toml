@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-crypto.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-cell.workspace = true
@@ -36,7 +37,6 @@ tokio-rustls = "=0.26.6"
 memmap2.workspace = true
 
 [dev-dependencies]
-rtdb-effects.workspace = true
 rtdb-trust.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql.workspace = true

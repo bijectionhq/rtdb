@@ -73,7 +73,7 @@ impl StatementRead {
 
     pub async fn retain_head(
         database: &str, files: &QueryFiles, head: QueryHead, memory: Arc<MemoryBudget>,
-        deadline: Instant, cancellation: &CancellationToken,
+        deadline: rtdb_effects::Tick, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let loaded = head.unloaded().await?;
         let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
@@ -118,7 +118,7 @@ impl StatementRead {
         self.0.check_cancelled()
     }
 
-    pub fn retention_deadline(&self) -> Option<Instant> {
+    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
         self.0.retention_deadline()
     }
 
@@ -287,7 +287,7 @@ impl ResultCursor {
         self.0.runtime_schema()
     }
 
-    pub fn retention_deadline(&self) -> Option<Instant> {
+    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
         self.0.context().retention_deadline()
     }
 

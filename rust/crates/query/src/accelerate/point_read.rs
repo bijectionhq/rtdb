@@ -32,7 +32,7 @@ impl PointRead<'_> {
         let point = self.resolve_point_batch(bounds, iids, point_observer);
         let result = if let Some(trace) = trace.filter(|trace| trace.authority_enabled()) {
             let started_ns = trace.point_now_ns();
-            let (result, execution_wait_ns) = point_trace::observe_scheduling(self.verifier.storage.host_clock(), point).await;
+            let (result, execution_wait_ns) = point_trace::observe_scheduling(Arc::clone(self.verifier.storage.monotonic()), point).await;
             trace.point_execution(started_ns, trace.point_now_ns(), execution_wait_ns);
             result
         } else {

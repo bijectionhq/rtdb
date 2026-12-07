@@ -82,7 +82,7 @@ impl Database {
     async fn writer_claiming(&self, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>) -> ShardWriter {
         let head =HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
-        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, &rtdb_testkit::TestHostClock));
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, rtdb_testkit::monotonic()));
         let clock_start = 1_000;
         ShardWriter::open(ShardWriterParts {
             shard, epoch, home_epoch: HOME_EPOCH,

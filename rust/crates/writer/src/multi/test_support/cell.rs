@@ -168,6 +168,8 @@ impl Cell {
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             runtime_clock: &rtdb_testkit::TestHostClock,
+            monotonic: rtdb_testkit::monotonic(),
+            wall: rtdb_testkit::wall(),
             drift_micros: 5,
             limits,
             fold_meta_limits,

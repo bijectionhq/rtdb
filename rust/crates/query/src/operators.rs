@@ -165,7 +165,7 @@ async fn build_batches_at(
             let context = Arc::clone(&execution.context);
             let filter = Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(batches, predicates, execution.expressions())
                 .observing(execution.operator_observation())
-                .observing_stages(stage_analysis, context.catalog.host_clock()));
+                .observing_stages(stage_analysis, Arc::clone(context.catalog.monotonic())));
             let filter = rtdb_query_operators::expressions::retain_batch_state(filter, state);
             Ok(Some((filter, projected)))
         }
@@ -1271,7 +1271,7 @@ mod template_tests {
     use rtdb_value::logical::ScalarType;
 
     fn catalog() -> crate::CatalogSnapshot {
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let database = crate::DatabaseSnapshot::without_partitions(storage, crate::open_source);
         crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
     }

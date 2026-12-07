@@ -320,7 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_checkpoint_published_in_a_pack_reopens_its_revisions_and_page_reads() -> Result<()> {
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let token = CancellationToken::new();
         let address = Address::new(Iid([1; 16]), Bytes::new());

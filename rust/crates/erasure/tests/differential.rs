@@ -67,6 +67,8 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let memory = MemoryBudget::new(64 << 20);
     let options = DomainOptions {
         runtime_clock: &TestHostClock,
+        monotonic: rtdb_testkit::monotonic(),
+        wall: rtdb_testkit::wall(),
         drift_micros: 5,
         limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),

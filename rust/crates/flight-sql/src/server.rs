@@ -250,7 +250,7 @@ struct EgressState {
 impl FlightEgress {
     pub(crate) fn admit(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<()> {
         grant.check()?;
-        if let (Some(grant), Some(relay)) = (grant.transport_deadline(), relay) && !grant.covers(relay) {
+        if let (Some(grant), Some(relay)) = (grant.transport_deadline(), relay.as_ref()) && !grant.covers(relay) {
             return Err(network(expired()));
         }
         let Some(cutoff) = relay.or_else(|| grant.transport_deadline()) else {
@@ -277,10 +277,10 @@ impl FlightEgress {
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
         self.socket.register(cx.waker());
         let state = self.state.lock().expect("Flight egress state");
-        let cutoff_live = state.cutoff.is_none_or(|cutoff| cutoff.is_live());
+        let cutoff_live = state.cutoff.as_ref().is_none_or(|cutoff| cutoff.is_live());
         let grants_live = state.grants.iter().all(|grant| grant.check().is_ok());
         if !egress_gate::admits_egress(state.closed, cutoff_live, grants_live) { return Err(expired()); }
-        Ok(state.cutoff)
+        Ok(state.cutoff.clone())
     }
 
     fn close(&self) {
@@ -294,11 +294,11 @@ impl FlightEgress {
 
 impl EgressState {
     fn restrict(&mut self, cutoff: DeliveryCutoff) -> io::Result<()> {
-        let prior_live = self.cutoff.is_none_or(|prior| prior.is_live());
+        let prior_live = self.cutoff.as_ref().is_none_or(|prior| prior.is_live());
         if !egress_gate::admits_restrict(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
         }
-        self.cutoff = Some(self.cutoff.map_or(cutoff, |prior| prior.earlier(cutoff)));
+        self.cutoff = Some(self.cutoff.take().map_or(cutoff.clone(), |prior| prior.earlier(&cutoff)));
         Ok(())
     }
 }
@@ -318,7 +318,7 @@ impl<W> FlightEgressIo<W> {
 
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if let Some(cutoff) = self.egress.cutoff(cx)? {
-            let cutoff = cutoff.instant();
+            let cutoff = cutoff.instant().into_tokio();
             let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
             if timer.deadline() != cutoff { timer.as_mut().reset(cutoff); }
             if timer.as_mut().poll(cx).is_ready() { return Err(expired()); }
@@ -478,7 +478,7 @@ mod tests {
             let time = time.clone();
             Arc::new(move || time.load(Ordering::Relaxed))
         };
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
         let grant = view.grant().await.unwrap().holding(
             HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );

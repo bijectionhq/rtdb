@@ -363,7 +363,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let pages = rtdb_fold_persisted::io::ObjectPageStore::new(
             Arc::clone(&store),
-            Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock)),
+            Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_testkit::monotonic())),
         );
         let build = async || {
             let before: std::collections::BTreeSet<_> = store.list(None).await.unwrap().into_iter().map(|object| object.key).collect();

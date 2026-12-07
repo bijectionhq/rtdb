@@ -87,6 +87,8 @@ pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
     pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub database: Uuid,
     /// The bound on this node's clock error, an ordering hint for the Store ordering clock and nothing else.
     /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
@@ -318,7 +320,7 @@ impl MultiDatabase {
             .with_custody_keys(Arc::clone(&options.custody_keys));
         let catalogs = Catalogs {
             batch_times: Arc::new(ForkBatchTimes),
-            clock: options.runtime_clock,
+            monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(options.domain_storage.page_cache()), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.domain_storage.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
@@ -415,6 +417,8 @@ impl MultiDatabase {
     pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
     pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.options.runtime_clock }
+    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
+    pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.options.wall) }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()

@@ -573,8 +573,9 @@ impl QueryPort<'_> {
     ) -> Result<Option<rtdb_unit_store::delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
-            let started = self.0.runtime_now();
-            Ok(admitted.map(|permit| rtdb_cell::database_handle::delivery::release_permit(started, permit.into_guard(), self.0.clock)))
+            let monotonic = self.0.handle.monotonic();
+            let started = monotonic.now();
+            Ok(admitted.map(|permit| rtdb_cell::database_handle::delivery::release_permit(started, permit.into_guard(), monotonic)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -1225,7 +1226,7 @@ mod tests {
         let original = context(original, None);
         let unloaded = scope.head.read(scope.cut, &[]).await.unwrap();
         let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
-        retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
+        retained.retain_wire_scope(rtdb_testkit::monotonic().now().saturating_add(Duration::from_secs(2))).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
             ("SELECT title FROM notes WHERE _id = 3", vec![]),

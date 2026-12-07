@@ -740,7 +740,7 @@ mod tests {
 
         let ids = async |labels: Option<&ScopedLabels>| {
             let memory = MemoryBudget::new(1 << 24);
-            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
             let view = rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot());
             let context = StatementRead::from_view(
                 "xtdb", &QueryFiles::from(rtdb_cell::database_handle::read_files::DatabaseFiles::from(storage)), Some(view.into()), memory, Timestamp(3), &CancellationToken::new(),

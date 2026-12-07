@@ -247,7 +247,7 @@ impl Service {
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-                    let deadline = context.retention_deadline().map(tokio::time::Instant::from_std);
+                    let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
                     within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
                 } else {
                     context.clock_result().map_err(status)?
@@ -256,7 +256,7 @@ impl Service {
             _ => return Err(invalid_ticket()),
         };
         let context = cursor.statement_read();
-        let deadline = context.retention_deadline().map(tokio::time::Instant::from_std);
+        let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
         Ok(Some((cursor, Redemption { _connection: connection, _cancel: cancel, context, deadline })))
     }
 

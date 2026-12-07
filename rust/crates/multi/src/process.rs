@@ -82,8 +82,11 @@ pub async fn domain_storage(
     let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
     let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(rtdb_effects::WallTime::from_system_time(runtime_clock.wall_now()).as_micros()));
+    let effects = crate::host_effects::os_effects();
     let options = DomainOptions::placed(PlacedDomainInputs {
         runtime_clock,
+        monotonic: Arc::clone(effects.monotonic()),
+        wall: Arc::clone(effects.wall()),
         memory: memory.scope(),
         clock,
         disposal_pace: settings.collection_interval,

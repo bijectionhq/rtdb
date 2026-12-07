@@ -169,6 +169,8 @@ macro_rules! writer_cell_fixture {
                 let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
                 let options = DomainOptions {
                     runtime_clock: &$crate::TestHostClock,
+                    monotonic: $crate::monotonic(),
+                    wall: $crate::wall(),
                     drift_micros: 5,
                     limits,
                     fold_meta_limits,

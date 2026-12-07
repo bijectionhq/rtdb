@@ -755,7 +755,7 @@ mod tests {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(store),
             1 << 20,
-            &rtdb_testkit::TestHostClock,
+            rtdb_testkit::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
@@ -814,7 +814,7 @@ mod tests {
         let committed = head.acknowledge(5)?.remove(0);
         let durable_head = head.durable().head();
         let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic()));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let prefetched = rtdb_fold_persisted::persisted::prefetch(durable_head, &storage, &keys, durable_head.cut(), &mut admission).await?;
@@ -836,7 +836,7 @@ mod tests {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&store),
             1 << 20,
-            &rtdb_testkit::TestHostClock,
+            rtdb_testkit::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
@@ -878,7 +878,7 @@ mod tests {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&store),
             1 << 20,
-            &rtdb_testkit::TestHostClock,
+            rtdb_testkit::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
 

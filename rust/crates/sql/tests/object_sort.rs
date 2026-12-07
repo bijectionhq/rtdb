@@ -10,7 +10,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 async fn query(sql: &str) -> Vec<Vec<Value>> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     let context = QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { sort_memory_bytes: 1,batch_rows: 1,..Default::default() },&CancellationToken::new()).unwrap();
     let Statement::Query(relation) = prepare(sql,&context.catalog,&PrepareOptions::default()).unwrap().statement else { panic!("expected query") };

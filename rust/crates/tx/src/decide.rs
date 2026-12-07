@@ -273,7 +273,7 @@ mod tests {
     fn setup() -> (Arc<dyn ObjectStore>, Arc<BufferPool>, Arc<MemoryBudget>, TransactState) {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);
-        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_testkit::monotonic()));
         let head = HeadState::empty(
             DatabaseId([3; 32]),
             FoldMeta::new([1; 16]),

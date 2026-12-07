@@ -124,7 +124,7 @@ impl Service {
             let selected = read.cut;
             let context = StatementRead::retain_head(
                 &call.database, &database.query_files(), read, Arc::clone(call.memory()),
-                deadline.into_std(), &cancellation,
+                rtdb_effects::Tick::from_tokio(deadline), &cancellation,
             ).await.map_err(error::anomaly)?;
             self.check_attachment(call, &database)?;
             route

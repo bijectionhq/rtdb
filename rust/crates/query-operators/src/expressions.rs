@@ -10,10 +10,8 @@ mod periods_tests;
 
 use std::{marker::PhantomData, sync::Arc};
 
-use rtdb_budget::{
-    memory::{MemoryBudget, MemoryReservation},
-    runtime::HostClock,
-};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::{Monotonic, Tick};
 use rtdb_eval::{Program, RowInput};
 use rtdb_plan::{Expr, NamedExpr, Schema};
 use rtdb_columnar::{
@@ -48,7 +46,7 @@ pub struct BatchFilter {
 
 struct FilterStageAnalysis {
     stages: Vec<Option<Arc<dyn OperatorObservation>>>,
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 impl BatchFilter {
@@ -110,11 +108,11 @@ impl BatchFilter {
     pub fn observing_stages(
         mut self,
         stages: Vec<Option<Arc<dyn OperatorObservation>>>,
-        clock: &'static dyn HostClock,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Self {
         debug_assert_eq!(stages.len(), self.stages.len());
         if stages.iter().any(Option::is_some) {
-            self.stage_analysis = Some(FilterStageAnalysis { stages, clock });
+            self.stage_analysis = Some(FilterStageAnalysis { stages, monotonic });
         }
         self
     }
@@ -123,7 +121,7 @@ impl BatchFilter {
         &self,
         from: usize,
         to: usize,
-        started: Option<std::time::Instant>,
+        started: Option<Tick>,
         rows: Option<usize>,
     ) -> Result<()> {
         let (Some(analysis), Some(started)) = (&self.stage_analysis, started) else {
@@ -132,7 +130,7 @@ impl BatchFilter {
         let Some(nodes) = analysis.stages.get(from..to.min(analysis.stages.len())) else {
             return Ok(());
         };
-        let elapsed = analysis.clock.steady_now().saturating_duration_since(started);
+        let elapsed = analysis.monotonic.now().saturating_duration_since(started);
         for node in nodes.iter().flatten() {
             node.observe_stage(elapsed, rows)?;
         }
@@ -160,7 +158,7 @@ impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let stages = self.stages.len();
         'batches: loop {
-            let started = self.stage_analysis.as_ref().map(|analysis| analysis.clock.steady_now());
+            let started = self.stage_analysis.as_ref().map(|analysis| analysis.monotonic.now());
             let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
                 self.observe_stages(0, stages, started, None)?;
                 return Ok(None);

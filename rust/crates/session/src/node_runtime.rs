@@ -36,7 +36,7 @@ pub struct NodeServices {
     pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
-    pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn WallClock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
@@ -166,6 +166,7 @@ impl Node {
 
     pub fn now(&self) -> Timestamp { Timestamp(self.factory.clock.now().as_micros()) }
     pub fn clock(&self) -> &Arc<dyn WallClock> { &self.factory.clock }
+    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
     pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.runtime_clock }
     pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
@@ -233,7 +234,8 @@ impl Node {
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
-            .with_effects(self.factory.entropy.clone(), self.factory.monotonic.clone());
+            .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
+            .with_wall(Arc::clone(&self.factory.clock));
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
@@ -346,7 +348,7 @@ impl PlacedSessionHost for Node {
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
-    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { self.factory.monotonic.clone() }
+    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { Some(Arc::clone(&self.factory.monotonic)) }
     fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
@@ -365,7 +367,8 @@ impl PlacedSessionHost for Node {
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
-            .with_effects(self.factory.entropy.clone(), self.factory.monotonic.clone());
+            .with_effects(self.factory.entropy.clone(), Some(Arc::clone(&self.factory.monotonic)))
+            .with_wall(Arc::clone(&self.factory.clock));
         Ok(context.with_indexes(Arc::clone(&self.factory.indexes))
             .with_side_indexes(Arc::clone(&self.factory.side_indexes))
             .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?

@@ -1091,7 +1091,7 @@ mod mapping_tests {
     async fn removing_an_object_releases_its_mapping() {
         let location = tempfile::tempdir().unwrap();
         let store = Arc::new(LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap());
-        let pool = rtdb_unit_store::cache::BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock);
+        let pool = rtdb_unit_store::cache::BufferPool::new(store.clone(), 1 << 20, rtdb_testkit::monotonic());
         let (kept, removed) = (ObjectKey::new("tables/t/data/kept.arrow").unwrap(), ObjectKey::new("tables/t/data/removed.arrow").unwrap());
         for key in [&kept, &removed] {
             store.put(key, Bytes::from_static(b"page bytes")).await.unwrap();

@@ -35,7 +35,7 @@ pub struct Catalogs {
     /// The successors each head of the database reads its files through.
     pub successors: Arc<dyn FollowedSuccessors>,
     pub batch_times: Arc<dyn ForkBatchTime>,
-    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
 }
 
 impl Catalogs {
@@ -267,7 +267,7 @@ async fn capped_cut(
     let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
         LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
-    let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, catalogs.clock));
+    let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, Arc::clone(&catalogs.monotonic)));
     let position = catalogs.batch_times.batch_at(&head, &storage, time).await?;
     if position < parent_meta.store().history_floor() {
         return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's store history floor"));
@@ -351,7 +351,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
             batch_times: Arc::new(BatchTimes),
-            clock: &rtdb_testkit::TestHostClock,
+            monotonic: rtdb_testkit::monotonic(),
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_testkit::keys::lineage_keys(),
             successors: Arc::new(NoneFollowed),

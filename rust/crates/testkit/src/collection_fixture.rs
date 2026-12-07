@@ -91,6 +91,8 @@ pub fn collection_fixture(
 ) -> WriterCollectionStorage {
     let options = DomainOptions {
         runtime_clock: &crate::TestHostClock,
+        monotonic: crate::monotonic(),
+        wall: crate::wall(),
         drift_micros: 5,
         limits: Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: Default::default(),

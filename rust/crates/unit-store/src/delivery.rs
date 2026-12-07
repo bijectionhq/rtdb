@@ -10,20 +10,15 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 use parking_lot::Mutex;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use rtdb_budget::{
-    memory::{MemoryBudget, MemoryReservation},
-    runtime::HostClock,
-};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_observe::storage_trace::CertifiedRead;
-use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
-    time::Instant,
-};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{HeldView, IoRegion, ReadLease};
 
@@ -40,22 +35,22 @@ pub trait PlaintextReleaseCheck: Send + Sync {
 
 /// Holds an admitted read through the next transport handoff (moved from `rtdb-keys::plaintext_delivery`).
 pub struct ReleasePermit {
-    deadline: std::time::Instant,
+    deadline: Tick,
     hold: Arc<dyn Send + Sync>,
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 impl ReleasePermit {
     pub fn new(
-        deadline: std::time::Instant,
+        deadline: Tick,
         hold: impl Send + Sync + 'static,
-        clock: &'static dyn HostClock,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Self {
-        Self { deadline, hold: Arc::new(hold), clock }
+        Self { deadline, hold: Arc::new(hold), monotonic }
     }
 
-    pub fn into_parts(self) -> (std::time::Instant, Arc<dyn Send + Sync>, &'static dyn HostClock) {
-        (self.deadline, self.hold, self.clock)
+    pub fn into_parts(self) -> (Tick, Arc<dyn Send + Sync>, Arc<dyn Monotonic>) {
+        (self.deadline, self.hold, self.monotonic)
     }
 }
 
@@ -68,83 +63,114 @@ pub fn erased_under_view() -> rtdb_value::error::Anomaly {
 }
 
 /// A fixed transport cutoff checked by both the scheduling and wall clocks on this host.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct DeliveryDeadline {
-    instant: Instant,
-    wall: SystemTime,
-    clock: &'static dyn HostClock,
+    instant: Tick,
+    wall: Option<(WallTime, Arc<dyn WallClock>)>,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 impl DeliveryDeadline {
-    fn sampled(now: Instant, wall: SystemTime, until: Instant, clock: &'static dyn HostClock) -> Self {
+    fn sampled(
+        now: Tick,
+        wall: Option<(WallTime, Arc<dyn WallClock>)>,
+        until: Tick,
+        monotonic: Arc<dyn Monotonic>,
+    ) -> Self {
+        let delta = until.saturating_duration_since(now);
         Self {
             instant: until,
-            wall: wall.checked_add(until.saturating_duration_since(now)).unwrap_or(wall),
-            clock,
+            wall: wall.map(|(w, clock)| (w.saturating_add(delta), clock)),
+            monotonic,
         }
     }
 
     /// Bound a transport by the allowance at one original clock sample.
     pub fn from_clock_sample(
-        instant: Instant,
-        wall: SystemTime,
+        instant: Tick,
+        wall: WallTime,
         allowance: Duration,
-        clock: &'static dyn HostClock,
+        monotonic: Arc<dyn Monotonic>,
+        wall_clock: Arc<dyn WallClock>,
     ) -> Option<Self> {
         Some(Self {
             instant: instant.checked_add(allowance)?,
-            wall: wall.checked_add(allowance)?,
-            clock,
+            wall: Some((wall.checked_add(allowance)?, wall_clock)),
+            monotonic,
         })
     }
 
-    pub fn answer_window(clock: &'static dyn HostClock) -> Self {
-        let now = Instant::from_std(clock.runtime_now());
-        Self::sampled(now, clock.wall_now(), now + GRANT_WINDOW, clock)
+    pub fn answer_window(monotonic: Arc<dyn Monotonic>, wall_clock: Arc<dyn WallClock>) -> Self {
+        let now = monotonic.now();
+        let wall = wall_clock.now();
+        Self::sampled(now, Some((wall, wall_clock)), now.saturating_add(GRANT_WINDOW), monotonic)
     }
 
-    pub fn earlier(self, other: Self) -> Self {
+    pub fn earlier(&self, other: &Self) -> Self {
+        let wall = match (&self.wall, &other.wall) {
+            (Some((a, clock)), Some((b, _))) => Some(((*a).min(*b), Arc::clone(clock))),
+            (Some((a, clock)), None) => Some((*a, Arc::clone(clock))),
+            (None, Some((b, clock))) => Some((*b, Arc::clone(clock))),
+            (None, None) => None,
+        };
         Self {
             instant: self.instant.min(other.instant),
-            wall: self.wall.min(other.wall),
-            clock: self.clock,
+            wall,
+            monotonic: Arc::clone(&self.monotonic),
         }
     }
 
-    pub fn covers(self, other: Self) -> bool {
-        self.instant >= other.instant && self.wall >= other.wall
+    pub fn covers(&self, other: &Self) -> bool {
+        let wall_ok = match (&self.wall, &other.wall) {
+            (Some((a, _)), Some((b, _))) => a >= b,
+            (Some(_), None) | (None, None) => true,
+            (None, Some(_)) => false,
+        };
+        self.instant >= other.instant && wall_ok
     }
 
-    pub fn is_live(self) -> bool {
-        Instant::from_std(self.clock.runtime_now()) < self.instant && self.clock.wall_now() < self.wall
+    pub fn is_live(&self) -> bool {
+        self.monotonic.now() < self.instant
+            && self.wall.as_ref().is_none_or(|(deadline, clock)| clock.now() < *deadline)
     }
 
-    pub fn instant(self) -> Instant {
+    pub fn instant(&self) -> Tick {
         self.instant
     }
 
-    pub fn wire_nanos(self) -> Option<u64> {
-        self.wall.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
+    pub fn wire_nanos(&self) -> Option<u64> {
+        let (wall, _) = self.wall.as_ref()?;
+        wall.to_system_time()?.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
     }
 
-    pub fn from_wire_nanos(until: u64, clock: &'static dyn HostClock) -> Option<Self> {
-        let now = Instant::from_std(clock.runtime_now());
-        let wall = UNIX_EPOCH.checked_add(Duration::from_nanos(until))?;
-        let remaining = wall.duration_since(clock.wall_now()).ok()?.min(GRANT_WINDOW);
+    pub fn from_wire_nanos(
+        until: u64,
+        monotonic: Arc<dyn Monotonic>,
+        wall_clock: Arc<dyn WallClock>,
+    ) -> Option<Self> {
+        let now = monotonic.now();
+        let wall = WallTime::from_system_time(UNIX_EPOCH.checked_add(Duration::from_nanos(until))?);
+        let remaining = wall.duration_since(wall_clock.now())?.min(GRANT_WINDOW);
         if remaining.is_zero() {
             return None;
         }
-        Some(Self { instant: now.checked_add(remaining)?, wall, clock })
+        Some(Self {
+            instant: now.checked_add(remaining)?,
+            wall: Some((wall, wall_clock)),
+            monotonic,
+        })
     }
 
-    pub async fn writing<T>(self, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    pub async fn writing<T>(&self, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
         if !self.is_live() {
             return Err(handoff_expired());
         }
-        let handoff = Handoff { deadline: self, lease: None };
-        let result = tokio::time::timeout_at(self.instant, ANSWER_HANDOFF.scope(handoff, work))
-            .await
-            .map_err(|_| handoff_expired())??;
+        let handoff = Handoff { deadline: self.clone(), lease: None };
+        let result = tokio::select! {
+            biased;
+            res = ANSWER_HANDOFF.scope(handoff, work) => res?,
+            () = self.monotonic.sleep_until(self.instant) => return Err(handoff_expired()),
+        };
         if !self.is_live() {
             return Err(handoff_expired());
         }
@@ -160,8 +186,8 @@ tokio::task_local! {
 /// Passive key-grant port checked at plaintext answer delivery time.
 #[async_trait::async_trait]
 pub trait KeyGrantCheck: Send + Sync {
-    async fn check_grant(&self, key: &ObjectKey) -> Result<(Option<Instant>, Option<Arc<dyn Send + Sync>>)>;
-    fn delivery_deadline(&self) -> Option<Instant> {
+    async fn check_grant(&self, key: &ObjectKey) -> Result<(Option<Tick>, Option<Arc<dyn Send + Sync>>)>;
+    fn delivery_deadline(&self) -> Option<Tick> {
         None
     }
 }
@@ -176,7 +202,8 @@ struct TrackedUnit {
 
 /// A conservative inventory of the exact keys and checks for an execution's answer.
 pub struct PlaintextView {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Option<Arc<dyn WallClock>>,
     memory: Arc<MemoryBudget>,
     units: Mutex<BTreeMap<(usize, ObjectKey), Arc<TrackedUnit>>>,
     certified_reads: Mutex<BTreeMap<[u8; 16], (Arc<CertifiedRead>, Arc<MemoryReservation>)>>,
@@ -197,9 +224,14 @@ struct ProtectedCut {
 }
 
 impl PlaintextView {
-    pub fn new(memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Arc<Self> {
+    pub fn new(
+        memory: Arc<MemoryBudget>,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Option<Arc<dyn WallClock>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
-            clock,
+            monotonic,
+            wall,
             memory,
             units: Mutex::new(BTreeMap::new()),
             certified_reads: Mutex::new(BTreeMap::new()),
@@ -234,9 +266,10 @@ impl PlaintextView {
     pub fn track_release_check(
         key: [u8; 32],
         owner: Arc<dyn PlaintextReleaseCheck>,
-        clock: &'static dyn HostClock,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
     ) -> rtdb_value::error::Result<()> {
-        Self::track_release_check_until(key, owner, DeliveryDeadline::answer_window(clock))
+        Self::track_release_check_until(key, owner, DeliveryDeadline::answer_window(monotonic, wall))
     }
 
     pub fn track_release_check_until(
@@ -252,7 +285,7 @@ impl PlaintextView {
                         let allocation = view.memory.reserve(512)?;
                         entry.insert(Arc::new(CheckedRelease {
                             owner: Arc::clone(&owner),
-                            cutoff,
+                            cutoff: cutoff.clone(),
                             _allocation: allocation,
                         }));
                     }
@@ -353,9 +386,9 @@ impl PlaintextView {
         let mut deadline = None;
         let mut holds = Vec::new();
         for unit in units {
-            let now = Instant::from_std(self.clock.runtime_now());
-            let wall = self.clock.wall_now();
-            let mut cutoff = now + GRANT_WINDOW;
+            let now = self.monotonic.now();
+            let wall = self.wall.as_ref().map(|clock| (clock.now(), Arc::clone(clock)));
+            let mut cutoff = now.saturating_add(GRANT_WINDOW);
             let read_lease = unit.read_lease.lock().clone();
             if let Some(lease) = &read_lease {
                 lease.check()?;
@@ -369,29 +402,31 @@ impl PlaintextView {
             if cutoff <= now {
                 return Err(expired());
             }
-            let sampled = DeliveryDeadline::sampled(now, wall, cutoff, self.clock);
-            let cached = *unit.expires.lock();
+            let sampled = DeliveryDeadline::sampled(now, wall.clone(), cutoff, Arc::clone(&self.monotonic));
+            let cached = unit.expires.lock().clone();
             let expires = match cached
-                .filter(|expires| expires.is_live() && expires.instant > now + Duration::from_secs(1))
+                .filter(|expires| expires.is_live() && expires.instant > now.saturating_add(Duration::from_secs(1)))
             {
-                Some(expires) => expires.earlier(sampled),
+                Some(expires) => expires.earlier(&sampled),
                 None => {
                     let check = IoRegion::leased(read_lease, unit.grant.check_grant(&unit.name));
-                    let (until, held) = tokio::time::timeout_at(cutoff, check)
-                        .await
-                        .map_err(|_| expired())??;
+                    let (until, held) = tokio::select! {
+                        biased;
+                        res = check => res?,
+                        () = self.monotonic.sleep_until(cutoff) => return Err(expired()),
+                    };
                     let cutoff = until.map_or(sampled, |until| {
-                        DeliveryDeadline::sampled(now, wall, until.min(cutoff), self.clock)
+                        DeliveryDeadline::sampled(now, wall, until.min(cutoff), Arc::clone(&self.monotonic))
                     });
                     if let Some(held) = held {
                         holds.push(held);
                     } else {
-                        *unit.expires.lock() = Some(cutoff);
+                        *unit.expires.lock() = Some(cutoff.clone());
                     }
                     cutoff
                 }
             };
-            deadline = Some(deadline.map_or(expires, |prior: DeliveryDeadline| prior.earlier(expires)));
+            deadline = Some(deadline.map_or(expires.clone(), |prior: DeliveryDeadline| prior.earlier(&expires)));
         }
         let (_check_charge, checks) = {
             let checks = self.release_checks.lock();
@@ -404,17 +439,20 @@ impl PlaintextView {
             if !check.cutoff.is_live() {
                 return Err(expired());
             }
-            tokio::time::timeout_at(check.cutoff.instant, check.owner.require_current())
-                .await
-                .map_err(|_| expired())??;
-            deadline = Some(deadline.map_or(check.cutoff, |prior| prior.earlier(check.cutoff)));
+            tokio::select! {
+                biased;
+                res = check.owner.require_current() => res?,
+                () = self.monotonic.sleep_until(check.cutoff.instant) => return Err(expired()),
+            };
+            deadline = Some(deadline.map_or_else(|| check.cutoff.clone(), |prior| prior.earlier(&check.cutoff)));
         }
         let certified_reads = self.certified_reads.lock();
         let trace_bytes = self
             .memory
             .reserve(certified_reads.len().saturating_mul(std::mem::size_of::<Arc<CertifiedRead>>()))?;
         let mut delivery = PlaintextDelivery {
-            clock: self.clock,
+            monotonic: Arc::clone(&self.monotonic),
+            wall: self.wall.clone(),
             certified_reads: certified_reads.values().map(|(read, _)| read.clone()).collect(),
             _trace_bytes: trace_bytes,
             deadline,
@@ -484,7 +522,8 @@ fn expired() -> rtdb_value::error::Anomaly {
 }
 
 pub struct PlaintextDelivery {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Option<Arc<dyn WallClock>>,
     certified_reads: Vec<Arc<CertifiedRead>>,
     _trace_bytes: Arc<MemoryReservation>,
     deadline: Option<DeliveryDeadline>,
@@ -511,18 +550,18 @@ impl PlaintextDelivery {
     }
 
     pub fn with_release_permit(mut self, permit: ReleasePermit) -> Self {
-        let (deadline, hold, clock) = permit.into_parts();
-        self.limit(Arc::new(ReadLease::until(deadline, clock)));
+        let (deadline, hold, monotonic) = permit.into_parts();
+        self.limit(Arc::new(ReadLease::until(deadline, monotonic)));
         self._holds.push(hold);
         self
     }
 
     fn limit(&mut self, lease: Arc<ReadLease>) {
-        let sampled = Instant::from_std(self.clock.runtime_now());
-        let wall = self.clock.wall_now();
+        let sampled = self.monotonic.now();
+        let wall = self.wall.as_ref().map(|clock| (clock.now(), Arc::clone(clock)));
         let cutoff = sampled.checked_add(lease.remaining()).unwrap_or(sampled);
-        let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff, self.clock);
-        self.deadline = Some(self.deadline.map_or(cutoff, |prior| prior.earlier(cutoff)));
+        let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff, Arc::clone(&self.monotonic));
+        self.deadline = Some(self.deadline.take().map_or(cutoff.clone(), |prior| prior.earlier(&cutoff)));
         self.lease = Some(
             self.lease
                 .take()
@@ -535,14 +574,14 @@ impl PlaintextDelivery {
     }
 
     pub fn transport_deadline(&self) -> Option<DeliveryDeadline> {
-        self.deadline
+        self.deadline.clone()
     }
 
     pub fn check(&self) -> rtdb_value::error::Result<()> {
         if let Some(lease) = &self.lease {
             lease.check()?;
         }
-        if self.deadline.is_some_and(|deadline| !deadline.is_live()) {
+        if self.deadline.as_ref().is_some_and(|deadline| !deadline.is_live()) {
             return Err(expired());
         }
         Ok(())
@@ -555,14 +594,15 @@ impl PlaintextDelivery {
         work: impl Future<Output = rtdb_value::error::Result<T>>,
     ) -> rtdb_value::error::Result<T> {
         self.check()?;
-        let Some(deadline) = self.deadline else {
+        let Some(deadline) = self.deadline.clone() else {
             return work.await;
         };
+        let instant = deadline.instant;
         let handoff = Handoff { deadline, lease: self.lease.clone() };
         let mut work = std::pin::pin!(work);
-        let result = tokio::time::timeout_at(
-            deadline.instant,
-            ANSWER_HANDOFF.scope(
+        let result = tokio::select! {
+            biased;
+            res = ANSWER_HANDOFF.scope(
                 handoff,
                 poll_fn(|cx| {
                     if let Err(error) = self.check() {
@@ -570,10 +610,9 @@ impl PlaintextDelivery {
                     }
                     work.as_mut().poll(cx)
                 }),
-            ),
-        )
-        .await
-        .map_err(|_| expired())??;
+            ) => res?,
+            () = self.monotonic.sleep_until(instant) => return Err(expired()),
+        };
         self.check()?;
         Ok(result)
     }
@@ -585,7 +624,7 @@ struct Handoff {
 }
 
 pub fn current_delivery_deadline() -> Option<DeliveryDeadline> {
-    ANSWER_HANDOFF.try_with(|handoff| handoff.deadline).ok()
+    ANSWER_HANDOFF.try_with(|handoff| handoff.deadline.clone()).ok()
 }
 
 fn handoff_expired() -> io::Error {
@@ -659,24 +698,25 @@ mod tests {
 
     #[async_trait::async_trait]
     impl KeyGrantCheck for AvailableKey {
-        async fn check_grant(&self, _: &ObjectKey) -> Result<(Option<Instant>, Option<Arc<dyn Send + Sync>>)> {
+        async fn check_grant(&self, _: &ObjectKey) -> Result<(Option<Tick>, Option<Arc<dyn Send + Sync>>)> {
             Ok((None, None))
         }
     }
 
     #[test]
     fn the_release_permit_preserves_the_original_deadline_and_retains_its_hold() {
-        struct Clock;
-        impl HostClock for Clock {
-            fn runtime_now(&self) -> std::time::Instant { panic!("a permit carries the admitted cutoff") }
-            fn steady_now(&self) -> std::time::Instant { panic!("a permit carries the admitted cutoff") }
-            fn wall_now(&self) -> SystemTime { panic!("a permit carries the admitted cutoff") }
+        struct PanicMonotonic;
+        impl Monotonic for PanicMonotonic {
+            fn now(&self) -> Tick { panic!("a permit carries the admitted cutoff") }
+            fn sleep_until(&self, _: Tick) -> rtdb_effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
+            fn yield_now(&self) -> rtdb_effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
+            fn cooperate(&self) -> rtdb_effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
         }
 
         let hold = Arc::new(());
         let retained = Arc::downgrade(&hold);
-        let deadline = std::time::Instant::now();
-        let permit = ReleasePermit::new(deadline, hold, &Clock);
+        let deadline = rtdb_testkit::monotonic().now();
+        let permit = ReleasePermit::new(deadline, hold, Arc::new(PanicMonotonic));
         let (observed, held, _) = permit.into_parts();
         assert_eq!(observed, deadline);
         assert!(retained.upgrade().is_some());
@@ -684,40 +724,55 @@ mod tests {
         assert!(retained.upgrade().is_none());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_answer_window_closes_on_the_runtime_clock() {
-        let window = DeliveryDeadline::answer_window(&rtdb_testkit::TestHostClock);
-        tokio::time::advance(GRANT_WINDOW - Duration::from_millis(1)).await;
-        assert!(window.is_live());
-        tokio::time::advance(Duration::from_millis(1)).await;
-        assert!(!window.is_live(), "the wall half cannot keep a window open past its runtime half");
-        assert!(window.writing(async { Ok(()) }).await.is_err());
+    #[test]
+    fn an_answer_window_closes_on_the_runtime_clock() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(1),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        );
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let wall = Arc::clone(det.effects().wall());
+        det.block_on(async move {
+            let window = DeliveryDeadline::answer_window(Arc::clone(&monotonic), wall);
+            let almost = monotonic.now().saturating_add(GRANT_WINDOW - Duration::from_millis(1));
+            monotonic.sleep_until(almost).await;
+            assert!(window.is_live());
+            monotonic.sleep_until(almost.saturating_add(Duration::from_millis(1))).await;
+            assert!(!window.is_live(), "the wall half cannot keep a window open past its runtime half");
+            assert!(window.writing(async { Ok(()) }).await.is_err());
+        });
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_relayed_answer_window_can_expire_on_wall_time_alone() {
-        struct WallClock(AtomicI64);
-
-        impl HostClock for WallClock {
-            fn runtime_now(&self) -> std::time::Instant { Instant::now().into_std() }
-            fn steady_now(&self) -> std::time::Instant { self.runtime_now() }
-            fn wall_now(&self) -> SystemTime {
-                UNIX_EPOCH + Duration::from_secs(self.0.load(Ordering::SeqCst) as u64)
+    #[test]
+    fn a_relayed_answer_window_can_expire_on_wall_time_alone() {
+        struct ManualWall(AtomicI64);
+        impl WallClock for ManualWall {
+            fn now(&self) -> WallTime {
+                WallTime::from_secs(self.0.load(Ordering::SeqCst)).unwrap()
             }
         }
 
-        static CLOCK: WallClock = WallClock(AtomicI64::new(0));
-        let window = DeliveryDeadline::from_wire_nanos(Duration::from_secs(1).as_nanos() as u64, &CLOCK).unwrap();
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(2),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        );
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let wall = Arc::new(ManualWall(AtomicI64::new(0)));
+        let window = DeliveryDeadline::from_wire_nanos(
+            Duration::from_secs(1).as_nanos() as u64,
+            Arc::clone(&monotonic),
+            Arc::clone(&wall) as Arc<dyn WallClock>,
+        ).unwrap();
         assert!(window.is_live());
-        CLOCK.0.store(1, Ordering::SeqCst);
-        assert!(Instant::now() < window.instant());
+        wall.0.store(1, Ordering::SeqCst);
+        assert!(monotonic.now() < window.instant());
         assert!(!window.is_live());
     }
 
     #[tokio::test]
     async fn detached_reply_spends_dependencies_of_the_replayed_snapshot() {
         let memory = MemoryBudget::new(64 << 10);
-        let original = PlaintextView::new(memory.clone(), &rtdb_testkit::TestHostClock);
+        let original = PlaintextView::new(memory.clone(), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
         let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
         let name = ObjectKey::new("tables/data").unwrap();
         let dependencies = original
@@ -727,7 +782,7 @@ mod tests {
             })
             .await;
 
-        let reply = PlaintextView::new(memory.clone(), &rtdb_testkit::TestHostClock);
+        let reply = PlaintextView::new(memory.clone(), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
         reply
             .reading(async {
                 let caller = PlaintextScopes::capture();
@@ -743,7 +798,7 @@ mod tests {
     async fn socket_write_checks_again_after_work_runs_in_the_same_poll() {
         use tokio::io::AsyncWriteExt;
 
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
         let now = Arc::new(AtomicI64::new(0));
         let clock: Arc<dyn Fn() -> i64 + Send + Sync> = {
             let now = now.clone();
@@ -768,7 +823,7 @@ mod tests {
     #[tokio::test]
     async fn buffered_plaintext_cannot_renew_past_its_read_lease() {
         let memory = MemoryBudget::new(64 << 10);
-        let view = PlaintextView::new(memory, &rtdb_testkit::TestHostClock);
+        let view = PlaintextView::new(memory, rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
         let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
         let name = ObjectKey::new("table/data").unwrap();
         let now = Arc::new(AtomicI64::new(0));

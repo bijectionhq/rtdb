@@ -977,7 +977,7 @@ mod tests {
         use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 
         let memory = MemoryBudget::new(32 << 20);
-        let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock);
+        let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic());
         let event = StoredEvent {
             iid: Iid([7; 16]), system_from: Timestamp(124), commit_position: 0, entity_key: None,
             valid_time: Interval::ALL, origin: None, position: None, recency: None,
@@ -1008,7 +1008,7 @@ mod tests {
     #[tokio::test]
     async fn erase_discovery_retains_the_decoded_pages_for_small_replays() -> Result<()> {
         let memory = MemoryBudget::new(32 << 20);
-        let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock);
+        let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic());
         let event = StoredEvent { iid: Iid([4; 16]), operation: StoredOperation::Erase,
             system_from: Timestamp(123), commit_position: 0, entity_key: None, valid_time: Interval::ALL,
             origin: None, position: None, recency: None };
@@ -1160,7 +1160,7 @@ mod tests {
             ranges: AtomicBool::new(true), reads: parking_lot::Mutex::new(Vec::new()), changed_at: None,
         });
         store.put(&source.object, bytes.into()).await?;
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let cancellation = CancellationToken::new();
         let definition = Definition { name: "ordered".into(), table: TableRef::new("public", "orders"), columns: vec!["key".into()], version: 0 };
@@ -1229,7 +1229,7 @@ mod tests {
             changed_at: Some(input.page_range(1)?.start),
         });
         store.put(&source.object, bytes.into()).await?;
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, rtdb_testkit::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let cancellation = CancellationToken::new();
         let definition = Definition { name: "ordered".into(), table: TableRef::new("public", "orders"), columns: vec!["key".into()], version: 0 };

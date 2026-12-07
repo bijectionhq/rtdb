@@ -48,6 +48,8 @@ use self::{
 pub struct DatabaseHandle {
     database_id: [u8; 16],
     clock: &'static dyn HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn rtdb_effects::WallClock>,
     tokens: TokenAuthority,
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
@@ -79,13 +81,15 @@ impl DatabaseHandle {
     fn open_with_reader(writes: WriterHandle, reader: Option<adapter::ReaderScope>) -> Self {
         let database_id = writes.database_id();
         let clock = writes.runtime_clock();
+        let monotonic = writes.monotonic();
+        let wall = writes.wall();
         let tokens = writes.token_authority();
         let features = writes.write_features();
         let buffers = writes.buffers();
         let exact_mirror = writes.exact_mirror();
         let writes = Arc::new(writes);
         Self {
-            writes, database_id, clock, tokens, features, buffers, exact_mirror, reader,
+            writes, database_id, clock, tokens, features, buffers, monotonic, wall, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
@@ -93,6 +97,8 @@ impl DatabaseHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn runtime_clock(&self) -> &'static dyn HostClock { self.clock }
+    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
+    pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn files(&self) -> self::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }

@@ -47,7 +47,7 @@ impl CursorTrace {
         let tracer = context.tracing.query_tracer()?.clone();
         let parent = context.tracing.parent?;
         let reservation = context.memory.reserve(name.len().checked_add(2048)?).ok()?;
-        Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, timing: CursorTiming::new(context.catalog.host_clock()), pages,
+        Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, timing: CursorTiming::new(Arc::clone(context.catalog.monotonic())), pages,
             operator_memory: context.operator_root.as_ref().map(|_| Arc::clone(&context.memory)), _reservation: reservation, join_evidence: None })
     }
     pub fn start(&mut self) {
@@ -156,7 +156,7 @@ mod tests {
 
     fn query_context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), crate::open_source))]), false).unwrap();
         QueryContext::new(catalog, memory, Timestamp(0), "UTC", QueryOptions { list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap()
     }
 

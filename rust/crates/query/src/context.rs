@@ -324,8 +324,8 @@ impl CatalogSnapshot {
     }
     /// Provider requests for this catalog's files begin only while the lease admits them.
     pub fn with_read_lease(mut self, lease: Arc<rtdb_unit_store::ReadLease>) -> Self { self.read_lease = Some(lease); self }
-    pub(crate) fn host_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock {
-        self.databases[&self.default_database].snapshot().storage.host_clock()
+    pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> {
+        self.databases[&self.default_database].snapshot().storage.monotonic()
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
         self.read_lease.clone()
@@ -648,6 +648,7 @@ pub struct QueryContext {
     pub statement_instant: rtdb_lang::StatementInstant,
     pub(crate) entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub(crate) monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
+    pub(crate) wall: Option<Arc<dyn rtdb_effects::WallClock>>,
     pub options: QueryOptions,
     pub cancellation: CancellationToken,
     pub(crate) owner_cancellation: CancellationToken,
@@ -720,7 +721,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
@@ -758,6 +759,15 @@ impl QueryContext {
         context.entropy = entropy;
         context.monotonic = monotonic;
         self
+    }
+
+    pub fn with_wall(mut self: Arc<Self>, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
+        Arc::make_mut(&mut self).wall = Some(wall);
+        self
+    }
+
+    fn effective_monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> {
+        self.monotonic.clone().unwrap_or_else(|| Arc::clone(self.catalog.monotonic()))
     }
 
     pub(crate) fn set_timezone(&mut self, timezone: String) -> Result<()> {
@@ -879,7 +889,7 @@ impl QueryContext {
         ).await.flatten().ok_or_else(cancelled)??;
         let lease = self.catalog.read_lease();
         let work = rtdb_unit_store::IoRegion::retaining(self.clone(), rtdb_unit_store::IoRegion::leased(lease.clone(), work));
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.catalog.host_clock()));
+        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone()));
         let work = plaintext.reading(async {
             for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
                 if let Some(read) = partition.certified_read() {
@@ -888,7 +898,7 @@ impl QueryContext {
             }
             let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
             let answer = if let Some(lease) = lease {
-                lease.run_before_cutoff(self.catalog.host_clock(), work).await?
+                lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
             } else {
                 work.await
             }.flatten().ok_or_else(cancelled)??;
@@ -944,14 +954,14 @@ impl QueryContext {
 
     pub fn with_plaintext(mut self: Arc<Self>) -> Arc<Self> {
         if self.plaintext.is_none() {
-            let view = PlaintextView::new(Arc::clone(&self.memory), self.catalog.host_clock());
+            let view = PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone());
             Arc::make_mut(&mut self).plaintext = Some(view);
         }
         self
     }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.catalog.host_clock()));
+        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.effective_monotonic(), self.wall.clone()));
         let view = self.catalog.held_view().await?;
         let lease = self.catalog.read_lease();
         let work = rtdb_unit_store::IoRegion::leased(lease.clone(), self.grant_delivery(&plaintext));
@@ -977,13 +987,13 @@ impl QueryContext {
     }
 
     /// An idle transport must release buffered results and their ordered catalog hold by this cutoff.
-    pub fn retention_deadline(&self) -> Option<Instant> {
+    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
         self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
     }
 
-    pub async fn retain_wire_scope(&self, until: Instant) -> Result<()> {
+    pub async fn retain_wire_scope(&self, until: rtdb_effects::Tick) -> Result<()> {
         if self.catalog.read_lease().is_some_and(|lease| {
-            lease.local_cutoff(self.catalog.host_clock()).map_or(true, |cutoff| cutoff < until)
+            lease.local_cutoff(self.effective_monotonic().as_ref()).map_or(true, |cutoff| cutoff < until)
         }) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/unretained",
                 "The catalog lease cannot cover the exact read scope"));
@@ -1206,7 +1216,7 @@ mod apply_argument_tests {
     use rtdb_value::logical::ScalarType;
 
     fn execution() -> Execution {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1373,7 +1383,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
         .with_certified_read(Arc::clone(&certified));
     assert!(memory.used_bytes() > 0);
 
-    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
@@ -1425,7 +1435,7 @@ mod accelerator_tests {
     }
 
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let reads = partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect();
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
@@ -1455,7 +1465,7 @@ mod accelerator_tests {
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
         let read = |snapshot: &Snapshot| rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone());
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let sharded = DatabaseSnapshot::sharded(vec![
             (read(&home), share(true, false)), (read(&home), share(false, true)), (read(&shard), share(true, false)),
         ], Arc::clone(&storage), crate::open_source);
@@ -1478,7 +1488,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 
     assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
     for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source))]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), crate::open_source))]), false)?;
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);

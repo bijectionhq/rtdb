@@ -85,7 +85,7 @@ impl<'a> ScanAdmission<'a> {
 mod tests {
     use std::sync::Arc;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_testkit::{TestHostClock, memory_store::MemoryStore};
+    use rtdb_testkit::memory_store::MemoryStore;
 
     use super::*;
     use crate::scan::tests::{descriptor_scan, live_table};
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn scan_admission_rejects_two_fixed_iid_scopes() {
         let (state, table, events) = live_table();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let snapshot = state.value().snapshot();
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
         scan.access.restrict([events[0].iid].into());

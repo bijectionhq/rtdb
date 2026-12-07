@@ -52,7 +52,7 @@ fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
         shard, epoch, home_epoch: HOME_EPOCH,
         durable: TransactState::new(head, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
-        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, &rtdb_testkit::TestHostClock)),
+        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_testkit::monotonic())),
         port: Arc::clone(&database.home) as Arc<dyn ShardPort>,
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),

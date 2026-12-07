@@ -179,7 +179,7 @@ struct Portal {
 impl Portal {
     fn retention_deadline(&self) -> Option<tokio::time::Instant> {
         match &self.state {
-            PortalState::Query(query) => query.cursor.retention_deadline().map(tokio::time::Instant::from_std),
+            PortalState::Query(query) => query.cursor.retention_deadline().map(rtdb_effects::Tick::into_tokio),
             PortalState::Ready => None,
         }
     }

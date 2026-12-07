@@ -53,6 +53,8 @@ pub struct DomainOptions {
     pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
@@ -82,6 +84,8 @@ pub struct DomainOptions {
 
 pub struct PlacedDomainInputs {
     pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
@@ -96,6 +100,8 @@ impl DomainOptions {
     pub fn placed(inputs: PlacedDomainInputs) -> Self {
         Self {
             runtime_clock: inputs.runtime_clock,
+            monotonic: inputs.monotonic,
+            wall: inputs.wall,
             drift_micros: 250_000,
             limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
@@ -215,7 +221,7 @@ impl DomainStorage {
             None => units,
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
-        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, options.runtime_clock));
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, Arc::clone(&options.monotonic)));
         let page_cache = crate::page_cache(options.cache_bytes, &options.memory);
         let parent_roots = Arc::new(crate::parent_roots::ParentRoots::cached());
         parent_roots.read_objects(Arc::clone(&store));
@@ -351,7 +357,7 @@ impl DomainStorage {
     /// A buffer pool of `bytes` over the domain's units that shares no cached page with [`Self::buffers`], for a
     /// reader that has to see each object as it is stored now.
     pub fn unshared_buffers(&self, bytes: usize) -> Arc<rtdb_unit_store::cache::BufferPool> {
-        Arc::new(BufferPool::new(Arc::clone(&self.store), bytes, self.options.runtime_clock))
+        Arc::new(BufferPool::new(Arc::clone(&self.store), bytes, Arc::clone(&self.options.monotonic)))
     }
 
     pub fn domain(&self) -> DomainId {
@@ -402,6 +408,8 @@ impl DomainStorage {
         let options = MultiOptions {
             database: db_id,
             runtime_clock: self.options.runtime_clock,
+            monotonic: Arc::clone(&self.options.monotonic),
+            wall: Arc::clone(&self.options.wall),
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
