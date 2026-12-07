@@ -613,6 +613,7 @@
    "rtdb.query/window-top-k-size",
    "rtdb.ra/invalid-relation",
    "rtdb.ra/unsupported-relation",
+   "rtdb.register/contended",
    "rtdb.replication/flush-io",
    "rtdb.replication/invalid-flush",
    "rtdb.restore-cold/time",
