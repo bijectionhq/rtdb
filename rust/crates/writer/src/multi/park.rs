@@ -127,10 +127,15 @@ impl SeatLifecycle<'_> {
         match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
             Ok(head) => {
                 self.database.seat.seating = Seating::Unseated;
+                // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
+                // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
+                // they go under the epoch it installed, as every record it certified did.
+                debug_assert!(writer_epoch.epoch.0 >= seat.epoch.0, "head versions only grow");
+                let own = WriterEpoch { epoch: seat.epoch };
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
-                put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
-                self.database.certify_parked_checkpoint(writer_epoch, &seat.log, &image).await?;
+                put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
+                self.database.certify_parked_checkpoint(own, &seat.log, &image).await?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),
