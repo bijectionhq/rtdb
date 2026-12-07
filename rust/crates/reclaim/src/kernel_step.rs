@@ -163,6 +163,48 @@ pub open spec fn disposal_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S>
     }
 }
 
+/// What `reach_step` pushes: the ids of `successors[..upto]` not in `visited`, in order.
+pub open spec fn pushed_ids(successors: Seq<u64>, visited: Seq<u64>, upto: int) -> Seq<u64>
+    decreases upto,
+{
+    if upto <= 0 || upto > successors.len() {
+        Seq::<u64>::empty()
+    } else {
+        let earlier = pushed_ids(successors, visited, upto - 1);
+        if visited.contains(successors[upto - 1]) { earlier } else { earlier.push(successors[upto - 1]) }
+    }
+}
+
+/// The frontier once `reach_step` pushed: the old frontier, then the unvisited successors.
+pub open spec fn queued(frontier: Seq<u64>, successors: Seq<u64>, visited: Seq<u64>) -> Seq<u64> {
+    frontier + pushed_ids(successors, visited, successors.len() as int)
+}
+
+/// One `reach_step`: it pushes only unvisited successors, then pops the queue down to the returned id, discarding only
+/// visited ids; the returned id was unvisited and becomes visited, so it is returned at most once; `visited` only grows.
+pub open spec fn reach_stepped(
+    old_frontier: Seq<u64>, frontier: Seq<u64>, old_visited: Seq<u64>, visited: Seq<u64>, successors: Seq<u64>,
+    out: Option<u64>,
+) -> bool {
+    &&& frontier.len() <= queued(old_frontier, successors, old_visited).len()
+    &&& forall|k: int| 0 <= k < frontier.len()
+        ==> #[trigger] frontier[k] == queued(old_frontier, successors, old_visited)[k]
+    &&& forall|k: int| frontier.len() <= k < queued(old_frontier, successors, old_visited).len()
+        ==> old_visited.contains(#[trigger] queued(old_frontier, successors, old_visited)[k])
+            || out == Some(queued(old_frontier, successors, old_visited)[k])
+    &&& match out {
+        Some(id) => frontier.len() < queued(old_frontier, successors, old_visited).len()
+            && queued(old_frontier, successors, old_visited)[frontier.len() as int] == id
+            && !old_visited.contains(id) && visited == old_visited.push(id),
+        None => frontier.len() == 0 && visited == old_visited,
+    }
+}
+
+/// A declared loss is certified through its durable point, clamped to its volatile end.
+pub open spec fn live_through_of(durable: int, end: int) -> int {
+    if end <= durable { end } else { durable }
+}
+
 }
 
 /// Whether the generations `(after, through]` are certified, given the certified prefix and `covered`, the number of
@@ -294,8 +336,17 @@ pub fn removal_step<R>(
 }
 
 /// Whether the walk has already visited `id`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == visited@.contains(id),
+))]
 pub fn is_visited(visited: &[u64], id: u64) -> bool {
     let mut index = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= visited@.len(),
+            forall|k: int| 0 <= k < index ==> #[trigger] visited@[k] != id,
+        decreases visited@.len() - index,
+    ))]
     while index < visited.len() {
         if visited[index] == id {
             return true;
@@ -308,8 +359,18 @@ pub fn is_visited(visited: &[u64], id: u64) -> bool {
 /// One step of reachability's frontier / visited-set walk over integer ids (laws 1 and 8): pushes the previous
 /// member's sharing neighbours that are not yet visited, then pops the frontier until an unvisited id, marks it
 /// visited and returns it; `None` once the frontier is empty. Every id is returned at most once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures reach_stepped(old(frontier)@, frontier@, old(visited)@, visited@, successors@, out),
+))]
 pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) -> Option<u64> {
     let mut index = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= successors@.len(),
+            visited@ == old(visited)@,
+            frontier@ =~= old(frontier)@ + pushed_ids(successors@, old(visited)@, index as int),
+        decreases successors@.len() - index,
+    ))]
     while index < successors.len() {
         if !is_visited(visited, successors[index]) {
             frontier.push(successors[index]);
@@ -331,6 +392,9 @@ pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &
 
 /// The highest generation a declared loss must have certified: its durable point, which its checked loss evidence
 /// names, never past its volatile end. Generations above it will never be certified and are dead by that evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == live_through_of(durable as int, end as int),
+))]
 pub fn loss_live_through(durable: u64, end: u64) -> u64 {
     if durable < end { durable } else { end }
 }

@@ -1,5 +1,5 @@
 {
-  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); own roots are withheld only with both witnesses; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a loss without a successor constructs no ending and retires only after its successor roots.",
+  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); own roots are withheld only with both witnesses; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; walked to an empty frontier it visits exactly the reachable ids, so a deletion has no kept reachable reader; a checked loss is certified through its durable point, never past its end.",
   "flags": [
     "--edition",
     "2024",
@@ -60,7 +60,20 @@
     "proof::laws::a_lost_database_is_gone_only_once_tombstoned": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::link_projection::removal_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "proof::link_projection::skips_coverage_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "proof::link_projection::lost_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs"
+    "proof::link_projection::lost_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "proof::production::is_visited": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::reach_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::loss_live_through": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::a_checked_loss_is_certified_through_its_durable_point_never_past_its_end": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_checked_loss_needs_no_generation_above_its_durable_point": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_evidence_less_ending_is_known_only_when_certified_through_its_end": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::reach_step_pushes_only_unvisited_successors": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::reach_step_drops_no_unvisited_successor": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::reach_step_returns_an_id_at_most_once": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::reach_step_only_grows_the_visited_set": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::is_visited_is_membership": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::walk_to_an_empty_frontier": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_deletion_has_no_kept_reachable_reader": "verification/verus/reclaim_kernel_step/laws.rs"
   },
   "controls": {
     "unknown_projected_to_known": {
@@ -519,6 +532,140 @@
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "disposal_step",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reach_pushes_a_visited_id": {
+      "defect": "reach_step pushes a successor it has already visited.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        if !is_visited(visited, successors[index]) {\n            frontier.push(successors[index]);\n        }",
+          "replace": "        frontier.push(successors[index]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "reach_step",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "reach_returns_an_id_twice": {
+      "defect": "reach_step returns a popped id it has already visited, so an id is returned twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "                if !is_visited(visited, next) {",
+          "replace": "                if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "reach_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reach_drops_a_successor": {
+      "defect": "reach_step drops an unvisited successor instead of pushing it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            frontier.push(successors[index]);",
+          "replace": "            let _ = successors[index];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "reach_step",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "loss_clamp_removed": {
+      "defect": "A loss is certified past its volatile end (the clamp is removed).",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if durable < end { durable } else { end }",
+          "replace": "    durable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "loss_live_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_clamp_removed_and_contract": {
+      "defect": "A loss is certified past its volatile end, and the contract says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if durable < end { durable } else { end }",
+          "replace": "    durable"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if end <= durable { end } else { durable }",
+          "replace": "    durable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_checked_loss_is_certified_through_its_durable_point_never_past_its_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "loss_volatile_end_as_durable": {
+      "defect": "A loss uses its volatile end as its durable point, so (durable, end] must be certified and is never dead.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if durable < end { durable } else { end }",
+          "replace": "    end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "loss_live_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_volatile_end_as_durable_and_contract": {
+      "defect": "A loss uses its volatile end as its durable point, and the contract says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if durable < end { durable } else { end }",
+          "replace": "    end"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if end <= durable { end } else { durable }",
+          "replace": "    end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_checked_loss_is_certified_through_its_durable_point_never_past_its_end",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_checked_loss_needs_no_generation_above_its_durable_point",
+          "category": "assertion failed"
         }
       ]
     }

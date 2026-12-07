@@ -1,11 +1,14 @@
 // Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf): the laws of the task's eight obligations
 // over the kernel's pure decisions. The callers bound by `shells/reclaim-kernel-step.json` translate their evidence
 // into these steps; `RTDB.Reclaim.Kernel` proves the sequence laws (runs of cert-compactions and of disposer passes).
-// Obligation 1's missing-evidence abort and obligation 7's reachability walk are `reach(..)?`'s, before `removal_step`
-// is asked; here `reached` is that complete answer.
+// Obligation 1's missing-evidence abort is `reach(..)?`'s; its walk is `reach_step`'s, whose laws close the file:
+// iterated to an empty frontier it visits exactly the ids reachable from the start, and `removal_step` deletes only
+// when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
-    ClaimStep, Disposal, DisposalFacts, EndingStep, claim_collectable_step, compact_through, disposal_step, hold_until,
-    lost_step, own_roots_withheld, project_step, removal_step, retention_hold_step, skips_coverage, skips_coverage_step,
+    ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
+    hold_until, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
+    pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
+    skips_coverage_step,
 };
 use vstd::prelude::*;
 
@@ -24,7 +27,7 @@ pub fn a_deletion_is_covered_settled_unreached_and_unclaimed(
 
 pub fn a_reader_keeps_the_object(reader: u64, unrooted_tail: bool, live_claim: bool) {
     let step = removal_step(true, false, Some(reader), unrooted_tail, live_claim);
-    assert(step == crate::production::Removal::KeepReached(reader));
+    assert(step == Removal::KeepReached(reader));
 }
 
 // Obligation 2: own-root keep reasons are withheld only when the final retirement and the checked ending both hold.
@@ -331,6 +334,465 @@ pub fn a_lost_database_is_gone_only_once_tombstoned(facts: DisposalFacts<i64, u6
     let step = disposal_step(facts);
     if step is Gone {
         assert(facts.tombstone_present);
+    }
+}
+
+
+// Obligation 8, the loss's coverage (c3278f99d7): a declared loss with checked evidence must be certified only through its
+// durable point, never past its volatile end, so (durable, end] is dead by that evidence; a drop or an evidence-less loss
+// projects through its end and is Known only when every generation through it is certified.
+
+pub fn a_checked_loss_is_certified_through_its_durable_point_never_past_its_end(durable: u64, end: u64) {
+    let live_through = loss_live_through(durable, end);
+    assert(live_through <= durable && live_through <= end);
+    assert(durable <= end ==> live_through == durable);
+    assert(end < durable ==> live_through == end);
+}
+
+pub fn a_checked_loss_needs_no_generation_above_its_durable_point(
+    durable: u64, end: u64, certified_prefix: u64, covered: u64,
+)
+    requires
+        certified_prefix < durable,
+        durable < end,
+        covered == durable - certified_prefix,
+{
+    // `through_loss`: the range ends at the clamped durable point, so the generations of (durable, end] are not asked.
+    let live_through = loss_live_through(durable, end);
+    let known = project_step(certified_prefix, live_through, certified_prefix, covered);
+    assert(live_through == durable);
+    assert(known);
+}
+
+pub fn an_evidence_less_ending_is_known_only_when_certified_through_its_end(
+    end: u64, sealed_through: u64, certified_prefix: u64, covered: u64,
+)
+    requires
+        certified_prefix < end,
+{
+    // `through_end`: a drop, or a loss without checked evidence, projects through its end (or its sealed packs).
+    let through = if end < sealed_through { sealed_through } else { end };
+    let known = project_step(certified_prefix, through, certified_prefix, covered);
+    if known {
+        assert(covered == through - certified_prefix);
+        assert(through >= end);
+    }
+}
+
+// The walk: `reach_step` pushes only unvisited ids, drops no unvisited successor, returns each id at most once and
+// only grows the visited set; iterated to an empty frontier it visits exactly the reachable ids.
+
+proof fn lemma_pushed_ids(successors: Seq<u64>, visited: Seq<u64>, upto: int)
+    requires
+        0 <= upto <= successors.len(),
+    ensures
+        forall|k: int| 0 <= k < pushed_ids(successors, visited, upto).len()
+            ==> successors.contains(#[trigger] pushed_ids(successors, visited, upto)[k])
+                && !visited.contains(pushed_ids(successors, visited, upto)[k]),
+        forall|i: int| 0 <= i < upto && !visited.contains(#[trigger] successors[i])
+            ==> pushed_ids(successors, visited, upto).contains(successors[i]),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_pushed_ids(successors, visited, upto - 1);
+        let earlier = pushed_ids(successors, visited, upto - 1);
+        let last = successors[upto - 1];
+        assert(successors.contains(last));
+        if !visited.contains(last) {
+            let all = earlier.push(last);
+            assert(all == pushed_ids(successors, visited, upto));
+            assert forall|k: int| 0 <= k < all.len() implies successors.contains(#[trigger] all[k]) && !visited.contains(all[k]) by {
+                if k < earlier.len() {
+                    assert(all[k] == earlier[k]);
+                } else {
+                    assert(all[k] == last);
+                }
+            }
+            assert forall|i: int| 0 <= i < upto && !visited.contains(#[trigger] successors[i]) implies all.contains(successors[i]) by {
+                if i < upto - 1 {
+                    let j = choose|j: int| 0 <= j < earlier.len() && earlier[j] == successors[i];
+                    assert(all[j] == successors[i]);
+                } else {
+                    assert(all[earlier.len() as int] == last);
+                }
+            }
+        } else {
+            assert(earlier == pushed_ids(successors, visited, upto));
+        }
+    }
+}
+
+proof fn lemma_push_keeps(items: Seq<u64>, pushed: u64, kept: u64)
+    requires
+        items.contains(kept) || kept == pushed,
+    ensures
+        items.push(pushed).contains(kept),
+{
+    if items.contains(kept) {
+        let i = choose|i: int| 0 <= i < items.len() && items[i] == kept;
+        assert(items.push(pushed)[i] == kept);
+    } else {
+        assert(items.push(pushed)[items.len() as int] == pushed);
+    }
+}
+
+/// After a step, an unvisited id that was queued is on the new frontier or was returned.
+proof fn lemma_queued_survives(
+    old_frontier: Seq<u64>, frontier: Seq<u64>, old_visited: Seq<u64>, visited: Seq<u64>, successors: Seq<u64>,
+    out: Option<u64>, k: int,
+)
+    requires
+        reach_stepped(old_frontier, frontier, old_visited, visited, successors, out),
+        0 <= k < queued(old_frontier, successors, old_visited).len(),
+        !old_visited.contains(queued(old_frontier, successors, old_visited)[k]),
+    ensures
+        frontier.contains(queued(old_frontier, successors, old_visited)[k])
+            || out == Some(queued(old_frontier, successors, old_visited)[k]),
+{
+    if k < frontier.len() {
+        assert(frontier[k] == queued(old_frontier, successors, old_visited)[k]);
+    }
+}
+
+/// The step's facts as membership: what the new frontier holds came from the old frontier or the successors, and no
+/// unvisited id of either is lost.
+proof fn lemma_step_members(
+    old_frontier: Seq<u64>, frontier: Seq<u64>, old_visited: Seq<u64>, visited: Seq<u64>, successors: Seq<u64>,
+    out: Option<u64>,
+)
+    requires
+        reach_stepped(old_frontier, frontier, old_visited, visited, successors, out),
+    ensures
+        forall|x: u64| #[trigger] frontier.contains(x) ==> old_frontier.contains(x) || successors.contains(x),
+        forall|x: u64| #[trigger] old_frontier.contains(x) && !old_visited.contains(x)
+            ==> frontier.contains(x) || out == Some(x),
+        forall|x: u64| #[trigger] successors.contains(x) && !old_visited.contains(x)
+            ==> frontier.contains(x) || out == Some(x),
+        match out {
+            Some(id) => (old_frontier.contains(id) || successors.contains(id)) && !old_visited.contains(id)
+                && visited == old_visited.push(id),
+            None => frontier.len() == 0 && visited == old_visited,
+        },
+{
+    let all = queued(old_frontier, successors, old_visited);
+    let pushed = pushed_ids(successors, old_visited, successors.len() as int);
+    lemma_pushed_ids(successors, old_visited, successors.len() as int);
+    assert forall|k: int| 0 <= k < all.len() implies old_frontier.contains(#[trigger] all[k]) || successors.contains(all[k]) by {
+        if k < old_frontier.len() {
+            assert(all[k] == old_frontier[k]);
+        } else {
+            assert(all[k] == pushed[k - old_frontier.len()]);
+        }
+    }
+    assert forall|x: u64| #[trigger] frontier.contains(x) implies old_frontier.contains(x) || successors.contains(x) by {
+        let k = choose|k: int| 0 <= k < frontier.len() && frontier[k] == x;
+        assert(frontier[k] == all[k]);
+    }
+    assert forall|x: u64| #[trigger] old_frontier.contains(x) && !old_visited.contains(x) implies frontier.contains(x) || out == Some(x) by {
+        let j = choose|j: int| 0 <= j < old_frontier.len() && old_frontier[j] == x;
+        assert(all[j] == x);
+        lemma_queued_survives(old_frontier, frontier, old_visited, visited, successors, out, j);
+    }
+    assert forall|x: u64| #[trigger] successors.contains(x) && !old_visited.contains(x) implies frontier.contains(x) || out == Some(x) by {
+        let i = choose|i: int| 0 <= i < successors.len() && successors[i] == x;
+        assert(pushed.contains(successors[i]));
+        let j = choose|j: int| 0 <= j < pushed.len() && pushed[j] == x;
+        assert(all[old_frontier.len() + j] == x);
+        lemma_queued_survives(old_frontier, frontier, old_visited, visited, successors, out, old_frontier.len() + j);
+    }
+    if let Some(id) = out {
+        assert(all[frontier.len() as int] == id);
+    }
+}
+
+pub fn reach_step_pushes_only_unvisited_successors(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) {
+    let ghost old_frontier = frontier@;
+    let ghost old_visited = visited@;
+    let _ = reach_step(frontier, visited, successors);
+    proof {
+        lemma_pushed_ids(successors@, old_visited, successors@.len() as int);
+        let all = queued(old_frontier, successors@, old_visited);
+        let pushed = pushed_ids(successors@, old_visited, successors@.len() as int);
+        assert forall|k: int| old_frontier.len() <= k < frontier@.len()
+            implies !old_visited.contains(#[trigger] frontier@[k]) && successors@.contains(frontier@[k]) by {
+            assert(frontier@[k] == all[k]);
+            assert(all[k] == pushed[k - old_frontier.len()]);
+        }
+    }
+}
+
+pub fn reach_step_drops_no_unvisited_successor(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) {
+    let ghost old_frontier = frontier@;
+    let ghost old_visited = visited@;
+    let out = reach_step(frontier, visited, successors);
+    proof {
+        lemma_step_members(old_frontier, frontier@, old_visited, visited@, successors@, out);
+    }
+    assert(forall|x: u64| #[trigger] successors@.contains(x) && !old_visited.contains(x)
+        ==> frontier@.contains(x) || out == Some(x));
+}
+
+pub fn reach_step_returns_an_id_at_most_once(
+    frontier: &mut Vec<u64>, visited: &mut Vec<u64>, first: &[u64], second: &[u64],
+) {
+    let a = reach_step(frontier, visited, first);
+    let ghost middle = visited@;
+    let b = reach_step(frontier, visited, second);
+    if let Some(x) = a {
+        proof {
+            assert(middle[middle.len() - 1] == x);
+            assert(middle.contains(x));
+        }
+        assert(b != Some(x));
+    }
+}
+
+pub fn reach_step_only_grows_the_visited_set(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) {
+    let ghost before = visited@;
+    let out = reach_step(frontier, visited, successors);
+    proof {
+        assert forall|x: u64| #[trigger] before.contains(x) implies visited@.contains(x) by {
+            if let Some(id) = out {
+                lemma_push_keeps(before, id, x);
+            }
+        }
+    }
+}
+
+pub fn is_visited_is_membership(visited: &[u64], id: u64) {
+    let found = is_visited(visited, id);
+    assert(found == visited@.contains(id));
+}
+
+/// An edge of the sharing graph: `to` is one of `from`'s successors.
+pub open spec fn edge(graph: Seq<Vec<u64>>, from: u64, to: u64) -> bool {
+    (from as int) < graph.len() && graph[from as int]@.contains(to)
+}
+
+/// `x` is reached from `start` in at most `steps` edges.
+pub open spec fn reaches_within(graph: Seq<Vec<u64>>, start: u64, x: u64, steps: nat) -> bool
+    decreases steps,
+{
+    x == start || (steps > 0 && exists|via: u64|
+        #[trigger] reaches_within(graph, start, via, (steps - 1) as nat) && edge(graph, via, x))
+}
+
+pub open spec fn reachable(graph: Seq<Vec<u64>>, start: u64, x: u64) -> bool {
+    exists|steps: nat| #[trigger] reaches_within(graph, start, x, steps)
+}
+
+pub open spec fn closed_graph(graph: Seq<Vec<u64>>) -> bool {
+    forall|a: int, k: int| 0 <= a < graph.len() && 0 <= k < graph[a]@.len() ==> (#[trigger] graph[a]@[k] as int) < graph.len()
+}
+
+proof fn lemma_start_reachable(graph: Seq<Vec<u64>>, start: u64)
+    ensures
+        reachable(graph, start, start),
+{
+    assert(reaches_within(graph, start, start, 0));
+}
+
+proof fn lemma_edge_extends(graph: Seq<Vec<u64>>, start: u64, from: u64, to: u64)
+    requires
+        reachable(graph, start, from),
+        edge(graph, from, to),
+    ensures
+        reachable(graph, start, to),
+{
+    let steps = choose|steps: nat| #[trigger] reaches_within(graph, start, from, steps);
+    assert(reaches_within(graph, start, from, ((steps + 1) - 1) as nat));
+    assert(reaches_within(graph, start, to, steps + 1));
+}
+
+proof fn lemma_closed_contains(graph: Seq<Vec<u64>>, start: u64, visited: Seq<u64>, x: u64, steps: nat)
+    requires
+        visited.contains(start),
+        forall|v: u64, s: u64| visited.contains(v) && #[trigger] edge(graph, v, s) ==> visited.contains(s),
+        reaches_within(graph, start, x, steps),
+    ensures
+        visited.contains(x),
+    decreases steps,
+{
+    if x != start {
+        let via = choose|via: u64| #[trigger] reaches_within(graph, start, via, (steps - 1) as nat) && edge(graph, via, x);
+        lemma_closed_contains(graph, start, visited, via, (steps - 1) as nat);
+    }
+}
+
+/// `reach`'s loop over `reach_step`, each step given the previously returned id's successors. If it reaches an empty
+/// frontier (partial correctness: termination is `reach`'s, which visits each interned id once), the visited set is
+/// exactly the set of ids reachable from `start`.
+#[verifier::exec_allows_no_decreases_clause]
+pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited: Vec<u64>)
+    requires
+        (start as int) < graph@.len(),
+        closed_graph(graph@),
+    ensures
+        forall|x: u64| #[trigger] visited@.contains(x) <==> reachable(graph@, start, x),
+        forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len(),
+{
+    let mut frontier: Vec<u64> = Vec::new();
+    frontier.push(start);
+    let mut visited: Vec<u64> = Vec::new();
+    let empty: Vec<u64> = Vec::new();
+    let mut last: Option<u64> = None;
+    proof {
+        lemma_start_reachable(graph@, start);
+        assert(frontier@[0] == start);
+    }
+    loop
+        invariant
+            (start as int) < graph@.len(),
+            closed_graph(graph@),
+            empty@.len() == 0,
+            visited@.contains(start) || frontier@.contains(start),
+            forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
+            forall|x: u64| #[trigger] frontier@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
+            forall|v: u64, s: u64| visited@.contains(v) && last != Some(v) && #[trigger] edge(graph@, v, s)
+                ==> visited@.contains(s) || frontier@.contains(s),
+            match last {
+                Some(l) => visited@.contains(l),
+                None => visited@.len() == 0,
+            },
+        ensures
+            frontier@.len() == 0,
+            visited@.contains(start),
+            forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
+            forall|v: u64, s: u64| visited@.contains(v) && #[trigger] edge(graph@, v, s) ==> visited@.contains(s),
+    {
+        let successors: &Vec<u64> = match last {
+            Some(l) => &graph[l as usize],
+            None => &empty,
+        };
+        let ghost old_frontier = frontier@;
+        let ghost old_visited = visited@;
+        let ghost old_last = last;
+        let step = reach_step(&mut frontier, &mut visited, successors);
+        proof {
+            lemma_step_members(old_frontier, frontier@, old_visited, visited@, successors@, step);
+            // every successor handed to the step is an edge from the last returned id
+            assert forall|x: u64| #[trigger] successors@.contains(x) implies
+                (x as int) < graph@.len() && reachable(graph@, start, x) && (old_last matches Some(l) && edge(graph@, l, x)) by {
+                if let Some(l) = old_last {
+                    let k = choose|k: int| 0 <= k < successors@.len() && successors@[k] == x;
+                    assert(graph@[l as int]@[k] == x);
+                    assert(edge(graph@, l, x));
+                    lemma_edge_extends(graph@, start, l, x);
+                } else {
+                    assert(successors@.len() == 0);
+                }
+            }
+        }
+        match step {
+            Some(id) => {
+                proof {
+                    assert forall|x: u64| #[trigger] visited@.contains(x) implies (x as int) < graph@.len() && reachable(graph@, start, x) by {
+                        let k = choose|k: int| 0 <= k < visited@.len() && visited@[k] == x;
+                        if k < old_visited.len() {
+                            assert(old_visited[k] == x);
+                        } else {
+                            assert(x == id);
+                        }
+                    }
+                    if !old_visited.contains(start) {
+                        if old_frontier.contains(start) && !frontier@.contains(start) {
+                            lemma_push_keeps(old_visited, id, start);
+                        }
+                    } else {
+                        lemma_push_keeps(old_visited, id, start);
+                    }
+                    assert forall|v: u64, s: u64| visited@.contains(v) && Some(id) != Some(v) && #[trigger] edge(graph@, v, s)
+                        implies visited@.contains(s) || frontier@.contains(s) by {
+                        let k = choose|k: int| 0 <= k < visited@.len() && visited@[k] == v;
+                        if k == old_visited.len() {
+                            assert(v == id);
+                        }
+                        assert(old_visited[k] == v);
+                        assert(old_visited.contains(v));
+                        let in_successors = match old_last { Some(l) => l == v, None => false };
+                        if in_successors {
+                            let i = choose|i: int| 0 <= i < graph@[v as int]@.len() && graph@[v as int]@[i] == s;
+                            assert(successors@[i] == s);
+                            assert(successors@.contains(s));
+                        }
+                        if old_visited.contains(s) {
+                            lemma_push_keeps(old_visited, id, s);
+                        } else if !frontier@.contains(s) {
+                            lemma_push_keeps(old_visited, id, s);
+                        }
+                    }
+                    lemma_push_keeps(old_visited, id, id);
+                }
+                last = Some(id);
+            }
+            None => {
+                proof {
+                    assert forall|v: u64, s: u64| visited@.contains(v) && #[trigger] edge(graph@, v, s) implies visited@.contains(s) by {
+                        let in_successors = match old_last { Some(l) => l == v, None => false };
+                        if in_successors {
+                            let i = choose|i: int| 0 <= i < graph@[v as int]@.len() && graph@[v as int]@[i] == s;
+                            assert(successors@[i] == s);
+                            assert(successors@.contains(s));
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+    proof {
+        assert forall|x: u64| reachable(graph@, start, x) implies #[trigger] visited@.contains(x) by {
+            let steps = choose|steps: nat| #[trigger] reaches_within(graph@, start, x, steps);
+            lemma_closed_contains(graph@, start, visited@, x, steps);
+        }
+    }
+    visited
+}
+
+/// Obligations 1 and 7 end to end: `reach` answers a kept id among the visited ones, or none; `removal_step` then deletes
+/// only when no kept id reachable from the object's start reaches it, and keeps it for a reader only when that reader is
+/// reachable and kept. A fork protects an object only this way: by being reachable.
+pub fn a_deletion_has_no_kept_reachable_reader(
+    graph: &Vec<Vec<u64>>, start: u64, kept: &Vec<bool>, unrooted_tail: bool, live_claim: bool,
+)
+    requires
+        (start as int) < graph@.len(),
+        closed_graph(graph@),
+        kept@.len() == graph@.len(),
+{
+    let visited = walk_to_an_empty_frontier(graph, start);
+    let mut reached: Option<u64> = None;
+    let mut index = 0;
+    while index < visited.len()
+        invariant
+            index <= visited@.len(),
+            kept@.len() == graph@.len(),
+            forall|x: u64| #[trigger] visited@.contains(x) <==> reachable(graph@, start, x),
+            forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len(),
+            match reached {
+                Some(reader) => visited@.contains(reader) && kept@[reader as int],
+                None => forall|k: int| 0 <= k < index ==> !kept@[#[trigger] visited@[k] as int],
+            },
+        decreases visited@.len() - index,
+    {
+        let candidate = visited[index];
+        proof {
+            assert(visited@.contains(candidate));
+        }
+        if reached.is_none() && kept[candidate as usize] {
+            reached = Some(candidate);
+        }
+        index += 1;
+    }
+    let step = removal_step(true, false, reached, unrooted_tail, live_claim);
+    if step is Delete {
+        assert forall|x: u64| reachable(graph@, start, x) implies !kept@[x as int] by {
+            assert(visited@.contains(x));
+            let k = choose|k: int| 0 <= k < visited@.len() && visited@[k] == x;
+        }
+    }
+    if let Removal::KeepReached(reader) = step {
+        assert(reachable(graph@, start, reader) && kept@[reader as int]);
     }
 }
 
