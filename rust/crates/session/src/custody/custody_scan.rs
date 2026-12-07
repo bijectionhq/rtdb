@@ -136,7 +136,7 @@ mod tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_tx::transact::TransactState;
-    use {rtdb_budget::memory::MemoryBudget, rtdb_keys::claims::ClaimSealer, rtdb_value::timestamp::Timestamp};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     use super::*;
@@ -179,7 +179,6 @@ mod tests {
         storage: &Arc<BufferPool>,
         request: &rtdb_tx::transact::Transact,
         now: Timestamp,
-        claims: &rtdb_keys::claims::ClaimSealer,
     ) -> Result<(rtdb_tx::transact::Receipt, bool)> {
         use rtdb_tx::transact::{Lookup, Resolved, TransactionRecord, read_until};
     use rtdb_tx::transaction_api::{ROW_CUSTODY, TRANSACT_REQUIRES};
@@ -188,8 +187,9 @@ mod tests {
         let position = head.cut().basis.position() + 1;
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(state.memory())?;
         let keys = state.read_keys(request, None);
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
         let (decision, _) = read_until(head, storage, &mut admission, keys, |reads| {
-            Ok(match state.resolve(request, reads, position, now, &[ROW_CUSTODY, TRANSACT_REQUIRES], claims)? {
+            Ok(match state.resolve(request, reads, position, now, &[ROW_CUSTODY, TRANSACT_REQUIRES], &claims)? {
                 Resolved::NeedReads(more) => Lookup::NeedReads(more),
                 decision => Lookup::Found(decision),
             })
@@ -301,8 +301,7 @@ mod tests {
     }
 
     async fn commit(state: &mut TransactState, storage: &Arc<BufferPool>, request: Transact) {
-        let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
-        let (_, appended) = apply_test_transaction(state, storage, &request, Timestamp(10), &claims).await.unwrap();
+        let (_, appended) = apply_test_transaction(state, storage, &request, Timestamp(10)).await.unwrap();
         assert!(appended, "the request was answered without appending");
     }
 

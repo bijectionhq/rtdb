@@ -48,6 +48,15 @@ impl From<DatabaseId> for uuid::Uuid {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterEpoch(pub u64);
 
+/// The coordinates of a verified query continuation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PageToken {
+    pub basis: Cut,
+    pub clock: Timestamp,
+    pub offset: u64,
+    pub request: [u8; 32],
+}
+
 /// The basis token names a history version on a database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename = "Basis")]

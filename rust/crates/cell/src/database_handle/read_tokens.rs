@@ -1,7 +1,7 @@
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, TokenIssuer};
 use {
-    rtdb_value::{error::Result, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_keys::{read_tokens::{CustodyReadProof, PageToken}, claims::{Claim, ClaimEvidence}},
+    rtdb_value::{error::Result, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_keys::claims::{Claim, ClaimEvidence},
     rtdb_budget::kernel::LabelScope,
 };
 
@@ -41,12 +41,6 @@ impl ReadTokens {
     ) -> Result<(PageToken, ReadTokenIssuer)> {
         self.0.resume_page_in(token, scope, now).await.map(|(page, issuer)| (page, ReadTokenIssuer(issuer)))
     }
-
-    pub async fn open_custody_read(
-        &self, token: &[u8], owner: [u8; 32], session: [u8; 32],
-    ) -> Result<CustodyReadProof> {
-        self.0.open_custody_read(token, owner, session).await
-    }
 }
 
 /// Issues read tokens with the key that opened this page or started this read.
@@ -69,11 +63,5 @@ impl ReadTokenIssuer {
 
     pub async fn seal_workload_claim(&self, evidence: &ClaimEvidence, binding: [u8; 32]) -> Result<Claim> {
         self.0.seal_workload_claim(evidence, binding).await
-    }
-
-    pub async fn seal_custody_read(
-        &self, proof: &CustodyReadProof, owner: [u8; 32], session: [u8; 32],
-    ) -> Result<Vec<u8>> {
-        self.0.seal_custody_read(proof, owner, session).await
     }
 }

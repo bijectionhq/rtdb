@@ -2524,3 +2524,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(ordered-index): back KeyBatch and Postings with FundedBatch and remove shared_allocation_size and arrow-select` (gx-budget, Pass G item 8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-ordered-index`.
 
 - Per commit: `refactor(store,budget): replace budget::kernel::Settled with rtdb_store::DeleteOutcome` (dx-erasure, Pass D §2, I01-34). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store delete_outcome`, `cargo test --locked -p rtdb-reclaim`, and `cargo check --locked -p rtdb-budget -p rtdb-unit-store -p rtdb-store-fs -p rtdb-s3 -p rtdb-azure -p rtdb-gcs -p rtdb-testkit --all-targets`.
+
+- Per commit: `refactor(keys): retire legacy protected-read token code` (mx-trust, M §3.5 and X13). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --lib query_claim_uses_the_shared_token_envelope_and_refuses_the_retired_format`, `cargo test --locked -p rtdb-unit-store --lib crypt::tokens::tests`, and `cargo test --locked -p rtdb-session --lib custody_scan`.

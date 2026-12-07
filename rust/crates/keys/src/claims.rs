@@ -1,9 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES};
-use ring::{digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, coord::Cut as Basis};
-use rtdb_budget::kernel::LabelScope;
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, coord::Cut as Basis};
 
 pub type Branch = String;
 pub const MAIN_BRANCH: &str = "main";
@@ -133,91 +130,6 @@ pub trait ClaimVerifier: Send + Sync {
     fn verify(&self, claim: &Claim) -> Result<ClaimEvidence>;
 }
 
-const CLAIM_DOMAIN: &[u8] = b"rtdb.v1/branch-claim/1";
-const CLAIM_HEADER_BYTES: usize = Basis::WIDTH + 1;
-const MAX_CLAIM_BYTES: usize = GCM_NONCE_BYTES + CLAIM_HEADER_BYTES + MAX_BRANCH_BYTES + GCM_TAG_BYTES;
-
-/// Seals a conservative whole-branch footprint using the database id's stable claim key.
-pub struct ClaimSealer {
-    key: Aes256Gcm,
-    database_id: [u8; 16],
-}
-
-impl ClaimVerifier for ClaimSealer {
-    fn verify(&self, claim: &Claim) -> Result<ClaimEvidence> {
-        Ok(ClaimEvidence { scope: self.open(claim)?, footprint: ClaimFootprint::default() })
-    }
-}
-
-impl ClaimSealer {
-    pub fn scoped_verifier<'a>(&'a self, scope: &'a LabelScope) -> impl ClaimVerifier + 'a {
-        struct Scoped<'a>(&'a ClaimSealer, &'a LabelScope);
-        impl ClaimVerifier for Scoped<'_> {
-            fn verify(&self, claim: &Claim) -> Result<ClaimEvidence> {
-                Ok(ClaimEvidence { scope: self.0.open_scoped(claim, self.1)?, footprint: Default::default() })
-            }
-        }
-        Scoped(self, scope)
-    }
-    pub fn new(database_id: [u8; 16], key: [u8; 32]) -> Self {
-        Self { key: Aes256Gcm::new(&key), database_id }
-    }
-
-    pub fn seal(&self, scope: &ClaimScope) -> Result<Claim> {
-        self.seal_for(scope, CLAIM_DOMAIN)
-    }
-
-    pub fn seal_scoped(&self, scope: &ClaimScope, labels: &LabelScope) -> Result<Claim> {
-        self.seal_for(scope, &labels.main_read_database_id(self.database_id))
-    }
-
-    fn seal_for(&self, scope: &ClaimScope, domain: &[u8]) -> Result<Claim> {
-        if scope.basis.database_id() != self.database_id || !valid_branch_name(&scope.branch) {
-            return Err(invalid_claim());
-        }
-        let mut nonce = [0; GCM_NONCE_BYTES];
-        SystemRandom::new().fill(&mut nonce)
-            .map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
-        let mut payload = scope.basis.to_bytes().to_vec();
-        payload.push(match scope.layer { Layer::Merged => 0, Layer::Local => 1 });
-        payload.extend_from_slice(scope.branch.as_bytes());
-        self.key.seal_in_place_append_tag(nonce, domain, &mut payload).map_err(|_| Anomaly::fault("rtdb/claim-seal", "Could not seal query claim"))?;
-        let mut bytes = nonce.to_vec();
-        bytes.extend(payload);
-        Ok(Claim(bytes))
-    }
-
-    pub fn open(&self, claim: &Claim) -> Result<ClaimScope> {
-        self.open_for(claim, CLAIM_DOMAIN)
-    }
-
-    pub fn open_scoped(&self, claim: &Claim, labels: &LabelScope) -> Result<ClaimScope> {
-        self.open_for(claim, &labels.main_read_database_id(self.database_id))
-    }
-
-    fn open_for(&self, claim: &Claim, domain: &[u8]) -> Result<ClaimScope> {
-        if claim.0.len() > MAX_CLAIM_BYTES {
-            return Err(invalid_claim());
-        }
-        let (nonce, payload) = claim.0.split_first_chunk::<GCM_NONCE_BYTES>().ok_or_else(invalid_claim)?;
-        let mut payload = payload.to_vec();
-        let plaintext = self.key.open(*nonce, domain, &mut payload).map_err(|_| invalid_claim())?;
-        let (basis, rest) = plaintext.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid_claim)?;
-        let basis = Basis::from_bytes(basis)?;
-        let (layer, branch) = rest.split_first().ok_or_else(invalid_claim)?;
-        let branch = std::str::from_utf8(branch).map_err(|_| invalid_claim())?;
-        if basis.database_id() != self.database_id || !valid_branch_name(branch) {
-            return Err(invalid_claim());
-        }
-        let layer = match layer {
-            0 => Layer::Merged,
-            1 => Layer::Local,
-            _ => return Err(invalid_claim()),
-        };
-        Ok(ClaimScope { branch: branch.into(), basis, layer })
-    }
-}
-
 pub fn valid_branch_name(branch: &str) -> bool {
     !branch.is_empty() && branch.len() <= MAX_BRANCH_BYTES && !branch.chars().any(char::is_control)
 }
@@ -229,20 +141,30 @@ fn invalid_claim() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::TokenSealer;
+    use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES};
 
     #[test]
-    fn rtdb_v1_claim_round_trips_and_rejects_substitution() {
-        let scope = ClaimScope { branch: "preview".into(), basis: Basis::new([1; 16], 256), layer: Layer::Local };
-        assert_eq!(Basis::from_bytes(&scope.basis.to_bytes()).unwrap(), scope.basis);
-        assert!(Basis::new([1; 16], 255).to_bytes() < scope.basis.to_bytes());
-        let sealer = ClaimSealer::new([1; 16], [2; 32]);
-        let claim = sealer.seal(&scope).unwrap();
-        assert_eq!(sealer.open(&claim).unwrap(), scope);
-        assert_ne!(sealer.seal(&scope).unwrap(), claim);
-        assert!(ClaimSealer::new([2; 16], [2; 32]).open(&claim).is_err());
-        assert!(ClaimSealer::new([1; 16], [3; 32]).open(&claim).is_err());
-        let mut corrupt = claim.into_bytes();
-        corrupt[NONCE_BYTES] ^= 1;
-        assert!(sealer.open(&Claim::from_bytes(corrupt)).is_err());
+    fn query_claim_uses_the_shared_token_envelope_and_refuses_the_retired_format() {
+        let database = [1; 16];
+        let key = [2; 32];
+        let basis = Basis::new(database, 256);
+        let scope = claim_scope(basis);
+        let evidence = ClaimEvidence { scope, footprint: ClaimFootprint::default() };
+        let payload = serde_json::to_vec(&evidence).unwrap();
+        let sealer = TokenSealer::new(database);
+        let sealed = sealer.seal::<Claim>(1, &key, &payload).unwrap().into_bytes();
+        let read = sealer.open::<Claim>(1, &key, &sealed).unwrap();
+        assert_eq!(serde_json::from_slice::<ClaimEvidence>(&read).unwrap(), evidence);
+        assert!(TokenSealer::new([3; 16]).open::<Claim>(1, &key, &sealed).is_err());
+        assert!(sealer.open::<Claim>(1, &[4; 32], &sealed).is_err());
+
+        let nonce = [0; GCM_NONCE_BYTES];
+        let mut old_payload = basis.to_bytes().to_vec();
+        old_payload.extend_from_slice(b"\0main");
+        Aes256Gcm::new(&key).seal_in_place_append_tag(nonce, b"rtdb.v1/branch-claim/1", &mut old_payload).unwrap();
+        let mut retired = nonce.to_vec();
+        retired.extend_from_slice(&old_payload);
+        assert!(sealer.open::<Claim>(1, &key, &retired).is_err());
     }
 }

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use rtdb_keys::tokens::{TokenKeyRing, TokenPayload, TokenSealer};
 use ring::rand::{SecureRandom, SystemRandom};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}, read_tokens::{CustodyReadProof, PageToken}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}},
     rtdb_budget::kernel::{LabelScope, DatabaseId},
 };
 use uuid::Uuid;
@@ -17,7 +17,6 @@ use {crate::crypt::{DataKey, KeyService, aead, record_key_failure}, rtdb_budget:
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
 const MAX_WRAPPED_KEY_BYTES: usize = 64 * 1024;
-pub const MAX_PEER_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct TokenKey {
@@ -135,10 +134,6 @@ pub struct ReceiverClockObservation {
     pub session: [u8; 32],
 }
 
-const CUSTODY_READ_HEADER: usize = Basis::WIDTH + 1 + 8 + 8 + 32 + 32;
-const CUSTODY_REVIEW_COMMITMENT_BYTES: usize = 32;
-const MAX_CUSTODY_CONTRIBUTORS: usize = 512;
-
 const EXPORT_BYTES: usize = Basis::WIDTH + 16 + 32;
 const OBSERVATION_BYTES: usize = Basis::WIDTH + 16 + 64;
 const ERASURE_EVIDENCE_BYTES: usize = Basis::WIDTH + 16 + 32 + 24;
@@ -173,9 +168,7 @@ macro_rules! token_payload {
     };
 }
 
-struct CustodyRead;
-struct PeerRequest;
-struct PeerReply;
+struct QueryPage;
 struct WorkloadClaim;
 struct OriginalFamilyClaim;
 
@@ -183,39 +176,14 @@ token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
     Anomaly::incorrect("rtdb/invalid-export", "Invalid checkpoint export ticket"));
 token_payload!(ReceiverClockObservation, "rtdb.read/receiver-clock", OBSERVATION_BYTES,
     Anomaly::incorrect("rtdb/invalid-receiver-observation", "Invalid receiver clock observation"));
-token_payload!(CustodyRead, "rtdb.read/custody", CUSTODY_READ_HEADER + 48 * MAX_CUSTODY_CONTRIBUTORS + CUSTODY_REVIEW_COMMITMENT_BYTES,
-    Anomaly::incorrect("rtdb/invalid-custody-read", "Invalid custody read proof"));
+token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 8,
+    Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "Resume from a fresh query"));
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
     Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"));
-token_payload!(PeerRequest, "rtdb.peer/request", MAX_PEER_MESSAGE_BYTES, invalid_peer_message());
-token_payload!(PeerReply, "rtdb.peer/reply", MAX_PEER_MESSAGE_BYTES, invalid_peer_message());
 token_payload!(WorkloadClaim, "rtdb.read/workload-claim", 32 + MAX_CLAIM_PAYLOAD_BYTES, Claim::invalid());
 token_payload!(OriginalFamilyClaim, "rtdb.read/original-family-claim", ORIGINAL_FAMILY_CLAIM_HEADER + MAX_CLAIM_PAYLOAD_BYTES, Claim::invalid());
 
-fn invalid_peer_message() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb/invalid-peer-message", "The RTDB peer envelope failed authentication")
-}
-
 impl TokenAuthority {
-    /// The cluster catalog's authority authenticates requests already admitted by an RTDB listener.
-    pub(crate) async fn seal_peer_request(&self, message: &[u8]) -> Result<Vec<u8>> {
-        let key = self.keys.current().await?;
-        self.seal::<PeerRequest>(&key, message).await
-    }
-
-    pub(crate) async fn open_peer_request(&self, message: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        self.open::<PeerRequest>(message).await.map(|(body, _)| body)
-    }
-
-    pub(crate) async fn seal_peer_reply(&self, message: &[u8]) -> Result<Vec<u8>> {
-        let key = self.keys.current().await?;
-        self.seal::<PeerReply>(&key, message).await
-    }
-
-    pub(crate) async fn open_peer_reply(&self, message: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        self.open::<PeerReply>(message).await.map(|(body, _)| body)
-    }
-
     pub fn custody_vault(&self) -> crate::crypt::CustodyVault {
         match &self.custody {
             Some(custody) => crate::crypt::CustodyVault::in_home(self.database_id, Arc::clone(custody)),
@@ -443,43 +411,6 @@ impl TokenAuthority {
         })
     }
 
-    pub async fn open_custody_read(&self, token: &[u8], owner: [u8; 32], session: [u8; 32]) -> Result<CustodyReadProof> {
-        let (bytes, _) = self.open::<CustodyRead>(token).await?;
-        let invalid = || CustodyRead::invalid();
-        let (basis, bytes) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
-        let (tag, bytes) = bytes.split_first().ok_or_else(invalid)?;
-        let (generation, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (expiry, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (bound_owner, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-        let (bound_session, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
-        let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        let (bytes, reviewed_source_sha256) = match bytes.len() % 48 {
-            0 => (bytes, None),
-            CUSTODY_REVIEW_COMMITMENT_BYTES => {
-                let (contributors, review) = bytes.split_last_chunk::<CUSTODY_REVIEW_COMMITMENT_BYTES>().ok_or_else(invalid)?;
-                (contributors, Some(*review))
-            }
-            _ => return Err(invalid()),
-        };
-        if basis.database_id() != *self.database_id.as_bytes() || *bound_owner != owner || *bound_session != session
-            || bytes.len() / 48 > MAX_CUSTODY_CONTRIBUTORS
-        { return Err(invalid()); }
-        let key_generation = match (*tag, u64::from_be_bytes(*generation)) {
-            (0, 0) => None,
-            (1, generation) => Some(generation),
-            _ => return Err(invalid()),
-        };
-        let contributors = bytes.as_chunks::<48>().0.iter().map(|entry| {
-            (entry[..16].try_into().expect("group width"), entry[16..].try_into().expect("occurrence width"))
-        }).collect::<Vec<([u8; 16], [u8; 32])>>();
-        if contributors.windows(2).any(|pair| pair[0] >= pair[1])
-            || contributors.iter().any(|(group, occurrence)| *group == [0; 16] || *occurrence == [0; 32])
-        { return Err(invalid()); }
-        Ok(CustodyReadProof {
-            basis, key_generation, expires_at: Timestamp(i64::from_be_bytes(*expiry)), contributors, reviewed_source_sha256,
-        })
-    }
-
     pub async fn issuer(&self) -> Result<TokenIssuer> {
         let key = self.keys.current().await?;
         if key.generation.domain != self.domain {
@@ -496,8 +427,8 @@ impl TokenAuthority {
     pub async fn resume_page_in(
         &self, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
     ) -> Result<(PageToken, TokenIssuer)> {
-        let (bytes, key) = self.open::<PageToken>(token).await?;
-        let invalid = || PageToken::invalid();
+        let (bytes, key) = self.open::<QueryPage>(token).await?;
+        let invalid = || QueryPage::invalid();
         let (basis, bytes) = bytes
             .split_first_chunk::<{ Basis::WIDTH }>()
             .ok_or_else(invalid)?;
@@ -559,30 +490,6 @@ impl TokenAuthority {
 }
 
 impl TokenIssuer {
-    pub async fn seal_custody_read(&self, proof: &CustodyReadProof, owner: [u8; 32], session: [u8; 32]) -> Result<Vec<u8>> {
-        if proof.basis.database_id() != *self.authority.database_id.as_bytes() || proof.expires_at.0 <= 0
-            || proof.contributors.len() > MAX_CUSTODY_CONTRIBUTORS
-            || proof.contributors.windows(2).any(|pair| pair[0] >= pair[1])
-            || proof.contributors.iter().any(|(group, occurrence)| *group == [0; 16] || *occurrence == [0; 32])
-        { return Err(CustodyRead::invalid()); }
-        let review_bytes = usize::from(proof.reviewed_source_sha256.is_some()) * CUSTODY_REVIEW_COMMITMENT_BYTES;
-        let mut bytes = Vec::with_capacity(CUSTODY_READ_HEADER + 48 * proof.contributors.len() + review_bytes);
-        bytes.extend_from_slice(&proof.basis.to_bytes());
-        bytes.push(u8::from(proof.key_generation.is_some()));
-        bytes.extend_from_slice(&proof.key_generation.unwrap_or(0).to_be_bytes());
-        bytes.extend_from_slice(&proof.expires_at.0.to_be_bytes());
-        bytes.extend_from_slice(&owner);
-        bytes.extend_from_slice(&session);
-        for (group, occurrence) in &proof.contributors {
-            bytes.extend_from_slice(group);
-            bytes.extend_from_slice(occurrence);
-        }
-        if let Some(review) = proof.reviewed_source_sha256 {
-            bytes.extend_from_slice(&review);
-        }
-        self.authority.seal::<CustodyRead>(&self.key, &bytes).await
-    }
-
     pub(crate) async fn seal_receiver_clock(&self, observation: ReceiverClockObservation) -> Result<Vec<u8>> {
         if observation.basis.database_id() != *self.authority.database_id.as_bytes() {
             return Err(ReceiverClockObservation::invalid());
@@ -650,14 +557,14 @@ impl TokenIssuer {
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
         let database_id = *self.authority.database_id.as_bytes();
         if page.basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
-            return Err(PageToken::invalid());
+            return Err(QueryPage::invalid());
         }
         let mut bytes = page.basis.to_bytes().to_vec();
         bytes.extend_from_slice(&page.clock.0.to_be_bytes());
         bytes.extend_from_slice(&page.offset.to_be_bytes());
         bytes.extend_from_slice(&page.request);
         bytes.extend_from_slice(&expires_at.0.to_be_bytes());
-        self.authority.seal::<PageToken>(&self.key, &bytes).await
+        self.authority.seal::<QueryPage>(&self.key, &bytes).await
     }
 
     /// Fails with `erased_under_view` once the issuer's token key generation is destroyed.
@@ -739,23 +646,6 @@ mod tests {
                 .map(|encoded| TokenKey::decode(encoded))
                 .transpose()
         }
-    }
-
-    #[tokio::test]
-    async fn peer_envelopes_bind_cluster_id_and_direction() {
-        let database = Uuid::from_u128(61);
-        let kms = service().await;
-        let metadata = TokenKey::create(kms.as_ref(), generation(0))
-            .await.unwrap().encode();
-        let authority = TokenAuthority::new(database, Arc::clone(&kms), DOMAIN, Arc::new(Keys(vec![metadata.clone()])));
-        let request = authority.seal_peer_request(b"canonical request").await.unwrap();
-        let reply = authority.seal_peer_reply(b"settled receipt").await.unwrap();
-        assert_eq!(authority.open_peer_request(&request).await.unwrap().as_slice(), b"canonical request");
-        assert_eq!(authority.open_peer_reply(&reply).await.unwrap().as_slice(), b"settled receipt");
-        assert!(authority.open_peer_request(&reply).await.is_err());
-        assert!(authority.open_peer_reply(&request).await.is_err());
-        let foreign = TokenAuthority::new(Uuid::from_u128(62), kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        assert!(foreign.open_peer_request(&request).await.is_err());
     }
 
     #[tokio::test]
@@ -845,25 +735,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn custody_read_proof_preserves_the_full_inventory_and_selected_generation() {
+    async fn query_reader_refuses_tokens_for_retired_purposes() {
+        struct RetiredCustodyRead;
+        token_payload!(RetiredCustodyRead, "rtdb.read/custody", 64,
+            Anomaly::incorrect("test/retired-custody-proof", "Retired custody proof"));
+        struct RetiredPeerRequest;
+        struct RetiredPeerReply;
+        token_payload!(RetiredPeerRequest, "rtdb.peer/request", 64,
+            Anomaly::incorrect("test/retired-peer-request", "Retired peer request"));
+        token_payload!(RetiredPeerReply, "rtdb.peer/reply", 64,
+            Anomaly::incorrect("test/retired-peer-reply", "Retired peer reply"));
         let database = Uuid::from_u128(42);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
         let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
-        let evidence = CustodyReadProof {
-            basis: Basis::new(*database.as_bytes(), 77), key_generation: Some(9), expires_at: Timestamp(10_000),
-            contributors: vec![([1; 16], [2; 32]), ([3; 16], [4; 32])],
-            reviewed_source_sha256: Some([9; 32]),
-        };
         let issuer = authority.issuer().await.unwrap();
-        let token = issuer.seal_custody_read(&evidence, [5; 32], [6; 32]).await.unwrap();
-        assert_eq!(authority.open_custody_read(&token, [5; 32], [6; 32]).await.unwrap(), evidence);
-        assert!(authority.open_custody_read(&token, [7; 32], [6; 32]).await.is_err());
-        assert!(authority.open_custody_read(&token, [5; 32], [8; 32]).await.is_err());
-        assert!(authority.open_receiver_clock(&token, [6; 32]).await.is_err());
-        let mut duplicate = evidence;
-        duplicate.contributors.push(duplicate.contributors[1]);
-        assert!(issuer.seal_custody_read(&duplicate, [5; 32], [6; 32]).await.is_err());
+        let body = &[0; 64];
+        let custody = authority.seal::<RetiredCustodyRead>(&issuer.key, body).await.unwrap();
+        let request = authority.seal::<RetiredPeerRequest>(&issuer.key, body).await.unwrap();
+        let reply = authority.seal::<RetiredPeerReply>(&issuer.key, body).await.unwrap();
+        for token in [custody, request, reply] {
+            assert_eq!(authority.open_page(&token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+        }
     }
 
     #[tokio::test]
@@ -919,7 +812,7 @@ mod tests {
         legacy.extend_from_slice(&13_i64.to_be_bytes());
         legacy.extend_from_slice(&2_u64.to_be_bytes());
         legacy.extend_from_slice(&[4; 32]);
-        let token = authority.seal::<PageToken>(&issuer.key, &legacy).await.unwrap();
+        let token = authority.seal::<QueryPage>(&issuer.key, &legacy).await.unwrap();
         assert_eq!(authority.open_page(&token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
     }
 

@@ -1524,7 +1524,7 @@ mod tests {
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
         let opened = writer.query().open(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_keys::read_tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        let page = rtdb_value::coord::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();

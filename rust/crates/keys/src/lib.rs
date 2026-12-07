@@ -5,7 +5,6 @@ extern crate self as rtdb_keys;
 
 pub mod claim_reads;
 
-pub mod read_tokens;
 
 pub mod plaintext_delivery;
 
