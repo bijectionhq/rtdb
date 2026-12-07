@@ -3829,7 +3829,8 @@ async fn a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_
 
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.apply_transaction(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    assert_eq!(parent.erasure_work().reclaim_keys().await.unwrap().custody_groups, [group]);
+    assert!(custody_vault(&parent).destroyed(group).await.unwrap());
+    assert_eq!(parent.erasure_work().reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
     assert!(due.due(CHILD, ObligationReason::Revoke).is_none());
 
     let mut child = cell.writer(CHILD, 2).await.with_row_custody().unwrap();
