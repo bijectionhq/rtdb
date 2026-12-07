@@ -1614,22 +1614,26 @@ class ShellTests(unittest.TestCase):
 
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
-        select = "eligibility reads the predecessor while headroom and crossing read the evolving state"
-        record = "every selected saturating add records its result, including a zero delta, before its write"
+        select = "a bounded add's headroom and refusal read the evolving state"
+        record = "every selected bounded add records its result, including a zero delta, before its write"
         for law, original, replacement in (
             ("the effective delta is saturatingDelta computed in 128 bits",
              "requested.min((i128::from(max) - current).max(0))",
              "requested.min(i128::from(max.wrapping_sub(current as i64)).max(0))"),
-            (select, "Some(floor) => counter_value(view.value(&spec.key)?, mutation)? >= floor,",
-             "Some(floor) => counter_value(current(&spec.key)?, mutation)? >= floor,"),
-            (select, "before < crossing.at && after >= crossing.at", "(before < crossing.at) != (after < crossing.at)"),
-            (record, "                saturating_adds.push(SaturatingAddResult {",
-             "                if delta != 0 { saturating_adds.push(SaturatingAddResult {"),
-            ("a decoded frame keeps ordered results and only forward crossings",
-             "\n                    || saturating_adds.iter().any(|add| add.crossed && add.effective_delta <= 0)", ""),
+            (select, "let current = overlay.row(&add.table, &add.id)?;\n                let before",
+             "let current = view.row(&add.table, &add.id)?.cloned();\n                let before"),
+            (select, "Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),",
+             "Overflow::Clamp => effective_delta(0, add.delta, add.min, add.max),"),
+            (record, "                adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });",
+             "                if delta != 0 { adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta }); }"),
+            ("inverted bounds are refused",
+             "if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }\n                let current = overlay",
+             "let current = overlay"),
+            ("a decoded frame keeps ordered results",
+             "\n                    || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)", ""),
             ("replay returns the committed frame's recorded results",
-             "saturating_adds: saturating_adds.clone(), row_deadlines: row_deadlines.clone(),",
-             "saturating_adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
+             "adds: adds.clone(), row_deadlines: row_deadlines.clone(),",
+             "adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
