@@ -593,6 +593,41 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
+    def test_placed_collection_removes_only_under_its_evidence(self):
+        shell = "placed-collection-evidence"
+        for law, original, replacement in (
+            ("removal under known coverage misses every certified frame, and unknown coverage only reports held bytes",
+             "                Ok(false)\n            }\n        }\n    }\n\n    fn bytes_held_unknown",
+             "                Ok(true)\n            }\n        }\n    }\n\n    fn bytes_held_unknown"),
+            ("removal under known coverage misses every certified frame, and unknown coverage only reports held bytes",
+             "Ok(!history.names_object(*after, *through, key))", "Ok(true)"),
+            ("the evidence is live only under known coverage from the newest root's exact anchor",
+             "if history.collection((after, root.root_publish.root), through) == Coverage::Known {", "if true {"),
+            ("retirement checks the evidence before deleting",
+             "                if !evidence.permits_removal(&key).await? {\n                    left = true;\n                    continue;\n                }\n", ""),
+            ("orphan collection checks the evidence before puncturing and deleting",
+             "            if !evidence.permits_removal(key).await? { continue; }\n            let punctured = self.puncture_then_delete(family, db, key,",
+             "            let punctured = self.puncture_then_delete(family, db, key,"),
+            ("the disposal sweep checks the evidence before puncturing and deleting",
+             "            if !evidence.permits_removal(&key).await? { continue; }\n            let punctured = self.puncture_then_delete(family, db_id, &key,",
+             "            let punctured = self.puncture_then_delete(family, db_id, &key,"),
+            ("a disposal sweep under unknown coverage keeps its tombstone pending",
+             "ledger_kept || matches!(evidence.decision, RemovalDecision::Unknown)", "ledger_kept"),
+            ("root object retirement checks the evidence before deleting",
+             "        if !evidence.permits_removal(key).await? { continue; }\n", ""),
+            ("known coverage needs the anchor's own digest, the exact intake cut and every replica frame",
+             "if self.catalogs.get(&after) == Some(&digest)", "if self.catalogs.contains_key(&after)"),
+            ("known coverage needs the anchor's own digest, the exact intake cut and every replica frame",
+             "            && self.covers_replica(after, through)\n", ""),
+            ("known coverage needs the anchor's own digest, the exact intake cut and every replica frame",
+             "            && self.source_at(through).is_some()\n", "            && self.last_intake(through).is_some()\n"),
+            ("replica coverage starts at or above the certified prefix and holds one frame per position",
+             "if after < self.prefix.through || after > through { return false; }", "if after > through { return false; }"),
+            ("an object is named by any frame after the anchor through the cut",
+             "self.frames.range(after + 1..=through)\n            .any(", "self.frames.range(after + 2..=through)\n            .any("),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "the writer refuses an erase without a matching ledger entry or notice"
         for original, replacement in (

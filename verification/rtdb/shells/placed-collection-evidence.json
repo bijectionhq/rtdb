@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "removal under known coverage misses every certified frame, and unknown coverage only reports held bytes": "async fn permits_removal\\(&mut self, key: &ObjectKey\\) -> Result<bool> \\{\\s*match &self\\.decision \\{\\s*RemovalDecision::Disposed => Ok\\(true\\),\\s*RemovalDecision::Live \\{ history, after, through \\} => Ok\\(!history\\.names_object\\(\\*after, \\*through, key\\)\\),\\s*RemovalDecision::Unknown => \\{\\s*if !self\\.held\\.contains_key\\(key\\) \\{\\s*match self\\.store\\.head_fresh\\(key\\)\\.await \\{\\s*Ok\\(object\\) => \\{ self\\.held\\.insert\\(key\\.clone\\(\\), object\\.size\\); \\}\\s*Err\\(StorageError::MissingObject\\(_\\)\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),\\s*\\}\\s*\\}\\s*Ok\\(false\\)\\s*\\}\\s*\\}\\s*\\}",
+        "the evidence is live only under known coverage from the newest root's exact anchor": "let decision = match self\\.storage\\.placed_reclaim\\(db\\)\\?\\.history\\(\\)\\.await\\? \\{\\s*Some\\(history\\) if history\\.disposal\\(\\)\\.is_some\\(\\) => RemovalDecision::Disposed,\\s*Some\\(history\\) => match \\(through, rtdb_fold_persisted::placed_roots::newest_root\\(store, db\\)\\.await\\?\\) \\{\\s*\\(Some\\(through\\), Some\\(root\\)\\) => \\{\\s*let after = root\\.root_publish\\.through\\.0;\\s*if history\\.collection\\(\\(after, root\\.root_publish\\.root\\), through\\) == Coverage::Known \\{\\s*RemovalDecision::Live \\{ history, after, through \\}\\s*\\} else \\{\\s*RemovalDecision::Unknown\\s*\\}\\s*\\}\\s*_ => RemovalDecision::Unknown,\\s*\\},\\s*None => RemovalDecision::Unknown,\\s*\\};",
+        "a collection pass checks the evidence at the cut it collects": "let mut evidence = self\\.collection_evidence\\(db, through\\)\\.await\\?;\\s*let mut collected = self\\.settle_records\\(&mut family, &mut evidence, db, records, keep_upload_tags\\)\\.await\\?;",
+        "retirement checks the evidence before deleting": "if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{\\s*left = true;\\s*continue;\\s*\\}\\s*delete_missing_ok\\(store, &key\\)\\.await\\?;",
+        "orphan collection checks the evidence before puncturing and deleting": "if !evidence\\.permits_removal\\(key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db, key, seals\\.get\\(key\\)\\.copied\\(\\)\\)\\.await\\?;",
+        "the disposal sweep checks the evidence before puncturing and deleting": "if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;",
+        "a disposal sweep under unknown coverage keeps its tombstone pending": "let \\(mut deleted, mut kept\\) = \\(Vec::new\\(\\), ledger_kept \\|\\| matches!\\(evidence\\.decision, RemovalDecision::Unknown\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/root_objects.rs"
+      ],
+      "require": {
+        "root object retirement checks the evidence before deleting": "if !evidence\\.permits_removal\\(key\\)\\.await\\? \\{ continue; \\}\\s*delete_missing_ok\\(store\\.as_ref\\(\\), key\\)\\.await\\?;\\s*deleted \\+= 1;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection/placed.rs"
+      ],
+      "require": {
+        "known coverage needs the anchor's own digest, the exact intake cut and every replica frame": "pub fn collection\\(&self, checkpoint: \\(u64, Digest\\), through: u64\\) -> Coverage \\{\\s*let \\(after, digest\\) = checkpoint;\\s*if self\\.catalogs\\.get\\(&after\\) == Some\\(&digest\\)\\s*&& self\\.source_at\\(through\\)\\.is_some\\(\\)\\s*&& self\\.covers_replica\\(after, through\\)\\s*\\{\\s*Coverage::Known\\s*\\} else \\{\\s*Coverage::Unknown\\s*\\}\\s*\\}",
+        "replica coverage starts at or above the certified prefix and holds one frame per position": "fn covers_replica\\(&self, after: u64, through: u64\\) -> bool \\{\\s*if after < self\\.prefix\\.through \\|\\| after > through \\{ return false; \\}\\s*if after == through \\{ return true; \\}\\s*u64::try_from\\(self\\.frames\\.range\\(after \\+ 1\\.\\.=through\\)\\.count\\(\\)\\)\\.ok\\(\\) == Some\\(through - after\\)\\s*\\}",
+        "an object is named by any frame after the anchor through the cut": "pub fn names_object\\(&self, after: u64, through: u64, key: &ObjectKey\\) -> bool \\{\\s*after < through && self\\.frames\\.range\\(after \\+ 1\\.\\.=through\\)\\s*\\.any\\(\\|\\(_, frame\\)\\| frame\\.objects\\.contains\\(key\\.as_str\\(\\)\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}
