@@ -580,8 +580,10 @@ A crate directory that is gone, and whose allowlisted files all reappear at the 
 
 ### 9.4a Raw writes of a sealed family
 
-Raw writes of sealed families were previously guarded by a static lint over a `raw_unit` helper.
-With Pass L's disjoint-prefix spaces (`UnitSpace` owned by `UnitStore`, separate from `ImmutableSpace` and `RegisterSpace`), a raw write of a sealed family is unrepresentable in the type system, so `raw_unit` and the former sealed-write lint have been removed.
+Pass L moves `UnitSpace` privately into `UnitStore` through `OpenedProvider::open_units` and separates non-unit objects into `ImmutableSpace` and `RegisterSpace`.
+Because `rtdb-blob` sits below `rtdb-unit-store`, Rust cannot seal `OpenedProvider::open_units` to a single downstream crate at compile time.
+`sealed.py --check` (run from `check.py`) closes that cross-crate boundary by refusing any production reference to `open_units` outside `rust/crates/blob/src/spaces.rs` and `rust/crates/unit-store/src/unit_store.rs`, and any production reference to `UnitSpace` or `units.{publish, publish_file, stage}` outside `rtdb-blob` and `rtdb-unit-store`.
+Test code (`#[cfg(test)]`, test targets, and test-support features) is exempt, and `sealed.py --selftest` verifies the check against built-in mutants and positive controls in `dev/lint-vocabulary.sh`.
 
 ### 9.5 Feature-aware closure
 
