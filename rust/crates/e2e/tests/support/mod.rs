@@ -423,7 +423,6 @@ impl Cell {
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
-        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
         let effects = rtdb_host::host_effects::os_effects();
         let options = DomainOptions {
             monotonic: Arc::clone(effects.monotonic()),
@@ -435,7 +434,6 @@ impl Cell {
             cache_bytes: 16 << 20,
             memory: memory.scope(),
             buffer_bytes: 16 << 20,
-            clock,
             disposal_pace: Duration::from_secs(60),
             derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
                 rtdb_host::node_assembly::default_artefact_kinds(),

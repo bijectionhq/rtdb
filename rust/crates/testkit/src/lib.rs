@@ -86,3 +86,23 @@ pub fn entropy() -> std::sync::Arc<dyn rtdb_effects::Entropy> {
 pub fn wall_millis() -> i64 {
     rtdb_effects::WallClock::now(&LiveTestEffects).as_millis().max(0)
 }
+
+pub fn atomic_wall(micros: std::sync::Arc<std::sync::atomic::AtomicI64>) -> std::sync::Arc<dyn rtdb_effects::WallClock> {
+    struct AtomicWall(std::sync::Arc<std::sync::atomic::AtomicI64>);
+    impl rtdb_effects::WallClock for AtomicWall {
+        fn now(&self) -> rtdb_effects::WallTime {
+            rtdb_effects::WallTime::from_micros(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        }
+    }
+    std::sync::Arc::new(AtomicWall(micros))
+}
+
+pub fn fixed_wall(micros: i64) -> std::sync::Arc<dyn rtdb_effects::WallClock> {
+    struct FixedWall(i64);
+    impl rtdb_effects::WallClock for FixedWall {
+        fn now(&self) -> rtdb_effects::WallTime {
+            rtdb_effects::WallTime::from_micros(self.0)
+        }
+    }
+    std::sync::Arc::new(FixedWall(micros))
+}

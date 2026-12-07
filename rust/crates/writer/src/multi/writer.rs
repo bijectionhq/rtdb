@@ -161,7 +161,7 @@ impl MultiDatabase {
     async fn require_transaction_order(&self, order: TransactionOrder<'_>) -> Result<()> {
         if let TransactionOrder::Granted { epoch, expiry } = order {
             self.require_scope(epoch).await?;
-            if (self.clock)() >= expiry {
+            if Timestamp(self.options.wall.now().as_micros()) >= expiry {
                 return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                     "The workload grant expired before the writer decision"));
             }
@@ -607,7 +607,6 @@ pub(super) struct Authority {
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
-    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub(super) writer_epoch: AppendAuthority,
     next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
@@ -2102,7 +2101,6 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            clock: Arc::clone(&self.database.clock),
             quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
             census_fence_reader: self.database.options.domain_storage.census_fence_reader().cloned(),
             memory: Arc::clone(&self.database.options.memory),

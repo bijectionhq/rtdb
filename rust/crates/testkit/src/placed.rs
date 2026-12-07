@@ -48,17 +48,22 @@ impl TestCell {
         store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
         artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>,
     ) -> Self {
+        struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
+        impl rtdb_effects::WallClock for ClosureWall {
+            fn now(&self) -> rtdb_effects::WallTime {
+                rtdb_effects::WallTime::from_micros((self.0)().0)
+            }
+        }
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             monotonic: crate::monotonic(),
-            wall: crate::wall(),
+            wall: Arc::new(ClosureWall(clock)),
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
             buffer_bytes: 1 << 20,
-            clock,
             disposal_pace: Duration::from_secs(5 * 60),
             derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(artefact_kinds).unwrap(),
             read_cache: None,

@@ -393,7 +393,7 @@ impl Forks<'_> {
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
             let newest = self.database.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root));
-            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, newest).await?;
+            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, self.database.options.wall.now().as_micros(), newest).await?;
             let reaching = self.database.fork_history().newest_retained(None)
                 .filter(|(_, root_publish)| cap.is_some_and(|cap| cap <= root_publish.t_through))
                 .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
@@ -469,7 +469,7 @@ impl Forks<'_> {
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
             let point = self.fork_over(root, child, from).await?;
-            let birth_time = (self.database.clock)();
+            let birth_time = Timestamp(self.database.options.wall.now().as_micros());
             Ok(ForkOrigin { point, parent, exact: exact_fork_cut(from), birth_time })
         }).await
     }
@@ -479,7 +479,7 @@ impl Forks<'_> {
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::meta::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
-        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, self.database.options.wall.now().as_micros(), Some(point)).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.

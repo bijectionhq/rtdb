@@ -1618,7 +1618,7 @@ async fn witness_straddling_not_before_returns_window_pending_without_receipt_an
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     let fast = segment(&handle).await.members()[0].keeper;
-    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    writer.options.wall = rtdb_testkit::fixed_wall(900_000_000);
     log.set_time(1_000);
     log.skew(fast, 500);
 

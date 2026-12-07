@@ -323,7 +323,7 @@ impl FlushWriter<'_> {
                 };
             }
             let head = state.transactions.head();
-            if !self.database.flush_cut.due(head, (self.database.clock)(), trigger) {
+            if !self.database.flush_cut.due(head, Timestamp(self.database.options.wall.now().as_micros()), trigger) {
                 return Ok(None);
             }
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };

@@ -63,18 +63,16 @@ const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let store = Arc::new(MemoryStore::default());
     let time = Arc::new(AtomicI64::new(10));
-    let clock = Arc::clone(&time);
     let memory = MemoryBudget::new(64 << 20);
     let options = DomainOptions {
         monotonic: rtdb_testkit::monotonic(),
-        wall: rtdb_testkit::wall(),
+        wall: rtdb_testkit::atomic_wall(Arc::clone(&time)),
         limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
         memory: Arc::clone(&memory),
         buffer_bytes: 1 << 20,
-        clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
         disposal_pace: Duration::from_secs(60),
         derived_kinds: Default::default(),
         read_cache: None,

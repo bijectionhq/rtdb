@@ -254,7 +254,6 @@ pub(crate) struct MultiDatabase {
     store: Arc<dyn ObjectStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
-    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     seat: seat::WriterState,
     custody: custody::Custody,
     write_state: writer::WriteState,
@@ -275,7 +274,6 @@ impl MultiDatabase {
     pub(crate) fn open(
         options: MultiOptions,
         db_log: SegmentLog,
-        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
         let store = options.units.store();
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
@@ -298,7 +296,6 @@ impl MultiDatabase {
             options,
             store,
             buffers,
-            clock,
             seat,
             custody: custody::Custody::new(token_keys, tokens),
             write_state: writer::WriteState::new(unpublished),

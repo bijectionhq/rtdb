@@ -49,7 +49,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     writer.apply_transaction(&put(1, 1, "subject")).await.unwrap();
     let predecessor = writer.apply_transaction(&erasable(2)).await.unwrap();
     cell.at(1_000);
-    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    writer.options.wall = rtdb_testkit::fixed_wall(900_000_000);
     let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
 
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
@@ -84,7 +84,7 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(1_000);
-    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    writer.options.wall = rtdb_testkit::fixed_wall(900_000_000);
     let predecessor = writer.durable_transactions().cut();
     let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
@@ -107,7 +107,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(1_000);
-    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    writer.options.wall = rtdb_testkit::fixed_wall(900_000_000);
     let predecessor = writer.durable_transactions().cut();
     let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
@@ -140,7 +140,7 @@ async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(1_000);
-    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    writer.options.wall = rtdb_testkit::fixed_wall(900_000_000);
     let mut request = put(1, 1, "ready");
     request.window.not_before = Some(Timestamp(2_000));
     let before = writer.db_log.head().await.unwrap();
@@ -163,7 +163,7 @@ async fn decide_group_respects_witnessed_not_before_without_taking_a_position() 
     cell.create(DATABASE).await;
     let mut database = cell.writer(DATABASE, 1).await;
     cell.at(1_000);
-    database.clock = Arc::new(|| Timestamp(900_000_000));
+    database.options.wall = rtdb_testkit::fixed_wall(900_000_000);
     let head_before = database.head().cut().basis.position();
     let writer = WriterHandle::new(database);
 

@@ -30,7 +30,7 @@ use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId}, timestamp::Timestamp},
     rtdb_budget::{position::StorageEpoch, kernel::{LineageId, ObjectRef}},
 };
 use tokio_util::sync::CancellationToken;
@@ -215,9 +215,11 @@ impl DomainStorage {
             self.options.derived_kinds.entity_history(), Arc::clone(store), Arc::clone(&self.options.memory),
         ));
         self.options.derived_kinds.plugins().map(|(id, kind)| {
+            let wall = Arc::clone(&self.options.wall);
+            let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(wall.now().as_micros()));
             let builder = kind.builder(ArtefactDatabase {
                 name: db_id.to_string(), store: Arc::clone(store), storage: Arc::clone(&self.buffers),
-                memory: Arc::clone(&self.options.memory), history: None, clock: Arc::clone(&self.options.clock),
+                memory: Arc::clone(&self.options.memory), history: None, clock,
             })?;
             Ok((id.to_string(), builder))
         }).chain(std::iter::once(Ok((ENTITY_HISTORY.id.to_string(), history)))).collect()

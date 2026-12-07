@@ -48,7 +48,6 @@ pub struct DomainOptions {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The bytes of the buffer pool every database of the domain reads its units through.
     pub buffer_bytes: usize,
-    pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     /// How long a control plane waits before another pass over a disposal still in progress.
@@ -82,7 +81,6 @@ pub struct PlacedDomainInputs {
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
     pub derived_kinds: rtdb_fold_persisted::derived::DerivedKinds,
     pub read_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
@@ -102,7 +100,6 @@ impl DomainOptions {
             cache_bytes: 64 << 20,
             memory: inputs.memory,
             buffer_bytes: 256 << 20,
-            clock: inputs.clock,
             disposal_pace: inputs.disposal_pace,
             derived_kinds: inputs.derived_kinds,
             read_cache: inputs.read_cache,
@@ -401,7 +398,7 @@ impl DomainStorage {
             keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),
             incidents: Arc::clone(&self.incidents),
         }));
-        MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
+        MultiDatabase::open(options, db_log)
     }
 
     fn log_record_keys(&self, db: Uuid, founder: Uuid) -> rtdb_unit_store::record_payload::RecordKeys {

@@ -24,7 +24,7 @@ use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_store_fs::LocalStore;
 use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_keys::lineage::LineageSecrets};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -111,13 +111,10 @@ pub async fn domain_storage(
         Arc::new(units.clone()),
         Arc::clone(keyrings.lineages()),
     ));
-    let wall = Arc::clone(effects.wall());
-    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(wall.now().as_micros()));
     let options = DomainOptions::placed(PlacedDomainInputs {
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         memory: memory.scope(),
-        clock,
         disposal_pace: settings.collection_interval,
         derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
             crate::node_assembly::default_artefact_kinds(),

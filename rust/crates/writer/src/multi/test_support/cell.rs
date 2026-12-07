@@ -142,22 +142,20 @@ impl Cell {
     ) -> Self {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
-        let clock = Arc::clone(&time);
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             monotonic: rtdb_testkit::monotonic(),
-            wall: rtdb_testkit::wall(),
+            wall: rtdb_testkit::atomic_wall(Arc::clone(&time)),
             limits,
             fold_meta_limits,
             flush_max_age: Duration::ZERO,
             cache_bytes: 1 << 20,
             memory,
             buffer_bytes: 1 << 20,
-            clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
             disposal_pace: Duration::from_secs(60),
             derived_kinds: Default::default(),
             read_cache: None,
-            plaintext_cache: None,
+            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets,
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
@@ -171,7 +169,7 @@ impl Cell {
         });
         let keys = Arc::new(LocalKeyService::default());
         let passes = rtdb_testkit::collection_fixture(
-            store.clone(), keys.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.clock),
+            store.clone(), keys.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.wall),
             Arc::clone(&options.lineage_secrets), rtdb_store::directory::Registers::new(marks.clone()),
         );
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
