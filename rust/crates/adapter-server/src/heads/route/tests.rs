@@ -852,9 +852,9 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_p
             assert_eq!(interval.start.as_bytes(), b"a");
             assert_eq!(interval.end.as_ref().unwrap().as_bytes(), b"b");
             let first = AdvanceReplayPoint::new(KeeperId(31), 9, 4);
-            let second = AdvanceReplayPoint::new(KeeperId(31), 10, 2);
+            let second = AdvanceReplayPoint::new(KeeperId(31), 10, 8);
             assert_eq!(after, &AdvanceVector::from([(first.source, 3)]));
-            assert_eq!(through, &AdvanceVector::from([(first.source, 4), (second.source, 2)]));
+            assert_eq!(through, &AdvanceVector::from([(first.source, 4), (second.source, 8)]));
             if self.expired.load(Ordering::Relaxed) {
                 return Err(Refusal::CursorExpired {
                     floor: OwnerCursor { stream: self.stream.clone(), owner: KeeperId(29), generation: 23, seq: 91 },

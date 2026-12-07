@@ -1157,7 +1157,7 @@ message FeedPositionReply {
 
 // rtdb.adapter.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
 // Replay the retained public transitions in (after, through] for one exact interval.
-// Keeper repair also selects committed writers in the addressed Logkeeper range.
+// Keeper repair also selects committed writers through the sampled range horizon.
 // Through is a sampled feed_position. Omit after to establish an initial baseline.
 message PoolHeadReplayRequest {
   string pool = 1;
@@ -1199,7 +1199,7 @@ message PoolHeadReplayShardFloor {
 
 // Opaque to clients. The binding covers the original request, point and floor.
 message PoolHeadReplayContinuation {
-  reserved 1, 2;
+  reserved 1, 2, 7;
   reserved "feed_key", "database_id";
   message SnapshotPoint {
     bytes feed_key = 1;
@@ -1209,11 +1209,15 @@ message PoolHeadReplayContinuation {
     uint32 fragment = 1;
     uint64 sequence = 2;
   }
+  message KeeperPoint {
+    uint32 fragment = 1;
+    KeeperSourcePosition position = 2;
+  }
   bytes selection_digest = 3;
   oneof point {
     SnapshotPoint snapshot = 4;
     TransitionPoint transition = 5;
-    KeeperSourcePosition keeper = 7;
+    KeeperPoint keeper = 8;
   }
   bytes floor_digest = 6;
 }

@@ -1,51 +1,15 @@
 use super::*;
-use logkeeper_contract::{AdvanceReplayChange, AdvanceReplayPoint, AdvanceVector, Refusal};
-use proto::{pool_head_replay_continuation::{Point, SnapshotPoint, TransitionPoint}, pool_head_replay_page::Remainder};
+use logkeeper_contract::{AdvanceReplayChange, Refusal};
+use proto::{pool_head_replay_continuation::{KeeperPoint, Point, SnapshotPoint, TransitionPoint}, pool_head_replay_page::Remainder};
 use rtdb_log::head_feed::{HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor};
 use sha2::{Digest, Sha256};
+
+mod keeper;
+use keeper::KeeperReplay;
 
 enum ReplayItem {
     Public(HeadChange),
     Keeper(AdvanceReplayChange),
-}
-
-struct KeeperReplay {
-    floor: OwnerCursor,
-    after: AdvanceVector,
-    through: AdvanceVector,
-}
-
-impl KeeperReplay {
-    fn new(scope: &Scope, request: &proto::PoolHeadReplayRequest, wire: &proto::KeeperFeedCursor) -> Reply<Self> {
-        let held = request.after.as_ref().and_then(|after| after.keeper_streams.iter().find(|cursor| {
-            cursor.birth == wire.birth && cursor.shard == wire.shard && cursor.interval == wire.interval
-        })).ok_or_else(invalid_continuation)?;
-        let floor = owner_cursor(scope, wire).ok_or_else(invalid_continuation)?;
-        let held_cursor = owner_cursor(scope, held).ok_or_else(invalid_continuation)?;
-        if wire.interval.is_none() || wire.interval != request.interval || !wire.successors.is_empty()
-            || !floor.stream.valid() || floor.seq == 0
-            || floor.owner == held_cursor.owner && floor.generation == held_cursor.generation && floor.seq <= held_cursor.seq
-        {
-            return Err(invalid_continuation());
-        }
-        let after = keeper_ranges::source_vector(held).ok_or_else(invalid_continuation)?;
-        let through = keeper_ranges::source_vector(wire).ok_or_else(invalid_continuation)?;
-        if through.is_empty() {
-            return Err(invalid_continuation());
-        }
-        Ok(Self { floor, after, through })
-    }
-
-    async fn page(
-        &self, watch: &dyn rtdb_cell::pool_watch::KeeperWatch, range: &FeedInterval,
-        point: Option<AdvanceReplayPoint>,
-    ) -> logkeeper_contract::ReadResult<logkeeper_contract::AdvanceReplayPage> {
-        let stream = &self.floor.stream;
-        let range = keeper_range(range).map_err(|_| Refusal::Corrupted)?;
-        let routes = watch.watch_routes(&stream.scope, &range, std::slice::from_ref(stream)).await?;
-        let route = routes.routes.iter().find(|route| route.stream == *stream).ok_or(Refusal::NotFound)?;
-        watch.watch_replay(route, routes.view, &range, &self.after, &self.through, point, PER_SOURCE).await
-    }
 }
 
 impl PoolWatch {
@@ -69,7 +33,7 @@ impl PoolWatch {
         let keeper = request.keeper_floor.as_ref().map(|floor| KeeperReplay::new(log.scope(), &request, floor)).transpose()?;
         let point = continuation.as_ref().and_then(|token| token.point.as_ref());
 
-        let (mut items, mut more, floor) = match &request.after {
+        let (mut items, mut more, mut floor) = match &request.after {
             Some(after) => {
                 let after = after.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
                 let tails: Vec<_> = through.head_shards.iter().map(|cursor| HeadReplayTail {
@@ -112,7 +76,8 @@ impl PoolWatch {
         let keeper_point = match point {
             Some(Point::Keeper(point)) => {
                 if keeper.is_none() { return Err(invalid_continuation()); }
-                Some(keeper_ranges::source_point(point).ok_or_else(invalid_continuation)?)
+                Some((point.fragment as usize, point.position.as_ref().and_then(keeper_ranges::source_point)
+                    .ok_or_else(invalid_continuation)?))
             }
             _ => None,
         };
@@ -120,11 +85,14 @@ impl PoolWatch {
             if items.is_empty() && !more {
                 let wire_floor = request.keeper_floor.as_ref().ok_or_else(invalid_continuation)?;
                 let watch = node.access.keeper_watch().ok_or(Reason::Unavailable(Empty {}))?;
-                let page = keeper.page(watch, &range, keeper_point).await
+                let pinned = keeper_point.and_then(|_| continuation.as_ref()).map(|token| &token.floor_digest);
+                let page = keeper.page(watch, &range, keeper_point, pinned).await
                     .map_err(|error| keeper_replay_refusal(selection, wire_floor, error))?;
                 more = page.more;
-                items = page.changes.into_iter().map(|change| {
-                    (Point::Keeper(keeper_ranges::wire_source(change.point)), ReplayItem::Keeper(change))
+                floor = page.digest;
+                items = page.changes.into_iter().map(|(fragment, change)| {
+                    (Point::Keeper(KeeperPoint { fragment, position: Some(keeper_ranges::wire_source(change.point)) }),
+                        ReplayItem::Keeper(change))
                 }).collect();
             } else {
                 more = true;
@@ -236,7 +204,7 @@ fn floor_digest(floors: &BTreeMap<String, u64>) -> Bytes {
 
 fn selection_digest(request: &proto::PoolHeadReplayRequest, token: &proto::PoolHeadReplayContinuation) -> Bytes {
     let mut digest = Sha256::new();
-    digest.update(b"rtdb/pool-head-replay/v3\0");
+    digest.update(b"rtdb/pool-head-replay/v4\0");
     let request = request.encode_to_vec();
     digest.update((request.len() as u64).to_be_bytes());
     digest.update(request);

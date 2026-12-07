@@ -88,7 +88,7 @@ fn selected(range: &FeedInterval, selection: &[FeedInterval]) -> Option<FeedInte
     Some(total)
 }
 
-fn stream_interval(stream: &AdvanceStream) -> FeedInterval {
+pub(super) fn stream_interval(stream: &AdvanceStream) -> FeedInterval {
     FeedInterval {
         start: stream.range.start.as_bytes().to_vec(),
         end: stream.range.end.as_ref().map(|end| end.as_bytes().to_vec()),
@@ -189,7 +189,7 @@ pub(super) async fn bind_vectors(
     Ok(())
 }
 
-fn wire_interval(range: &FeedInterval) -> proto::FeedKeyInterval {
+pub(super) fn wire_interval(range: &FeedInterval) -> proto::FeedKeyInterval {
     proto::FeedKeyInterval { start: range.start.clone().into(), end: range.end.clone().map(Into::into) }
 }
 

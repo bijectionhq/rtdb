@@ -1365,9 +1365,10 @@ rule DisposeNativeApplication {
 -- A keeper repair identifies one Logkeeper range birth and its exact selected interval.
 -- The held and floor cursors bind the exclusive source offsets by keeper and source generation.
 -- The durable owner index retains writer selections independently of live feed retirement and segment retention.
--- Replay selects the affected writer segments and their covered cuts between those two exclusive positions, including commits without public head transitions.
+-- Replay selects the affected writer segments and their covered cuts through the sampled source horizon, including commits without public head transitions.
+-- Replay covers a closed predecessor through its certified terminal and follows intersecting successor ranges to their sampled horizons.
 -- A replacement owner with the retained source span serves the same selection in source order.
--- The keeper replay continuation also binds the original range, source span and last delivered source position.
+-- The keeper replay continuation also binds the certified range path, source bounds and last delivered source position.
 -- A lost keeper span returns typed history loss with its interval and keeper floor.
 -- A completed keeper replay returns the exact requested floor for adoption after the consumer verifies the addressed heads and seals.
 -- The consumer changes only the repaired range cursor, and the next watch starts after its verified source positions.
