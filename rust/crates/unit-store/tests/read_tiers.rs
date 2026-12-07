@@ -14,7 +14,8 @@ use rtdb_unit_store::ReservedReads;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
 use rtdb_blob::error::Error;
-use rtdb_unit_store::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}};
+use rtdb_unit_store::disk_cache::Geometry;
+use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
 use rtdb_testkit::keyrings::ManualClock;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
@@ -74,12 +75,12 @@ impl ZonePeers for Zone {
 /// Dials one in-process peer serving its disk cache over the wire protocol.
 struct InProcess(Arc<DiskCache>);
 #[async_trait]
-impl PeerConnector for InProcess {
-    async fn connect(&self, _peer: SocketAddr) -> Result<Box<dyn PeerStream>> {
-        let (client, mut server) = tokio::io::duplex(1 << 20);
-        let cache = Arc::clone(&self.0);
-        tokio::spawn(async move { serve_peer_connection(&mut server, &cache).await });
-        Ok(Box::new(client))
+impl PeerTransport for InProcess {
+    async fn fetch(&self, _peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+        Ok(self.0.cached(key, range).map(|b| Bytes::copy_from_slice(b.as_slice())))
+    }
+    async fn fetch_object(&self, _peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>> {
+        Ok(self.0.cached_object(key).map(|b| Bytes::copy_from_slice(b.as_slice())))
     }
 }
 
@@ -165,7 +166,7 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
     warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
-    domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
+    domain.consult(&cold, Arc::new(InProcess(Arc::clone(&warm.cache))));
     let before = domain.provider.reads();
     assert_eq!(cold.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
     assert_eq!(domain.provider.reads(), before, "the peer served the object with no provider request, not even a head");
@@ -193,7 +194,7 @@ async fn a_cold_node_reads_a_whole_data_file_from_a_warm_peer_with_no_provider_r
     warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
-    domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
+    domain.consult(&cold, Arc::new(InProcess(Arc::clone(&warm.cache))));
     let before = domain.provider.reads();
     assert_eq!(cold.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
     assert_eq!(domain.provider.reads(), before, "a peer hit makes no provider request");
@@ -230,7 +231,7 @@ async fn a_twenty_mebibyte_data_file_comes_from_a_warm_peer_one_range_at_a_time_
     let cold = domain.node().await;
     // One range in flight, and a budget that holds one range and nothing more.
     let config = PeerCacheConfig { timeout: Duration::from_secs(5), max_requests: 1, max_bytes: MAX_PEER_RANGE_BYTES };
-    let transport = Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache)))));
+    let transport = Arc::new(InProcess(Arc::clone(&warm.cache)));
     domain.consult_within(&cold, transport, config, MemoryBudget::new(MAX_PEER_RANGE_BYTES + (1 << 20)));
     let before = domain.provider.reads();
     assert_eq!(cold.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
@@ -247,7 +248,7 @@ async fn a_derived_file_comes_from_a_warm_peer_and_its_ranges_are_read_with_no_p
     warm.cache.wait_for_writes().await;
 
     let cold = domain.node().await;
-    domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
+    domain.consult(&cold, Arc::new(InProcess(Arc::clone(&warm.cache))));
     let before = domain.provider.reads();
     cold.units.prefetch_sealed(&key, &sealed).await.unwrap();
     assert_eq!(cold.units.read_object(&key, ObjectRead::Range(9 << 20..(9 << 20) + 4096)).await.unwrap(), body.slice(9 << 20..(9 << 20) + 4096));

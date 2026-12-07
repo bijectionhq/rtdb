@@ -2,11 +2,12 @@ mod range_scan;
 
 use std::sync::Arc;
 
-use rtdb_unit_store::cache::{BufferPool, Cached, View};
+use rtdb_read_tiers::cache::Cached;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_columnar::{IidView, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::EventBatch;
-use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
+use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages, view_page};
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
@@ -34,11 +35,11 @@ pub fn open_source(storage: &Arc<BufferPool>) -> Arc<dyn ScanSource> {
 #[async_trait::async_trait]
 impl ScanSource for IndexScanSource {
     fn cached_page(&self, key: &ObjectKey, page: usize) -> Option<Arc<ScanPage>> {
-        self.storage.view::<CachedPage>(key, View::Page(page)).map(|cached| Arc::clone(&cached.0))
+        self.storage.view::<CachedPage>(key, view_page(page)).map(|cached| Arc::clone(&cached.0))
     }
 
     fn cache_page(&self, key: &ObjectKey, page: usize, rows: Arc<ScanPage>) -> bool {
-        self.storage.insert_view(key, View::Page(page), Arc::new(CachedPage(rows)))
+        self.storage.insert_view(key, view_page(page), Arc::new(CachedPage(rows)))
     }
 
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>> {

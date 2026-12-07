@@ -1,36 +1,30 @@
-//! Object-level read affinity between the nodes and workers of one zone.
+//! Peer client port for zone read-affinity over sealed bytes (Pass L §3.3).
 //!
-//! On a disk-cache miss for an object, [`PeerFetch`] asks the zone peer that the object's rendezvous rank prefers for
-//! the missing range before the provider. The peer answers only from its own caches and never reads the provider on
-//! another's behalf, so a request costs at most one local lookup and the peer cache stays a pure hint.
-//!
-//! Peers serve the bytes their caches hold, which are the stored, sealed bytes: they need no keys and see no plaintext.
-//! Objects are immutable and create-only, and every byte a peer returns is verified against its published digest
-//! before it is kept, so a peer can cause a slower read but never a wrong one.
-
-pub mod tls;
-mod wire;
+//! Peers serve only stored sealed bytes: they hold no keys and see no plaintext.
+//! The peer TLS server and wire framing live outside storage (in pass N / host).
 
 use std::{fmt, net::SocketAddr, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use rtdb_blob::{error::Result, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use tokio::sync::Semaphore;
 
-use rtdb_blob::{key::ObjectKey, error::Result};
-
-pub use wire::{MAX_PEER_RANGE_BYTES, PeerConnector, PeerStream, StreamTransport, serve_peer_connection};
-
 /// Domain separator for zone peer-cache rendezvous ranking.
 pub const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.unit-store.peer-cache.v1\0";
+
+/// The largest range one peer request may ask for.
+pub const MAX_PEER_RANGE_BYTES: usize = 8 << 20;
 
 /// A node or worker of the zone, identified by the lifetime of its caches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId(pub u128);
 
 impl fmt::Display for NodeId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { write!(formatter, "{:032x}", self.0) }
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{:032x}", self.0)
+    }
 }
 
 /// Passive port: the zone's peers that serve their caches, as the control plane knows them now.
@@ -41,24 +35,21 @@ pub trait ZonePeers: Send + Sync {
 /// Passive port: one range request to one peer.
 #[async_trait]
 pub trait PeerTransport: Send + Sync {
-    /// The bytes of `range` of the cached object `key` that `peer` holds, or `None` where it does not hold all of them.
     async fn fetch(&self, peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>>;
-    /// The whole cached object `key` that `peer` holds, of whatever size, or `None` where it does not hold all of it.
     async fn fetch_object(&self, peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerCacheConfig {
-    /// How long a peer has to answer before the read goes to the provider.
     pub timeout: Duration,
-    /// The most peer requests in flight at once; a miss past it goes to the provider.
     pub max_requests: usize,
-    /// The most bytes in flight from peers at once; a miss past it goes to the provider.
     pub max_bytes: usize,
 }
 
 impl Default for PeerCacheConfig {
-    fn default() -> Self { Self { timeout: Duration::from_millis(50), max_requests: 64, max_bytes: 64 << 20 } }
+    fn default() -> Self {
+        Self { timeout: Duration::from_millis(50), max_requests: 64, max_bytes: 64 << 20 }
+    }
 }
 
 /// Bytes a peer returned, charged to the memory budget until dropped.
@@ -67,8 +58,8 @@ pub struct PeerBytes {
     _charge: Arc<MemoryReservation>,
 }
 
-/// Passive: asks the preferred zone peer for a missing range, and answers `None` whenever it cannot, so the caller
-/// reads the provider instead.
+/// Passive client: asks the preferred zone peer for a missing range, answering `None` whenever it
+/// cannot so the caller falls back to the provider.
 pub struct PeerFetch {
     this: NodeId,
     peers: Arc<dyn ZonePeers>,
@@ -81,24 +72,37 @@ pub struct PeerFetch {
 
 impl PeerFetch {
     pub fn new(
-        this: NodeId, peers: Arc<dyn ZonePeers>, transport: Arc<dyn PeerTransport>, config: PeerCacheConfig, memory: Arc<MemoryBudget>,
+        this: NodeId,
+        peers: Arc<dyn ZonePeers>,
+        transport: Arc<dyn PeerTransport>,
+        config: PeerCacheConfig,
+        memory: Arc<MemoryBudget>,
     ) -> Self {
         let bytes = config.max_bytes.min(Semaphore::MAX_PERMITS);
-        Self { this, peers, transport, config, requests: Semaphore::new(config.max_requests), bytes: Semaphore::new(bytes), memory }
+        Self {
+            this,
+            peers,
+            transport,
+            config,
+            requests: Semaphore::new(config.max_requests),
+            bytes: Semaphore::new(bytes),
+            memory,
+        }
     }
 
-    /// The zone peer the rank of `key` prefers, other than this node.
     fn preferred(&self, key: &ObjectKey) -> Option<SocketAddr> {
-        let peers: Vec<(String, SocketAddr)> = self.peers.peers().into_iter()
+        let peers: Vec<(String, SocketAddr)> = self
+            .peers
+            .peers()
+            .into_iter()
             .filter(|(node, _)| *node != self.this)
             .map(|(node, address)| (node.to_string(), address))
             .collect();
-        rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| node.as_str()).first().map(|(_, address)| *address)
+        rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| node.as_str())
+            .first()
+            .map(|(_, address)| *address)
     }
 
-    /// The whole cached object `key` from its preferred peer, without asking the provider its size, or `None` on any
-    /// refusal, error, timeout, miss or oversized answer. The caller verifies the bytes against the object's digest
-    /// before it uses them.
     pub async fn fetch_object(&self, key: &ObjectKey) -> Option<PeerBytes> {
         let peer = self.preferred(key)?;
         let _request = self.requests.try_acquire().ok()?;
@@ -121,11 +125,11 @@ impl PeerFetch {
         }
     }
 
-    /// `range` of the cached object `key` from its preferred peer, or `None` on any refusal, error, timeout, miss or
-    /// short answer. The caller verifies the bytes before it uses them.
     pub async fn fetch(&self, key: &ObjectKey, range: Range<u64>) -> Option<PeerBytes> {
         let length = usize::try_from(range.end.checked_sub(range.start)?).ok()?;
-        if length == 0 || length > MAX_PEER_RANGE_BYTES { return None; }
+        if length == 0 || length > MAX_PEER_RANGE_BYTES {
+            return None;
+        }
         let peer = self.preferred(key)?;
         let _request = self.requests.try_acquire().ok()?;
         let _bytes = self.bytes.try_acquire_many(u32::try_from(length).ok()?).ok()?;

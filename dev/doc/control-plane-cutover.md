@@ -237,7 +237,7 @@ P6's issuer is deployable code:
 
 ### The zone peer cache and placement identity
 
-Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_unit_store::peer_cache::ZonePeers`, is implemented here, in `cell/src/zone_peers.rs`.
+Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_read_tiers::peer_cache::ZonePeers`, is implemented here, in `cell/src/zone_peers.rs`.
 
 - **Roster.** `RosterPeers` reads two P4 sets: `member#<pool>#*` for this process's pool (its nodes and workers), and `worker#<domain>#*` for the storage domain's workers.
   It keeps the members in this process's zone that are `Serving` and advertise `peer_cache`. It reuses the list for 5 s, like `RosterWorkers`, and filters `expires_at` by its own clock on every call.

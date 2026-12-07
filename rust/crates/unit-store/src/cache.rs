@@ -12,18 +12,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-/// A decoded form of an object, which a pool holds beside or instead of the object's bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum View { File, Layout, Page(usize), PointIndex, RunMetadata }
-
-/// A decoded view held by a pool; it retains the reservation `BufferPool::admit` gave for it.
-pub trait Cached: Any + Send + Sync {
-    /// Whether a reader still holds what this value retains, so that evicting it would free nothing.
-    fn in_use(&self) -> bool { false }
-}
+pub use rtdb_read_tiers::cache::{Cached, ViewKey};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Slot { Object, View(View) }
+enum Slot { Object, View(ViewKey) }
 
 enum Value {
     Object(Arc<CacheEntry>),
@@ -661,7 +653,7 @@ impl BufferPool {
     }
 
     /// Holds `value` as `view` of the object in place of any it held; false, holding nothing, where its bookkeeping does not fit.
-    pub fn insert_view<T: Cached>(&self, key: &ObjectKey, view: View, value: Arc<T>) -> bool {
+    pub fn insert_view<T: Cached>(&self, key: &ObjectKey, view: ViewKey, value: Arc<T>) -> bool {
         if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(view_overhead(key)) else { return false };
         let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
@@ -670,7 +662,7 @@ impl BufferPool {
         true
     }
 
-    pub fn view<T: Cached>(&self, key: &ObjectKey, view: View) -> Option<Arc<T>> {
+    pub fn view<T: Cached>(&self, key: &ObjectKey, view: ViewKey) -> Option<Arc<T>> {
         let value = {
             let mut lru = self.budget.lru.lock();
             let node = lru.find(self.id, key, Slot::View(view))?;
@@ -794,7 +786,10 @@ mod view_tests {
         BufferPool::with_budget(store, Arc::clone(budget))
     }
 
-    fn cache_view(pool: &BufferPool, name: &str, view: View, bytes: usize) -> bool {
+    const VIEW_FILE: ViewKey = ViewKey::new(1, 0);
+    fn view_page(page: usize) -> ViewKey { ViewKey::new(2, page as u64) }
+
+    fn cache_view(pool: &BufferPool, name: &str, view: ViewKey, bytes: usize) -> bool {
         let Some(reservation) = pool.admit(bytes) else { return false };
         pool.insert_view(&key(name), view, Arc::new(Decoded { _reservation: reservation, readers: Arc::new(()) }))
     }
@@ -818,12 +813,12 @@ mod view_tests {
         let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
         let pool = pool_of(&budget, &[("a", 13_000), ("b", 13_000), ("c", 13_000), ("d", 13_000)]).await;
         for name in ["a", "b", "c"] { drop(pool.get(&key(name)).await.unwrap()); }
-        assert!(cache_view(&pool, "a", View::Page(0), 4_000), "admitting a view evicts the least recently used object");
+        assert!(cache_view(&pool, "a", view_page(0), 4_000), "admitting a view evicts the least recently used object");
         assert!(!pool.holds(&key("a")));
         assert!(pool.holds(&key("b")) && pool.holds(&key("c")));
         for name in ["b", "c"] { drop(pool.get(&key(name)).await.unwrap()); }
         drop(pool.get(&key("d")).await.unwrap());
-        assert!(pool.view::<Decoded>(&key("a"), View::Page(0)).is_none(), "fetching an object evicts the least recently used view");
+        assert!(pool.view::<Decoded>(&key("a"), view_page(0)).is_none(), "fetching an object evicts the least recently used view");
         assert!(pool.holds(&key("b")) && pool.holds(&key("c")) && pool.holds(&key("d")));
         assert!(budget.retained_bytes() <= budget.limit_bytes());
     }
@@ -832,18 +827,18 @@ mod view_tests {
     async fn a_view_in_use_is_kept_and_a_view_that_cannot_fit_is_not_cached() {
         let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
         let pool = pool_of(&budget, &[("a", 32_000)]).await;
-        assert!(cache_view(&pool, "f", View::File, 4_000));
-        let held = pool.view::<Decoded>(&key("f"), View::File).unwrap();
+        assert!(cache_view(&pool, "f", VIEW_FILE, 4_000));
+        let held = pool.view::<Decoded>(&key("f"), VIEW_FILE).unwrap();
         let reader = Arc::clone(&held.readers);
         drop(held);
         let lease = pool.get(&key("a")).await.unwrap();
-        assert!(pool.view::<Decoded>(&key("f"), View::File).is_some(), "a view whose contents a reader holds is not evicted");
-        assert!(!cache_view(&pool, "f", View::Page(1), 5_000), "nothing idle is left to evict");
-        assert!(!cache_view(&pool, "f", View::Page(2), 5_001), "a view larger than an eighth of the budget is never cached");
+        assert!(pool.view::<Decoded>(&key("f"), VIEW_FILE).is_some(), "a view whose contents a reader holds is not evicted");
+        assert!(!cache_view(&pool, "f", view_page(1), 5_000), "nothing idle is left to evict");
+        assert!(!cache_view(&pool, "f", view_page(2), 5_001), "a view larger than an eighth of the budget is never cached");
         assert!(budget.retained_bytes() <= budget.limit_bytes());
         drop((reader, lease));
-        assert!(cache_view(&pool, "f", View::Page(1), 5_000), "once released, the idle entries make room");
-        assert!(pool.view::<Decoded>(&key("f"), View::Page(1)).is_some() && pool.view::<Decoded>(&key("f"), View::File).is_some());
+        assert!(cache_view(&pool, "f", view_page(1), 5_000), "once released, the idle entries make room");
+        assert!(pool.view::<Decoded>(&key("f"), view_page(1)).is_some() && pool.view::<Decoded>(&key("f"), VIEW_FILE).is_some());
         assert!(!pool.holds(&key("a")), "the object went first, as the least recently used");
     }
 
@@ -859,7 +854,7 @@ mod view_tests {
             match round % 4 {
                 0 => { let lease = pool.get(&key(name)).await.unwrap(); if round % 3 == 0 { held.push(lease); } }
                 1 => drop(pool.get_range(&key(name), 0..(*size as u64 / 2)).await.unwrap()),
-                2 => { cache_view(&pool, name, View::Page(round % 5), 500 + round * 13 % 5_000); }
+                2 => { cache_view(&pool, name, view_page(round % 5), 500 + round * 13 % 5_000); }
                 _ => if !held.is_empty() { held.remove(0); },
             }
             assert!(budget.retained_bytes() <= budget.limit_bytes());
@@ -874,14 +869,14 @@ mod view_tests {
         let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
         let first = pool_of(&budget, &[]).await;
         let second = pool_of(&budget, &[("big", 36_000)]).await;
-        for page in 0..4 { assert!(cache_view(&first, "f", View::Page(page), 4_000)); }
+        for page in 0..4 { assert!(cache_view(&first, "f", view_page(page), 4_000)); }
         assert!(first.pool_retained_bytes() > 16_000);
         assert_eq!(second.pool_retained_bytes(), 0);
         let lease = second.get(&key("big")).await.unwrap();
-        let kept = (0..4).filter(|page| first.view::<Decoded>(&key("f"), View::Page(*page)).is_some()).count();
+        let kept = (0..4).filter(|page| first.view::<Decoded>(&key("f"), view_page(*page)).is_some()).count();
         assert!(kept < 4, "the other pool's fetch evicted some views");
-        assert!(first.view::<Decoded>(&key("f"), View::Page(0)).is_none(), "the oldest first");
-        assert!(second.view::<Decoded>(&key("f"), View::Page(3)).is_none(), "views belong to the pool that cached them");
+        assert!(first.view::<Decoded>(&key("f"), view_page(0)).is_none(), "the oldest first");
+        assert!(second.view::<Decoded>(&key("f"), view_page(3)).is_none(), "views belong to the pool that cached them");
         assert_eq!(second.pool_retained_bytes(), 36_000);
         assert_eq!(budget.retained_bytes(), first.pool_retained_bytes() + second.pool_retained_bytes());
         assert!(budget.retained_bytes() <= budget.limit_bytes());

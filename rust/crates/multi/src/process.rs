@@ -488,7 +488,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.clock);
     let client = peer.identity.client_config(admitted())?;
     if peer.settings.enabled {
-        rtdb_unit_store::peer_cache::tls::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
+        crate::peer_cache_server::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
     }
     let server = peer.identity.server_config(admitted())?;
     let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
@@ -496,7 +496,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     if advertised.parse::<SocketAddr>().is_err() {
         tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
     }
-    tasks.spawn(rtdb_unit_store::peer_cache::tls::serve_peer_cache(listener, server, peer.cache, cancellation));
+    tasks.spawn(crate::peer_cache_server::serve_peer_cache(listener, server, peer.cache, cancellation));
     Ok(Some(advertised))
 }
 

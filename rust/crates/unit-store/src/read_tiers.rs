@@ -10,7 +10,8 @@ use tokio::io::AsyncWriteExt;
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::ObjectStore;
-use crate::{disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
+use crate::disk_cache::DiskCache;
+use rtdb_read_tiers::peer_cache::MAX_PEER_RANGE_BYTES;
 
 /// Passive: reads of a provider's immutable objects through a disk cache and its zone's peers.
 pub struct ReadTiers {

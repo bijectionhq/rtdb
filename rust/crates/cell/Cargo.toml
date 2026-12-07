@@ -9,6 +9,7 @@ description = "RTDB cell: names, routes, members, timers and the database lifecy
 
 [dependencies]
 rtdb-blob.workspace = true
+rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

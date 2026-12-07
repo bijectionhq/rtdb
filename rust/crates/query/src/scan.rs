@@ -1365,7 +1365,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let cursor_open = memory.used_bytes();
         let candidate_extent = if files_used == 0 { 0 } else { std::mem::size_of::<&CatalogTrie>() + 256 };
         let selected_extent = if files_used == 0 { 0 } else { std::mem::size_of::<usize>() + 256 };
-        let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<(PageReader, (ObjectKey, rtdb_unit_store::cache::View))>() + 256 };
+        let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<(PageReader, (ObjectKey, rtdb_read_tiers::cache::ViewKey))>() + 256 };
         let stack_extent = if files_used == 0 { 0 } else { 4 * std::mem::size_of::<MetadataVisit>() + 256 };
         if files_used != 0 {
             let pressure = memory.reserve(memory.limit_bytes() - cursor_open - (candidate_extent - 1)).unwrap();

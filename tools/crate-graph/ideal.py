@@ -17,7 +17,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec record-decode seal source-state sql-syntax text value',
-    'Storage and log': 'azure blob gcs identity identity-aws keys log outbound s3 scratch store store-fs tls trust unit-store',
+    'Storage and log': 'azure blob gcs identity identity-aws keys log outbound read-tiers s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'eval expr lang ordered-index plan query query-columnar query-functions '
@@ -64,7 +64,8 @@ USES = {
     'outbound': 'tls',
     'trust': 'log',
     'store': 'blob log',
-    'unit-store': 'blob keys log scratch store trust',
+    'read-tiers': 'blob',
+    'unit-store': 'blob keys log read-tiers scratch store trust',
     'azure': 'blob keys store unit-store',
     'gcs': 'blob keys store unit-store',
     's3': 'blob keys store unit-store',
@@ -133,7 +134,7 @@ def permits(src_crate, dst_crate, kind):
         return target in {'Foundation', 'Storage and log'}
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
-            return dst in QUERY_CORE | {'blob', 'keys', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
+            return dst in QUERY_CORE | {'blob', 'keys', 'read-tiers', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
         if src in {'query-scan', 'query-operators'}:
             return target in LOWER_LAYERS[source]
         return target == 'Foundation'

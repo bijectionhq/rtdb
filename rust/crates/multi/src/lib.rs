@@ -21,6 +21,8 @@ pub mod process;
 pub mod worker;
 #[cfg(feature = "hosted")]
 mod logkeeper_logs;
+#[cfg(feature = "hosted")]
+mod peer_cache_server;
 
 pub mod health;
 pub mod host_effects;

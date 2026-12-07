@@ -41,6 +41,7 @@ rtdb-source-kafka = { path = "crates/source-kafka" }
 rtdb-source-postgres = { path = "crates/source-postgres" }
 rtdb-source-state = { path = "crates/source-state" }
 rtdb-blob = { path = "crates/blob" }
+rtdb-read-tiers = { path = "crates/read-tiers" }
 rtdb-store = { path = "crates/store" }
 rtdb-store-fs = { path = "crates/store-fs" }
 rtdb-scratch = { path = "crates/scratch" }

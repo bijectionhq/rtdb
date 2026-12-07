@@ -10,8 +10,18 @@ use rtdb_format::{data::EventBatch, ipc::{PageDecoder, PageProjection, inspect_f
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::FrameRange;
 use rtdb_blob::key::ObjectKey;
+use rtdb_read_tiers::cache::{Cached, ViewKey};
 use rtdb_unit_store::ReadPriority;
-use rtdb_unit_store::cache::{BufferPool, CacheLease, Cached, View};
+use rtdb_unit_store::cache::{BufferPool, CacheLease};
+
+/// Index-supplied buffer-pool view keys (Pass L §2, I01-50).
+pub const VIEW_FILE: ViewKey = ViewKey::new(1, 0);
+pub const VIEW_LAYOUT: ViewKey = ViewKey::new(2, 0);
+pub const VIEW_POINT_INDEX: ViewKey = ViewKey::new(3, 0);
+pub const VIEW_RUN_METADATA: ViewKey = ViewKey::new(4, 0);
+pub const fn view_page(page: usize) -> ViewKey {
+    ViewKey::new(5, page as u64)
+}
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use crate::inventory::CatalogTrie;
@@ -85,7 +95,7 @@ impl PageReader {
     fn with_page_directory(
         mut self, metadata: &MetadataFile, required: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        if let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), View::Layout)
+        if let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT)
             && layout.directory.is_some()
         {
             self.check_directory_length(layout.file_size)?;
@@ -117,7 +127,7 @@ impl PageReader {
             decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
             _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
         });
-        if shared { self.storage.insert_view(self.view_key(), View::Layout, Arc::clone(&layout)); }
+        if shared { self.storage.insert_view(self.view_key(), VIEW_LAYOUT, Arc::clone(&layout)); }
         self.opened = Some(OpenedLayout {
             layout, _opening: query_charge.expect("the directory reserves its layout"), whole: None,
         });
@@ -192,7 +202,7 @@ impl PageReader {
     pub fn open_cached_layout(&mut self, memory: &Arc<MemoryBudget>) -> bool {
         if self.opened.is_some() { return true; }
         if !self.storage.object_store().supports_scan_ranges(&self.key) { return false; }
-        let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), View::Layout) else { return false; };
+        let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT) else { return false; };
         let Some(opening) = memory.try_reserve(layout._reservation.bytes()) else { return false; };
         self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
         true
@@ -381,7 +391,7 @@ impl PageReader {
     }
 
     async fn open_layout(&self, whole: Option<&CacheLease>, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
-        if let Some(cached) = self.storage.view::<CachedLayout>(self.view_key(), View::Layout) {
+        if let Some(cached) = self.storage.view::<CachedLayout>(self.view_key(), VIEW_LAYOUT) {
             let opening = memory.reserve(cached._reservation.bytes())?;
             return Ok((cached, opening));
         }
@@ -412,7 +422,7 @@ impl PageReader {
             let layout = Arc::new(CachedLayout {
                 decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: reservation, _dictionaries: dictionaries, directory: None,
             });
-            self.storage.insert_view(self.view_key(), View::Layout, Arc::clone(&layout));
+            self.storage.insert_view(self.view_key(), VIEW_LAYOUT, Arc::clone(&layout));
             return Ok((layout, opening));
         }
         let layout = Arc::new(CachedLayout {
@@ -496,7 +506,7 @@ pub struct OpenedTrieMetadata {
     point: Option<OpenedPointDirectory>,
     _reservation: Arc<MemoryReservation>,
     pub key: ObjectKey,
-    pub view: View,
+    pub view: ViewKey,
 }
 
 impl OpenedTrieMetadata {
@@ -517,7 +527,7 @@ pub async fn read_point_directory(
     index.validate_length(length)?;
     let publication = metadata_publication(storage, key, trie)?;
     let view_key = publication.as_ref().map_or(key, |publication| &publication.view_key);
-    let view = View::PointIndex;
+    let view = VIEW_POINT_INDEX;
     if let Some(cached) = storage.view::<CachedPointIndex>(view_key, view) {
         let charge = memory.reserve(cached.0.reservation().bytes())?;
         return Ok(Some((Arc::clone(&cached.0), charge)));
@@ -540,7 +550,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
     let index = trie.and_then(|trie| trie.run_index.as_ref());
     let publication = metadata_publication(storage, &key, trie)?;
     let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
-    let view = index.map_or(View::File, |_| View::RunMetadata);
+    let view = index.map_or(VIEW_FILE, |_| VIEW_RUN_METADATA);
     if let Some(cached) = storage.view::<CachedMetadata>(view_key, view) {
         let point = cached.point.as_ref().map(|point| -> Result<_> {
             Ok(OpenedPointDirectory { directory: Arc::clone(point), reservation: memory.reserve(point.reservation().bytes())? })
@@ -568,7 +578,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
             charge
         })?;
         if is_shared && let (Some(_), Some(point)) = (index, &opened.point) {
-            storage.insert_view(view_key, View::PointIndex, Arc::new(CachedPointIndex(Arc::clone(&point.directory))));
+            storage.insert_view(view_key, VIEW_POINT_INDEX, Arc::new(CachedPointIndex(Arc::clone(&point.directory))));
         }
         (opened.file, opened.point, opened.reservation, is_shared)
     } else {

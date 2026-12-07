@@ -4937,6 +4937,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
+ "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-store",
  "rtdb-testkit",
@@ -5321,6 +5322,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
+ "rtdb-read-tiers",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-unit-store",
@@ -5486,6 +5488,7 @@ dependencies = [
  "rtdb-pgwire",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-read-tiers",
  "rtdb-resolve",
  "rtdb-s3",
  "rtdb-search",
@@ -6095,6 +6098,7 @@ dependencies = [
  "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
+ "rtdb-read-tiers",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-text",
@@ -6216,6 +6220,26 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "rtdb-read-tiers"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "crc32fast",
+ "fs2",
+ "futures",
+ "parking_lot",
+ "ring",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-value",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -6851,6 +6875,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
+ "rtdb-read-tiers",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-testkit",
@@ -6862,7 +6887,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "tokio-rustls 0.26.6",
  "tokio-util",
  "tracing",
  "uuid",

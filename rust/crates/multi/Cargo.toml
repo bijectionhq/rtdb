@@ -27,6 +27,7 @@ all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object
 
 [dependencies]
 rtdb-blob.workspace = true
+rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

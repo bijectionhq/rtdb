@@ -622,7 +622,7 @@ impl UnitStore {
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
     /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
-    /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
+    /// size; without it, in one request of at most [`rtdb_read_tiers::peer_cache::MAX_PEER_RANGE_BYTES`].
     async fn read_sealed(
         &self,
         key: &ObjectKey,

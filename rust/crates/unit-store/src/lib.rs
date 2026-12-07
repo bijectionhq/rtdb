@@ -6,7 +6,6 @@ extern crate self as rtdb_unit_store;
 pub mod crypt;
 pub mod cache;
 pub mod disk_cache;
-pub mod peer_cache;
 pub mod read_tiers;
 pub mod plaintext_cache;
 pub mod unit_store;

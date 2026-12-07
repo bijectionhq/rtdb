@@ -13,7 +13,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_unit_store::ReservedReads;
 use rtdb_unit_store::object_store::{ScanFetch, ScanSink};
-use rtdb_unit_store::peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection};
+use rtdb_read_tiers::peer_cache::{NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
 
 /// A provider that counts every read it answers.
 #[derive(Default)]
@@ -68,14 +68,18 @@ impl ZonePeers for Zone {
 struct InProcess { caches: HashMap<SocketAddr, Arc<DiskCache>>, dialled: Mutex<Vec<SocketAddr>> }
 
 #[async_trait]
-impl PeerConnector for InProcess {
-    async fn connect(&self, peer: SocketAddr) -> Result<Box<dyn PeerStream>> {
+impl PeerTransport for InProcess {
+    async fn fetch(&self, peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
         self.dialled.lock().push(peer);
         let cache = self.caches.get(&peer).cloned()
             .ok_or_else(|| Error::Task(format!("Connection to {peer} refused")))?;
-        let (client, mut server) = tokio::io::duplex(1 << 20);
-        tokio::spawn(async move { serve_peer_connection(&mut server, &cache).await });
-        Ok(Box::new(client))
+        Ok(cache.cached(key, range).map(|b| Bytes::copy_from_slice(b.as_slice())))
+    }
+    async fn fetch_object(&self, peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>> {
+        self.dialled.lock().push(peer);
+        let cache = self.caches.get(&peer).cloned()
+            .ok_or_else(|| Error::Task(format!("Connection to {peer} refused")))?;
+        Ok(cache.cached_object(key).map(|b| Bytes::copy_from_slice(b.as_slice())))
     }
 }
 
@@ -154,14 +158,14 @@ async fn a_miss_is_served_by_the_ranked_peer_without_a_provider_read() {
     third.scan(&key, &bytes, &memory).await;
     let zone = vec![(THIS, address(1)), (NodeId(2), address(2)), (NodeId(3), address(3))];
     let candidates = [(NodeId(2).to_string(), address(2)), (NodeId(3).to_string(), address(3))];
-    let preferred = rtdb_value::rendezvous::rank(rtdb_unit_store::peer_cache::PEER_CACHE_DOMAIN, "db/tables/docs/data/file.arrow", &candidates, |(node, _)| node.as_str())[0].1;
+    let preferred = rtdb_value::rendezvous::rank(rtdb_read_tiers::peer_cache::PEER_CACHE_DOMAIN, "db/tables/docs/data/file.arrow", &candidates, |(node, _)| node.as_str())[0].1;
     let connector = Arc::new(InProcess {
         caches: HashMap::from([(address(2), Arc::clone(&second.cache)), (address(3), Arc::clone(&third.cache))]),
         ..InProcess::default()
     });
 
     let first = Node::open(&memory, Some((&key, &bytes))).await;
-    first.consult(zone, Arc::new(StreamTransport::new(connector.clone())), &memory);
+    first.consult(zone, connector.clone(), &memory);
     first.scan(&key, &bytes, &memory).await;
 
     assert_eq!(first.remote.reads.load(Ordering::SeqCst), 0, "the peer answered the miss");
@@ -174,7 +178,7 @@ async fn a_dead_peer_falls_back_to_the_provider() {
     let memory = MemoryBudget::new(64 << 20);
     let (bytes, key) = fixture();
     let first = Node::open(&memory, Some((&key, &bytes))).await;
-    first.consult(vec![(NodeId(2), address(2))], Arc::new(StreamTransport::new(Arc::new(InProcess::default()))), &memory);
+    first.consult(vec![(NodeId(2), address(2))], Arc::new(InProcess::default()), &memory);
 
     first.scan(&key, &bytes, &memory).await;
 
@@ -213,7 +217,7 @@ async fn a_peer_never_reads_its_provider_for_a_remote_request() {
     let second = Node::open(&memory, Some((&key, &bytes))).await;
     let connector = Arc::new(InProcess { caches: HashMap::from([(address(2), Arc::clone(&second.cache))]), ..InProcess::default() });
     let first = Node::open(&memory, Some((&key, &bytes))).await;
-    first.consult(vec![(NodeId(2), address(2))], Arc::new(StreamTransport::new(connector.clone())), &memory);
+    first.consult(vec![(NodeId(2), address(2))], connector.clone(), &memory);
 
     first.scan(&key, &bytes, &memory).await;
 

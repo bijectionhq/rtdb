@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes};
 use index::{Index, Piece, ReadSource, Stored};
-use crate::peer_cache::PeerFetch;
+use rtdb_read_tiers::peer_cache::PeerFetch;
 use region::Region;
 use scheduler::Scheduler;
 use tombstones::Tombstones;
@@ -412,7 +412,7 @@ impl DiskCache {
 
     /// `range` of the object `key` from the zone peer its rank prefers, unverified and charged to the peer budget
     /// until dropped.
-    pub(crate) async fn peer_range(&self, key: &ObjectKey, range: Range<u64>) -> Option<crate::peer_cache::PeerBytes> {
+    pub(crate) async fn peer_range(&self, key: &ObjectKey, range: Range<u64>) -> Option<rtdb_read_tiers::peer_cache::PeerBytes> {
         let peers = self.peers.get()?;
         self.cancellation.run_until_cancelled(peers.fetch(key, range)).await.flatten()
     }

@@ -11,6 +11,7 @@ remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
 rtdb-blob.workspace = true
+rtdb-read-tiers.workspace = true
 rtdb-history.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
@@ -43,7 +44,6 @@ keyhome.workspace = true
 parking_lot.workspace = true
 ring = "0.17"
 tokio.workspace = true
-tokio-rustls = "=0.26.6"
 uuid.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
