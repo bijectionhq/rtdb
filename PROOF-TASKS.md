@@ -1824,7 +1824,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
 - ruling: defects routed to source (C3: losing finish_receipt answers from the recorded receipt; creation conditional on the read watermark. C4: Conflict on an absent record rejoins, never Displaced). Pure-step extraction for Verus routed. Existing shell proofs stand; Verus contracts follow the extraction.
-- status (C4-rejoin): todo (source landed bd77185162: an absent expired record rejoins by Absent-CAS; Displaced only for a present foreign record; pure steps extracted). Update the Lean laws and controls to the narrowed displacement rule, and add Verus contracts on the extracted pure steps.
+- status (C4-rejoin): claimed RT-A 2026-12-07T22:20Z (source landed bd77185162: an absent expired record rejoins by Absent-CAS; Displaced only for a present foreign record; pure steps extracted). Update the Lean laws and controls to the narrowed displacement rule, and add Verus contracts on the extracted pure steps.
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
