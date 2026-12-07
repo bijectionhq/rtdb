@@ -2499,3 +2499,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `fix(writer): look up erase retries before admission` (ex-writer-2, E item 3 and §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib an_armed_erase_retry_replays_before_parking_refuses_admission` and `cargo test --locked -p rtdb-erasure --lib the_writer_handle_orders_an_erasure_and_replays_its_receipt` in the final pass.
 - Per commit: `refactor(plan,sql,xtql,expr,query): delete RegexReplace/RegexForm/FormAllocation and host-form evaluator` (hx-exit, Pass H D17, D26, D26r). Built: no. From `rust/`, run `cargo test --locked -p rtdb-plan -p rtdb-xtql -p rtdb-sql -p rtdb-expr -p rtdb-query-scan -p rtdb-query-operators -p rtdb-query-aggregate -p rtdb-query`.
+
+- Per commit: `fix(writer): assign untimed physical erasure from keeper time` (ex-writer-2, E item 6 and X1). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor` in the final pass.

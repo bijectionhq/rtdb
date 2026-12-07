@@ -376,6 +376,7 @@
 -- This includes writes resolved by a session whose retry fingerprint identifies the intent before resolution.
 -- A retry of such a write is matched to its durable receipt before parking or write pressure can refuse admission.
 -- A physical erase retry also consults its durable receipt before admission, and an armed erase returns its original deadline.
+-- A physical erase without a request deadline assigns system time from the keeper witness and the predecessor.
 -- A native explicit system time must advance the preceding time and lie within the configured lead of the observation.
 -- An explicit system time that fails to advance reports the predecessor's recorded system time in microseconds.
 -- The default lead is zero chronons.

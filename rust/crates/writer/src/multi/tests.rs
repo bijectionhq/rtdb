@@ -44,6 +44,23 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
 }
 
 #[tokio::test]
+async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "subject")).await.unwrap();
+    let predecessor = writer.apply_transaction(&erasable(2)).await.unwrap();
+    cell.at(1_000);
+    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
+
+    let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
+    assert_eq!(receipt.basis.position(), predecessor.basis.position() + 1);
+    assert!(matches!(receipt.erasure, Some(Erasure::Armed { .. })));
+}
+
+#[tokio::test]
 async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

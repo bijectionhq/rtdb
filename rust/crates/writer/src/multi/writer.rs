@@ -1708,7 +1708,8 @@ impl WriteView<'_> {
     }
 
     async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
-        if !request.is_row_or_catalog_write() || request.window.before.is_some() {
+        let physical_erase = request.erasure_only() && !request.uses_custody();
+        if !(request.is_row_or_catalog_write() || physical_erase) || request.window.before.is_some() {
             return Ok(None);
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
