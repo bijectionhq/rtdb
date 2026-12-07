@@ -712,7 +712,7 @@ impl MultiDatabase {
         let witnessed = self.keeper_time().await?.upper;
         let fence = self.read_census_fence().await?;
         let previous = self.write_state.writer.as_ref()
-            .map(|writer| writer.pipeline.durable().head().meta.census_fold().moment_time())
+            .map(|writer| writer.pipeline.meta().census_fold().moment_time())
             .unwrap_or_else(|| self.state().transactions.head().meta.census_fold().moment_time());
         Ok(witnessed.max(fence).max(previous))
     }

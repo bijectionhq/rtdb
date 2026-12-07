@@ -83,6 +83,7 @@ pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [Sh
     let bound = pending.commit().await?;
     for writer in writers.iter_mut() {
         writer.catch_up().await?;
+        home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
     }
     Ok(bound)
 }

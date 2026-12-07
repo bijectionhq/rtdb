@@ -801,12 +801,19 @@ impl FoldMeta {
     }
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
+        let commit_ts = self.census.moment_time().max(cut.system_time);
+        self.advance_at(cut, commit_ts)
+    }
+
+    /// Advances the head cut to `cut` and the census fold's timeline to `cut.system_time` at `commit_ts`,
+    /// keeping moment timestamps driven by the batch's keeper-witnessed commit time rather than bitemporal `system_time`.
+    pub fn advance_at(&self, cut: Cut, commit_ts: Timestamp) -> Result<Self> {
         self.require_database_id(cut.basis)?;
         if cut.basis <= self.head.cut.basis || cut.system_time < self.head.cut.system_time {
             return Err(Anomaly::fault("rtdb/transaction-order", "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();
-        next.census_fold_mut().advance(cut.system_time)?;
+        next.census_fold_mut().advance_at(cut.system_time, commit_ts)?;
         next.head.cut = cut;
         Ok(next)
     }
@@ -1367,5 +1374,36 @@ mod tests {
             ciborium::into_writer(&wire, &mut truncated).unwrap();
             assert!(ciborium::from_reader::<FoldMeta, _>(truncated.as_slice()).is_err(), "missing {missing} must be refused");
         }
+    }
+
+    #[test]
+    fn advance_at_weights_due_transitions_by_commit_ts_and_refuses_moment_regression() -> Result<()> {
+        use rtdb_value::{id::Iid, time::Interval};
+
+        let mut meta = FoldMeta::new([1; 16]).advance_at(
+            Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(10) },
+            Timestamp(10),
+        )?;
+        let size = crate::census::RowSize { key_bytes: 3, value_bytes: 5, index_bytes: 0 };
+        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), b"row", Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
+
+        // Bitemporal cut advances past valid_to while keeper commit_ts stays at 10 (e.g., same keeper microsecond).
+        let next = meta.advance_at(
+            Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(20) },
+            Timestamp(10),
+        )?;
+        assert_eq!(next.census_fold().time(), Timestamp(20));
+        assert_eq!(next.census_fold().moment_time(), Timestamp(10));
+        let moments = next.census_aggregate().ungrouped_moments();
+        assert_eq!(moments.totals.live_keys, 0);
+        // Put at moment_time = 10 (+10) and expiry at moment_time = 10 (-10) cancel cleanly.
+        assert_eq!(moments.moments[0].value(), 0);
+
+        let regressed = next.advance_at(
+            Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(21) },
+            Timestamp(9),
+        ).unwrap_err();
+        assert_eq!(regressed.code, "rtdb.census/moment-regressed");
+        Ok(())
     }
 }

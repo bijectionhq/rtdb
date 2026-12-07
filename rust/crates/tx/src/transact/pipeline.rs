@@ -192,6 +192,12 @@ impl TransactPipeline {
     pub fn durable(&self) -> &TransactState { &self.durable }
     pub fn durable_mut(&mut self) -> &mut TransactState { &mut self.durable }
 
+    /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
+    /// or the durable head's while nothing is staged.
+    pub fn meta(&self) -> &FoldMeta {
+        if self.staged.is_empty() { &self.durable.head().meta } else { &self.meta }
+    }
+
     pub fn into_durable(self) -> TransactState { self.durable }
 
     /// Raises the store history floor in the durable head and in the metadata every staged decision publishes, so neither
@@ -644,8 +650,7 @@ impl TransactPipeline {
             let receipt = refused_terminal(&original.receipt, position);
             let row = StoredReceipt::of(receipt.clone(), &original).row(original.receipt_namespace)?;
             let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-            let commit_ts = cut.system_time.max(self.durable.head().meta.census_fold().moment_time());
-            let Staged { write, meta } = stage(self.durable.head(), cut, commit_ts, &[], Some(row), self.durable.memory(), false)?;
+            let Staged { write, meta } = stage(self.durable.head(), cut, original.commit_ts, &[], Some(row), self.durable.memory(), false)?;
             self.staged.clear();
             self.push_staged(position, write, meta, cut);
             Vec::new()
@@ -1368,5 +1373,65 @@ mod reclaim_tests {
         let refused = decide_at(&mut pipeline(&store), &store,
             Frame::at(Version(1)).granted(Err(crate::system_time::TimeRefusal::Exhausted)), &append(1)).await;
         assert_eq!(refused.err().map(|error| error.code), Some("xtdb/time-overflow".into()));
+    }
+
+    #[tokio::test]
+    async fn staged_decisions_keep_commit_ts_below_system_time_and_expose_speculative_moment_time() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+
+        decide_at(&mut pipeline, &store, Frame::at(Version(1)).granted(Ok(Timestamp(1_000))).with_commit_ts(Timestamp(500)),
+            &delete(&[1; 16])).await.unwrap();
+        assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(500));
+        assert_eq!(pipeline.durable().head().meta.census_fold().moment_time(), Timestamp::MIN);
+
+        // Second staged decision advances bitemporal system_time while commit_ts stays at 500.
+        decide_at(&mut pipeline, &store, Frame::at(Version(2)).granted(Ok(Timestamp(1_001))).with_commit_ts(Timestamp(500)),
+            &delete(&[2; 16])).await.unwrap();
+        assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(500));
+
+        // A third staged decision below the speculative moment_time is still refused.
+        let regressed = decide_at(&mut pipeline, &store, Frame::at(Version(3)).granted(Ok(Timestamp(1_002))).with_commit_ts(Timestamp(499)),
+            &delete(&[3; 16])).await.unwrap_err();
+        assert_eq!(regressed.code, "rtdb.census/moment-regressed");
+
+        pipeline.acknowledge(2).unwrap();
+        assert_eq!(pipeline.durable().head().meta.census_fold().moment_time(), Timestamp(500));
+        assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(500));
+    }
+
+    #[tokio::test]
+    async fn refused_terminal_stages_at_original_commit_ts_not_system_time() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let mut timed = delete(&[1; 16]);
+        timed.window.before = Some(Timestamp(1_500));
+
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let head = pipeline.read_head(&timed).unwrap();
+        let keys = pipeline.read_keys(&timed, None);
+        let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+        let frame = Frame::timed(Version(1)).unwrap().granted(Ok(Timestamp(1_000))).with_commit_ts(Timestamp(5_000));
+        loop {
+            match pipeline.decide(frame, &timed, &reads, Timestamp(1_000), &[TIMED_TRANSACT], &NoClaims).unwrap() {
+                Decision::NeedReads(more) =>
+                    reads.merge(rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await.unwrap()).unwrap(),
+                Decision::Append { position: 1, .. } => break,
+                other => panic!("expected timed append at position 1, got {}", matches!(other, Decision::Answer(_))),
+            }
+        }
+        pipeline.acknowledge(1).unwrap();
+        assert_eq!(pipeline.durable().head().meta.census_fold().moment_time(), Timestamp::MIN);
+
+        // Witnessed upper past `window.before` produces a Refuse terminal staged at original.commit_ts (5_000), not system_time (1_000).
+        let terminal = pipeline.terminal(1, Timestamp(2_000)).unwrap();
+        assert_eq!(terminal.position, 2);
+        assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(5_000));
+
+        pipeline.acknowledge(2).unwrap();
+        assert_eq!(pipeline.durable().head().meta.census_fold().moment_time(), Timestamp(5_000));
+        assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(5_000));
     }
 }

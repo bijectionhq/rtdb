@@ -432,7 +432,7 @@ fn stage_over(
     let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
-    let mut meta = before.advance(cut)?;
+    let mut meta = before.advance_at(cut, commit_ts)?;
     let mut system = super::system_tables::Changes::default();
     let mut labels = Vec::new();
     let mut keys_declared = false;
@@ -503,7 +503,6 @@ fn stage_over(
     let renewed = renewed_tables(before, effects);
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     let keys = base.snapshot.lineage_keys();
-    meta.census_fold_mut().advance_at(cut.system_time, commit_ts)?;
     for table in &renewed {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
     }

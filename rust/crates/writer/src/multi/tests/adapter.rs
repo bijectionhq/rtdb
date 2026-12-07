@@ -256,6 +256,56 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
 }
 
 #[tokio::test]
+async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_without_regressing_moments() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+
+    // Cell starts with both ordering clock and keeper clock at 10; the second batch forces system_time = 11 while keeper stays 10.
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    assert_eq!(first.system_time, Timestamp(10));
+    assert_eq!(second.system_time, Timestamp(11));
+    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10));
+    assert_eq!(writer.head().meta.census_fold().time(), Timestamp(11));
+
+    // A later batch whose bitemporal ordering clock lies well ahead of keeper time still weights moments at keeper time.
+    cell.time.store(5_000, Ordering::SeqCst);
+    let third = writer.apply_transaction(&put(3, 3, "ahead")).await.unwrap();
+    assert_eq!(third.system_time, Timestamp(5_000));
+    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10));
+
+    // Reopen replays all three batches without regressing census moments.
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(reader.head().meta.census_fold().moment_time(), Timestamp(10));
+    assert_eq!(reader.head().meta.census_fold().time(), Timestamp(5_000));
+}
+
+#[tokio::test]
+async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_clock_regression() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.logs.log().lock().unwrap().set_time(50_000);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let claims = writer.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
+
+    // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
+    let first_req = put(1, 1, "staged-one");
+    let crate::multi::pipeline::Planned::Append(first) = writer.writes().decide_one(&first_req, None, &claims).await.unwrap()
+        else { panic!("expected append plan") };
+    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
+
+    // Regress keeper time to 20_000 while the first batch is still in flight; the second staged batch must clamp to 50_000.
+    cell.logs.log().lock().unwrap().set_time(20_000);
+    let second_req = put(2, 2, "staged-two");
+    let crate::multi::pipeline::Planned::Append(second) = writer.writes().decide_one(&second_req, None, &claims).await.unwrap()
+        else { panic!("expected append plan") };
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();
+    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(50_000));
+}
+
+#[tokio::test]
 async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
