@@ -34,8 +34,7 @@ The resolved selection remains immutable through the native node's lifetime.
 This entry does not read JVM properties; an embedded host supplies the value it captured for the reference lifetime it is matching.
 
 All operations use the native session, SQL preparation, query cursor and transaction resolver.
-The library does not load the JVM database implementation.
-The JVM adapter is in `bindings/jvm`; existing Python PostgreSQL/Flight clients and `lang/rust` remain external clients.
+JVM applications connect over Arrow Flight SQL ADBC/JDBC or pgwire rather than in-process JVM bindings.
 
 == Ownership
 

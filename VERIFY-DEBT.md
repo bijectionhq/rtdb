@@ -2292,3 +2292,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `tidy(value): centralize history versions and log positions` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-budget --test proofs` and `cargo check --locked --workspace --all-targets` in the final pass.
 
 - Per commit: `refactor(auth): authorize configured database access by rights` (mx-trust, M §3.1). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value --lib rights::tests` and `cargo test --locked -p rtdb-auth --lib admission::tests`.
+- Per commit: `refactor(jvm): remove bindings/jvm` (hx-exit, Pass H D3). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.

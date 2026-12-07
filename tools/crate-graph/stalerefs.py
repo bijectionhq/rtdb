@@ -22,7 +22,7 @@ import cg
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 BASELINE = 'tools/crate-graph/stale-refs.baseline'
-SCOPES = ['verification', 'bindings', 'allium', 'dev/doc', 'docs']
+SCOPES = ['verification', 'allium', 'dev/doc', 'docs']
 ARCHIVE_ROOTS = ('verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
 TEXT = re.compile(r'\.(md|mdx|adoc|allium|txt|json|cfg|lean|tla|rs|toml|yaml|yml|sh|py|java|clj|kts|astro|ts|mjs|edn)$')
 PATH = re.compile(r'(?<![\w./@$:-])((?:\.{1,2}/)+[\w.-]+(?:/[\w.@+-]+)*/?|[A-Za-z0-9_][\w.-]*(?:/[\w.@+-]+)+/?)')
