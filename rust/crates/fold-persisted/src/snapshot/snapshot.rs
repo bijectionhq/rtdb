@@ -461,6 +461,17 @@ impl TransactionBase for Snapshot {
     ) -> Result<Self> {
         self.with_transaction_segments(key, segments)
     }
+
+    fn with_transaction_placements(&self, placements: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>) -> Result<Self> {
+        let mut next = self.clone();
+        next.mutate_visible(|visible| {
+            let mut catalog = (*visible.table_catalog).clone();
+            for (table, class) in placements { catalog = catalog.with_placement(table, class)?; }
+            visible.table_catalog = Arc::new(catalog);
+            Ok(())
+        })?;
+        Ok(next)
+    }
 }
 
 fn schema_sources_bound<'a>(

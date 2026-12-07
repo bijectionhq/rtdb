@@ -159,6 +159,9 @@ pub trait TransactionBase: Clone {
     fn with_transaction_segments(
         &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
     ) -> Result<Self>;
+    /// This base reading each table of `placements` as placed by its class, which the transaction declared: its reads
+    /// key the table's rows as its writes do (SHARD-v1 §7).
+    fn with_transaction_placements(&self, _placements: &BTreeMap<TableRef, PlacementClass>) -> Result<Self> { Ok(self.clone()) }
 }
 
 pub struct TransactionBuffer<S> {
@@ -483,7 +486,10 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             self.refresh_segment(&mut segments, table, pending)?;
         }
         let current = segments.iter().map(|(table, (segment, ..))| (table.clone(), Arc::clone(segment))).collect();
-        base.with_transaction_segments(self.tx_key, &current)
+        let placements: BTreeMap<_, _> = self.tables.iter().filter(|(_, pending)| !pending.placement.is_home())
+            .map(|(table, pending)| (table.clone(), pending.placement.clone())).collect();
+        let view = base.with_transaction_segments(self.tx_key, &current)?;
+        if placements.is_empty() { Ok(view) } else { view.with_transaction_placements(&placements) }
     }
     /// The transaction's own segment of one table as written so far, the reference's `OpenTx.Table`: empty for a table it has not written.
     pub fn transaction_segment(&self, table: &TableRef) -> Result<Arc<LiveTable>> {
