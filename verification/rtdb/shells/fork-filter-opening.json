@@ -173,7 +173,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/frame_header.rs"
+        "rust/crates/history/src/lineage.rs"
       ],
       "require": {
         "an opening must recompute the signed filter digest": "pub\\s+fn\\s+verifies\\(\\&self,\\s+digest:\\s+FilterDigest\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(digest\\s+==\\s+FilterDigest\\(fork_filter_digest\\(\\&self\\.salt,\\s+\\&self\\.filter\\)\\?\\)\\)\\s+\\}"

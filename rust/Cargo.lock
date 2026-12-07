@@ -5103,6 +5103,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-history",
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-log",

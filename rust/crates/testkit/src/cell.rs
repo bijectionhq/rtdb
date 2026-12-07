@@ -229,7 +229,7 @@ async fn born_child(
     let filtered = selection.map(|selection| {
         Ok::<_, Anomaly>(rtdb_fold_persisted::placed_roots::FilteredFork {
             owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_value::timestamp::Timestamp(selection.time_micros),
-            filter_digest: rtdb_log::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?,
+            filter_digest: rtdb_history::lineage::fork_filter_digest(&[4; 32], &selection.filter)?,
             sealed_filter: Bytes::from_static(b"fixture ciphertext"), parent_root: root_at(cap),
         })
     }).transpose()?;
@@ -743,7 +743,7 @@ impl ForkStorage for FakeStorage {
         Box::pin(async move {
             use rtdb_fold_persisted::placed_roots::{ColdRoot, birth_object};
             let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
-            let filter_digest = rtdb_log::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
+            let filter_digest = rtdb_history::lineage::fork_filter_digest(&[4; 32], &selection.filter)?;
             if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
                 && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
                     && image.time.0 == selection.time_micros && image.filter_digest == filter_digest))

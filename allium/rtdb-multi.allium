@@ -1579,9 +1579,9 @@ rule ForkFilterOpening {
     -- The cell admits at most 64 ranges per filtered fork.
     -- Omitting the ranges selects the whole database.
     -- A Forked receipt and a FORKED feed entry carry the signed birth header.
-    -- The header carries the digest of the domain separator, record salt and canonical encoding of the whole range set.
+    -- The header carries the digest of the domain separator, derived opening salt and canonical encoding of the whole range set.
     -- A feed grant covering the child's immutable feed key or current read access to the child admits the exchange.
-    -- RTDB opens the child's original birth payload and returns the canonical filter and salt.
+    -- RTDB opens the child's original birth payload and returns the canonical filter and derived opening salt.
     -- The caller verifies the signed header and recomputes its filter digest from the opening.
     -- Once the birth payload is erased, the exchange refuses with CutUnsealable and the retained digest stays hiding.
     when: ForkFilterOpeningRequested(child, principal)

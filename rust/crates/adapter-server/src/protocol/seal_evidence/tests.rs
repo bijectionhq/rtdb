@@ -195,7 +195,8 @@ pub(crate) fn birth_evidence(
 ) -> proto::ForkBirthEvidence {
     use rtdb_history::lineage::{ForkOrigin, ForkPoint};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
-    use rtdb_log::{frame_header::{FrameHeader, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_history::lineage::fork_filter_digest;
+    use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));

@@ -6,7 +6,7 @@ use rtdb_store::directory::{Cell, Db, Pool};
 use crate::registers::{Registers, name::NameRecord};
 use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters}, terminal::TerminalEvidence};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_log::frame_header::ForkFilterOpening;
+use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
 use rtdb_log::feed_key::FeedInterval;
 use uuid::Uuid;

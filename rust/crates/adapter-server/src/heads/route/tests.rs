@@ -377,7 +377,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
     use rtdb_cell::pool_watch::HeadObservation;
-    use {rtdb_log::frame_header::fork_filter_digest, rtdb_value::lineage::ForkFilter};
+    use {rtdb_history::lineage::fork_filter_digest, rtdb_value::lineage::ForkFilter};
     use super::pool_watch::wire_head;
 
     let parent = address(Db(Uuid::from_u128(1)));

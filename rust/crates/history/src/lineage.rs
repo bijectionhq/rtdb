@@ -1,8 +1,10 @@
 use prost::Message;
+use sha2::{Digest, Sha256};
 use rtdb_format::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch},
     error::{Anomaly, Result},
+    lineage::ForkFilter,
     timestamp::Timestamp,
 };
 
@@ -45,6 +47,32 @@ impl From<[u8; 32]> for FilterDigest {
     fn from(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
+}
+
+/// The clear filter and its derived opening salt for a signed fork point.
+pub struct ForkFilterOpening {
+    pub filter: ForkFilter,
+    pub salt: [u8; 32],
+}
+
+impl ForkFilterOpening {
+    pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
+        Ok(digest == FilterDigest(fork_filter_digest(&self.salt, &self.filter)?))
+    }
+}
+
+pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
+    hash(b"rtdb/fork-filter-salt/v1\0", &[record_salt])
+}
+
+pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkFilter) -> Result<[u8; 32]> {
+    Ok(hash(b"rtdb/fork-filter/v2\0", &[salt_f, &filter.split_bytes()?]))
+}
+
+fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    let mut hash = Sha256::new_with_prefix(domain);
+    for part in parts { hash.update(part); }
+    hash.finalize().into()
 }
 
 impl ForkedBirth {

@@ -491,7 +491,7 @@ impl DomainStorage {
     pub async fn open_staged_fork_filter(
         &self, database: Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
     ) -> Result<Option<rtdb_value::lineage::ForkFilter>> {
-        use rtdb_log::frame_header::fork_filter_digest;
+        use rtdb_history::lineage::fork_filter_digest;
 
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
@@ -504,7 +504,7 @@ impl DomainStorage {
         Ok(Some(opening.filter))
     }
 
-    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_log::frame_header::ForkFilterOpening>> {
+    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
         let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
         let database = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;

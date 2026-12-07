@@ -26,6 +26,7 @@ rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-store.workspace = true
 rtdb-identity.workspace = true
+rtdb-history.workspace = true
 rtdb-log.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

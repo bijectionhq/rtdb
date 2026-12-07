@@ -2,7 +2,7 @@
 
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::Lsn;
-use rtdb_history::lineage::{Birth, FilterDigest};
+use rtdb_history::lineage::Birth;
 use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
 /// Public facts supplied by the appender before committing to the opaque record payload.
@@ -18,17 +18,6 @@ impl<'a> HeaderInput<'a> {
             Self::Genesis { filter, .. } => *filter,
             Self::Continuing(_) | Self::Restored(_) => None,
         }
-    }
-}
-
-pub struct ForkFilterOpening {
-    pub filter: ForkFilter,
-    pub salt: [u8; 32],
-}
-
-impl ForkFilterOpening {
-    pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
-        Ok(digest == FilterDigest(fork_filter_digest(&self.salt, &self.filter)?))
     }
 }
 
@@ -535,14 +524,6 @@ pub fn hiding_digest(salt: &[u8; 32], plaintext: &[u8]) -> [u8; 32] {
     hash(b"rtdb/frame-digest/v1\0", &[salt, plaintext])
 }
 
-pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
-    hash(b"rtdb/fork-filter-salt/v1\0", &[record_salt])
-}
-
-pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkFilter) -> Result<[u8; 32]> {
-    Ok(hash(b"rtdb/fork-filter/v2\0", &[salt_f, &filter.split_bytes()?]))
-}
-
 pub fn restore_open_salt(record_salt: &[u8; 32]) -> [u8; 32] {
     hash(b"rtdb/restore-open-salt/v1\0", &[record_salt])
 }
@@ -589,7 +570,9 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+    use rtdb_history::lineage::{
+        FilterDigest, ForkFilterOpening, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt,
+    };
     use rtdb_value::coord::{Cut, TimedCut, WriterEpoch};
     use uuid::Uuid;
 
