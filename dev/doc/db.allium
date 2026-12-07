@@ -2652,9 +2652,8 @@ rule WriterFlushCut {
     -- A root writes only the pages changed since the previous root, each once under its own keyring, and no page is ever sealed again; replay adopts a published catalog as written.
     -- A writer with no rows to flush publishes a catalog-only root through its head whenever its image has moved past the newest root, as a published rewrite or a definition moves it.
     -- A root claims every row at or below its `through`, so one that would cover a live row there is a fault (`rtdb/root-covers-unflushed`); a catalog-only root is cut only at a settled head with no live rows and no cut pending.
-    -- A file admitted before its table's last erase is tainted, and its compaction plan rewrites it alone at its own level, dropping the erased rows.
-    -- So an erase's footprint is every file admitted before it, data and metadata alike: the rewrite writes its metadata file afresh from the rows that remain, so a page's min, max and value blooms no longer reflect an erased row.
-    -- An erase is armed by an `EraseRecorded` record once its erase-ledger entry is written; its erase job, not the writer, punctures what it reached by `erase_by - L_KEY`.
+    -- An erase commits its resolved subjects, and in the same pipeline turn its writer writes the erase-ledger entry, publishes its keys, and advances the masking mark before acknowledging.
+    -- Its erase job, not the writer, patches affected data pages, rebuilds metadata, publishes successors, and punctures what it reached within scope by `erase_by - L_KEY`.
     when: FlushDue(hi)
 
     let tip = log.committed_tip
@@ -2791,8 +2790,8 @@ value RootObject {
     -- Its `through` is the position its image is exact at: a data root's tip, or for a root a writer cuts with nothing appended, the end the log recovered.
     -- `last_masking` is the newest masking position at or below `through`, and the next segment's genesis takes its `masking_base` from it.
     -- `depth` is the database's fork depth as its fold carries it, copied forward by every root: once a fork child cuts a root of its own, no other record keeps it.
-    -- A writer writes the root object before the RootPublish that names it, so a published root always has its object.
-    -- Collection never lists root objects, so they carry no upload tag; they leave with their database's disposal.
+    -- A writer claims the root object under its writer epoch before writing it and before the RootPublish that names it, so a published root always has its object and an unpublished one leaves through orphan collection once that writer epoch ends.
+    -- During the database's life, collection retires superseded root objects through `RetireRootObject` (gc.allium), and disposal sweeps any remaining root objects.
     -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live writer epoch stay until a root reaches them.
     -- A flush root's `through` is its cut's tip, and the cut's FlushCut, publications and RootPublish follow it: replay opened from the object skips that FlushCut, each publication and each removal the root already folds, and that RootPublish, until the next FlushCut or RootPublish.
     -- A root carries no Logkeeper chain digest; its object stores the root bytes with the `RootBasis` that makes them checkable, the same basis the `Cold` head names.
@@ -2855,7 +2854,7 @@ rule ParkSealsColdRoot {
     -- It seals the head with `Next::Park{root, through: E, chain}`, and Logkeeper records the basis `Segment` with the seal's quorum certificate.
     -- A seal whose chain is not the one the log recovered is refused `ChainMismatch`, which park reports as `rtdb/chain-mismatch`.
     -- A recovered timed write with no terminal record cannot park: only a writer decides it, so the database fails over instead.
-    -- What the parked database owes is returned as `due/` timers: `Erasure` while an erase is open, `Sweep` a week out while any erasure deadline is owed and at once while a revoked custody key's destroy or a Store closure scan step is owed, `Collect` when the root moved and at each live pin's expiry, and `Source` at once while the database runs an external source.
+    -- What the parked database owes is returned as `due/` timers: `Erasure` while an erase is open, `Collect` when the root moved and at each live pin's expiry, and `Source` at once while the database runs an external source.
     -- See: writer/src/multi/park.rs, directory/src/obligations.rs (Owing), cell/src/due.rs
     when: ParkRequested(database)
 

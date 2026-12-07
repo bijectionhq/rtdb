@@ -1,46 +1,18 @@
 -- allium: 3
 -- gc.allium
 --
--- Garbage collection of the objects a database writes: trie data and metadata files, derived files, and catalog pages.
+-- Garbage collection of the objects a database writes: trie data and metadata files, derived files, root objects, and catalog pages.
 --
--- RTDB collects by reachability, and no collection decision depends on a trie's state or on a time horizon.
--- Candidates come from what each new root retires and from the uploads of ended writer epochs, one database at a time, never from a mark over the domain (IDEAL §5).
--- An object is retained while a current root of its database's lineage reaches it or its upload tag protects it, and deleted by the first pass of its database that finds neither; no clock and no grace decide a deletion.
+-- RTDB collects by reachability over fresh evidence, and no collection decision depends on a trie's state or on a time horizon.
+-- Candidates come from what each new root retires and from the claims of ended claimants, one database at a time, never from a mark over the domain.
+-- An object is retained while a current root of its database's lineage reaches it or a live claim protects it, and deleted by the first pass of its database that finds neither; no local clock and no grace decide a deletion.
 -- A catalog root is named by the database id that wrote it and the `through` of the cut it publishes (db.allium: CatalogRoot).
 -- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
--- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
--- See: erasure/src/passes/collection.rs (Reclamation::collect_db), fold-persisted/src/pages/pages/read.rs (reachable_pages), fold-persisted/src/pages/pages.rs (BoundedCatalog::changes_to)
--- The collector counts each otherwise eligible object held by unknown generation coverage once per database pass.
--- It publishes the count of physical bytes in the pass status and `reclaim_bytes_held_unknown{db}` gauge.
--- The placed collector uses the authenticated replica range and the source owner’s intake certificate at the requested cut.
--- It folds evidence below the committed restorable floor through the punctured and settled prefix of that database's log.
--- After the fold, collection requires a certified catalog at or above the watermark and exact replica and intake evidence for the requested tail.
--- The clip authorization and the completion of its per-record punctures are separate steps.
--- It holds a candidate still named by the certified replica tail.
--- The terminal disposal check compares the exact cut against certified intake before predicate resolution, final retirement and the tombstone; an uncertified declared loss records Unknown coverage and removes no objects.
---
--- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
--- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.
---
 -- Table retirement makes its tries eligible for the same garbage-collection rules as superseded tries.
--- Durable logical search staging requires a recoverable writer registration before uploading.
--- A directory-managed writer records its writer epoch and provider region before uploading.
--- A replacement writer can order abandonment once the writer epoch has advanced and the originating region has drained and left the directory record.
--- A coordinated Classic local writer records a durable filesystem witness before uploading.
--- The collector requires the witness to exist and its exclusive lock to be available before taking over an abandoned upload.
--- Classic remote storage declines logical search staging until it can supply recoverable writer drain evidence.
--- Hosted retirement of an installed search run requires its immutable provider publication and catalog grant.
---
--- XTDB's block-file collector is BlockGarbageCollector.kt; RTDB has no block files.
---
--- See:
---   garbage_collector/TrieGarbageCollector.kt
---   indexer/GarbageCollector.kt (commitTriesDeleted, triesDeleted)
---   indexer/LeaderLogProcessor.kt (TriesDeleted apply, block-adopt signal)
---   indexer/FollowerLogProcessor.kt (TriesDeleted replay)
---   core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt (TriesDeleted)
---   core/src/main/kotlin/xtdb/api/GarbageCollectorConfig.kt
+-- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
+-- All collection state lives in one plaintext family `collection/` with a strict typed key codec in `rtdb-unit-store::collection`, and all pure decisions live in `rtdb-reclaim`.
+-- See: reclaim/src/{removal,disposal,reach,due}.rs, unit-store/src/collection.rs, erasure/src/passes/{collection,collector,reach}.rs
 
 use "./trie-cat.allium" as trie_cat
 use "./db.allium" as db
@@ -49,8 +21,8 @@ use "./db.allium" as db
 -- RTDB: retirement-driven collection, one database at a time
 ------------------------------------------------------------
 
--- An object in the storage domain: a published file under the object prefix, or a catalog page under the catalog prefix.
--- See: rtdb_format::keys::published_object_key, fold-persisted/src/pages/pages.rs (page_key)
+-- An object in the storage domain: a published file under the object prefix, a catalog page under the catalog prefix, or a root object.
+-- See: columnar/src/object_keys.rs (published_object_key), fold-persisted/src/catalog/pages.rs (page_key)
 value StoredObject {
     -- Each is a unit whose header names the publication keyring it is sealed under.
     key: String
@@ -61,7 +33,7 @@ entity PublicationKeyring {
     -- One publication's page keys, in the key home under its fork family's lineage key: a cut's files for one table, a root's pages, a job's outputs or an erase ledger entry with its pages.
     -- Its writer creates it before the first object it covers is uploaded, and records the name of every object it covers in one update before the Publish or RootPublish that names them is appended.
     -- A retired keyring opens nothing, and a node stops opening its objects, from a cache or anywhere else, once its lease of the keyring ends.
-    -- See: keys/src/keyrings.rs (UnitKeyrings, PublicationKeys)
+    -- See: unit-store/src/keyrings.rs (UnitKeyrings, PublicationKeys)
     lineage: Bytes
     id: Bytes
     names: Set<String>
@@ -77,12 +49,15 @@ value RootRef {
     digest: Bytes
 }
 
-entity RootRegistration {
-    -- One per writer database id, stored under `roots/<database id>`: the roots that writer retains, the one among them not yet published, and the writer epoch that wrote them.
-    -- Replaced whole by compare-and-swap, so a collector sees one writer's roots as one value.
+entity RootRegister {
+    -- One per writer database id, stored under `collection/<database>/roots`: the writer epoch, the live roots that writer retains, and the optional pending root not yet published.
+    -- Replaced whole by compare-and-swap under the writer epoch fence, so a collector sees one writer's roots as one value and a superseded writer never shrinks its successor's roots.
+    -- The register can only add protection; own-root reasons come from listed root objects and the checked head, and only a final retirement with a checked ending withholds them.
+    -- See: unit-store/src/collection.rs (RootRegister)
     database id: Bytes
     epoch: Integer
-    roots: Set<RootRef>
+    live: Set<RootRef>
+    pending: RootRef?
 }
 
 entity ForkPin {
@@ -100,7 +75,7 @@ entity ForkEdge {
     -- The parent's log holds each root the fork reads, by a hold that never lapses, and closing the edge releases it.
     -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
     -- A `fork_edge` timer naming the parent is armed before the edge opens and cleared when the fork closes it; past the bind bound it closes an edge the fork left open, whose child is absent, ended, or bound with only the close failed, waking the parent when the hold needs its writer.
-    -- See: crypt/src/lineage.rs, writer/src/multi/fork.rs (fork_root), cell/src/timers.rs (ForkEdge)
+    -- See: unit-store/src/crypt/lineage.rs, writer/src/multi/fork.rs (fork_root), cell/src/timers.rs (ForkEdge)
     parent: Bytes
     child: String
     newest: RootRef?
@@ -109,12 +84,12 @@ entity ForkEdge {
 
 entity RootObject {
     -- A root a writer cut, written as `db/<database>/roots/<through>` before the `RootPublish` that names it, or a fork child's birth `ForkRoot` at position zero.
-    -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
-    -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
+    -- A root a writer cut is claimed under its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
+    -- Once published, `RetireRootObject` retires superseded root objects during life, and disposal sweeps any remaining root objects.
     -- Before publishing a sharing fork's birth root, record its parent root in the parent's reverse index under the child's ID.
     -- The parent collector keeps that root while the reverse reference exists.
     -- A child's disposal removes its reverse reference when it unlinks the last edge of its branch.
-    -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
+    -- A lost database's final retirement retires the rest, which settle by reachability.
     -- See: fold-persisted/src/placed_roots.rs, erasure/src/passes/collection/root_objects.rs
     database: Bytes
     through: Integer
@@ -152,18 +127,18 @@ entity BirthRecord {
     -- A destroyed lineage refuses `rtdb/lineage-destroyed` and is never created again.
     -- A create checks the marker before and after its write, a key already stored included, and on finding it refuses and deletes the key it may have written.
     -- The destruction reads the key again after its delete and deletes it again, so a create that read no marker and wrote after the delete leaves no key either way.
-    -- See: writer/src/domain/lineage_secrets.rs (record_birth, forget_birth), erasure/src/passes/collection.rs (forget_ended)
+    -- See: unit-store/src/crypt/lineage_secrets.rs, erasure/src/passes/collection.rs (forget_ended)
     database: Bytes
     parent: Bytes
 }
 
 entity RetirementRecord {
-    -- Written by the writer that cuts a root, as `collection/retired/<database>/<at>-<root>`, before the root is registered and before its `RootPublish`.
-    -- `retired` holds what the superseded root reaches and this root does not: catalog pages, the superseded top page and published objects.
+    -- Written by the writer that cuts a root, as `collection/<database>/retired/<at>-<root>`, before the root is registered and before its `RootPublish`.
+    -- `retired` holds typed `RetiredObject` values that the superseded root reaches and this root does not: catalog pages, the superseded top page and published objects.
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
-    -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them, before its tombstone.
-    -- See: storage/src/retirements.rs, writer/src/multi/flush.rs (record_retirement), fold-persisted/src/pages/pages.rs (changes_to)
+    -- A create-only `FinalRetirement` (`collection/<database>/final`) records everything an ended database's roots reached and every object its log tail claimed before any tombstone is written.
+    -- See: unit-store/src/collection.rs (Retirement, FinalRetirement), writer/src/multi/flush.rs (record_retirement)
     database: Bytes
     at: Integer
     root: Bytes
@@ -171,58 +146,38 @@ entity RetirementRecord {
     added: Set<StoredObject>
 }
 
-entity OwedCustodyDestroy {
-    -- `collection/custody-due/<lineage>/<origin>/<group>`: the destroy of one custody group key that its fork family owes, keyed by the key and by no database, with the revoking transaction's legal deadline.
-    -- The origin's writer writes it create-only before its revocation is acknowledged, so no move, drop, loss or disposal of any database discards it (rtdb-multi.allium: CustodyKeysInTheKeyHome).
-    -- A database's ordinary collection pass reads the owed records under that database's origin prefix.
-    -- Collection executes it once a fresh read of the origin's masking mark names `revocation`, the position of the revocation that owes it: it tombstones the key in the key home, drops its node's plaintext of the group, then deletes the record.
-    -- Before that a pass leaves it owed, so a reader never meets the missing key before the revocation explaining it is visible (rtdb-multi.allium: MissingKeyNeedsAnExplanation).
-    -- See: storage/src/custody_due.rs, writer/src/domain.rs (discharge_custody_destroys), writer/src/multi/reclaim.rs (owe_committed_revocations)
-    lineage: Bytes
-    origin: Bytes
-    group: Bytes
-    revocation: Integer
-    deadline: Timestamp
-}
+-- Who holds a create-only claim on a storage-root-relative object key.
+enum Claimant { writer_epoch | erase_job | log_tail | rewrite }
 
-entity UnrootedPublication {
-    -- Objects a `Publish` names, recorded with the position the record takes before the writer appends it.
-    -- Collection keeps them until a root of the database reaches that position, then drops the entry: that root names them, or a later publication retired them, or the append never landed.
-    -- A database left cold after a fenced writer epoch's last `Publish` keeps them however long it stays cold.
-    -- See: storage/src/unrooted.rs, writer/src/multi/flush.rs (publish_derived)
-    database: Bytes
-    at: Integer
-    objects: Set<StoredObject>
-}
-
-entity UploadTag {
-    -- Written as `tags/<database>/<epoch>/<key>` before a published object, catalog page or root object is uploaded, by the unit store a writer of `database` under writer epoch `epoch`, or a worker on its job, seals through.
-    -- A pass removes the tag of an object a published root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
-    -- A disposal sweeps its database's tags.
-    -- A tag names the keyring its object is sealed under, so a pass finds the keyring of an upload that was never published.
-    -- See: storage/src/upload_tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
+entity Claim {
+    -- Written create-only under `collection/<database>/claims/<claimant>/<key>` before a published object, catalog page, erase patch, or root object is uploaded, producing a `Claimed<ObjectKey>` ticket.
+    -- Multiple claimants may protect an object concurrently; an object is eligible for orphan collection only once every claim on it has ended (writer epoch below the registered epoch, erase job complete, or database ended) and no current root reaches it.
+    -- A fork child's epoch-0 claims stay live until the child registers live roots of its own.
+    -- A pass removes the claims of an object a published root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
+    -- A disposal sweeps its database's claims.
+    -- See: unit-store/src/collection.rs (Claim, Claimant, Claimed), reclaim/src/removal.rs (claim_collectable)
     object: StoredObject
     database: Bytes
-    epoch: Integer
+    claimant: Claimant
     keyring: PublicationKeyring
 }
 
 rule WriterRegistersRoots {
     -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier writer epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
-    -- See: unit-store/src/root_registry.rs (register_roots), writer/src/multi/flush.rs (publish_root)
+    -- See: unit-store/src/collection.rs (write_root_register), writer/src/multi/flush.rs (register_roots)
     when: WriterRegistersRoots(database id, epoch, roots)
 
-    let registration = RootRegistration{database id}
+    let register = RootRegister{database id}
 
     ensures:
-        if registration = null or registration.epoch <= epoch:
-            registration.epoch = epoch
-            registration.roots = roots
+        if register = null or register.epoch <= epoch:
+            register.epoch = epoch
+            register.live = roots
 }
 
 rule WriterRecordsRetirement {
-    -- The order a root cut writes in: the retirement record, then the registration naming the root as pending, then the tagged root object, then the `RootPublish`.
+    -- The order a root cut writes in: the retirement record, then the root register naming the root as pending, then the claimed root object, then the `RootPublish`.
     -- A root cut that retired anything arms its database's `collect` timer.
     -- See: writer/src/multi/flush.rs (publish_root), writer/src/multi/park.rs (cut_root)
     when: WriterCutsRoot(database, previous, root)
@@ -233,42 +188,36 @@ rule WriterRecordsRetirement {
 }
 
 rule CollectionPass {
-    -- One pass of `Reclamation::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new writer epoch registering while an earlier writer epoch's tag remains, and a disposal (for the disposed database, then each live ancestor).
+    -- One pass of `Reclamation::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new writer epoch registering while an earlier writer epoch's claim remains, and a disposal (for the disposed database, then each live ancestor).
     -- No pass reads the domain: an idle database with no event costs nothing.
+    -- Removal decides `Keep(KeepReason) | Delete` over fresh reachability evidence with no `Unknown` outcome; missing evidence aborts.
     -- The pass starts from the database's own roots.
     -- For each candidate object it follows a reverse reference only if the birth catalog on that edge reaches the candidate.
-    -- See: reclaim/src/collection.rs (reach, BranchWalk), unit-store/src/crypt/lineage.rs (incoming_birth_catalog, live_birth_catalogs).
-    -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
+    -- See: reclaim/src/{reach,removal}.rs, erasure/src/passes/{collection,reach}.rs, unit-store/src/crypt/lineage.rs (incoming_birth_catalog, live_birth_catalogs).
+    -- Every manifest, collection key, and register it reads is validated by its strict typed codec, and the pass refuses, deleting nothing, on any malformed or foreign-database key.
     -- It walks the current roots it finds one at a time and stops when one reaches the candidate.
-    -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member, and a lost one whose roots were released, keeps only its pins and edges.
-    -- First it removes the tags of what a record's root adds, once that root has landed: the registry records it as published, or another record of the database retires its top page.
+    -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; an ended member with a `FinalRetirement` keeps only its pins and edges.
+    -- First it removes the claims of what a record's root adds, once that root has landed: the register records it as published, or another record of the database retires its top page.
     -- A cut retires the top page only of the newest root its state has folded, so that naming proves the root landed, whether or not the naming cut's own `RootPublish` did.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
     -- A record goes once nothing it retires is left and every object it retires is punctured.
     -- Before its first deletion, a pass records beside the record the seal of each object it retires, so a pass that failed between its deletions and its punctures has the next puncture them though they are gone.
-    -- An object the database uploaded under a writer epoch that has ended goes once no current root of the lineage reaches it and no `Publish` beyond the database's newest root names it; one a root reaches loses its tag instead.
-    -- An erase job's upload, a patch or a rebuilt metadata object, belongs to no writer epoch: it is tagged pending before it is written, and no pass deletes it while it is pending, whatever the issuer's writer epoch.
-    -- The job re-tags its uploads as named only once its keyring compare-and-swaps have recorded the successors naming them, or been refused having recorded nothing, so no successor ever names an upload a pass has deleted.
-    -- A named upload goes once no current root reaches it through a successor, and a pending one goes only with its issuer's disposal.
-    -- A writer epoch has ended once its database is disposed or its roots released as lost, or a later writer epoch has registered roots, which it does only after fencing the earlier one.
+    -- An object whose claimants have all ended goes once no current root of the lineage reaches it and no live log-tail claim protects it; one a root reaches releases its claims instead.
+    -- An erase job's upload, a patch or a rebuilt metadata object, carries an `EraseJob` claim before it is written, and no pass deletes it while that erase job is active.
+    -- A writer epoch has ended once its database is ended with a final retirement or a later writer epoch has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
-    -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
+    -- Claims do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
     -- An erase punctures the data pages it patched, and the file's metadata and derived files whole, so none of them opens again whatever collection has yet to delete, and the original stays reachable and readable for its other pages.
     -- Those derived files are every one the subtree's views of the file show, and each the footprint reaches whose planned ledger mark predates the erase makes the pass patch the file again, so a derived file built before the erase and published after an earlier patch is punctured all the same.
     -- A patch, and the metadata object rebuilt beside it, are reachable while a reachable file's leaves name them, read fresh from the key home, and go with the original once compaction supersedes it.
-    -- A pass that stops after its upload and before its swap leaves a pending upload that no successor names, which collection keeps until the issuer's disposal and a later pass supersedes.
     -- The job punctures a sketch page that a current root names as soon as it reaches that root, without waiting for the root to retire, since the root commits to the page by its digest alone and a replica opening from it reads no sketch there.
     -- That digest is of the page's sealed bytes as stored, so the root confirms no guess at the punctured page's registers.
-    -- A database's current roots are its newest root, the roots its fork children pin and its open edges record, and for a child yet to publish the catalog its birth root names.
     -- A filtered fork's birth points to its materialized catalog, so the parent's other rows can be collected once their remaining roots retire.
-    -- So the history window, which can exceed the legal erasure bound, never keeps an erased-derived register readable, and collection deletes the punctured page once its roots retire.
-    -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
+    -- Nothing reachable from a current root of a database or of any of its descendants is deleted; a file a reachable file's successors name, and the patch that names it, are reachable.
     -- A pass reads those successors from the key home itself, never through a keyring lease, since a leased copy up to L_KEY old can miss a successor named since.
     -- Each deletion punctures the deleted object's subtree in the keyring it was sealed under (`puncture_retired`), and a keyring left with no stored object is retired (RetireEmptiedKeyring).
-    -- Orphan collection and a disposal's sweep puncture each object no current root reaches before it deletes it, so a pass that stops in between leaves a punctured object that the next pass, finding it unreached, deletes; no pass writes an intent, and reachability alone decides.
-    -- Each ordinal of a publication keyring is assigned to one object name, and every in-store copy re-seals, so one keyring entry is named by one stored object; only a verbatim byte copy under another name could share it.
-    -- Every puncture site guards against one anyway: an entry the keyring records under another name that a current root of the lineage reaches is not punctured, and the skip is counted.
-    -- The pass executes the database's own OwedCustodyDestroy records whose revocations are covered.
+    -- Orphan collection and a disposal's sweep puncture each object no current root reaches before deleting it, so a pass that stops in between leaves a punctured object that the next pass, finding it unreached, deletes; reachability alone decides.
+    -- Each ordinal of a publication keyring is assigned to one object name, and every in-store copy re-seals, so one keyring entry is named by one stored object; every puncture site still guards against an alias reached by a current root of the lineage.
     -- See: erasure/src/passes/collection.rs (collect_db)
     when: CollectionPass(database)
 
@@ -279,8 +228,8 @@ rule CollectionPass {
             and not current.any(root => root.database = database and root.through < record.at):
             for o in record.retired:
                 DeleteRetired(record, o)
-        for tag in UploadTag.all where tag.database = database and writer_epoch_ended(tag.database, tag.epoch):
-            DeleteOrphan(tag)
+        for claim in Claim.all where claim.database = database and claimant_ended(claim):
+            DeleteOrphan(claim)
         RootsMayRetire(database)
 }
 
@@ -294,40 +243,39 @@ rule DeleteRetired {
 
     ensures:
         delete o
-        for tag in UploadTag.all where tag.object = o:
-            remove tag
+        for claim in Claim.all where claim.object = o:
+            remove claim
 }
 
 rule DeleteOrphan {
-    -- An upload of an ended writer epoch that nothing current reaches: a publication whose root never came, or a root object whose `RootPublish` never landed.
-    -- The writer epoch's end is read before `UnrootedPublication`, so a `Publish` the fenced writer epoch appended is seen and keeps its objects until a root reaches it.
-    when: DeleteOrphan(tag)
+    -- An upload whose claimants have all ended and that nothing current reaches: a publication whose root never came, or a root object whose `RootPublish` never landed.
+    -- Claimant status is checked before any deletion, so a live log-tail claim keeps its objects until a root reaches them.
+    when: DeleteOrphan(claim)
 
-    let current = current_roots(tag.database)
+    let current = current_roots(claim.database)
 
-    requires: not current.flatMap(root => reachable_pages(root) + live_descriptor_objects(root)).contains(tag.object)
-    requires: not protected_by_sharing_edge(tag.database, tag.object)
-    requires: not unrooted_beyond_newest_root(tag.database).contains(tag.object)
-    requires: not current_root_object(tag.database, tag.object)
+    requires: not current.flatMap(root => reachable_pages(root) + live_descriptor_objects(root)).contains(claim.object)
+    requires: not protected_by_sharing_edge(claim.database, claim.object)
+    requires: not current_root_object(claim.database, claim.object)
 
     ensures:
-        delete tag.object
-        remove tag
+        delete claim.object
+        remove claim
 }
 
 rule RetireRootObject {
-    -- Part of each `CollectionPass`, reading only the database's own root objects, registry and lineage manifest, and its fork children's birth roots.
-    -- Root objects are ranked by the roots the registry records as published: a root registered before its `RootPublish` is marked pending until a later registration.
-    -- Below the oldest root the registry records, a root object counts as published once its upload tag is gone, which happens only once its root has landed; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
+    -- Part of each `CollectionPass`, reading only the database's own root objects, register and lineage manifest, and its fork children's birth roots.
+    -- Root objects are ranked by the pure kernel (`reclaim::removal::rank_root_objects`) over the roots the register records as published: a root registered before its `RootPublish` is marked pending until a later registration.
+    -- Below the oldest root the register records, a root object counts as published once its claim is gone, which happens only once its root has landed; a claimed one is never retired here, nor chosen as the floor's root, and leaves through its claim.
     -- Pin release or a keeper-witnessed expiry can advance the restorable cut in the head annex.
     -- Awake and parked root collection receive a versioned head from the completed annex CAS or a linearizable read that confirms the floor.
     -- Root collection is bounded by the committed annex's cut position and time, the published reader lease floor and the oldest live scoped hold and pin.
     -- A root object stays while it is the newest published root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
-    -- A root object above the newest published root stays, since its `RootPublish` may yet land; its writer epoch's tag removes one whose `RootPublish` never will.
+    -- A root object above the newest published root stays, since its `RootPublish` may yet land; its writer epoch's claim removes one whose `RootPublish` never will.
     -- It stays while a registered or pinned root, a fork edge's root or a fork child's birth `ForkRoot` names it.
     -- It stays while it was published after the floor, or is the newest published at or below it, so a restore anywhere in the restorable range finds a root at or below its cut.
     -- A birth `ForkRoot` stands at or below every floor, so it goes once the child has a root of its own at or below its floor, a declared-loss successor's included.
-    -- The pass reads the registrations, edges and birth roots again just before its deletions, and keeps a root object they name by then.
+    -- The pass reads the register, edges and birth roots again just before its deletions, and keeps a root object they name by then.
     -- A read whose root object has gone restarts on the newest, which is never retired.
     when: RootsMayRetire(database)
 
@@ -336,29 +284,36 @@ rule RetireRootObject {
             delete r
 }
 
+rule Retire {
+    -- The single retirement step shared by every checked ending variant: dropped, declared-loss (once its successor has registered a root or ended in a drop), unborn, and unsealed fork.
+    -- `reclaim::disposal::disposal_verdict` returns `Await(AwaitReason)` while a terminal retention hold has not expired on a keeper-witnessed lower bound, a lost database's successor is unrooted (`AwaitReason::SuccessorUnrooted`), or scoped predicate erases remain unresolved (`AwaitReason::PredicateResolutionPending`).
+    -- Once eligible, `Retire` resolves any pending scoped predicate erases, writes the create-only `FinalRetirement` recording everything the ended database's roots reach and its log tail claims (plus root objects for declared loss), deletes the database's `RootRegister`, and writes the create-only `Tombstone` (for a lost database with live children or open edges, the tombstone waits until those children and edges leave).
+    -- Writing `FinalRetirement` before `Tombstone` guarantees a repeat never recomputes retirement from roots whose pages have since been deleted.
+    -- See: reclaim/src/disposal.rs (disposal_verdict), erasure/src/passes/{collector,collection}.rs
+    when: DatabaseEnded(database, ending)
+
+    requires: predicates_resolved(database)
+    requires: ending != declared_loss or registered_roots(successor(database)) != {} or log_ended_in_drop(successor(database))
+
+    ensures:
+        FinalRetirement.created(database: database, retired: ended_reach(database))
+        deregister_roots(database)
+        if not has_lineage_holds(database) or ending != declared_loss:
+            disposed(database)
+}
+
 rule DisposalPass {
-    -- A terminal-sealed dropped database takes its disposal deadline from the settled terminal register.
-    -- The hold ends at a keeper lower bound reaching that deadline or a key-home witness of whole-database destruction.
-    -- Ordinary and predicate erasure publish page successors and puncture using their ledger deadlines throughout the hold.
-    -- Covered custody destroys run independently on their recorded deadlines.
-    -- A fork born during the hold keeps pages through its lineage references, including after the parent's deadline triggers disposal.
-    -- `collect_disposed`, run by a disposal and by each `dispose` timer until it answers `Gone`.
-    -- A disposal writes its final `RetirementRecord` before its tombstone, and deregisters the database's roots after it, keeping each pin whose child is neither disposed nor registered.
-    -- So a tombstone says the record was written, and a repeat never writes it again from root objects whose pages are gone.
-    -- Once no pin is needed and every record is carried out, the pass sweeps the database's own prefixes, keeping what a lineage member's current root reaches.
+    -- Recomputes the stateless verdict `Await | Retire | Sweep | Gone(CondemnedSeries)` on every pass until it answers `Gone`; no disposal stage is persisted beyond `FinalRetirement` and the create-only `Tombstone`.
+    -- Terminal retention holds expire only on a keeper-witnessed lower bound reaching the deadline or a key-home witness of whole-database destruction.
+    -- Ordinary and predicate erasure publish page successors and puncture using their ledger deadlines throughout any hold.
+    -- A fork born during a hold keeps pages through its lineage references, including after the parent's deadline triggers disposal.
+    -- Once `Retire` has written `FinalRetirement` and `Tombstone` and deregistered the database's roots, `Sweep` settles retirement records and sweeps the database's own prefixes (data, catalog, archive, erase progress, and erase ledger including `punctured` records), keeping what a lineage member's current root reaches.
     -- A kept file an erase condemned, one whose keyring names a successor on any of its pages, sets the next pass no later than that erase's `erase_by`, read from the ledger entry its patch's name gives.
     -- Past that deadline a kept condemned file raises an `ErasureIncident::ReachedPastDeadline` naming the live member whose own roots, or birth root, reach it, counted as `rtdb_erasure_reached_past_deadline_total`, and the pass fails with it.
     -- Past is judged by the lower bound of a fresh keeper witness, never by the node's clock; a pass that gets none judges nothing, and the kept file is judged again by the next pass.
-    -- The swept database's BirthRecord goes once it has no children or open edges, and the database leaves its parent's children.
-    -- Its tombstone names the parent until any released predecessor has collected and no parent registry pins the database, so a retry can finish that work.
-    -- Each pass first executes every OwedCustodyDestroy its database originated whose revocation is covered.
-    -- A remaining debt of that origin defers deletion with the retryable `rtdb.multi/disposal-awaits-destroy`.
-    -- Once the founder has no children or open edges, its final disposal checks the family's remaining OwedCustodyDestroy records before destroying the lineage key.
-    -- So no sweep removes a revocation's evidence while a destroy it explains is owed, and one skipped because its origin's masking mark does not name its revocation yet defers the disposal rather than letting it proceed.
-    -- A deferral within `DEADLINE_MARGIN` of the earliest deadline it waits on raises `ErasureIncident::DisposalAwaitsDestroy`, counted as `rtdb_erasure_disposal_awaits_destroy_total`, judged on the upper bound of a fresh keeper witness; a deferral no witness can judge raises it too.
-    -- Before removing an ended member's BirthRecord, the pass checks again for owed destroys.
-    -- The founder's last pass checks every owed destroy before destroying the lineage key, while its BirthRecord still identifies the founder.
-    -- The tombstone goes last (TombstoneCollection), and a pass over an id with no tombstone, no root object and no release answers `Gone`.
+    -- Only once the database is swept clean with no live children or open fork edges does `disposal_verdict` return `Gone(CondemnedSeries)`, which is the sole grant accepted by `DatabaseKeys::destroy_series` (via the disposer's non-`Clone` `KeyRetirement<CondemnedSeries>`) to destroy the database's key generation series.
+    -- For a founder with no remaining children or open edges, the pass destroys its family's lineage key before removing its `BirthRecord`, manifest, and tombstone.
+    -- The tombstone goes last (`TombstoneCollection`), and a pass over an absent dropped database idempotently returns `Gone(CondemnedSeries)`.
     when: DisposalPass(database)
 
     requires: disposed(database)
@@ -370,26 +325,22 @@ rule DisposalPass {
 }
 
 rule TombstoneCollection {
-    -- A disposed database's tombstone, `disposed/<database>/<version>`, is the last record of its disposal in the domain's store.
-    -- Readers find its versions by database id, and a deleting reader deletes only a version it observed before revalidating the lineage and registry.
-    -- It goes once the database has left its lineage and nothing reads it: its lineage manifest and BirthRecord are gone, it is no longer among its parent's children, and no registry of its parent pins it.
+    -- A disposed database's create-only tombstone, `collection/<database>/tombstone/<version>`, is the last record of its disposal in the domain's store.
+    -- Readers find its versions by database id, and a deleting reader deletes only a version it observed before revalidating the lineage and register.
+    -- It goes once the database has left its lineage and nothing reads it: its lineage manifest and `BirthRecord` are gone, it is no longer among its parent's children, and no register of its parent pins it.
     -- A child unlinks from its parent before removing its own manifest.
     -- Its tombstone records the parent until the disposal finishes.
     -- The collector checks that a child's birth record still exists before following the reverse reference.
-    -- A founder's goes after its family's lineage key is destroyed, so a disposal that stops before then finds its tombstone and repeats whole.
+    -- A founder's tombstone goes only after its family's lineage key and database key series are destroyed, so a disposal that stops before then finds its tombstone and repeats whole.
     -- A tombstone a registered pin still needs stays, and the release of that pin, by the parent writer's `ForkReleased` or by the parent's own disposal, deletes it.
-    -- A parent's disposal records the children whose pins it releases before deregistering them, and retries their tombstone cleanup from those records.
-    -- A pin is never released for a child that is neither disposed nor registered, so a pin taken before the child's birth root, while the child is not yet among the parent's children, keeps it whatever the child's tombstone.
-    -- Once it has gone the id has no tombstone, no root object and no release: `Collector::dispose` and `collect_disposed` answer it done, a `collect` pass finds nothing, and an erase pass over it as issuer is done.
+    -- A pin is never released for a child that is neither disposed nor registered, so a pin taken before the child's birth root keeps it whatever the child's tombstone.
+    -- Once it has gone the id has no tombstone, no root object and no final retirement: disposal answers `Gone`, a `collect` pass finds nothing, and an erase pass over it as issuer is done.
     -- Only a caller that knows the id was born reads that as finished: a disposal holds the `LogEnded` its checked drop `End` built, and an erase issuer has a ledger.
     -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
     -- A finished disposal leaves the `End` head and, for a founder, the key home's `lineage/<l>/destroyed` marker.
-    -- A drop's `dropped/` record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
-    -- After storage collection finishes, the pool removes the database's deadline slots, deadline edit receipts and database timers.
-    -- The pool also removes the parked seal and masking mark after storage collection finishes.
-    -- The disposal timer settles its own entry after the drop record expires.
-    -- Fork edge timers settle with the parent holds they drive.
-    -- See: writer/src/domain.rs (forget_left_child, forget_tombstones), reclaim/src/collection/disposal.rs (authorize_disposal, dispose), erasure/src/passes/collection.rs (forget_ended, finish_disposal), writer/src/multi/fork.rs (release_forks)
+    -- A drop's drop-evidence record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
+    -- After storage collection finishes, the pool removes the database's deadline slots, deadline edit receipts, parked seal, masking mark, and database timers.
+    -- See: unit-store/src/collection.rs (forget_left_child, forget_tombstones), reclaim/src/disposal.rs (disposal_verdict), erasure/src/passes/collection.rs (forget_ended), writer/src/multi/fork.rs (release_forks)
     when: DatabaseLeftLineage(database)
 
     requires: disposed(database)
@@ -400,75 +351,36 @@ rule TombstoneCollection {
         not disposed(database)
 }
 
-rule ReleaseLostRoots {
-    -- `Reclamation::release_lost`, run by each collection pass of a declared-loss successor, the database its lineage manifest records it born of as `DeclaredLoss`, and repeatable.
-    -- A lost database releases its roots after its successor registers its own or ends in a drop.
-    -- The release takes the lost database's checked `End` naming its successor (`LostEnd`) and either the successor's registered root (`SuccessorRooted`) or its checked drop (`LogEnded`).
-    -- A collection pass refuses `rtdb.multi/loss-successor-unrooted` before the successor's first root, and that root cut arms a retry.
-    -- A successor's disposal releases its predecessor before collecting its own files, so an unrooted successor can still trigger the predecessor's cleanup.
-    -- Before release it executes the lost database's covered OwedCustodyDestroy records and returns `rtdb.multi/disposal-awaits-destroy` while one of that origin's records remains.
-    -- Release also requires a recorded resolution of every predicate erase whose scope names the lost database, with `rtdb.multi/disposal-awaits-resolution` while a resolution is pending.
-    -- Each deferral within `DEADLINE_MARGIN` of the deadline it waits on raises the incident a disposal would.
-    -- The release writes one final `RetirementRecord` at the disposal position: everything the lost database's current roots reach, what its log names beyond them, and its root objects.
-    -- It then records `collection/loss-released/<database>`, from which point its newest root object is no longer one of its current roots, and deregisters its roots, keeping each pin whose child is neither disposed nor registered.
-    -- Ordinary collection defers on a lost `End` until the release marker exists.
-    -- An ordinary pass that observes the final record before observing the marker defers as well.
-    -- A release that stops before the marker finds its retirement record on retry.
-    -- A release that stops after the marker finishes deregistering the roots on retry before collecting.
-    -- The record then settles as any other: it waits while a root of the lost database is current, a pin, an open edge or a fork child's birth root among them, and deletes only what no current root of the lineage reaches.
-    -- Its segment keys follow the ordinary drop and orphan rules.
-    -- Its lineage manifest, BirthRecord and erase ledger stay while a child or an open fork edge links to it.
-    -- Once the last child and edge are gone, collection writes the disposal tombstone over the release's final retirement and runs the same reachability sweep as a dropped database.
-    -- The sweep collects its prefixes, manifest and BirthRecord, then the release marker and the observed tombstones.
-    -- If a late pass still has work for the released predecessor after the last child leaves, that child's disposal timer keeps retrying it.
-    -- See: erasure/src/passes/collection.rs (release_lost), types/src/lost_end.rs (LostEnd), cell/src/agent/disposal.rs (DisposalRunner::collect)
-    when: ReleaseLostRoots(database)
-
-    requires: lost_to(database) = successor
-    requires: registered_roots(successor) != {} or log_ended_in_drop(successor)
-    requires: owed_custody_destroys(family(database), origin: database) = {} and unresolved_predicate_erases(database) = {}
-
-    ensures:
-        RetirementRecord.created(database: database, at: disposal_position, root: zero_digest,
-            retired: current_roots(database).flatMap(root => reachable_pages(root) + live_descriptor_objects(root))
-                + unrooted_beyond_newest_root(database) + root_objects(database),
-            added: {})
-        released(database)
-        for root in RootRegistration.roots where root.database = database:
-            deregister root
-        CollectionPass(database)
-}
-
 rule CollectionAudit {
     -- Each node periodically audits each database it writes.
-    -- An audit reads the database's own prefixes and the allocations named by its upload tags.
-    -- It counts this database's retirement records and upload tags and records its disposal state.
-    -- It names files under the audited prefixes that no tag, retirement record, unrooted publication or current root of this database accounts for.
+    -- An audit reads the database's own prefixes and the objects named by its claims.
+    -- It counts this database's retirement records and claims and records its disposal state.
+    -- It names files under the audited prefixes that no claim, retirement record, or current root of this database accounts for.
     -- An unreadable database contributes no stray report.
     -- The audit reports its observations without deleting files.
     when: AuditDue(database)
 
     ensures:
-        AuditReported(strays: stored_objects({database}).filter(o => not tagged(o) and not recorded(o) and not reached_by_any_current_root(o)))
+        AuditReported(strays: stored_objects({database}).filter(o => not claimed(o) and not recorded(o) and not reached_by_any_current_root(o)))
 }
 
 deferred kept_root_object
     -- Whether one of the rules above keeps the root object: the newest published or the one before it, above the newest published, named by `named_root`, published after `restore_floor`, or the newest published at or below it.
-    -- See: fold-persisted/src/placed_roots.rs (retired)
+    -- See: reclaim/src/removal.rs (rank_root_objects), erasure/src/passes/collection/root_objects.rs
 
 deferred restore_floor
     -- A database's newest published root's read floor, bounded by the committed restorable cut's time, the published reader lease floor and the oldest live scoped hold and pin.
     -- See: erasure/src/passes/collection/root_objects.rs
 
 deferred disposed
-    -- Whether the database is disposed; its root objects then go with its prefixes.
+    -- Whether the database has a create-only `Tombstone`; its root objects then go with its prefixes.
 
 deferred named_root
     -- Whether a registered or pinned root, an open fork edge's root, or a fork child's birth `ForkRoot` names the root.
 
 deferred protected_by_sharing_edge
     -- Whether a reverse birth-root reference pins this catalog page or leads to another database with a current root that reaches this object.
-    -- See: erasure/src/passes/collection.rs (Reachability, BranchProbes)
+    -- See: reclaim/src/reach.rs, erasure/src/passes/{collection,reach}.rs
 
 deferred lineage_ancestors
     -- The database's parent, its parent's parent, and so on, from the lineage manifests.
@@ -476,31 +388,28 @@ deferred lineage_ancestors
 deferred current_roots
     -- A lineage member's registered and pinned roots, the roots its open fork edges record, and its newest root object or the parent's root its birth `ForkRoot` names.
 
-deferred unrooted_beyond_newest_root
-    -- The objects an `UnrootedPublication` of the database names at a position past its newest registered or cut root.
-
 deferred current_root_object
     -- Whether the object is the root object of a current root of the database.
 
 deferred stored_objects
-    -- The stored catalog pages under the members' page prefixes, and the published objects under each object allocation a member's tags, records or current roots name.
-    -- Listed before the audit's final read of the members' tags, records and roots, each read again before it is named.
+    -- The stored catalog pages under the members' page prefixes, and the published objects under each object allocation a member's claims, records or current roots name.
+    -- Listed before the audit's final read of the members' claims, records and roots, each read again before it is named.
     -- See: erasure/src/passes/collection.rs (strays)
 
-deferred tagged
-    -- Whether an upload tag of any database names the object.
+deferred claimed
+    -- Whether a live `Claim` of any database names the object.
 
 deferred recorded
-    -- Whether a pending `RetirementRecord` retires or adds the object, or an `UnrootedPublication` names it.
+    -- Whether a pending `RetirementRecord` or `FinalRetirement` retires or adds the object.
 
 deferred reached_by_any_current_root
     -- Whether a current root of any database reaches the object.
 
 rule RetireEmptiedKeyring {
-    -- A pass that deletes an object retires the keyring the object was sealed under, or that its tag names, once nothing that keyring covers is stored.
-    -- A published keyring is emptied once none of the objects it names remains; one that names none, its publication never published, once every writer epoch that tagged an upload with it has ended.
+    -- A pass that deletes an object retires the keyring the object was sealed under, or that its claim names, once nothing that keyring covers is stored.
+    -- A published keyring is emptied once none of the objects it names remains; one that names none, its publication never published, once every claimant that claimed an upload with it has ended.
     -- A keyring leaves only with its objects, so an object a root reaches always opens.
-    -- A disposed database id's sweep deletes its erase ledger and its erasure patches once its lineage manifest names no child, and retires their keyrings the same way.
+    -- A disposed database id's sweep deletes its erase ledger, erase progress, and erasure patches once its lineage manifest names no child, and retires their keyrings the same way.
     -- See: erasure/src/passes/collection.rs (puncture_retired, sweep_disposed)
     when: DeleteUnreachable(o)
 
@@ -512,28 +421,17 @@ rule RetireEmptiedKeyring {
         ring.retired = true
 }
 
-invariant OwedDestroysOutliveNoLineage {
-    -- Each disposal preserves the origin's birth record, manifest and revocation evidence until its OwedCustodyDestroy records have been executed.
-    -- The lineage key survives until the family's debt is clear, checked by the founder's final disposal before its manifest and BirthRecord go.
-    for owed in OwedCustodyDestroy.all:
-        not lineage_destroyed(owed.lineage)
-}
-
 invariant RetainedRootsAreComplete {
     -- Every object reachable from a root registered before a deletion begins survives it.
     -- Registration precedes publication, so a reader that installs a published root finds every page and file it names.
-    for root in RootRegistration.all.flatMap(r => r.roots):
+    for root in RootRegister.all.flatMap(r => r.live):
         for o in reachable_pages(root) + live_descriptor_objects(root):
             o.exists
 }
 
-deferred lineage_destroyed
-    -- Whether the fork family's lineage key is destroyed: its create-only `lineage/<l>/destroyed` marker exists in the key home (BirthRecord).
-    -- See: writer/src/domain/lineage_secrets.rs (KeyHomeLineageSecrets::destroy)
-
 deferred reachable_pages
     -- The pages a root reaches: its top page, then its schema, stats and sketch pages and every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.
-    -- See: fold-persisted/src/pages/pages/read.rs (reachable_pages)
+    -- See: fold-persisted/src/catalog/pages.rs (reachable_pages)
 
 deferred live_descriptor_objects
     -- The objects every live descriptor in the root's leaves names: data, metadata and each recorded derived file.
@@ -543,6 +441,7 @@ deferred live_descriptor_objects
 contract ErasureObjects {
     @invariant CreateOnly
         -- Within `data/<domain>/`, `erase-ledger/` stores erase ledger entries and `patches/` erasure patches, each sealed under its publication's keyring and written once.
+        -- Erase-job progress records are stored as sealed `KeyFamily::EraseProgress` units named by the SHA-256 digest of their value and verified on open.
 }
 
 contract UnitCacheRevocation {
@@ -563,502 +462,3 @@ contract UnitCacheRead {
         -- Installing a resident copy detaches the previous spill from cache reads.
         -- A failed unlink keeps the file's byte charge until the spill directory is cleared.
 }
-
-------------------------------------------------------------
--- XTDB's trie collector
---
--- The rest of this spec models XTDB's leader-signalled collector, which RTDB does not run.
-------------------------------------------------------------
-
-------------------------------------------------------------
--- Given
-------------------------------------------------------------
-
-given {
-    database: db/Database
-    log_processor: db/LogProcessor
-    table_catalog: db/TableCatalog
-    trie_gc: TrieGarbageCollector
-}
-
-------------------------------------------------------------
--- Entities
-------------------------------------------------------------
-
--- ObjectStore (durable key-value storage owning trie data + meta files keyed
--- by (table, trie_key); deletes are idempotent — 404 on a re-DELETE is fine)
--- is reached via the ObjectStoreDelete deferred specification.
-
-
-entity TrieGarbageCollector {
-    -- One per (database, leader-system) pair. Constructed when the
-    -- LogProcessor enters a leader mode (db.allium: TransitionToLeader) and
-    -- closed when it leaves (TransitionToFollower or node shutdown). Followers
-    -- never construct one. See TrieGarbageCollector.kt.
-    --
-    -- The collector owns a single coroutine that loops: wait → run a cycle →
-    -- (drain new triggers) → run another cycle → ... . Two channels feed the
-    -- loop:
-    --   signal_channel:  fire-and-forget pokes (CONFLATED — bursts coalesce
-    --                    into one upcoming cycle).
-    --   await_channel:   one CompletableDeferred per awaiter (UNLIMITED —
-    --                    every waiter must be preserved so each gets a cycle
-    --                    that *started* after their suspension).
-    --
-    -- See `TrieGarbageCollector.kt` for the loop body.
-    enabled: Boolean              -- gates automatic signals; awaitNoGarbage is unaffected
-    blocks_to_keep: Integer
-    garbage_lifetime: Duration
-
-    has_pending_signal: Boolean
-    pending_awaiters: List<Awaiter>
-
-    -- The coroutine context that runs garbage_collect_tries. Owned by the
-    -- leader system; cancelled and joined on close().
-    is_running: Boolean
-
-    -- Derived: the loop body fires whenever either channel has work.
-    has_work: has_pending_signal or pending_awaiters.count > 0
-}
-
-value Awaiter {
-    -- A single suspended caller of awaitNoGarbage. Resolved (or cancelled) by
-    -- the GC loop after a cycle that started at or after the call.
-}
-
-------------------------------------------------------------
--- Replica-log message
-------------------------------------------------------------
-
--- Published by the leader's trie GC after deleting (data, meta) files in
--- object store; consumed by followers (and by the transition processor) to
--- mirror the deletion in their in-memory trie catalogs. In the implementation
--- this is a variant of db/ReplicaMessage; we model it as a local entity to
--- keep ownership scoped to this spec.
--- See: core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt (TriesDeleted)
-entity TriesDeletedMessage {
-    table_name: String
-    trie_keys: List<String>
-}
-
-------------------------------------------------------------
--- Config
-------------------------------------------------------------
-
-config {
-    -- See: core/src/main/kotlin/xtdb/api/GarbageCollectorConfig.kt
-    -- Defaults match the implementation.
-    enabled: Boolean = true
-    blocks_to_keep: Integer = 10
-    garbage_lifetime: Duration = 24.hours
-
-    -- RTDB: how long a control plane waits before another pass over a disposal still in progress.
-    disposal_pace: Duration
-
-    -- Caps the number of trie keys per `TriesDeleted` message so a single
-    -- replica-log append stays under Kafka's `max.message.bytes` (1 MB by
-    -- default). Months of accumulated backlog on a hot table can produce tens
-    -- of thousands of garbage trie keys; one message per chunk keeps each
-    -- append small.
-    -- See: TrieGarbageCollector.kt (TRIES_DELETED_CHUNK_SIZE)
-    tries_deleted_chunk_size: Integer = 1024
-}
-
-------------------------------------------------------------
--- Rules: Lifecycle
-------------------------------------------------------------
-
--- The trie GC's lifetime is bound to the leader term: constructed when the log
--- processor enters Leader mode (see db.allium TransitionToLeader) and closed when
--- it leaves. One rule, because there is one leader mode — whether the database is
--- CDC-sourced makes no difference to the GC.
-
-rule LeaderOpensTrieGc {
-    -- See: indexer/LeaderLogProcessor.kt (init)
-    when: lp: db/LogProcessor.mode becomes Leader
-
-    ensures:
-        TrieGarbageCollector.created(
-            enabled: config.enabled,
-            blocks_to_keep: config.blocks_to_keep,
-            garbage_lifetime: config.garbage_lifetime,
-            has_pending_signal: false,
-            is_running: true
-        )
-}
-
-rule LeaderClosesTrieGc {
-    -- Cancels the GC loop. Any in-flight cycle is cancelled; pending awaiters
-    -- have their deferreds cancelled (their awaitNoGarbage call throws
-    -- CancellationException).
-    --
-    -- A chunk whose `TriesDeleted` this term appended but has not yet read back fails with the term, as does one still queued behind it: nothing may be left awaiting a term that has gone, and the symptom of missing one is a hang rather than an error (db.allium: Transition Safety).
-    --
-    -- Fires when the log processor leaves a leader mode for Follower (revoke)
-    -- or Transition (intermediate state during handoff).
-    -- See: indexer/LeaderLogProcessor.kt (close), TrieGarbageCollector.close
-    when: lp: db/LogProcessor.mode transitions_to Follower
-    requires: trie_gc.is_running
-
-    ensures:
-        trie_gc.is_running = false
-        for awaiter in trie_gc.pending_awaiters:
-            CancelAwaiter(awaiter)
-}
-
-------------------------------------------------------------
--- Rules: Triggering
-------------------------------------------------------------
-
--- Two channels feed the loop, each playing a different role:
---
---   `signal()`:           fire-and-forget. Used by the leader once it has adopted
---                         a block (db.allium: LeaderAdoptsOwnBlock). The channel is
---                         conflated, so a burst of block boundaries coalesces
---                         into one upcoming cycle. Tx processing never blocks on
---                         GC progress — the first cycle after a long disabled
---                         period could take minutes.
---
---   `awaitNoGarbage()`:   suspending. Used by tests and admin pokes
---                         (Database.gcAll). Every caller is enqueued into an
---                         UNLIMITED channel and resumed only after a cycle
---                         that started at or after their call has completed.
---                         If two awaiters arrive while a cycle is running,
---                         BOTH are guaranteed to see a fresh cycle — the loop
---                         drains its triggers after each cycle and runs again
---                         if any are pending.
---
--- The enabled flag gates signals from block adoption and term entry.
--- Direct `awaitNoGarbage()` always runs a cycle, regardless of `enabled`.
-
-rule LeaderFinishBlockSignalsTrieGc {
-    -- Block boundaries are the only moments where new tries become garbage
-    -- (compaction supersedes inputs as part of an addTries triggered by a
-    -- block flush — see trie-cat.allium). After every block upload, the
-    -- leader pokes the trie GC so any backlog gets cleaned up promptly.
-    --
-    -- Signalled ON the leader's persister coroutine, which is also what will
-    -- later run `commit_tries_deleted`. Safe because `signal` is non-suspending
-    -- and only enqueues: it cannot re-enter the persister, so it cannot deadlock
-    -- against the cycle it is scheduling.
-    --
-    -- Chains from db.allium's LeaderAdoptsOwnBlock, i.e. once the leader has read its own upload back and moved onto the next block — not when the boundary was cut.
-    when: TrieGcSignalled()
-    requires: trie_gc.enabled
-    requires: trie_gc.is_running
-
-    ensures:
-        trie_gc.has_pending_signal = true
-}
-
-rule AdminTriggersTrieGc {
-    -- Tests and admin code call Database.gcAll(), which awaits one cycle of
-    -- both block GC and trie GC. Bypasses the `enabled` gate.
-    -- See: database/Database.kt (gcAll), indexer/LogProcessor.kt (gcAll)
-    when: AdminAwaitsNoTrieGarbage(caller, database)
-    requires: trie_gc.is_running
-
-    ensures:
-        let awaiter = Awaiter.created()
-        trie_gc.pending_awaiters.add(awaiter)
-        AwaiterSuspends(awaiter)
-}
-
-------------------------------------------------------------
--- Rules: Cycle execution
-------------------------------------------------------------
-
-rule TrieGcLoopRunsCycle {
-    -- The loop body. Driven by either a signal or an awaiter arriving on the
-    -- corresponding channel.
-    --
-    -- Two structural guarantees the implementation upholds (see the loop in
-    -- TrieGarbageCollector.kt for the coroutine structure):
-    --
-    --   1. Every awaiter sees a cycle that *started* after their suspension.
-    --      The loop drains both channels into the current cycle's pending
-    --      list, runs the cycle, then re-checks both channels in
-    --      `drainTriggers`. If anything has arrived while we ran, we loop and
-    --      run again — that next cycle started post-arrival, so its waiters
-    --      are satisfied.
-    --
-    --   2. Awaiters never get stranded by a crashing cycle. On cycle failure,
-    --      every pending awaiter has `completeExceptionally(e)` invoked.
-    --      Cancellation propagates to all pending awaiters too.
-    when: gc: TrieGarbageCollector.has_work
-    requires: trie_gc.is_running
-
-    ensures:
-        GarbageCollectTries(garbage_as_of: null)
-        for awaiter in trie_gc.pending_awaiters:
-            CompleteAwaiter(awaiter)
-        trie_gc.has_pending_signal = false
-        for awaiter in trie_gc.pending_awaiters:
-            trie_gc.pending_awaiters.remove(awaiter)
-}
-
-rule GarbageCollectTries {
-    -- Run one cycle: collect garbage from every table in the table catalog.
-    -- The same cycle releases logical search runs superseded at or before the garbage-as-of horizon once the current checkpoint has moved past their receipts.
-    -- Every store releases them at once; the horizon alone protects readers, as for tries.
-    -- Hosted release binds the provider publication to a catalog floor before acknowledgement.
-    -- Term-directory collection marks all pages reachable from the current roots, retained checkpoints, and retired roots superseded after the garbage-as-of horizon; a captured reader marks nothing.
-    -- A retired root superseded at or before the horizon releases its unmarked pages, and the collector then publishes its removal from the catalog.
-    -- A recorded retired directory carries its supersession time from the writer's ordered replacement.
-    -- Hosted fork and archive holds continue to protect the pages in their checkpoint closures.
-    -- A replaced term directory with pages is retired in the table block with its supersession time; a recorded root that no longer matches its generation at load is retired at the load time.
-    -- Each term-directory build gives newly written pages distinct digests so a rebuild cannot revive a page selected by a concurrent sweep.
-    -- Hosted release of a retired search run, an exact sealed artefact, or a directory page waits for an open lineage, drained archive preparations, and the withdrawal of declared shared references to the publication.
-    -- A hosted directory page release requires an observed immutable provider publication.
-    -- An archive copy or admitted reference read retains a publication while its storage region holds it.
-    -- A version-scoped archive hold permits release when the publication belongs to the hold's provider namespace and falls outside the hold.
-    -- The hold covers the exact provider key and version for a versioned publication and the provider key for a terminal publication.
-    -- The collector leaves a held run or page pending for a later cycle.
-    -- The reaper validates the current holds again under its physical retirement reservation.
-    -- Tables are processed concurrently up to `tableParallelism`, with DELETE
-    -- operations bounded across the cycle by `deleteParallelism`. Both bounds
-    -- are out-of-spec implementation parameters (see TrieGarbageCollector.kt).
-    --
-    -- Failures in one table are logged but don't abort the cycle —
-    -- supervisorScope isolates them.
-    when: GarbageCollectTries(garbage_as_of)
-
-    let as_of = garbage_as_of ?? default_garbage_as_of()
-
-    -- If fewer than `blocks_to_keep` blocks exist, default_garbage_as_of
-    -- returns null and the cycle is a no-op.
-    requires: as_of != null
-
-    ensures:
-        for table in table_catalog.all_tables:
-            GarbageCollectTable(table, as_of)
-}
-
--- An eligible checkpoint has the canonical root key for its block index.
--- The selected root's payload identifies that same block.
--- A cycle whose selected root disappeared has no age-eligible garbage.
--- See: TrieGarbageCollector.defaultGarbageAsOf
-
-rule GarbageCollectTable {
-    -- Per-table: ask the trie catalog which keys are garbage as of `as_of`,
-    -- then process them in chunks. Within a chunk, the order is mandatory:
-    --
-    --   (1) DELETE every (data, meta) file in object store.
-    --   (2) AND THEN publish `TriesDeleted` to the replica log, on which every node —
-    --       this one included — removes the keys from its trie catalog.
-    --
-    -- The reverse order would leave followers (and the leader's own catalog)
-    -- thinking the deleted files were still live — unsafe if a query tried to
-    -- read them.
-    --
-    -- A crash mid-cycle leaves orphaned catalog entries pointing at deleted
-    -- files. Recovery: the next cycle re-asks the catalog (those entries are
-    -- still flagged garbage), re-DELETEs (S3 returns 404, idempotent), and
-    -- re-publishes. No special crash recovery code; the design is naturally
-    -- idempotent.
-    when: GarbageCollectTable(table, as_of)
-
-    -- The catalog's garbage-trie calculation is treated as a black box by
-    -- this spec — see trie-cat.allium for the rules that mark tries garbage.
-    let garbage_keys = trie_cat/trie_catalog.garbageTries(table, as_of)
-
-    requires: garbage_keys.count > 0
-
-    ensures:
-        for chunk in chunk_by(garbage_keys, config.tries_deleted_chunk_size):
-            -- Order matters within a chunk; chunks are processed sequentially.
-            DeleteAndCommitChunk(table, chunk)
-}
-
-rule DeleteAndCommitChunkRule {
-    -- One atomic step in the per-table per-chunk ordering. The DELETEs run
-    -- first, in parallel; only after every DELETE in the chunk has succeeded
-    -- do we publish + commit.
-    --
-    -- File order within a (data, meta) pair: data first, meta last. The meta
-    -- file is the "completion marker" for a trie — deleting it last keeps the
-    -- pair from ever transiently looking complete-but-empty to a concurrent
-    -- reader.
-    --
-    -- Any DELETE failure aborts the chunk before the publish happens.
-    -- Followers must never drop catalog entries for files still on disk.
-    --
-    -- A completed pending search upload may be abandoned after its source cut is installed and the staging owner has drained.
-    -- The collector uses a fresh observation to bind the completed body to its provider publication where the store requires one.
-    -- Hosted drain requires a successor writer epoch and removal of the staged writer's storage region.
-    -- Native local drain requires acquiring the staged attachment's witness lock.
-    -- A fresh provider absence observed after drain settles an intent with no uploaded body.
-    -- Ordered abandonment succeeds while the allocation is unadopted and fences later adoption at the same identity.
-    -- A hosted release of an installed retirement requires the catalog admission floor and proof of the provider version or terminal publication.
-    -- The ordered release records the replica position at which the abandoned allocation settled.
-    -- A checkpoint preserves the released abandonment until collection orders its removal.
-    -- Collection requires the oldest recoverable checkpoint boundary to follow settlement, and a fresh observation that the drained writer's staging intent is absent.
-    -- Local recovery admissions can retain an older view; open catalog captures register nothing.
-    -- Classic local collection holds the recovery gate exclusively through durable publication of the prune to the source log.
-    -- The collector releases the gate before waiting for ordered application.
-    -- Directory-page collection precedes search tombstone pruning within a table's sweep.
-    -- Hosted collection checks the catalog admission floor, authenticated recovery coverage, and fork and archive holds before pruning.
-    -- Replay checkpoint copies and archives include every authenticated page reached by the recorded term directory roots.
-    -- Replay copies retain the obsolete L0 pairs required by reset and relocation.
-    -- Term directory pages can be shared across catalog generations, and survive retirement of individual posting runs.
-    -- A trie's artefacts, such as its search files (fts.allium), go before its data file: they carry the data file's content, so they must not outlive it.
-    -- They are found by listing the trie's artefact prefix rather than by reading its entry's records, which also catches an artefact whose record had not been applied when this cycle read its snapshot.
-    -- A partition group's artefacts (trie-cat.allium: ArtefactScope) are derived from every member's data file, so they go once the cycle collects the last member the catalog holds, before any chunk.
-    -- A recorded shared file binds to an observed provider version only when at least one retained record names it and every retained record for that file witnesses that same publication.
-    -- A member the catalog holds and this cycle does not collect, live or not yet past its garbage lifetime, keeps them.
-    -- A search pack follows the same retention rule using the member list in its object name.
-    -- finished_pack_files selects packs whose held members are all eligible and whose final held member is in the current deletion chunk.
-    -- A sealed search file on a garbage level-0 trie can retire when no checkpoint needs that trie and it was superseded at or before the horizon.
-    -- Its primary data and metadata retain their recovery custody.
-    -- See: maintenance/src/gc.rs (collect_table, finished_groups)
-    when: DeleteAndCommitChunk(table, chunk)
-
-    ensures:
-        for key in finished_pack_files(table, chunk):
-            ObjectStoreDelete(key)
-        for group in finished_groups(table, chunk):
-            for key in ObjectStoreList(trie_cat/group_artefact_prefix(table, group)):
-                ObjectStoreDelete(key)
-        for trie_key in chunk:
-            for key in ObjectStoreList(trie_cat/artefact_prefix(table, trie_key)):
-                ObjectStoreDelete(key)
-            ObjectStoreDelete(data_file_path(table, trie_key))
-            ObjectStoreDelete(meta_file_path(table, trie_key))
-
-        CommitTriesDeleted(table, chunk)
-}
-
-rule CommitTriesDeletedRule {
-    -- The append is one task on the leader's persister coroutine: the GC hands `commitTriesDeleted` to that coroutine and awaits it, rather than appending itself.
-    --
-    -- What the await has to rule out is a table-block file disagreeing with the replica log it claims to snapshot:
-    --
-    --   1. `TriesDeleted(G)` is appended at replica position N.
-    --   2. A block boundary at replica position M > N produces a block, whose upload writes table-block files snapshotting the current catalog.
-    --   3. If the catalog still contained G at step 2, that file records "catalog includes G" while the log already says G is gone.
-    --
-    -- A cold start hydrating from M would then see G in its catalog, pointing at object-store files already deleted.
-    -- Log order closes it: both the removal and the block that snapshots it are applied on read-back, at N and at M respectively, so a snapshot is downstream of every removal appended ahead of it.
-    --
-    -- See: indexer/GarbageCollector.kt (commitTriesDeleted, triesDeleted), db.allium LeaderAppliesOwnTriesDeleted.
-    when: CommitTriesDeleted(table, trie_keys)
-
-    ensures:
-        TriesDeletedMessage.created(
-            table_name: table.schema_and_table,
-            trie_keys: trie_keys
-        )
-
-        -- Applied on the leader's read-back of that record, where this await ends — so the catalog no longer lists the keys by the time the chunk returns.
-        trie_cat/trie_catalog.deleteTries(table, trie_keys)
-}
-
-------------------------------------------------------------
--- Rules: Follower replay
-------------------------------------------------------------
-
-rule FollowerReplaysTriesDeleted {
-    -- The follower handles TriesDeleted by removing the keys from its local trie catalog.
-    --
-    -- Replay is unconditionally non-stale — `trieCatalog.deleteTries` is set-removal and therefore idempotent, so even a redundant replay is harmless.
-    -- (Contrast with ResolvedTx, TriesAdded, BlockBoundary and BlockUploaded, each of which has a staleness guard against the watermark that records its own effect — see db.allium "Staleness".)
-    --
-    -- See: indexer/FollowerLogProcessor.kt (TriesDeleted handler), core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt (TriesDeleted)
-    -- Fires when a follower parses a TriesDeleted record off the replica log into a TriesDeletedMessage entity.
-    when: msg: TriesDeletedMessage.created
-    requires: log_processor.mode = Follower
-
-    ensures:
-        trie_cat/trie_catalog.deleteTries(
-            parse_table_ref(database.name, msg.table_name),
-            msg.trie_keys
-        )
-}
-
-------------------------------------------------------------
--- Contracts
-------------------------------------------------------------
-
-contract TrieGcDualWriteAtomicity {
-    -- Obligations on the leader that appends the trie GC's `TriesDeleted` and applies the removal it carries.
-    -- These can't be expressed as single-snapshot invariants over entity state — they are about the ordering of replica-log appends and catalog mutations across coroutines.
-    -- See the long comment on rule CommitTriesDeletedRule.
-
-    @invariant DualWriteOrdering
-        -- For each (TriesDeleted append, trie catalog deleteTries) pair, no block upload — which persists a table-block snapshot of the catalog — may observe a catalog state the replica log has already moved past.
-        -- Held by log order: the removal is applied on the read-back of the record that publishes it, and a block is produced on the read-back of a boundary behind that record, so every snapshot follows every removal the log already carries.
-
-    @invariant DeleteBeforeCommit
-        -- Within one (table, chunk) atomic step: every (data, meta) DELETE must succeed before the corresponding `TriesDeleted` is appended to the replica log, and so before the removal that record's read-back applies.
-        -- Reversing this order would leave followers thinking deleted files are still live.
-
-    @invariant LeaderOnly
-        -- TrieGarbageCollector instances exist only inside a LeaderSystem;
-        -- only one node is leader for a given database at a time. Followers
-        -- never DELETE trie files or append TriesDeleted — they only react
-        -- to TriesDeleted by mutating their local trie catalogs.
-}
-
-------------------------------------------------------------
--- Actor Declarations
-------------------------------------------------------------
-
-actor AdminActor {
-    -- The admin/test entry point for gcAll. Any client invoking the admin
-    -- API qualifies.
-    identified_by: db/Client where true
-}
-
-------------------------------------------------------------
--- Surfaces
-------------------------------------------------------------
-
-surface TrieGcAdmin {
-    -- The admin/test entry point. `gcAll` runs one cycle of every leader-owned
-    -- collector (block + trie) and waits for both. No-op on follower nodes.
-    facing caller: AdminActor
-
-    context db: db/Database
-
-    provides:
-        AdminAwaitsNoTrieGarbage(caller, db)
-
-    contracts:
-        demands TrieGcDualWriteAtomicity
-
-    @guarantee AwaitsFreshCycle
-        -- The caller is unblocked only after a trie GC cycle that started at
-        -- or after their call has completed.
-
-    @guarantee BypassesEnabledFlag
-        -- AdminAwaitsNoTrieGarbage runs a cycle regardless of config.enabled.
-        -- The flag gates automatic signals from block adoption and term entry.
-
-    @guarantee CycleAwaiterFairness
-        -- Every caller is resumed (or cancelled) by exactly one cycle whose
-        -- start time post-dates the call. The loop drains pending awaiters
-        -- and signals after each cycle and re-runs if any are present.
-}
-
--- Black box helpers used in rule expressions (resolved by the implementation,
--- not modelled in this spec):
---   chunk_by(set, n)              — partition a set into Lists of size <= n
---                                   (TrieGarbageCollector.kt)
---   data_file_path(table, key)    — table + trie_key -> ObjectStore key (data)
---                                   (storage/PathTools.kt)
---   meta_file_path(table, key)    — table + trie_key -> ObjectStore key (meta)
---                                   (storage/PathTools.kt)
---   ObjectStoreList(prefix)       — every key under a prefix (storage/ObjectStore.kt)
---   finished_groups(table, chunk) — for the cycle's first chunk of a table, the partition groups of every trie the cycle collects from it
---                                   none of whose members the catalog holds besides those tries; empty for its later chunks
---                                   (maintenance/src/gc.rs)
---   default_garbage_as_of()       — block-time threshold minus garbage_lifetime
---                                   (TrieGarbageCollector.kt: defaultGarbageAsOf)
---   parse_table_ref(db, name)     — TableRef.parse (api/.../table/TableRef.kt)
---   ObjectStoreDelete(path)       — DELETE one key (storage/ObjectStore.kt)
-
-------------------------------------------------------------
--- Open Questions
-------------------------------------------------------------
-
-open question "First-cycle contention for the persister: when an operator first flips `enabled = true` on a database that's been running without GC for months, the backlog can be enormous, and each chunk takes two turns on the leader's persister coroutine — one to append its `TriesDeleted`, one to apply the removal on reading it back — competing with source batches for select turns. Both turns are short: an unbounded-channel send on the first, a catalog set-removal on the second, the log append itself being asynchronous on the append pump. What is not bounded is the NUMBER of chunks, nor the burst of TriesDeleted the append pump then carries ahead of tx records; and a chunk completes only after a full replica-log round trip, so a cycle's cost tracks that latency as well as the backlog. Worth measuring, and considering an explicit bound on chunks per cycle or a yield between chunks."

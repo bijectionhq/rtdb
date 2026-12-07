@@ -52,9 +52,6 @@ value TrieDetails {
     metadata_file_size: Long?
     trie_metadata: TrieMetadata
     trie_state: TrieState
-    -- Recorded with the file by the flush cut or compaction that writes it (rule RecordCustodyIndex).
-    custody: CustodyIndex
-    garbage_as_of: Instant?
     -- Files derived from this trie's data file, or from its partition group's data files, at most one per (kind, definition id, definition version).
     -- Empty for a trie no artefact lane has reached.
     artefacts: List<ArtefactRecord>
@@ -449,7 +446,7 @@ rule supersede_partial {
         for live_trie in shard.live
             where live_trie.data_file_size < config.file_size_target
               and live_trie.through <= new_trie.through:
-            transition live_trie to :garbage with garbage_as_of = as_of
+            transition live_trie to :garbage
 }
 
 rule supersede_through {
@@ -461,7 +458,7 @@ rule supersede_through {
     ensures:
         for live_trie in shard.live
             where live_trie.through <= through:
-            transition live_trie to :garbage with garbage_as_of = as_of
+            transition live_trie to :garbage
 }
 
 rule completed_part_group {
@@ -522,7 +519,7 @@ rule RetireTable {
         trie_catalog.retired_as_of(table) = trie_catalog.retired_as_of(table) ?? as_of
         for shard_state in trie_catalog.tries[table]:
             for trie in shard_state.live + shard_state.nascent:
-                transition trie to :garbage with garbage_as_of = trie_catalog.retired_as_of(table)
+                transition trie to :garbage
 }
 
 rule InsertTrie_Retired {
@@ -531,7 +528,7 @@ rule InsertTrie_Retired {
     requires: trie_catalog.retired_as_of(trie.table) != null
 
     ensures:
-        add trie as :garbage to shard [trie.level, trie.recency, trie.part] with garbage_as_of = trie_catalog.retired_as_of(trie.table)
+        add trie as :garbage to shard [trie.level, trie.recency, trie.part]
 }
 
 ------------------------------------------------------------
