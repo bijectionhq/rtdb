@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::{RowDeadlineRoots, row::{Armed, FiredPending, Slot, Slots}};
-use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, obligations::RowDeadlineTimer, registers::{decode_at, encode_at}}};
+use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, registers::{decode_at, encode_at}}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -14,6 +14,18 @@ use uuid::Uuid;
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 2;
+
+/// One armed row-deadline slot as the due runner arms it (binding Amendment 7): the row's table and
+/// key, the deadline role, its Store-microsecond time, and the event id it fires under.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowDeadlineTimer {
+    pub table: TableRef,
+    pub row_key: Vec<u8>,
+    pub role: String,
+    pub at_micros: i64,
+    pub event_id: Uuid,
+}
 
 /// The folded system table storing per-row deadline edits and row-delete clear markers so
 /// row-deadline slots rewind with their rows on an in-place restore.

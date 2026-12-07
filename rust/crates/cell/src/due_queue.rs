@@ -162,7 +162,7 @@ impl DueMarker {
         Self { pool, at, kind, id: format!("{segment:032x}") }
     }
 
-    pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_store::directory::obligations::RowDeadlineTimer) -> Self {
+    pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> Self {
         Self { pool, at: pacing_millis(row.at_micros), kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
     }
 

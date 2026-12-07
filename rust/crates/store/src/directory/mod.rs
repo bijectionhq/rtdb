@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 pub mod registers;
 pub mod log_ended;
-pub mod obligations;
 pub mod objects;
 
 pub use registers::{Db, Registers, Tagged};

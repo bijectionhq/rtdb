@@ -90,8 +90,8 @@ pub struct RowDeadlineDue {
     pub event_id: Uuid,
 }
 
-impl From<&rtdb_store::directory::obligations::RowDeadlineTimer> for RowDeadlineDue {
-    fn from(timer: &rtdb_store::directory::obligations::RowDeadlineTimer) -> Self {
+impl From<&rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> for RowDeadlineDue {
+    fn from(timer: &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> Self {
         Self {
             table: timer.table.clone(),
             row_key: timer.row_key.clone(),
@@ -102,7 +102,7 @@ impl From<&rtdb_store::directory::obligations::RowDeadlineTimer> for RowDeadline
     }
 }
 
-impl From<&RowDeadlineDue> for rtdb_store::directory::obligations::RowDeadlineTimer {
+impl From<&RowDeadlineDue> for rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
     fn from(due: &RowDeadlineDue) -> Self {
         Self {
             table: due.table.clone(),
