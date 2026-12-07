@@ -2423,8 +2423,11 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     assert!(runtime.home_writer.head().live().last_writes().is_empty(), "home's rows are in its file");
 
     let memory = Arc::clone(&writer.options.memory);
+    // Masking rewrites each erased version as an erase of the row (`LiveState::masking_erased`, as today's cut does): the
+    // file holds no version of it but the erase, which a point read returns as it lies.
     let masked = runtime.home_writer.read_point(&docs, &erased_id, None, &memory).await.unwrap();
-    assert!(masked.is_empty(), "the erased row is masked out of the file: {masked:?}");
+    assert!(!masked.is_empty() && masked.iter().all(|event| matches!(event.operation, rtdb_format::data::StoredOperation::Erase)),
+        "the erased row is masked out of the file: {masked:?}");
     let kept = runtime.home_writer.read_point(&docs, &kept_id, None, &memory).await.unwrap();
     assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::data::StoredOperation::Delete)),
         "a row no erase names stays: {kept:?}");
@@ -2585,10 +2588,10 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
     }
 }
 
-/// SHARD-v1 stage 2 on Logkeeper (§3, V5, V9): an append to a shard's own Logkeeper database whose outcome is lost
-/// leaves the shard complete through none of its versions; the next write takes the database over, which fences the
-/// seat the append went through, reads the stream back and resolves it: the lost write never landed, the shard is
-/// complete again, and the next write lands in its own log.
+/// SHARD-v1 stage 2 on Logkeeper (§3, V5, V9): an append to a shard's own Logkeeper database whose outcome is lost is
+/// resolved by the writer's reopen, which takes the database over, fencing the seat the append went through, and reads
+/// the stream back: the lost write never landed, the shard is complete again, and the next write lands in its own log.
+/// The port's own resolution without a reopen (`OwnLogPort::recover_lost`) is `stage2b`'s.
 #[tokio::test]
 async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_takeover() {
     use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
@@ -2610,12 +2613,13 @@ async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_take
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
     assert!(writer.shard_transact(&placed_put(1, 1, "lost", Place::At([0x50, 0, 0, 0]))).await.is_err(), "the append's outcome is lost");
     assert_eq!(faults.pending(LogCall::Append), 0, "the shard's append to its own database took the fault");
+    // The writer learns no outcome, so it reopens at once (`ShardPort::reopen`): its port takes the database over, which
+    // fences the seat the append went through, reads the stream back and resolves the lost append before it answers.
     let home = Arc::clone(writer.sharded().unwrap().home());
-    let floor = home.lost_floor(ShardId(1)).expect("home holds the lost append until it is resolved");
-    assert!(!home.complete_through(ShardId(1), Version(floor.0 + 1)), "the shard is complete through no lost version");
+    assert_eq!(home.lost_floor(ShardId(1)), None, "the takeover resolved the lost append");
 
     let landed = writer.shard_transact(&placed_put(2, 2, "after", Place::At([0x51, 0, 0, 0]))).await.unwrap().basis.position();
-    assert_eq!(home.lost_floor(ShardId(1)), None, "the takeover resolved the lost append");
+    assert_eq!(home.lost_floor(ShardId(1)), None);
     assert!(home.complete_through(ShardId(1), Version(landed)));
     let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
     let written: Vec<u64> = frames.iter().filter(|frame| matches!(frame.record, Record::Tx { .. })).map(|frame| frame.version.0).collect();
