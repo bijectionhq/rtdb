@@ -36,11 +36,6 @@ macro_rules! writer_case_helpers {
             present_at(writer, cut, "text").await
         }
 
-        /// How many adapter rows `writer`'s head reads now: those carrying the adapter's value cell.
-        pub(super) async fn visible_adapter_rows(writer: &WriterCore) -> u64 {
-            present_at(writer, writer.head().cut(), rtdb_tx::adapter_request::VALUE_CELL).await
-        }
-
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
         pub(super) async fn present_at(writer: &WriterCore, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
             use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
@@ -161,18 +156,46 @@ macro_rules! writer_case_helpers {
             transact
         }
 
+        /// The typed table adapter submissions write to.
+        pub(super) fn adapter_table() -> rtdb_tx::typed::model::TableName {
+            rtdb_tx::typed::model::TableName::new("app", "rows").unwrap()
+        }
 
+        /// The place every adapter row of these cases lives at.
+        pub(super) const ADAPTER_PLACE: &[u8] = b"home";
 
+        /// The adapter table: a nullable `Binary` value, and a nullable `Int64` counter under the column the census counts.
+        pub(super) fn adapter_definition() -> rtdb_tx::typed::model::TableDef {
+            use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
+            let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, default: None };
+            TableDef {
+                table: adapter_table(),
+                columns: vec![column("value", ColumnType::Binary), column(rtdb_format::census::COUNTER_FIELD, ColumnType::Int64)],
+                indexes: Vec::new(),
+                valid_time: false,
+                expires: false,
+            }
+        }
 
+        /// The storage key of the adapter row `id` at [`ADAPTER_PLACE`]: its entity id in the typed table's storage.
+        pub(super) fn adapter_key(id: &[u8]) -> Vec<u8> {
+            rtdb_tx::typed::model::row_key(ADAPTER_PLACE, id)
+        }
 
-        pub(super) fn adapter_erase(key: u8, reach: rtdb_tx::adapter_erase::EraseReach) -> rtdb_tx::adapter_erase::EraseRows {
-            rtdb_tx::adapter_erase::EraseRows {
-                table: table(),
-                key: vec![key; 16],
-                permit_digest: [7; 32],
-                selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]),
-                reach,
-                expected_head: None,
+        /// A put of the adapter row `id` holding `value`, carrying `units`.
+        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_tx::adapter_request::Op {
+            use rtdb_tx::adapter_request as adapter;
+            adapter::Op::Put {
+                table: adapter_table(),
+                row: adapter::PutRow {
+                    id: id.to_vec(),
+                    place: ADAPTER_PLACE.to_vec(),
+                    units: units.iter().map(|unit| unit.to_vec()).collect(),
+                    valid_from: None,
+                    valid_to: None,
+                    expires: None,
+                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_tx::typed::model::Value::Binary(value.to_vec())))].into(),
+                },
             }
         }
 
@@ -180,8 +203,8 @@ macro_rules! writer_case_helpers {
             request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
         }
 
-        /// Writes `key` into `table()` as an adapter submission under retry key `retry`: an adapter key is a Binary id, which
-        /// no native `Op::Put` names.
+        /// Writes the adapter row `key` under retry key `retry`, defining the adapter table in the same submission: an
+        /// adapter row is keyed by its place and its binary id, which no native `Op::Put` names.
         pub(super) async fn put_adapter_key(writer: &mut WriterCore, retry: u8, key: &'static [u8]) {
             use rtdb_tx::adapter_request as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
@@ -189,14 +212,12 @@ macro_rules! writer_case_helpers {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
                 guards: vec![],
-                ops: vec![adapter::Op::Put {
-                    key: adapter::Key { table: table(), bytes: bytes::Bytes::from_static(key) },
-                    value: bytes::Bytes::from_static(b"kept"),
-                }],
+                ops: vec![adapter::Op::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
                 alternative: None,
                 within: None,
             };
-            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{receipt:?}");
         }
     };
 }
@@ -227,17 +248,12 @@ macro_rules! erased_family_fixture {
     };
 }
 
-macro_rules! byte_submission_fixture {
+macro_rules! typed_submission_fixture {
     () => {
         const PRINCIPAL: [u8; 32] = [4; 32];
 
-        fn bytes_table() -> TableRef {
-            TableRef::new("public", "bytes")
-        }
-
-        fn key(bytes: &'static [u8]) -> Key {
-            Key { table: bytes_table(), bytes: Bytes::from_static(bytes) }
-        }
+        /// The retry key the adapter table's definition is submitted under, apart from every test's own.
+        const DEFINE_RETRY: u8 = 0xd0;
 
         /// A submission of `ops` under `guards`, with the cell clock moved just after the writer's head.
         fn submission(cell: &Cell, writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
@@ -253,14 +269,85 @@ macro_rules! byte_submission_fixture {
             }
         }
 
-        fn put_value(bytes: &'static [u8], value: &'static [u8]) -> adapter::Op {
-            adapter::Op::Put { key: key(bytes), value: Bytes::from_static(value) }
+        fn define() -> adapter::Op {
+            adapter::Op::Define(adapter_definition())
+        }
+
+        fn put_value(id: &[u8], value: &[u8]) -> adapter::Op {
+            adapter_put(id, value, &[])
+        }
+
+        /// A put of `id` whose version carries the erasure unit `unit`.
+        fn put_unit(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Op {
+            adapter_put(id, value, &[unit])
+        }
+
+        fn delete(id: &[u8]) -> adapter::Op {
+            adapter::Op::Delete { table: adapter_table(), place: ADAPTER_PLACE.to_vec(), id: id.to_vec() }
+        }
+
+        /// A bounded add of `delta` to the counter column of the adapter row `id`.
+        fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: adapter::Overflow) -> adapter::Op {
+            adapter::Op::Add(adapter::BoundedAdd {
+                table: adapter_table(),
+                place: ADAPTER_PLACE.to_vec(),
+                id: id.to_vec(),
+                column: rtdb_format::census::COUNTER_FIELD.to_owned(),
+                delta,
+                min,
+                max,
+                overflow,
+            })
+        }
+
+        /// Erases every version that carries `unit`.
+        fn erase_unit(unit: &[u8]) -> adapter::Op {
+            adapter::Op::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], hold: None })
+        }
+
+        /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.
+        fn at_place(filter: Option<rtdb_tx::typed::filter::Filter>) -> rtdb_tx::typed::filter::Predicate {
+            rtdb_tx::typed::filter::Predicate {
+                table: adapter_table(),
+                places: [ADAPTER_PLACE.to_vec()].into(),
+                families: Default::default(),
+                valid: rtdb_tx::typed::filter::ValidSelect::All,
+                filter,
+            }
+        }
+
+        /// No visible version of the adapter row `id`.
+        fn absent(id: &[u8]) -> Guard {
+            use rtdb_tx::typed::filter::{Column, Compare, Filter};
+            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_tx::typed::model::Value::Id(id.to_vec()) };
+            Guard::Absent { predicate: at_place(Some(filter)) }
+        }
+
+        /// The adapter rows whose id lies in `[lo, hi)`.
+        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_tx::typed::filter::Predicate {
+            use rtdb_tx::typed::filter::{Column, Compare, Filter};
+            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_tx::typed::model::Value::Id(id.to_vec()) };
+            at_place(Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)])))
+        }
+
+        /// The row-deadline address of the adapter row `id`: its typed table and storage key.
+        fn deadline_key(id: &[u8]) -> Key {
+            Key { table: adapter_table().table_ref(), bytes: Bytes::from(adapter_key(id)) }
+        }
+
+        /// Defines the adapter table on `writer`'s database; returns the writer's adapter epoch.
+        async fn define_rows(cell: &Cell, writer: &mut WriterCore) -> u64 {
+            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            let definition = submission(cell, writer, DEFINE_RETRY, vec![], vec![define()]);
+            let defined = submit(writer, epoch, definition).await;
+            assert!(matches!(defined.adapter, Some(Evidence::Applied { .. })), "{defined:?}");
+            epoch
         }
 
         async fn writer_with_history(cell: &Cell) -> (WriterCore, u64) {
             let mut writer = cell.writer(DATABASE, 1).await;
             writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
-            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            let epoch = define_rows(cell, &mut writer).await;
             (writer, epoch)
         }
 
@@ -272,13 +359,12 @@ macro_rules! byte_submission_fixture {
 
 macro_rules! suspended_writer_fixture {
     () => {
-        /// A writer with an erasable table holding an adapter key, then suspended at its head as a wake under a standing
-        /// suspension opens it: the fence, and the admission.
+        /// A writer whose typed adapter table (erasable, as every typed table is) holds the adapter row `subject`, then
+        /// suspended at its head as a wake under a standing suspension opens it: the fence, and the admission.
         async fn suspended_writer(cell: &Cell) -> (WriterCore, u64) {
             cell.create(DATABASE).await;
             let mut writer = cell.writer(DATABASE, 1).await;
             put_adapter_key(&mut writer, 1, b"subject").await;
-            writer.apply_transaction(&erasable(2)).await.unwrap();
             writer.apply_transaction(&put(3, 3, "before")).await.unwrap();
             let fence = writer.head().cut().basis.position();
             drop(writer);
@@ -473,4 +559,4 @@ macro_rules! replay_source_fixture {
     };
 }
 
-pub(crate) use {writer_case_helpers, erased_family_fixture, byte_submission_fixture, suspended_writer_fixture, replay_source_fixture};
+pub(crate) use {writer_case_helpers, erased_family_fixture, typed_submission_fixture, suspended_writer_fixture, replay_source_fixture};

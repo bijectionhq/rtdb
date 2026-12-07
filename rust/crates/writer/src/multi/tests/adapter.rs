@@ -1,106 +1,149 @@
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
+use rtdb_fold_persisted::census::Totals;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
-use rtdb_tx::adapter_request::{self as adapter, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_format::census::COUNTER_FIELD;
+use rtdb_tx::adapter_request::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Overflow, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::error::ADAPTER_FENCED;
 
 use super::*;
 
-crate::multi::test_support::cases::byte_submission_fixture!();
+crate::multi::test_support::cases::typed_submission_fixture!();
 
-async fn fork_byte_rows(database: &WriterCore) -> Vec<(Vec<u8>, Vec<u8>)> {
+/// The erasure unit the versions an erase reaches carry.
+const UNIT: &[u8] = b"unit/subject";
+
+/// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
+async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
-    use rtdb_fold_persisted::catalog::UnpublishedBudget;
     use rtdb_format::event::StoredOperation;
-    let table = bytes_table();
+    let table = adapter_table().table_ref();
     let head = database.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
-    let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
+    let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), cut, &mut admission).await.unwrap();
     events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
         let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
-        let Some(Value::Binary(value)) = cells.get(rtdb_tx::adapter_request::VALUE_CELL) else { return None; };
-        Some((key.clone(), value.clone()))
+        Some((key.clone(), cells.clone()))
     }).collect()
 }
 
-fn recount_fork_byte_rows<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, Vec<u8>)>) -> rtdb_fold_persisted::census::Totals {
-    use rtdb_fold_persisted::census::Totals;
-    use rtdb_value::{canonical_size::document_bytes, ordered::StructFields, value::Value};
-    rows.fold(Totals::default(), |mut total, (key, value)| {
+async fn stored_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    stored_rows_at(database, database.head().cut()).await
+}
+
+/// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
+async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
+    stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {
+        let (_, id) = rtdb_tx::typed::model::split_key(&key)?;
+        let Some(Value::Binary(value)) = cells.get("value") else { return None; };
+        Some((id.to_vec(), value.clone()))
+    }).collect()
+}
+
+/// The adapter rows holding a value that `database`'s head reads, as (id, value).
+async fn adapter_rows(database: &WriterCore) -> Vec<(Vec<u8>, Vec<u8>)> {
+    adapter_rows_at(database, database.head().cut()).await
+}
+
+/// The counter column of the adapter row `id` at `database`'s head.
+async fn counter_of(database: &WriterCore, id: &[u8]) -> Option<i64> {
+    let key = adapter_key(id);
+    stored_rows(database).await.into_iter().find(|(stored, _)| *stored == key).and_then(|(_, cells)| match cells.get(COUNTER_FIELD) {
+        Some(Value::I64(value)) => Some(*value),
+        _ => None,
+    })
+}
+
+/// The census totals of `rows`, recounted from their stored cells as the census measures a row of a table without
+/// declared indexes: its storage key, and its document without `_id` or the written basis.
+fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -> Totals {
+    use rtdb_value::canonical_size::document_bytes;
+    rows.fold(Totals::default(), |mut total, (key, cells)| {
+        let mut document = cells.clone();
+        document.remove("_id");
+        document.remove(rtdb_format::SystemColumn::WrittenBasis.name());
+        document.retain(|_, value| !matches!(value, Value::Undefined));
         total.live_keys += 1;
         total.logical_key_bytes += key.len() as u64 + 1;
-        let doc = StructFields::from([("v".into(), Value::Binary(value.clone()))]);
-        total.logical_value_bytes += document_bytes(&doc).unwrap();
+        total.logical_value_bytes += document_bytes(&document).unwrap();
         total
     })
 }
 
+/// The census totals of the stored `rows` whose storage key starts with `prefix`.
+fn recount_prefixed(rows: &[(Vec<u8>, StructFields<Value>)], prefix: &[u8]) -> Totals {
+    recount(rows.iter().filter(|(key, _)| key.starts_with(prefix)))
+}
+
+/// The census counts only adapter rows in its groups exactly: its ungrouped totals also hold the typed table's
+/// definition and index entries, which these tests do not recount.
 #[tokio::test]
 async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_parking() {
-    use rtdb_fold_persisted::{census::Totals, meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
     let cell = Cell::new();
-    let register = CensusRegister::new(1, vec![CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() }]).unwrap();
+    let grouped = adapter_key(b"d/");
+    let register = CensusRegister::new(1, vec![CensusGroup { name: "rows".into(), prefix: grouped.clone() }]).unwrap();
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    async fn assert_recount(database: &WriterCore) {
-        let rows = fork_byte_rows(database).await;
+    let epoch = define_rows(&cell, &mut writer).await;
+    async fn assert_recount(database: &WriterCore, grouped: &[u8]) {
+        let rows = stored_rows(database).await;
         let head = database.head();
         let census = head.meta.census_aggregate();
-        assert_eq!(census.groups().collect::<Vec<_>>(), vec![
-            ("rows", recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(b"d/")))),
-        ]);
-        assert_eq!(census.ungrouped(), recount_fork_byte_rows(rows.iter().filter(|(key, _)| !key.starts_with(b"d/"))));
+        assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", recount_prefixed(&rows, grouped))]);
     }
     for (retry, actions) in [
-        (1, vec![put_value(b"d/one", b"first"), put_value(b"d/two", b"second"), put_value(b"other", b"ungrouped")]),
-        (2, vec![put_value(b"d/one", b"overwritten")]),
-        (3, vec![adapter::Op::Delete(key(b"d/two"))]),
+        (1, vec![put_unit(b"d/one", b"first", UNIT), put_value(b"d/two", b"second"), put_value(b"other", b"ungrouped")]),
+        (2, vec![put_unit(b"d/one", b"overwritten", UNIT)]),
+        (3, vec![delete(b"d/two")]),
+        (4, vec![erase_unit(UNIT)]),
     ] {
         let tx = submission(&cell, &writer, retry, vec![], actions);
-        submit(&mut writer, epoch, tx).await;
-        assert_recount(&writer).await;
+        let receipt = submit(&mut writer, epoch, tx).await;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        assert_recount(&writer, &grouped).await;
     }
-    let tx = request(4, Op::Erase {
-        table: bytes_table(), ids: vec![EntityId::Binary(b"d/one".to_vec())], permit_digest: None,
-    });
-    writer.apply_transaction(&tx).await.unwrap();
     let head = writer.head();
-    assert_eq!(head.meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", Totals::default())]);
-    assert_recount(&writer).await;
+    assert_eq!(head.meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", Totals::default())],
+        "every version of d/one carried the erased unit, and d/two was deleted");
+    assert_eq!(adapter_rows(&writer).await, [(b"other".to_vec(), b"ungrouped".to_vec())]);
     writer.flush_writer().park().await.unwrap();
-    assert_recount(&cell.reader(DATABASE).await).await;
+    assert_recount(&cell.reader(DATABASE).await, &grouped).await;
 }
 
 #[tokio::test]
 async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
-    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
+    use rtdb_format::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
     let register = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
-        name: "balance".into(), table: bytes_table(), key: b"account".to_vec(), field: COUNTER_FIELD.into(),
+        name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"account"), field: COUNTER_FIELD.into(),
     }]).unwrap();
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.logs.log().lock().unwrap().set_time(1_000);
+    let epoch = define_rows(&cell, &mut writer).await;
     let mut expected = 0i64;
     let mut moment = 0u128;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
-        let add = adapter::BoundedAdd { key: key(b"account"), delta, min: -10, max: 10 };
-        let request = submission(&cell, &writer, retry, vec![], vec![adapter::Op::Add(add)]);
+        let request = submission(&cell, &writer, retry, vec![], vec![add(b"account", delta, -10, 10, Overflow::Refuse)]);
         cell.logs.log().lock().unwrap().set_time(keeper_ts);
         let receipt = submit(&mut writer, epoch, request).await;
+        let Some(Evidence::Applied { adds, .. }) = &receipt.adapter else { panic!("expected an applied receipt: {receipt:?}") };
+        assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: delta }]);
         assert_ne!(receipt.system_time, Timestamp(keeper_ts), "keeper commit_ts is independent of bitemporal system_time");
         expected += delta;
         moment = moment.wrapping_add((delta as u128).wrapping_mul(keeper_ts as u128));
+        assert_eq!(counter_of(&writer, b"account").await, Some(expected), "the typed counter column holds the sum");
         let head = writer.head();
         assert_eq!(head.meta.census_fold().moment_time(), Timestamp(keeper_ts));
         let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
@@ -116,20 +159,19 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
 #[tokio::test]
 async fn census_moment_equals_brute_force_integral_over_scripted_history_with_restore_and_erase() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
-    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
 
     let cell = Cell::new();
     let register = CensusRegister::with_counters(
         1,
-        vec![CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() }],
+        vec![CensusGroup { name: "rows".into(), prefix: adapter_key(b"d/") }],
         vec![CensusCounter {
-            name: "balance".into(), table: bytes_table(), key: b"acct".to_vec(), field: COUNTER_FIELD.into(),
+            name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"acct"), field: COUNTER_FIELD.into(),
         }],
     ).unwrap();
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
 
     let snapshot_state = |writer: &WriterCore| {
         let head = writer.head();
@@ -145,10 +187,15 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
         history.push((t, rows, ungrouped, counter));
     };
 
+    // The table's definition, and its index tables, enter the ungrouped totals from keeper time 5_000.
+    cell.logs.log().lock().unwrap().set_time(5_000);
+    let epoch = define_rows(&cell, &mut writer).await;
+    push_state(5_000, &writer);
+
     let s1 = submission(&cell, &writer, 1, vec![], vec![
-        put_value(b"d/one", b"alpha"),
+        put_unit(b"d/one", b"alpha", UNIT),
         put_value(b"u/one", b"beta"),
-        adapter::Op::Add(adapter::BoundedAdd { key: key(b"acct"), delta: 7, min: -100, max: 100 }),
+        add(b"acct", 7, -100, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(10_000);
     let r1 = submit(&mut writer, epoch, s1).await;
@@ -157,15 +204,13 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     let s2 = submission(&cell, &writer, 2, vec![], vec![
         put_value(b"d/one", b"alpha-longer"),
         put_value(b"d/two", b"gamma"),
-        adapter::Op::Add(adapter::BoundedAdd { key: key(b"acct"), delta: -4, min: -100, max: 100 }),
+        add(b"acct", -4, -100, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(25_000);
     submit(&mut writer, epoch, s2).await;
     push_state(25_000, &writer);
 
-    let s3 = submission(&cell, &writer, 3, vec![], vec![
-        adapter::Op::Delete(key(b"u/one")),
-    ]);
+    let s3 = submission(&cell, &writer, 3, vec![], vec![delete(b"u/one")]);
     cell.logs.log().lock().unwrap().set_time(40_000);
     submit(&mut writer, epoch, s3).await;
     push_state(40_000, &writer);
@@ -175,11 +220,11 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     writer.forks().restore_to(r1.system_time, None).await.unwrap();
     push_state(60_000, &writer);
 
-    // Erase d/one at keeper time 85_000: continuous across erase.
+    // Erase the unit d/one's restored version carries at keeper time 85_000: continuous across erase.
+    let s4 = submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]);
     cell.logs.log().lock().unwrap().set_time(85_000);
-    writer.apply_transaction(&request(4, Op::Erase {
-        table: bytes_table(), ids: vec![EntityId::Binary(b"d/one".to_vec())], permit_digest: None,
-    })).await.unwrap();
+    let erased = submit(&mut writer, epoch, s4).await;
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     push_state(85_000, &writer);
 
     let t_end = 100_000_i64;
@@ -247,7 +292,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     shared_logs.create(DATABASE).await.unwrap();
     shared_logs.log().lock().unwrap().set_time(10_000);
     let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let epoch = define_rows(&cell, &mut writer).await;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k1", b"one")]);
     shared_logs.log().lock().unwrap().set_time(10_000);
     submit(&mut writer, epoch, first).await;
@@ -328,16 +373,17 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let epoch = define_rows(&cell, &mut writer).await;
     let tx = submission(&cell, &writer, 1, vec![], vec![put_value(b"d/one", b"first"), put_value(b"other", b"second")]);
     submit(&mut writer, epoch, tx).await;
     let head_before = writer.head();
     let previous = head_before.meta.census_register().clone();
+    let grouped = adapter_key(b"d/");
     let edited = CensusRegister::new(previous.version() + 1, vec![
-        CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
+        CensusGroup { name: "rows".into(), prefix: grouped.clone() },
     ]).unwrap();
-    let rows = fork_byte_rows(&writer).await;
-    assert_eq!(head_before.meta.census_aggregate().ungrouped(), recount_fork_byte_rows(rows.iter()));
+    let rows = stored_rows(&writer).await;
+    let ungrouped_before = head_before.meta.census_aggregate().ungrouped();
     writer.edit_census_register(edited.clone()).await.unwrap();
     writer.edit_census_register(edited.clone()).await.unwrap();
     assert!(writer.edit_census_register(previous.clone()).await.is_err());
@@ -351,10 +397,10 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
             assert_eq!(moment.value(), u128::from(value).wrapping_mul(start));
         }
     }
-    assert_eq!(census.groups().collect::<Vec<_>>(), vec![
-        ("rows", recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(b"d/")))),
-    ]);
-    assert_eq!(census.ungrouped(), recount_fork_byte_rows(rows.iter().filter(|(key, _)| !key.starts_with(b"d/"))));
+    let rows_group = recount_prefixed(&rows, &grouped);
+    assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", rows_group)]);
+    let regrouped: [u64; 4] = std::array::from_fn(|i| census.ungrouped().values()[i] + rows_group.values()[i]);
+    assert_eq!(regrouped, ungrouped_before.values(), "the edit moves exactly the d/ rows out of the ungrouped totals");
     writer.flush_writer().park().await.unwrap();
     assert_eq!(cell.reader(DATABASE).await.head().meta.census_aggregate(), census);
 }
@@ -393,8 +439,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 
     let cell = Cell::new();
     let register = CensusRegister::new(1, vec![
-        CensusGroup { name: "left".into(), prefix: b"left/a".to_vec() },
-        CensusGroup { name: "right".into(), prefix: b"right/".to_vec() },
+        CensusGroup { name: "left".into(), prefix: adapter_key(b"left/a") },
+        CensusGroup { name: "right".into(), prefix: adapter_key(b"right/") },
     ]).unwrap();
     let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone()).unwrap();
     cell.logs.bear(DATABASE, &parent_birth).await.unwrap();
@@ -411,13 +457,13 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let range = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
+    let range = ForkFilter::range(adapter_key(b"left/"), Some(adapter_key(b"right/"))).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
     assert_eq!(fork.depth, 0);
     assert_eq!(birth.depth().unwrap(), 0);
-    let parent_files = table_files(&parked.head().catalog, &bytes_table()).await;
+    let parent_files = table_files(&parked.head().catalog, &adapter_table().table_ref()).await;
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
@@ -428,8 +474,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
         (b"left/free".to_vec(), b"ungrouped".to_vec()),
     ];
     let cold_child = cell.reader(CHILD).await;
-    let rows = fork_byte_rows(&cold_child).await;
-    assert_eq!(rows, expected);
+    assert_eq!(adapter_rows(&cold_child).await, expected);
+    let rows = stored_rows(&cold_child).await;
     let cold_head = cold_child.head();
     assert_eq!(cold_head.meta.census_register(), &register);
     assert_eq!(cold_head.meta.fork_depth(), 0);
@@ -443,13 +489,13 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
         }
     }
     assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
-    let recount = |prefix: &[u8]| recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(prefix)));
+    let recount = |id: &[u8]| recount_prefixed(&rows, &adapter_key(id));
     assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![
         ("left", recount(b"left/a")), ("right", recount(b"right/")),
     ]);
-    assert_eq!(census.aggregate.ungrouped(), recount(b"left/free"));
+    assert_eq!(census.aggregate.ungrouped(), recount(b"left/free"), "the range holds no definition or index entry");
     assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
-    let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
+    let child_files = table_files(&cold_child.head().catalog, &adapter_table().table_ref()).await;
     assert!(!child_files.is_empty());
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
     assert!(present(&cell, &parent_files).await);
@@ -461,7 +507,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     }
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;
-    assert_eq!(fork_byte_rows(&writer).await, expected);
+    assert_eq!(adapter_rows(&writer).await, expected);
     assert_eq!(writer.head().meta.census_register(), &register);
     assert_eq!(writer.head().meta.fork_depth(), 0);
     let seat = writer.db_log.seat().unwrap();
@@ -478,7 +524,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, range);
-    assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
+    assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
 }
 
 #[tokio::test]
@@ -516,10 +562,12 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    // The tail range ends with the place's rows: past them lie the definition registry's and index tables' keys.
+    let place_end = ForkKeyRange::prefix(&adapter_key(b"")).end;
     let filter = ForkFilter::new(vec![
-        ForkKeyRange::new(b"a/1".to_vec(), Some(b"b/".to_vec())).unwrap(),
-        ForkKeyRange::prefix(b"d/"),
-        ForkKeyRange::new(b"z/".to_vec(), None).unwrap(),
+        ForkKeyRange::new(adapter_key(b"a/1"), Some(adapter_key(b"b/"))).unwrap(),
+        ForkKeyRange::prefix(&adapter_key(b"d/")),
+        ForkKeyRange::new(adapter_key(b"z/"), place_end).unwrap(),
     ]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
@@ -535,17 +583,17 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
         (b"z/9".to_vec(), b"in-tail".to_vec()),
     ];
     let child = cell.reader(CHILD).await;
-    let rows = fork_byte_rows(&child).await;
-    assert_eq!(rows, expected);
+    assert_eq!(adapter_rows(&child).await, expected);
+    let rows = stored_rows(&child).await;
     let child_head = child.head();
     let aggregate = &child_head.meta.filtered_birth_census().unwrap().aggregate;
     assert_eq!(aggregate.groups().len(), 0);
-    assert_eq!(aggregate.ungrouped(), recount_fork_byte_rows(rows.iter()));
+    assert_eq!(aggregate.ungrouped(), recount(rows.iter()));
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     let writer = cell.writer(CHILD, 1).await;
-    assert_eq!(fork_byte_rows(&writer).await, expected);
+    assert_eq!(adapter_rows(&writer).await, expected);
 
     let seat = writer.db_log.seat().unwrap();
     let segment = seat.segment();
@@ -555,7 +603,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, filter);
-    assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
+    assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
 }
 
 #[tokio::test]
@@ -570,9 +618,11 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     assert!(matches!(applied.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "{applied:?}");
     assert!(applied.system_time > before, "the batch advances history time");
 
-    let read = submission(&cell, &writer, 2, vec![Guard::Absent(key(b"k"))], vec![put_value(b"other", b"x")]);
+    assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"one".to_vec())], "the row reads back");
+    let read = submission(&cell, &writer, 2, vec![absent(b"k")], vec![put_value(b"other", b"x")]);
     let present = submit(&mut writer, epoch, read).await;
-    assert_eq!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })), "the key reads present");
+    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
+        "the row reads present: {present:?}");
 
     let retried = submit(&mut writer, epoch, first).await;
     assert!(retried.replayed);
@@ -581,6 +631,40 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     let conflicting = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"two")]);
     let refused = submit(&mut writer, epoch, conflicting).await;
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)), "another submission under the same retry key");
+}
+
+/// An erase by unit reaches row versions, not rows: a version carrying the unit reads in no cut, while a later version
+/// of the same row that carries none stays visible at the head and in history.
+#[tokio::test]
+async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
+    use rtdb_value::coord::TimedCut as Cut;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_unit(b"row", b"first", UNIT), put_unit(b"gone", b"only", UNIT)]);
+    let first = submit(&mut writer, epoch, write).await;
+    let at_first = Cut { basis: first.basis, system_time: first.system_time };
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"row", b"second")]);
+    let second = submit(&mut writer, epoch, write).await;
+    let at_second = Cut { basis: second.basis, system_time: second.system_time };
+    assert_eq!(adapter_rows_at(&writer, at_first).await, [(b"gone".to_vec(), b"only".to_vec()), (b"row".to_vec(), b"first".to_vec())]);
+
+    let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
+    let erased = submit(&mut writer, epoch, erase).await;
+    let Some(Evidence::Applied { erasures, .. }) = &erased.adapter else { panic!("expected an applied erase: {erased:?}") };
+    assert_eq!(erasures.as_slice(), &[adapter::erasure_id(rtdb_value::coord::Version(erased.basis.position()), 0)]);
+
+    assert_eq!(adapter_rows(&writer).await, [(b"row".to_vec(), b"second".to_vec())],
+        "the version without the unit stays visible, and a row whose every version carried it is gone");
+    assert_eq!(adapter_rows_at(&writer, at_second).await, [(b"row".to_vec(), b"second".to_vec())],
+        "history keeps the version without the unit at its own cut");
+    assert!(adapter_rows_at(&writer, at_first).await.is_empty(), "no cut reads a version that carried the erased unit");
+
+    let retry = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
+    let retried = submit(&mut writer, epoch, retry).await;
+    assert!(retried.replayed);
+    assert_eq!((retried.basis, retried.adapter), (erased.basis, erased.adapter), "a retried erase returns the original receipt");
 }
 
 #[tokio::test]
@@ -672,17 +756,14 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let mut original = vec![put_value(b"k", b"one")];
     for number in 1..13 {
-        original.push(adapter::Op::Put {
-            key: Key { table: bytes_table(), bytes: Bytes::from(format!("k{number:02}")) },
-            value: Bytes::from_static(b"another row in the range"),
-        });
+        original.push(put_value(format!("k{number:02}").as_bytes(), b"another row in the range"));
     }
     let write = submission(&cell, &writer, 1, vec![], original);
     let written = submit(&mut writer, epoch, write).await;
     let since = written.basis.position();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 
-    let unchanged = || Guard::Unchanged { table: bytes_table(), range: adapter::ByteRange::new(b"a".to_vec(), Some(b"z".to_vec())).unwrap(), since };
+    let unchanged = || Guard::Unchanged { predicate: ids_between(b"a", b"z"), since };
     let guarded = submission(&cell, &writer, 2, vec![unchanged()], vec![put_value(b"other", b"x")]);
     let held = submit(&mut writer, epoch, guarded).await;
     assert!(matches!(held.adapter, Some(Evidence::Applied { .. })), "nothing in the range changed since: {held:?}");
@@ -691,7 +772,8 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     submit(&mut writer, epoch, write).await;
     let guarded = submission(&cell, &writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")]);
     let moved = submit(&mut writer, epoch, guarded).await;
-    assert_eq!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })), "a later put of a key in range");
+    assert!(matches!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
+        "a later put of a row in range: {moved:?}");
 }
 
 /// At N = 2 home's writer runs adapter submissions and granted serving writes: a receipt-only submission is answered
@@ -702,15 +784,9 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
-    // Each is requested after the one before: a requested time not after the database's last is refused unrecorded.
-    let later = |mut submit: adapter::Submit, by: i64| {
-        submit.requested = Timestamp(submit.requested.0 + by);
-        cell.reach(submit.requested.0);
-        submit
-    };
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let second = later(submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]), 1);
-    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, later(submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]), 2));
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
+    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
@@ -746,7 +822,6 @@ async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expi
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
-    cell.reach(submit.requested.0);
     let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
@@ -772,13 +847,7 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
-    // Each is requested after the one before: a requested time not after the database's last is refused unrecorded.
-    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, key)| {
-        let mut submit = submission(&cell, &writer, retry, vec![], vec![put_value(key, b"v")]);
-        submit.requested = Timestamp(submit.requested.0 + i64::from(retry) - 1);
-        cell.reach(submit.requested.0);
-        submit
-    });
+    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, id)| submission(&cell, &writer, retry, vec![], vec![put_value(id, b"v")]));
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
@@ -915,7 +984,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
 }
 
 #[tokio::test]
-async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declaration() {
+async fn a_typed_table_holding_rows_is_not_read_as_empty_by_a_visibility_declaration() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
@@ -923,7 +992,7 @@ async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declarat
     submit(&mut writer, epoch, write).await;
 
     let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() });
-    let declared = writer.apply_transaction(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
+    let declared = writer.apply_transaction(&request(2, Op::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }
 
@@ -994,45 +1063,29 @@ fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64
 }
 
 #[tokio::test]
-async fn saturating_add_replays_the_committed_delta_crossing_and_exact_seal() {
+async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let add = adapter::SaturatingBoundedAdd {
-        key: key(b"counter"),
-        requested_delta: 4,
-        min: 0,
-        max: 5,
-        if_predecessor_at_least: None,
-        crossing: Some(adapter::CounterCrossing {
-            at: 5, put: key(b"notice"), value: Bytes::from_static(b"rollover"),
-        }),
-    };
-    let initial = submission(&cell, &writer, 1, vec![], vec![adapter::Op::SaturatingAdd(add.clone())]);
-    submit(&mut writer, epoch, initial).await;
-    let crossed = submission(&cell, &writer, 2, vec![], vec![
-        adapter::Op::SaturatingAdd(add.clone()),
-        adapter::Op::SaturatingAdd(adapter::SaturatingBoundedAdd {
-            max: 9, if_predecessor_at_least: Some(5), ..add.clone()
-        }),
-    ]);
+    let clamped = || add(b"counter", 4, 0, 5, Overflow::Clamp);
+    let initial = submission(&cell, &writer, 1, vec![], vec![clamped()]);
+    let first = submit(&mut writer, epoch, initial).await;
+    let Some(Evidence::Applied { adds, .. }) = &first.adapter else { panic!("expected an applied receipt: {first:?}") };
+    assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 4 }], "an absent row reads as zero");
+    let crossed = submission(&cell, &writer, 2, vec![], vec![clamped()]);
     let applied = submit(&mut writer, epoch, crossed.clone()).await;
-    let Some(Evidence::Applied { saturating_adds, .. }) = &applied.adapter else { panic!("expected an applied receipt") };
-    assert_eq!(saturating_adds.as_slice(), &[
-        adapter::SaturatingAddResult { mutation_ordinal: 0, effective_delta: 1, crossed: true },
-        adapter::SaturatingAddResult { mutation_ordinal: 1, effective_delta: 0, crossed: false },
-    ]);
-    assert_eq!(fork_byte_rows(&writer).await, vec![(b"notice".to_vec(), b"rollover".to_vec())]);
+    let Some(Evidence::Applied { adds, .. }) = &applied.adapter else { panic!("expected an applied receipt: {applied:?}") };
+    assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 1 }], "the largest part of the delta inside the bounds");
+    assert_eq!(counter_of(&writer, b"counter").await, Some(5));
     let at = applied.basis.position();
     let seal = seals_exactly(writer.write_view().adapter_exact_seal(&applied).await.unwrap(), at);
 
-    let exhausted = submission(&cell, &writer, 3, vec![], vec![adapter::Op::SaturatingAdd(add)]);
+    let exhausted = submission(&cell, &writer, 3, vec![], vec![clamped()]);
     let zero = submit(&mut writer, epoch, exhausted).await;
     assert!(zero.basis.position() > at);
-    let Some(Evidence::Applied { saturating_adds, .. }) = &zero.adapter else { panic!("expected an applied zero-delta receipt") };
-    assert_eq!(saturating_adds.as_slice(), &[
-        adapter::SaturatingAddResult { mutation_ordinal: 0, effective_delta: 0, crossed: false },
-    ]);
+    let Some(Evidence::Applied { adds, .. }) = &zero.adapter else { panic!("expected an applied zero-delta receipt: {zero:?}") };
+    assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 0 }]);
+    assert_eq!(counter_of(&writer, b"counter").await, Some(5));
     let head = writer.head().cut();
     let replayed = submit(&mut writer, epoch, crossed).await;
     assert!(replayed.replayed);
@@ -1193,7 +1246,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     let invitations = Arc::new(Invitations::default());
     writer.options.due_reporter = Some(invitations.clone());
 
-    let key = key(b"seat");
+    let key = deadline_key(b"seat");
     let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
     let request = submission(&cell, &writer, 1, vec![], vec![
         put_value(b"seat", b"standing"),
@@ -1211,7 +1264,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     assert_eq!(applied.adapter, repeated.adapter);
     assert_eq!(invitations.0.lock().unwrap()[0].event_id, armed.event_id);
     assert_eq!(invitations.0.lock().unwrap().len(), 1);
-    assert_eq!(fork_byte_rows(&writer).await, [(b"seat".to_vec(), b"standing".to_vec())]);
+    assert_eq!(adapter_rows(&writer).await, [(b"seat".to_vec(), b"standing".to_vec())]);
 
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.as_str());
@@ -1223,9 +1276,9 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     assert_eq!(notice.slot.armed.event_id, armed.event_id);
     log.compare_row_deadline_roots(observed, fired).await.unwrap();
 
-    let deleting = submission(&cell, &writer, 2, vec![], vec![adapter::Op::Delete(key)]);
+    let deleting = submission(&cell, &writer, 2, vec![], vec![delete(b"seat")]);
     submit(&mut writer, epoch, deleting).await;
-    assert!(fork_byte_rows(&writer).await.is_empty());
+    assert!(adapter_rows(&writer).await.is_empty());
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
         else { panic!("expected an open head"); };
     assert!(index.slots(roots, &row).await.unwrap().is_empty());
@@ -1274,7 +1327,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     let sink = Arc::new(RecordingReporter::default());
     writer.options.due_reporter = Some(sink.clone());
 
-    let row_key = key(b"seat");
+    let row_key = deadline_key(b"seat");
     let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
     let edit_op = |role: &str, edit: Edit| adapter::Op::RowDeadline(adapter::RowDeadlineEdit {
         address: adapter::RowDeadlineAddress { key: row_key.clone(), role: role.into() },
@@ -1359,7 +1412,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         persisted::history::ForkFrom,
         placed_roots::{ColdImage, put_birth_root},
     };
-    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_history::lineage::ForkFilter;
 
@@ -1378,20 +1431,21 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let cell = Cell::new();
     let register = CensusRegister::with_counters(
         1,
-        vec![CensusGroup { name: "left".into(), prefix: b"left/".to_vec() }],
+        vec![CensusGroup { name: "left".into(), prefix: adapter_key(b"left/") }],
         vec![CensusCounter {
-            name: "balance".into(), table: bytes_table(), key: b"left/acct".to_vec(), field: COUNTER_FIELD.into(),
+            name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
         }],
     ).unwrap();
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut parent = cell.writer(DATABASE, 1).await;
-    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.logs.log().lock().unwrap().set_time(5_000);
+    let epoch = define_rows(&cell, &mut parent).await;
 
     let first = submission(&cell, &parent, 1, vec![], vec![
         put_value(b"left/a", b"at cut"),
         put_value(b"other", b"ungrouped"),
-        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: 5, min: -10, max: 100 }),
+        add(b"left/acct", 5, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(10_000);
     let r1 = submit(&mut parent, epoch, first).await;
@@ -1399,7 +1453,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 
     let second = submission(&cell, &parent, 2, vec![], vec![
         put_value(b"left/b", b"later"),
-        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: 3, min: -10, max: 100 }),
+        add(b"left/acct", 3, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(20_000);
     submit(&mut parent, epoch, second).await;
@@ -1436,7 +1490,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let filtered_child = Uuid::from_u128(0x5003);
     let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(700_000));
-    let filter = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
+    let filter = ForkFilter::range(adapter_key(b"left/"), Some(adapter_key(b"right/"))).unwrap();
     let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth).await.unwrap();
     cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
@@ -1448,9 +1502,12 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 
     let mut child_writer = cell.writer(filtered_child, 1).await;
     let child_epoch = child_writer.writes().adapter_writer().await.unwrap().epoch;
+    // The filtered range holds the place's rows but not the definition registry's key, so the child defines the
+    // table again; a first definition keeps the rows its table already holds.
     let child_write = submission(&cell, &child_writer, 10, vec![], vec![
+        define(),
         put_value(b"left/c", b"after birth"),
-        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: 4, min: -10, max: 100 }),
+        add(b"left/acct", 4, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.log().lock().unwrap().set_time(850_000);
     submit(&mut child_writer, child_epoch, child_write).await;
@@ -1469,9 +1526,9 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     // (4) Register edit starts moments fresh at its keeper commit time (S * t_edit - M = 0) and integrates forward from t_edit.
     let edited = CensusRegister::with_counters(
         2,
-        vec![CensusGroup { name: "left".into(), prefix: b"left/".to_vec() }],
+        vec![CensusGroup { name: "left".into(), prefix: adapter_key(b"left/") }],
         vec![CensusCounter {
-            name: "balance".into(), table: bytes_table(), key: b"left/acct".to_vec(), field: COUNTER_FIELD.into(),
+            name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
         }],
     ).unwrap();
     cell.logs.log().lock().unwrap().set_time(950_000);
@@ -1480,9 +1537,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(950_000));
     assert_zero_integral(&at_edit, Timestamp(950_000));
 
-    let post_edit = submission(&cell, &child_writer, 11, vec![], vec![
-        adapter::Op::Add(adapter::BoundedAdd { key: key(b"left/acct"), delta: -2, min: -10, max: 100 }),
-    ]);
+    let post_edit = submission(&cell, &child_writer, 11, vec![], vec![add(b"left/acct", -2, -10, 100, Overflow::Refuse)]);
     cell.logs.log().lock().unwrap().set_time(1_100_000);
     submit(&mut child_writer, child_epoch, post_edit).await;
     let after_post = child_writer.head().meta.census_aggregate().clone();

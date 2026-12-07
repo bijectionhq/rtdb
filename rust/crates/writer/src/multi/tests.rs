@@ -3949,9 +3949,9 @@ async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
     put_adapter_key(&mut writer, 3, b"c").await;
     put_adapter_key(&mut writer, 4, b"b").await;
 
-    let table = table();
-    let ranges = [(&b"a"[..], &b"c"[..]), (b"b", b"d"), (b"d", b"e")];
-    let keys = ranges.map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+    let table = adapter_table().table_ref();
+    let ranges = [(&b"a"[..], &b"c"[..]), (b"b", b"d"), (b"d", b"e")].map(|(lo, hi)| (adapter_key(lo), adapter_key(hi)));
+    let keys = ranges.clone().map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo, hi });
     let head = writer.head();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
@@ -3964,11 +3964,11 @@ async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
         let separate = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
             .await.unwrap();
         separate_bytes += separate.bytes();
-        assert_eq!(shared.range(&table, lo, hi).unwrap(), separate.range(&table, lo, hi).unwrap());
+        assert_eq!(shared.range(&table, &lo, &hi).unwrap(), separate.range(&table, &lo, &hi).unwrap());
     }
     assert_eq!(shared.bytes(), separate_bytes, "each copy of an overlapping history is charged");
-    let matches = |lo: &[u8], hi: &[u8]| shared.range(&table, lo, hi).unwrap().iter()
-        .map(|(key, events)| (key[0], events.len())).collect::<Vec<_>>();
+    let matches = |lo: &[u8], hi: &[u8]| shared.range(&table, &adapter_key(lo), &adapter_key(hi)).unwrap().iter()
+        .map(|(key, events)| (*key.last().unwrap(), events.len())).collect::<Vec<_>>();
     assert_eq!(matches(b"a", b"c"), [(b'a', 1), (b'b', 2)]);
     assert_eq!(matches(b"b", b"d"), [(b'b', 2), (b'c', 1)]);
     assert!(matches(b"d", b"e").is_empty());
