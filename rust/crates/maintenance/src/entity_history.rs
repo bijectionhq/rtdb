@@ -2,8 +2,8 @@ use std::{fs::File, io::BufWriter, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{entity_history, log::proto::ArtefactRecord};
-use rtdb_columnar::object_keys::ArtefactOwner;
+use rtdb_format::{derived::{BuildId, OwnerView, ReadPattern}, entity_history, log::proto::ArtefactRecord};
+use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL};
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
@@ -33,8 +33,10 @@ impl EntityHistoryPublication {
     }
 }
 
+const ENTITY_HISTORY_ENCODING: &str = "headers-2";
+
 fn definition(table: TableRef) -> ArtefactDefinition {
-    ArtefactDefinition { table, kind: DESCRIPTOR.id.to_string(), id: rtdb_columnar::object_keys::entity_history_id(), version: i64::from(DESCRIPTOR.format.get()),
+    ArtefactDefinition { table, kind: DESCRIPTOR.id.to_string(), id: ArtefactId::built_in(ENTITY_HISTORY_ENCODING), version: i64::from(DESCRIPTOR.format.get()),
         historical: true, group_bytes: None, packed: true }
 }
 
@@ -110,8 +112,19 @@ impl EntityHistoryPublication {
             })
         }).await.map_err(crate::invalid)??;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let record = ArtefactRecord { kind: Some(DESCRIPTOR.id.to_string()), definition_ordinal: Some(rtdb_columnar::object_keys::entity_history_id().ordinal), encoding: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_ENCODING.into()),
-            definition_version: Some(i64::from(DESCRIPTOR.format.get())), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
+        let record = ArtefactRecord {
+            kind: Some(DESCRIPTOR.id.to_string()),
+            definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
+            encoding: Some(ENTITY_HISTORY_ENCODING.into()),
+            definition_version: Some(i64::from(DESCRIPTOR.format.get())),
+            format_generation: Some(DESCRIPTOR.format.get()),
+            read_pattern: Some(ReadPattern::Ranged as u32),
+            owner_view: Some(OwnerView::Stored.to_string()),
+            build_id: Some(BuildId::fresh().as_bytes().to_vec()),
+            stats: Some(root.encode()),
+            file_size: Some(size),
+            ..Default::default()
+        };
         Ok(Staged { _directory: temporary, output, record })
     }
 }

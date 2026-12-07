@@ -402,7 +402,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's flushed trie lacks its entity history");
     let request = artefact(cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap());
     let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
@@ -2229,7 +2229,7 @@ async fn history_request(cell: &Cell, writer: &WriterHandle) -> Option<rtdb_main
     let cancellation = tokio_util::sync::CancellationToken::new();
     cell.storage.artefact_requests(DATABASE, writer.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND && *offered == table()))
+            if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
 }
 
 /// Builds the entity history `writer`'s newest root lacks, and has `writer` publish it.
@@ -2244,7 +2244,7 @@ async fn build_history(cell: &Cell, writer: &WriterHandle) {
 
 /// The entity histories `file` carries.
 fn histories(file: &rtdb_format::log::proto::publication::File) -> usize {
-    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND)).count()
+    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str())).count()
 }
 
 #[tokio::test]
@@ -2893,7 +2893,7 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, Writer
     child.retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's tries lack their entity history");
     let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     (cell, parent, child, request, built)
@@ -2904,7 +2904,7 @@ async fn history_objects(db: &WriterHandle) -> BTreeSet<rtdb_blob::key::ObjectKe
     let catalog = db.applied_head().await.unwrap().catalog.clone();
     let tries = catalog.tries(&table()).await.unwrap();
     tries.descriptors().iter().flat_map(|descriptor| descriptor.artefacts.iter())
-        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
+        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .map(|artefact| {
             let name: rtdb_budget::kernel::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
             rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap()
@@ -2963,7 +2963,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
     child.retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(CHILD, child.job_root().await.unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's tries lack their entity history");
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
     let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");

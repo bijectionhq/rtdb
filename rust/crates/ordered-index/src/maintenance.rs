@@ -13,7 +13,8 @@ use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
-use rtdb_columnar::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
+use rtdb_columnar::object_keys::TrieKey;
+use crate::plugin::ORDERED_KIND;
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -125,7 +126,7 @@ impl OrderedIndexMaintenance {
             for trie in catalog.iter_tries(table) {
                 for (record, object) in trie.derived_files() {
                     let version = record.definition_version();
-                    if record.kind() == ORDERED_INDEX_ARTEFACT_KIND && version <= basis
+                    if record.kind() == ORDERED_KIND.as_str() && version <= basis
                         && !in_force.contains(&(table.clone(), record.artefact_id(), version)) {
                         retired.insert(object.name);
                     }

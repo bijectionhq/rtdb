@@ -83,7 +83,7 @@ async fn read_history(
         while reads.len() < 8 {
             let Some(trie) = sources.next() else { break; };
             let Some(table) = entry else { return Ok(None); };
-            let record = trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND, &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION);
+            let record = trie.intrinsic_artefact(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR);
             reads.push_back(async move {
                 if request.cancellation.is_cancelled() { return Err(cancelled()); }
                 let mut rows = Vec::new();
@@ -187,7 +187,7 @@ pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSe
 pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_columnar::object_keys::TableSlug,
     trie: &CatalogTrie, scope: Option<IidScope<'_>>, max_rows: usize,
     mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send) -> Result<Option<usize>> {
-    let Some(record) = trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND, &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION) else {
+    let Some(record) = trie.intrinsic_artefact(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR) else {
         return crate::scan::primary_point_events(request, slug, trie, scope, max_rows, false, None, visit).await;
     };
     let key = trie.artefact_key(slug, record)?;

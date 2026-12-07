@@ -450,7 +450,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
         }
         if let Some(erase) = wire.ordered_index_erase
             && (erase > publication.base.0 || derivations.is_empty() || derivations.iter().flat_map(Derivation::artefacts)
-                .any(|(_, file)| file.metadata.as_ref().is_none_or(|record| record.kind() != rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND)))
+                .any(|(_, file)| file.metadata.as_ref().is_none_or(|record| record.kind() != "ordered-index")))
         {
             return Err(invalid_publication("Only ordered index packs may witness an erase at or before their planning cut"));
         }
@@ -859,7 +859,7 @@ mod tests {
         let mut wire = proto::Publication::from(&record);
         wire.ordered_index_erase = Some(5);
         assert!(PublishRecord::try_from(wire.clone()).is_err());
-        wire.derivations[0].artefacts[0].metadata.as_mut().unwrap().kind = Some(rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
+        wire.derivations[0].artefacts[0].metadata.as_mut().unwrap().kind = Some("ordered-index".into());
         let accepted = PublishRecord::try_from(wire.clone()).unwrap();
         assert_eq!(accepted.ordered_index_erase(), Some(Version(5)));
         wire.ordered_index_erase = Some(7);

@@ -2039,8 +2039,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_page() {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = absorbed_fixture_snapshot(&state);
-        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
-            &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION).is_none()));
+        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.intrinsic_artefact(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR).is_none()));
         let (mut scan, mut execution, memory) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
         let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
         execution.analysis = Some(Arc::clone(&analysis));

@@ -10,8 +10,6 @@ use rtdb_columnar::builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder,
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
-#[cfg(test)]
-use rtdb_columnar::object_keys::{ENTITY_HISTORY_ENCODING as ENCODING, ENTITY_HISTORY_KIND as KIND, ENTITY_HISTORY_VERSION as VERSION, entity_history_id as id, is_ranged_artefact};
 
 use crate::data::{EncodedEvent, EventBatch, origin_array};
 use rtdb_columnar::object_keys::{TableSlug, TrieKey};
@@ -36,25 +34,6 @@ fn schema() -> &'static SchemaRef {
         Field::new("position", DataType::FixedSizeBinary(EventPosition::WIDTH), true),
     ])));
     &SCHEMA
-}
-
-#[cfg(test)]
-mod ranged_artefact_tests {
-    use super::*;
-    use rtdb_columnar::object_keys::ArtefactId;
-    use rtdb_value::coord::Version;
-
-    #[test]
-    fn ranged_artefact_checks_the_builtin_identity_and_version() {
-        let slug = TableSlug::recorded("docs").unwrap();
-        let trie = TrieKey::l0(Version(1)).unwrap();
-        let key = |kind: &str, artefact: &ArtefactId, version| slug.artefact_key(&trie, kind, artefact, version).unwrap();
-
-        assert!(is_ranged_artefact(&key(KIND, &id(), VERSION)));
-        assert!(!is_ranged_artefact(&key(KIND, &id(), VERSION + 1)));
-        assert!(!is_ranged_artefact(&key(KIND, &ArtefactId::new(1, ENCODING), VERSION)));
-        assert!(is_ranged_artefact(&key("search", &ArtefactId::new(1, "standard.a1p2f16w"), 7)));
-    }
 }
 
 pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {

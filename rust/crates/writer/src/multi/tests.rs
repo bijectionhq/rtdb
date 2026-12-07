@@ -3360,7 +3360,7 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(DATABASE, root, &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND && *offered == table()))
+            if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
         .expect("the flushed trie lacks its entity history");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");

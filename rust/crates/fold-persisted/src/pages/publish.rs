@@ -711,7 +711,7 @@ mod tests {
         let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
         catalog.last_erase = Some(Version(8));
         let mut pack = derived(1, 50, 1);
-        pack.metadata.as_mut().unwrap().kind = Some(rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
+        pack.metadata.as_mut().unwrap().kind = Some("ordered-index".into());
         let build = derive(9, &[(1, pack)]);
         let witnessed = |erase| {
             let mut wire = rtdb_format::log::proto::Publication::from(&build);

@@ -1021,7 +1021,6 @@ pub(crate) fn cut_in_progress() -> Anomaly {
 
 /// Carries the current ordered packs in the same record that replaces their L0 anchors.
 async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<PublishRecord> {
-    use rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
     use rtdb_format::log::proto::Publication;
 
     let publication = record.publication();
@@ -1049,7 +1048,7 @@ async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<
             return Ok(record);
         }
         for file in &tries.descriptors()[index].artefacts {
-            if file.metadata.as_ref().is_some_and(|metadata| metadata.kind() == ORDERED_INDEX_ARTEFACT_KIND)
+            if file.metadata.as_ref().is_some_and(|metadata| metadata.kind() == "ordered-index")
                 && let Some(name) = file.object.as_ref().and_then(|object| object.name.clone())
             {
                 carried.insert(ObjectName::try_from(name)?, file.clone());

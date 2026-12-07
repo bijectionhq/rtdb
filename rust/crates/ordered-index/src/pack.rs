@@ -11,7 +11,8 @@ use std::{collections::BTreeMap, io::Write, sync::Arc};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
-use rtdb_columnar::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
+use rtdb_columnar::object_keys::ArtefactId;
+use crate::plugin::ORDERED_KIND;
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
@@ -73,7 +74,7 @@ impl PackSpan {
 pub(super) fn record(definition: &Definition, span: PackSpan, length: u64) -> Result<ArtefactRecord> {
     let id = definition.artefact_id()?;
     Ok(ArtefactRecord {
-        kind: Some(ORDERED_INDEX_ARTEFACT_KIND.into()),
+        kind: Some(ORDERED_KIND.to_string()),
         definition_ordinal: Some(id.ordinal),
         encoding: Some(id.encoding),
         definition_version: Some(definition.version),
@@ -118,7 +119,7 @@ fn recorded(catalog: &TrieCatalog, definition: &Definition, caches: &dyn CacheSy
 
 /// Whether `record` is a pack of the definition `id` names at `version`.
 pub(super) fn names(record: &ArtefactRecord, id: &ArtefactId, version: i64) -> bool {
-    record.kind() == ORDERED_INDEX_ARTEFACT_KIND && record.names(id) && record.definition_version() == version
+    record.kind() == ORDERED_KIND.as_str() && record.names(id) && record.definition_version() == version
 }
 
 /// The packs of one complete chain, from its rebuild to its newest, oldest first.

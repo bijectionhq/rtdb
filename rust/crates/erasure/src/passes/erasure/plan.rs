@@ -490,7 +490,7 @@ mod tests {
     }
 
     fn history() -> ArtefactRecord {
-        ArtefactRecord { kind: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into()), ..Default::default() }
+        ArtefactRecord { kind: Some(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.to_string()), ..Default::default() }
     }
 
     fn run(blocks: Vec<i64>) -> ArtefactRecord {

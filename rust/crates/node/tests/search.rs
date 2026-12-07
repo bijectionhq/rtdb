@@ -69,10 +69,8 @@ async fn a_database_without_side_index_plugins_builds_entity_history() {
     let catalog = placed.trie_catalog("xtdb").await;
     let tries = catalog.current_tries(&table);
     assert!(!tries.is_empty());
-    assert!(tries.iter().all(|trie| trie.artefact(
-        rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
-        &rtdb_columnar::object_keys::entity_history_id(),
-        rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION,
+    assert!(tries.iter().all(|trie| trie.intrinsic_artefact(
+        rtdb_fold_persisted::derived::entity_history::DESCRIPTOR,
     ).is_some()));
     placed.stop().await;
 }
@@ -1294,8 +1292,8 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
             let plain = TableRef::new("public", "plain_docs");
             let plain_tries = old_catalog.current_tries(&plain);
             assert!(!plain_tries.is_empty());
-            assert!(plain_tries.iter().all(|trie| trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
-                &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION).is_some()));
+            assert!(plain_tries.iter().all(|trie| trie.intrinsic_artefact(
+                rtdb_fold_persisted::derived::entity_history::DESCRIPTOR).is_some()));
             let plain_snapshot = placed.head("xtdb").await.snapshot;
             let plain_entry = plain_snapshot.table_entry(&plain).unwrap();
             let primary_meta = rtdb_blob::key::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();

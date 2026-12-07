@@ -12,7 +12,7 @@ use rtdb_fold_persisted::derived::ArtefactDefinition;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
+use crate::plugin::ORDERED_KIND;
 
 use super::{OrderedIndexMaintenance, OrderedIndexRuntime};
 
@@ -29,7 +29,7 @@ impl OrderedIndexArtefacts {
 }
 
 impl ArtefactKind<PartitionValue> for OrderedIndexArtefacts {
-    fn kind(&self) -> rtdb_format::derived::KindId { rtdb_format::derived::KindId::literal(ORDERED_INDEX_ARTEFACT_KIND) }
+    fn kind(&self) -> rtdb_format::derived::KindId { ORDERED_KIND }
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(OrderedIndexBuilder {
@@ -48,7 +48,7 @@ struct OrderedIndexBuilder {
 
 #[async_trait]
 impl ArtefactBuilder<PartitionValue> for OrderedIndexBuilder {
-    fn retire_with_owner(&self, record: &ArtefactRecord) -> bool { record.kind() == ORDERED_INDEX_ARTEFACT_KIND }
+    fn retire_with_owner(&self, record: &ArtefactRecord) -> bool { record.kind() == ORDERED_KIND.as_str() }
 
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
         Ok(Vec::new())

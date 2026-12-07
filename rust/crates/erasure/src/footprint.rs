@@ -9,7 +9,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log::proto::publication;
-use rtdb_columnar::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key};
+use rtdb_columnar::object_keys::published_object_key;
+use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
@@ -160,7 +161,7 @@ fn is_search_run(artefact: &publication::DerivedFile) -> bool {
 }
 
 fn is_write_history(artefact: &publication::DerivedFile) -> bool {
-    artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND)
+    artefact.metadata.as_ref().is_some_and(|record| record.kind() == ENTITY_HISTORY_DESCRIPTOR.id.as_str())
 }
 
 /// Each derived object of `file` that `select` picks, reached whole where the file may hold a subject.
@@ -195,7 +196,7 @@ impl Locator for ArtefactLocator {
     fn kind(&self) -> PageKind { PageKind::Artefact }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
         let ordered = |artefact: &publication::DerivedFile| {
-            artefact.metadata.as_ref().is_some_and(|record| record.kind() == ORDERED_INDEX_ARTEFACT_KIND)
+            artefact.metadata.as_ref().is_some_and(|record| record.kind() == "ordered-index")
         };
         let mut reached = derived(self.kind(), site, erased, |artefact| !is_write_history(artefact) && !ordered(artefact))?;
         let Site::File { table, file } = site else { return Ok(reached); };
@@ -382,7 +383,7 @@ mod tests {
     async fn a_write_history_object_is_found_through_its_locator_and_reached_whole() {
         let (table, erased) = subjects();
         let mut history = file(50);
-        let record = rtdb_format::log::proto::ArtefactRecord { kind: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into()), ..Default::default() };
+        let record = rtdb_format::log::proto::ArtefactRecord { kind: Some(ENTITY_HISTORY_DESCRIPTOR.id.to_string()), ..Default::default() };
         history.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
         let site = Site::File { table: &table, file: &history };
         let reached = WriteHistoryLocator.reach(&site, &erased, &Routed(None)).await.unwrap();
@@ -395,7 +396,7 @@ mod tests {
     async fn an_erase_reaches_ordered_packs_on_a_trie_written_after_the_erase() {
         let (table, erased) = subjects();
         let mut later = file(101);
-        let record = rtdb_format::log::proto::ArtefactRecord { kind: Some(ORDERED_INDEX_ARTEFACT_KIND.into()), ..Default::default() };
+        let record = rtdb_format::log::proto::ArtefactRecord { kind: Some("ordered-index".into()), ..Default::default() };
         later.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
         let reached = footprint(&Site::File { table: &table, file: &later }, &erased, &Routed(None)).await.unwrap();
         assert_eq!(reached.len(), 1);

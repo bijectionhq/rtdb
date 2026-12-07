@@ -72,6 +72,11 @@ impl crate::log::proto::ArtefactRecord {
         }
     }
 
+    /// The typed format generation of this derived record, when recorded and non-zero.
+    pub fn typed_format_generation(&self) -> Option<FormatGeneration> {
+        self.format_generation.and_then(FormatGeneration::new)
+    }
+
     /// The unique build identity minted when this record's object was built, if recorded.
     pub fn build_id(&self) -> Result<Option<BuildId>> {
         self.build_id.as_deref().map(BuildId::from_slice).transpose()

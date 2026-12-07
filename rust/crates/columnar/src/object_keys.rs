@@ -161,21 +161,6 @@ impl FromStr for ArtefactId {
     }
 }
 
-pub const ORDERED_INDEX_ARTEFACT_KIND: &str = "ordered-index";
-
-pub const SPATIAL_ARTEFACT_KIND: &str = "spatial";
-const SPATIAL_POSTING_ENCODING: &str = "f3";
-
-pub fn spatial_posting_id(ordinal: u32) -> ArtefactId { ArtefactId::new(ordinal, SPATIAL_POSTING_ENCODING) }
-
-pub fn is_ranged_spatial_artefact(key: &str) -> bool {
-    let Some((prefix, _)) = key.strip_prefix("tables/").and_then(|tail| tail.split_once("/spatial/")) else { return false; };
-    let Some((slug, _)) = prefix.split_once("/artefacts/") else { return false; };
-    TableSlug::recorded(slug).ok().and_then(|slug| slug.parse_artefact_key(key))
-        .is_some_and(|(owner, kind, id, _)| matches!(owner, ArtefactOwner::Trie(_))
-            && kind == SPATIAL_ARTEFACT_KIND && id.encoding == SPATIAL_POSTING_ENCODING)
-}
-
 impl TableSlug {
     pub fn recorded(slug: impl Into<String>) -> Result<Self> {
         let slug = slug.into();
@@ -604,44 +589,6 @@ impl FromStr for ObjectId {
             .filter(|id| id.to_string() == key)
             .ok_or_else(|| Anomaly::fault("rtdb.format/invalid-log-envelope", "Expected a canonical epoch-scoped object key"))
     }
-}
-
-pub const ENTITY_HISTORY_KIND: &str = "entity-history";
-pub const ENTITY_HISTORY_ENCODING: &str = "headers-2";
-
-pub fn entity_history_id() -> ArtefactId { ArtefactId::built_in(ENTITY_HISTORY_ENCODING) }
-pub const ENTITY_HISTORY_VERSION: i64 = 2;
-pub fn is_ranged_artefact(key: &str) -> bool {
-    key.strip_prefix("tables/").and_then(|tail| tail.split_once("/artefacts/"))
-        .and_then(|(slug, _)| TableSlug::recorded(slug).ok())
-        .and_then(|slug| slug.parse_artefact_key(key))
-        .is_some_and(|(owner, kind, artefact, generation)| matches!(owner, ArtefactOwner::Trie(_))
-            && ((kind == ENTITY_HISTORY_KIND && artefact == entity_history_id() && generation == ENTITY_HISTORY_VERSION)
-                || (kind == "search" && artefact.encoding.ends_with("f16w"))))
-}
-
-
-pub const TERM_DIRECTORY_PAGE_OWNER: &str = "term-directory";
-
-/// The digest of a page stored under a table's `owner` tree, as `page_key` names it.
-pub fn table_page_digest(key: &str, owner: &str) -> Option<[u8; 32]> {
-    let (slug, file) = key
-        .strip_prefix("tables/")?
-        .split_once(&format!("/{owner}/pages/"))?;
-    TableSlug::recorded(slug).ok()?;
-    let hex = file.strip_suffix(".arrow")?;
-    if hex.len() != 64
-        || !hex
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return None;
-    }
-    let mut hash = [0; 32];
-    for (i, byte) in hash.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(hash)
 }
 
 /// Embeds a deployment's existing UUID in the shared database id namespace.

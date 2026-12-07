@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::object_keys::spatial_posting_id;
+use rtdb_columnar::object_keys::ArtefactId;
 use rtdb_fold_persisted::derived::ArtefactDefinition;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
@@ -10,7 +10,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::plugin::{SPATIAL_KIND, SpatialSpec};
 
-pub(crate) use rtdb_columnar::object_keys::SPATIAL_ARTEFACT_KIND as KIND;
+pub(crate) const KIND: &str = SPATIAL_KIND.as_str();
+const POSTING_ENCODING: &str = "f3";
 
 pub(crate) struct Definition {
     pub(crate) name: String,
@@ -45,8 +46,8 @@ impl Definition {
         })
     }
 
-    pub(crate) fn artefact_id(&self) -> rtdb_columnar::object_keys::ArtefactId {
-        spatial_posting_id(self.ordinal)
+    pub(crate) fn artefact_id(&self) -> ArtefactId {
+        ArtefactId::new(self.ordinal, POSTING_ENCODING)
     }
 
     pub(crate) fn artefact(&self) -> ArtefactDefinition {

@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
-use rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
+const ORDERED_KIND: &str = "ordered-index";
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_host::node_assembly::SearchFileFormat;
@@ -71,7 +71,7 @@ fn orders() -> TableRef { TableRef::new("public", "orders") }
 async fn pack_names(placed: &Placed, name: &str) -> BTreeSet<ObjectName> {
     let catalog = placed.trie_catalog(name).await;
     catalog.current_tries(&orders()).into_iter().flat_map(|trie| trie.derived_files())
-        .filter(|(record, _)| record.kind() == ORDERED_INDEX_ARTEFACT_KIND)
+        .filter(|(record, _)| record.kind() == ORDERED_KIND)
         .map(|(_, object)| object.name).collect()
 }
 
@@ -151,7 +151,7 @@ async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() 
         .is_some_and(|seal| seal.overlay.is_some())));
     let cancellation = CancellationToken::new();
     let pass = storage.artefact_requests(db_id, root, &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Pass { kind } if kind == ORDERED_INDEX_ARTEFACT_KIND)).unwrap();
+        .find(|request| matches!(&request.job, JobKind::Pass { kind } if kind == ORDERED_KIND)).unwrap();
     assert_eq!(placed.apply_job("xtdb", pass).await, Some(Decision::Applied));
     let current = pack_names(&placed, "xtdb").await;
     assert_eq!(current.len(), 1);
@@ -202,7 +202,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 
     let child_catalog = Arc::clone(serving.maintenance().applied_head().await.unwrap().snapshot.trie_catalog_ref());
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
-        .any(|(record, _)| record.kind() == ORDERED_INDEX_ARTEFACT_KIND);
+        .any(|(record, _)| record.kind() == ORDERED_KIND);
     assert!(inherited, "the child's root records its parent's packs");
     let mut child = placed.node.session("child", Arc::new(Authority)).unwrap();
     assert_eq!(ids(child.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);

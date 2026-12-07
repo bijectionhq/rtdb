@@ -237,6 +237,14 @@ impl CatalogTrie {
         self.artefacts.iter().find(|record| same_artefact(record, kind, id, definition_version))
     }
 
+    /// The intrinsic derived artefact matching `descriptor` (same `KindId` and `FormatGeneration`), if recorded.
+    pub fn intrinsic_artefact(&self, descriptor: crate::derived::KindDescriptor) -> Option<&log_pb::ArtefactRecord> {
+        self.artefacts.iter().find(|record| {
+            record.kind() == descriptor.id.as_str()
+                && record.typed_format_generation() == Some(descriptor.format)
+        })
+    }
+
     fn garbage(&mut self, as_of: Timestamp) { self.state = TrieState::Garbage { as_of }; self.metadata = None; }
 }
 
@@ -782,6 +790,32 @@ mod published_tests {
         assert_eq!(trie.derived_files().iter().map(|(_, object)| object.name).collect::<Vec<_>>(), [name(11), name(12)]);
         assert_eq!(trie.artefact_key(&slug, search_run(2).metadata.as_ref().unwrap()).unwrap(),
             ObjectKey::new(published_object_key(name(12)).unwrap()).unwrap());
+    }
+
+    #[test]
+    fn intrinsic_artefact_matches_by_kind_and_format_generation() {
+        let descriptor = crate::derived::entity_history::DESCRIPTOR;
+        let current = log_pb::ArtefactRecord {
+            kind: Some(descriptor.id.to_string()),
+            format_generation: Some(descriptor.format.get()),
+            ..Default::default()
+        };
+        let stale = log_pb::ArtefactRecord {
+            kind: Some(descriptor.id.to_string()),
+            format_generation: Some(descriptor.format.get() + 1),
+            ..Default::default()
+        };
+        let descriptor_file = log_pb::publication::File {
+            data: object(1), metadata: object(2),
+            trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
+            artefacts: vec![
+                log_pb::publication::DerivedFile { object: object(3), metadata: Some(stale), planned: None },
+                log_pb::publication::DerivedFile { object: object(4), metadata: Some(current.clone()), planned: None },
+            ],
+            ..Default::default()
+        };
+        let trie = CatalogTrie::published(&descriptor_file).unwrap();
+        assert_eq!(trie.intrinsic_artefact(descriptor), Some(&current));
     }
 }
 
