@@ -151,8 +151,8 @@ macro_rules! log_cell_fixture {
                 let mut current = self.head(db_id).await?;
                 if let Head::Hot { .. } = current.value {
                     let mut writer = self.writer(db_id, ENDING_NODE).await?;
-                    writer.flush_writer().park().await?;
-                    current = self.head(db_id).await?;
+                    let parked = writer.seat_lifecycle().park_cold().await?;
+                    current = writer.seat_lifecycle().seal_parked(parked).await?;
                 }
                 if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = current.value {
                     let log = self.observer(db_id);
