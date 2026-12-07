@@ -36,6 +36,7 @@ rtdb-geometry = { path = "crates/geometry" }
 rtdb-history = { path = "crates/history" }
 rtdb-seal = { path = "crates/seal" }
 rtdb-source = { path = "crates/source" }
+rtdb-source-import = { path = "crates/source-import" }
 rtdb-source-kafka = { path = "crates/source-kafka" }
 rtdb-source-postgres = { path = "crates/source-postgres" }
 rtdb-source-state = { path = "crates/source-state" }

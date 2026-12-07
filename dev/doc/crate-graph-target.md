@@ -246,7 +246,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-testkit`.
+**Crates.** `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`.
 
 **Owns.** Roots wire parts together and own no library logic.
 
@@ -261,6 +261,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-multi` dispatches the node, worker, ingress and control modes.
 - `rtdb-node` exercises placed node assembly through shared fixtures.
 - `rtdb-simulation` assembles deterministic clocks, schedules and fault inputs for protocol scenarios.
+- `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores, Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
 - `rtdb-testkit` assembles shared fixtures for storage, logs and placed databases.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.

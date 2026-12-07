@@ -6493,6 +6493,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-source-import"
+version = "0.1.0"
+dependencies = [
+ "rtdb-budget",
+ "rtdb-outbound",
+ "rtdb-record-decode",
+ "rtdb-source",
+ "rtdb-source-kafka",
+ "rtdb-source-postgres",
+ "rtdb-source-state",
+ "rtdb-tls",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-source-kafka"
 version = "0.1.0"
 dependencies = [

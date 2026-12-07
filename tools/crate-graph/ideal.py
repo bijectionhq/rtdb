@@ -26,7 +26,7 @@ BANDS = {
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql native-api pgwire xtdb-wire',
-    'Roots': 'conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation testkit',
+    'Roots': 'conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation source-import testkit',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
