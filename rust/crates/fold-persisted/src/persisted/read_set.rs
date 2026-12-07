@@ -1183,10 +1183,13 @@ fn newest_first(events: &mut [StoredEvent]) {
     events.sort_by(|left, right| order(right).cmp(&order(left)));
 }
 
-/// The document an entity's newest-first `events` show at `valid_at`; an erasure leaves nothing.
+/// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a
+/// newer version written after the erase is visible.
 fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFields<Value>> {
-    if events.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) { return None; }
-    match &events.iter().find(|event| event.valid_time.contains(valid_at))?.operation {
+    match &events.iter()
+        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .find(|event| event.valid_time.contains(valid_at))?.operation
+    {
         StoredOperation::Put(cells) => Some(cells),
         StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
     }
@@ -1277,7 +1280,14 @@ mod tests {
         assert_eq!(visible_at(&events, Timestamp(5)), Some(&old));
         assert_eq!(visible_at(&events, Timestamp(30)), Some(&new));
         events.push(StoredEvent { operation: StoredOperation::Erase, ..put(1, 30, (0, i64::MAX), StructFields::new()) });
+        newest_first(&mut events);
         assert_eq!(visible_at(&events, Timestamp(30)), None);
+        assert_eq!(visible_at(&events, Timestamp(5)), None);
+        let reinserted = StructFields::from([("v".into(), Value::I64(3))]);
+        events.push(put(1, 40, (15, i64::MAX), reinserted.clone()));
+        newest_first(&mut events);
+        assert_eq!(visible_at(&events, Timestamp(30)), Some(&reinserted), "a version written after an erase is visible");
+        assert_eq!(visible_at(&events, Timestamp(5)), None, "versions before the erase stay erased");
     }
 
     #[test]
