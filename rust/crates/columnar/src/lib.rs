@@ -15,7 +15,7 @@ mod interleave;
 pub mod ipc;
 pub mod kernel;
 mod hash;
-mod memory;
+pub mod memory;
 mod read_allocation;
 mod read_check;
 pub mod query_arguments;
@@ -57,8 +57,8 @@ pub use funded::{
     AlignedBlock64, FundedAllocation, FundedBatch, FundedColumn, FundedCustody, dedup_owners,
     retained_bytes_of,
 };
-pub use memory::{BatchBuilder, BufferIdentity, ColumnBuildOutcome, OwnedBatch, OwnedColumn,
-    ResultArrayFunding, RetainedArray, Selection, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,
+pub use memory::{BatchBuilder, BufferIdentity, ChargedColumn, ColumnBuildOutcome, OwnedBatch, OwnedColumn,
+    ResultArrayFunding, RetainedArray, Selection, StoredVector, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,
     shared_allocation_size_excluding, shared_allocation_size_with_backing, shared_batches_allocation_size, new_buffer_backing_bytes, visible_buffer_bytes};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell, utf8_list};
