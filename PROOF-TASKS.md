@@ -1264,7 +1264,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §3 step 4 and §11 F3; engine audit A54; CONVERGENCE M-R6.
 - mutation-controls: name the unit by `at.0` again (must fail the address law); drop the stream or the ordinal from the name (two frames at one version share a unit, must fail injectivity); open at an address that ignores the offset under `offset > 0` (must refuse).
 - note (RT-A): restated by address: `frame-commitment` "the same address names the unit the read and the puncture use", "sealing assigns the frame's address its own unit", "puncture names the unit at the frame's address"; `fork-filter-opening` "staging seals the canonical filter at the birth record's address". The laws that still say "position" ("the public opening must verify under the signed root at its original position", "filter opening selects the ciphertext of the original signed position", "custody verifies the singleton birth at the genesis position") are about the Logkeeper signature, which signs log positions, and stay.
-- ruling: defect. Stage the fork filter at the genesis frame's own coordinates' address (the one the record is sealed under), so they share a unit at any offset; nonzero offsets stay allowed. Routed to the SHARD session.
+- ruling (revised): every genesis (Created, Forked, EmptyLoss) is pinned to offset 0 in encode_genesis, so the birth address is the genesis address. Routed to SHARD.
 - F3-forked-offset: blocked: source
 
 ## A placed row is erased at its place
