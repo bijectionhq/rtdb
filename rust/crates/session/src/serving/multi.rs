@@ -3733,4 +3733,115 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
+        use bytes::Bytes;
+        use rtdb_tx::adapter_request as adapter;
+        use crate::feeds::{AdapterRange, AdapterReadEvidence, AdapterValue};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(91);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
+            let requested = Timestamp(clock.fetch_add(100, Ordering::SeqCst) + 100);
+            let submit = adapter::Submit {
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                retry_key: vec![retry; 16],
+                requested,
+                guards: vec![],
+                ops: vec![adapter::Op::Put {
+                    key: adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+                    value: Bytes::from_static(value),
+                }],
+                alternative: None,
+                anchor: None,
+            };
+            writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap()
+        }
+        async fn value_at(reader: &Attachment, table: &TableRef, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<AdapterValue> {
+            let range = AdapterRange {
+                table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
+            };
+            let (page, _) = reader.adapter_read(vec![range], at, AdapterReadEvidence::None, cancel).await?;
+            Ok(page.ranges[0].rows[0].1.clone())
+        }
+
+        let first = put(&mut writer, &clock, epoch, 1, b"one").await;
+        writer.flush_writer().flush().await.unwrap();
+        let second = put(&mut writer, &clock, epoch, 2, b"two").await;
+        writer.flush_writer().flush().await.unwrap();
+        let third = put(&mut writer, &clock, epoch, 3, b"three").await;
+        writer.flush_writer().flush().await.unwrap();
+
+        let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+
+        // Before any restore, reads at p1, p2, p3 each return S_p.
+        assert_eq!(value_at(&reader, &table, Some(first.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
+        assert_eq!(value_at(&reader, &table, Some(second.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
+        assert_eq!(value_at(&reader, &table, Some(third.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"three")));
+
+        // First in-place restore back to `second`: positions in (second, m1) become undone.
+        writer.forks().restore_to(second.system_time, None).await.unwrap();
+        let m1 = writer.head().meta.restores().last().unwrap().at;
+        assert_eq!(writer.head().meta.restores().last().unwrap().previous_marker, None);
+        assert!(second.basis.position() < third.basis.position() && third.basis.position() < m1);
+
+        let handle1 = DatabaseHandle::open(cell.reader(id).await);
+        let head1 = handle1.coalesced_head().await.unwrap();
+        let files1 = handle1.files();
+        let exact_refused = rtdb_cell::database_handle::read_capture::exact(&head1, &files1, third.basis).await.unwrap_err();
+        assert_eq!(exact_refused.code, rtdb_value::error::CUT_UNDONE);
+        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, At::AsOf(first.system_time)).await.unwrap().basis, first.basis);
+        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, At::AsOf(second.system_time)).await.unwrap().basis, second.basis);
+
+        let reader_after_first = Attachment::new(handle1, Arc::clone(&cell.memory));
+        let refused = value_at(&reader_after_first, &table, Some(third.basis.position()), &cancel).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_value::error::CUT_UNDONE, "after restore, reading p in (cap, marker) refuses Undone and never returns S_cap");
+        assert_eq!(refused.context["restored-marker"], m1);
+        assert_eq!(refused.context["cap-position"], second.basis.position());
+
+        // Positions at or below cap read the exact same state before and after, across exact and as-of reads.
+        assert_eq!(value_at(&reader_after_first, &table, Some(first.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
+        assert_eq!(value_at(&reader_after_first, &table, Some(second.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
+        assert_eq!(value_at(&reader_after_first, &table, None, &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
+        assert_eq!(value_at(&reader_after_first, &table, Some(m1), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
+
+        // Write above m1, then apply a second nested restore back to `first`.
+        let fourth = put(&mut writer, &clock, epoch, 4, b"four").await;
+        writer.flush_writer().flush().await.unwrap();
+        writer.forks().restore_to(first.system_time, None).await.unwrap();
+        let m2 = writer.head().meta.restores().last().unwrap().at;
+        assert_eq!(writer.head().meta.restores().last().unwrap().previous_marker, Some(m1), "nested restore links its predecessor marker");
+
+        let handle2 = DatabaseHandle::open(cell.reader(id).await);
+        let head2 = handle2.coalesced_head().await.unwrap();
+        let files2 = handle2.files();
+        for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
+            let exact_err = rtdb_cell::database_handle::read_capture::exact(
+                &head2, &files2, rtdb_value::position::Basis::new(first.basis.database_id(), undone_pos),
+            ).await.unwrap_err();
+            assert_eq!(exact_err.code, rtdb_value::error::CUT_UNDONE);
+        }
+        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head2, &files2, At::AsOf(first.system_time)).await.unwrap().basis, first.basis);
+
+        let reader_after_second = Attachment::new(handle2, Arc::clone(&cell.memory));
+        for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
+            let err = value_at(&reader_after_second, &table, Some(undone_pos), &cancel).await.unwrap_err();
+            assert_eq!(err.code, rtdb_value::error::CUT_UNDONE, "nested restore refuses pos {undone_pos}");
+            assert_eq!(err.context["restored-marker"], m2);
+            assert_eq!(err.context["cap-position"], first.basis.position());
+        }
+        assert_eq!(value_at(&reader_after_second, &table, Some(first.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
+        assert_eq!(value_at(&reader_after_second, &table, None, &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
+        assert_eq!(value_at(&reader_after_second, &table, Some(m2), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
+    }
+
 }

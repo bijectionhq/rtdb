@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn a_restore_to_a_cut_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
-        let restore = crate::meta::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None, scope_change: None };
+        let restore = crate::meta::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
         let restored = placed_after_the_cut()?.restored(restore)?;
         assert_eq!(restored.custody().placements(restored.head().basis).count(), 0);
         Ok(())

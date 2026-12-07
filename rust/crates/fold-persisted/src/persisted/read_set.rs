@@ -202,6 +202,9 @@ fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a 
 pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
 ) -> Result<ReadSet> {
+    if at != head.cut() {
+        head.check_not_undone(at.basis.position())?;
+    }
     let mut named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
     // A store range nominates its keys from the key index.
     if keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if *table == store_table())) { named.insert(store_keys_table()); }
@@ -479,6 +482,9 @@ pub async fn seek_ranges(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
     counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
 ) -> Result<RangeSeek> {
+    if at != head.cut() {
+        head.check_not_undone(at.basis.position())?;
+    }
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::fault("rtdb/range-seek-unresident", "A range is sought on a head that holds its table"));
     }

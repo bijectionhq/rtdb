@@ -100,7 +100,8 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
         At::AsOf(time) => {
             let mut latest = 0;
             for (_, head) in &heads {
-                latest = latest.max(storage.batch_at(head, time).await?);
+                let pos = storage.batch_at(head, time).await?;
+                latest = latest.max(head.surviving_position_at(pos, time));
             }
             latest.min(fresh.version.0)
         }
@@ -146,7 +147,8 @@ pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, at
         At::AsOf(time) => {
             let mut latest = 0;
             for (_, head) in &heads {
-                latest = latest.max(storage.batch_at(head, time).await?);
+                let pos = storage.batch_at(head, time).await?;
+                latest = latest.max(head.surviving_position_at(pos, time));
             }
             latest.min(complete)
         }
@@ -163,7 +165,11 @@ fn incomplete(complete: u64) -> Anomaly {
 /// Each of `heads` at its own last batch at or below `version`, refused `rtdb/history-window` below its floor.
 async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, version: u64, at: At) -> Result<ShardCuts> {
     let mut parts = Vec::with_capacity(heads.len());
+    let check_undone = matches!(at, At::Exactly(_) | At::AsOf(_));
     for (shard, head) in heads {
+        if check_undone {
+            head.check_not_undone(version)?;
+        }
         let current = head.cut();
         let cut = if current.basis.position() <= version { current }
             else { exact(&head, storage, Basis::new(current.basis.database_id(), version)).await? };

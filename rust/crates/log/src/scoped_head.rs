@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
-use crate::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
+use crate::{applied_cut::{DeclaredLossBasis, RestoreMark}, sealed_frame::SealedBirth, writer_seal::{VerifiedSeal, WriterSeal}};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
@@ -12,7 +12,7 @@ use crate::head_annex::HeadAnnex;
 use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
 
-const TAG: &[u8] = b"rtdb/head-scope/v9\0";
+const TAG: &[u8] = b"rtdb/head-scope/v10\0";
 
 const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v6\0";
 
@@ -120,11 +120,43 @@ pub struct HeadObservation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastRestoreEvidence {
+    pub marker_position: u64,
+    pub cap_position: u64,
+    pub cap_time_micros: Option<i64>,
+    pub sealed: WriterSeal,
+}
+
+impl LastRestoreEvidence {
+    pub fn mark(&self) -> RestoreMark {
+        RestoreMark {
+            position: self.cap_position,
+            cap: self.cap_time_micros.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp),
+            at: self.marker_position,
+        }
+    }
+}
+
+struct RestoreHeadEvidence {
+    last: LastRestoreEvidence,
+    prior: Vec<RestoreMark>,
+}
+
+impl RestoreHeadEvidence {
+    fn undone(&self, position: u64) -> Option<RestoreMark> {
+        std::iter::once(self.last.mark())
+            .chain(self.prior.iter().rev().copied())
+            .find(|mark| mark.position < position && position < mark.at)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct ObservedRegister {
     key: String,
     raw: Bytes,
     birth: Bytes,
     loss: Bytes,
+    restores: Bytes,
     tag: Tag,
 }
 
@@ -143,6 +175,7 @@ pub(crate) struct AdoptedHead {
     pub(crate) origin: Option<BirthOrigin>,
     birth: Bytes,
     loss: Bytes,
+    restores: Bytes,
 }
 
 impl HeadObservation {
@@ -168,6 +201,16 @@ impl HeadObservation {
         decode_loss(db, self.register.as_ref().map_or(&[], |register| register.loss.as_ref()))
     }
 
+    pub fn last_restore(&self, db: &DbRef) -> ReadResult<Option<LastRestoreEvidence>> {
+        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()))?
+            .map(|evidence| evidence.last))
+    }
+
+    pub fn undone_restore(&self, db: &DbRef, position: u64) -> ReadResult<Option<RestoreMark>> {
+        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()))?
+            .and_then(|evidence| evidence.undone(position)))
+    }
+
     pub(crate) fn for_adoption(
         &self, db: &DbRef, through: Lsn, version: HeadVersion, cut: RecordedCut, origin: Option<BirthOrigin>,
     ) -> ReadResult<AdoptedHead> {
@@ -176,9 +219,10 @@ impl HeadObservation {
         {
             return Err(Refusal::InvalidBasis);
         }
-        let (birth, loss) = self.register.as_ref().map(|register| (register.birth.clone(), register.loss.clone()))
+        let (birth, loss, restores) = self.register.as_ref()
+            .map(|register| (register.birth.clone(), register.loss.clone(), register.restores.clone()))
             .ok_or(Refusal::InvalidBasis)?;
-        Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, birth, loss })
+        Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, birth, loss, restores })
     }
 
     pub(crate) async fn read_seal(&self, reads: &dyn SegmentReads, segment: &SegmentRef, at: Lsn) -> ReadResult<BatchSeal> {
@@ -225,6 +269,10 @@ impl AdoptedHead {
         if loss.as_ref().is_some_and(|(floor, _)| floor.position > self.through.0) {
             return Err(Refusal::InvalidBasis);
         }
+        let restores = decode_restores(&self.db, &self.restores)?;
+        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position > self.through.0) {
+            return Err(Refusal::InvalidBasis);
+        }
         if annex.position == 0 {
             let has_floor = match self.origin {
                 Some(BirthOrigin::Fork(parent)) => loss.is_none() && birth.is_some_and(|birth| {
@@ -236,7 +284,7 @@ impl AdoptedHead {
             };
             if !has_floor { return Err(Refusal::InvalidBasis); }
         }
-        Ok(BirthEvidence { fork: &self.birth, loss: &self.loss })
+        Ok(BirthEvidence { fork: &self.birth, loss: &self.loss, restores: &self.restores })
     }
 }
 
@@ -390,7 +438,8 @@ impl ScopedHeadRegisters {
         let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.working);
         let (birth, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
         let register = Some(ObservedRegister {
-            key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.fork), loss: bytes.slice_ref(birth.loss), tag,
+            key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.fork), loss: bytes.slice_ref(birth.loss),
+            restores: bytes.slice_ref(birth.restores), tag,
         });
         Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register })
     }
@@ -460,7 +509,10 @@ impl ScopedHeadRegisters {
     }
 
     /// Exposes the parked successor after the writer saved its root and retry receipt.
-    pub async fn expose_restore(&self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut, restored: &[u8]) -> ReadResult<()> {
+    pub async fn expose_restore(
+        &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
+        last_restore: &LastRestoreEvidence, restored: &[u8],
+    ) -> ReadResult<()> {
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
         if !bytes.starts_with(RESTORE_TAG) {
@@ -478,8 +530,41 @@ impl ScopedHeadRegisters {
         if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {
             return Err(Refusal::Corrupted);
         }
-        self.write_head(&working, &key, encode_with_birth(epoch, cut, raw, split_birth(pending.working).ok_or(Refusal::Corrupted)?.0, last_seal), Condition::Matches(tag), Some(&bytes), Some((ChangeKind::Restored, restored))).await.map_err(read_error)?;
+        let prior = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
+        let next_restores = encode_restores(prior.restores, db, last_restore)?;
+        self.write_head(
+            &working, &key,
+            encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
+            Condition::Matches(tag), Some(&bytes), Some((ChangeKind::Restored, restored)),
+        ).await.map_err(read_error)?;
         Ok(())
+    }
+
+    /// Publishes an awake restore's evidence into the head register's monotone restore chain.
+    pub async fn publish_last_restore(&self, db: &DbRef, last_restore: &LastRestoreEvidence) -> ReadResult<()> {
+        let key = head_key(db);
+        loop {
+            let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+            if bytes.starts_with(RESTORE_TAG) {
+                return Err(Refusal::Busy);
+            }
+            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
+            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
+            if head.db != *db { return Err(Refusal::Corrupted); }
+            if let Some(existing) = decode_restores(db, prior.restores)? {
+                if existing.last == *last_restore { return Ok(()); }
+                if existing.last.marker_position >= last_restore.marker_position {
+                    return Ok(());
+                }
+            }
+            let next_restores = encode_restores(prior.restores, db, last_restore)?;
+            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal);
+            match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), None).await {
+                Ok(_) => return Ok(()),
+                Err(RegisterError::Lost) => continue,
+                Err(error) => return Err(read_error(error)),
+            }
+        }
     }
 }
 
@@ -541,6 +626,7 @@ fn put_option(out: &mut Vec<u8>, present: bool) {
 struct BirthEvidence<'a> {
     fork: &'a [u8],
     loss: &'a [u8],
+    restores: &'a [u8],
 }
 
 fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
@@ -573,7 +659,8 @@ fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
     let (_, bytes) = bytes.strip_prefix(TAG)?.split_first_chunk::<HEADER_SIZE>()?;
     let (fork, bytes) = take_evidence(bytes)?;
     let (loss, bytes) = take_evidence(bytes)?;
-    Some((BirthEvidence { fork, loss }, bytes))
+    let (restores, bytes) = take_evidence(bytes)?;
+    Some((BirthEvidence { fork, loss, restores }, bytes))
 }
 
 fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
@@ -598,6 +685,88 @@ fn decode_loss(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<(RestorableFloor, 
     Ok(Some((RestorableFloor { position, time_micros }, proof)))
 }
 
+fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvidence>> {
+    if bytes.is_empty() { return Ok(None); }
+    let (marker, rest) = bytes.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
+    let marker_position = u64::from_be_bytes(*marker);
+    let (cap, mut rest) = rest.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
+    let cap_position = u64::from_be_bytes(*cap);
+    let cap_time_micros = take_option(&mut rest, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
+    let (sealed_bytes, rest) = take_evidence(rest).ok_or(Refusal::Corrupted)?;
+    let (count, mut rest) = rest.split_first_chunk::<4>().ok_or(Refusal::Corrupted)?;
+    let count = u32::from_be_bytes(*count) as usize;
+    if marker_position <= cap_position || (cap_position == 0 && cap_time_micros.is_some()) {
+        return Err(Refusal::Corrupted);
+    }
+    let sealed = WriterSeal::decode(sealed_bytes).ok_or(Refusal::Corrupted)?;
+    let batch = sealed.seal.as_ref().ok_or(Refusal::Corrupted)?;
+    if !sealed.genesis.db.same_database(db)
+        || VerifiedSeal::verify(&sealed.genesis, batch).is_err()
+        || !batch.holds(Lsn(marker_position))
+    {
+        return Err(Refusal::Corrupted);
+    }
+    let mut prior = Vec::with_capacity(count.min(64));
+    for _ in 0..count {
+        let (at, next) = rest.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
+        let at = u64::from_be_bytes(*at);
+        let (pos, mut next) = next.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
+        let position = u64::from_be_bytes(*pos);
+        let time = take_option(&mut next, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
+        rest = next;
+        if at <= position || at >= marker_position || (position == 0 && time.is_some()) {
+            return Err(Refusal::Corrupted);
+        }
+        let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
+        prior.push(RestoreMark { position, cap, at });
+    }
+    if !rest.is_empty() { return Err(Refusal::Corrupted); }
+    Ok(Some(RestoreHeadEvidence {
+        last: LastRestoreEvidence { marker_position, cap_position, cap_time_micros, sealed },
+        prior,
+    }))
+}
+
+fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence) -> ReadResult<Vec<u8>> {
+    let existing = decode_restores(db, prior_bytes)?;
+    if let Some(existing) = &existing {
+        if existing.last == *next { return Ok(prior_bytes.to_vec()); }
+        if existing.last.marker_position >= next.marker_position {
+            return Err(Refusal::Corrupted);
+        }
+    }
+    let sealed_bytes = next.sealed.bytes().ok_or(Refusal::Corrupted)?;
+    let mut prior = Vec::new();
+    if let Some(existing) = existing {
+        for mark in existing.prior.into_iter().chain(std::iter::once(existing.last.mark())) {
+            // A nested restore whose cap is at or below an earlier restore's cap subsumes its interval.
+            if next.cap_position <= mark.position && mark.at <= next.marker_position {
+                continue;
+            }
+            prior.push(mark);
+        }
+    }
+    let count = u32::try_from(prior.len()).map_err(|_| Refusal::Corrupted)?;
+    let sealed_len = u32::try_from(sealed_bytes.len()).map_err(|_| Refusal::Corrupted)?;
+    let mut out = Vec::new();
+    out.extend_from_slice(&next.marker_position.to_be_bytes());
+    out.extend_from_slice(&next.cap_position.to_be_bytes());
+    put_option(&mut out, next.cap_time_micros.is_some());
+    if let Some(time) = next.cap_time_micros { out.extend_from_slice(&time.to_be_bytes()); }
+    out.extend_from_slice(&sealed_len.to_be_bytes());
+    out.extend_from_slice(&sealed_bytes);
+    out.extend_from_slice(&count.to_be_bytes());
+    for mark in &prior {
+        out.extend_from_slice(&mark.at.to_be_bytes());
+        out.extend_from_slice(&mark.position.to_be_bytes());
+        let time = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+        put_option(&mut out, time.is_some());
+        if let Some(time) = time { out.extend_from_slice(&time.to_be_bytes()); }
+    }
+    decode_restores(db, &out)?;
+    Ok(out)
+}
+
 #[cfg(test)]
 fn encode(epoch: u64, cut: RecordedCut, record: &[u8]) -> Bytes {
     encode_with_birth(epoch, cut, record, BirthEvidence::default(), HeadRecord::decode(record).unwrap().version)
@@ -608,7 +777,7 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEv
     bytes.extend_from_slice(TAG);
     bytes.extend_from_slice(Uuid::new_v4().as_bytes());
     bytes.extend_from_slice(&PublicationId::ABSENT);
-    for evidence in [birth.fork, birth.loss] {
+    for evidence in [birth.fork, birth.loss, birth.restores] {
         bytes.extend_from_slice(&(evidence.len() as u32).to_be_bytes());
         bytes.extend_from_slice(evidence);
     }
@@ -992,6 +1161,21 @@ mod tests {
         assert!(PendingRestore::decode(&legacy).is_none());
     }
 
+    #[test]
+    fn a_scoped_head_without_the_restore_evidence_slot_is_refused() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let record = HeadRecord {
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let current = encode(1, RecordedCut::default(), &record.bytes());
+        let mut legacy = b"rtdb/head-scope/v9\0".to_vec();
+        legacy.extend_from_slice(&current[TAG.len()..TAG.len() + HEADER_SIZE + 8]);
+        legacy.extend_from_slice(&current[TAG.len() + HEADER_SIZE + 12..]);
+        assert_eq!(decode_head_record(&current), Some(record));
+        assert_eq!(decode_head_record(&legacy), None);
+    }
+
     #[tokio::test]
     async fn a_move_cannot_create_an_inherited_head_with_empty_birth_bytes() {
         let store = Arc::new(MemoryRegisters::new());
@@ -1004,7 +1188,7 @@ mod tests {
         };
         let adoption = AdoptedHead {
             db: db.clone(), through: Lsn(3), version: record.version, cut: RecordedCut::default(),
-            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), birth: Bytes::new(), loss: Bytes::new(),
+            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), birth: Bytes::new(), loss: Bytes::new(), restores: Bytes::new(),
         };
         let key = head_key(&db);
         assert!(ADOPT.scope(adoption, registers.put(&key, record.bytes().into(), Condition::Absent)).await.is_err());

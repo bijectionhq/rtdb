@@ -150,11 +150,12 @@ fn folds_at(frame: &CommittedFrame) -> Version {
 async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: ShardId) -> Result<()> {
     match &global.record {
         Record::Shard(ShardRecord::Place { places, shard, epoch }) => state.fold_place(place_effect(places, *shard, *epoch, global.version.0), own),
-        Record::Restored { cap, position, at, root, kept, scope_change, census } => {
+        Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, census } => {
             let restore = RestoreRecord {
                 position: position.0, cap: Timestamp(*cap), at: global.version.0, through: at.0, root: *root,
                 kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                 scope_change: scope_change.clone(),
+                previous_marker: previous_marker.map(|marker| marker.0),
             };
             let restored = state.head().restored_shard(restore.clone())?;
             let census = restored.load_restore_census(&restore, census, Some(own)).await?;

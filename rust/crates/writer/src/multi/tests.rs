@@ -967,14 +967,16 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, c, undone) = written_past(&cell).await;
+    assert_eq!(visible_docs_at(&writer, undone).await, 2, "before the restore a read at p returns S_p");
     let restored = writer.forks().restore_to(c, None).await.unwrap();
     assert_eq!((restored.cap, restored.kept.clone()), (c, None));
     assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the fold keeps the restore, so a repeat at the same time is done");
     assert_eq!(visible_docs(&writer).await, 1, "the write after the restore's time reads as never written");
     assert!(writer.writes().tx_status(&[2; 16]).await.is_err());
-    assert_eq!(visible_docs_at(&writer, undone).await, 1, "an as-of read between the restore's time and the restore reads the state then");
     writer.apply_transaction(&put(3, 3, "after the restore")).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 2, "writes go on above the restore");
+    let refused = rtdb_fold_persisted::read::read(&writer.head(), None, undone).unwrap_err();
+    assert_eq!(refused.code, rtdb_value::error::CUT_UNDONE, "after the restore an undone position refuses Undone and never returns the cap state");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "a follower folds the restore alike");
 }
 

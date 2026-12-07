@@ -535,6 +535,9 @@ impl CellLifecycle {
             Some(filter) => Act::PrepareFilteredFork { parent: *parent, child, cut: *cut, evidence: evidence.clone(), tier, expires_at, filter: filter.clone() },
         };
         let acted = self.act(pool, Some(*parent), &act).await.map_err(|error| LifecycleRefusal::at_cut(*parent, *cut, error))?;
+        if let Some(mark) = acted.undone {
+            return Err(LifecycleRefusal::Undone { db: *parent, mark });
+        }
         if self.answer(pool, "", None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
         self.fork_outcome(pool, child, fork, &acted)
     }
@@ -637,6 +640,9 @@ impl CellLifecycle {
         let retry_digest = Sha256::new().chain_update(writer_key(id)).chain_update(request_bytes).finalize().into();
         let act = Act::Restore { name: resolved.name.clone(), scope, to, retry_digest: Some(retry_digest), keep_as: keep_as.map(str::to_owned), kept };
         let acted = self.act(&resolved.pool, Some(db), &act).await.map_err(|error| LifecycleRefusal::at_cut(db, to, error))?;
+        if let Some(mark) = acted.undone {
+            return Err(LifecycleRefusal::Undone { db, mark });
+        }
         self.answer(&resolved.pool, &resolved.name, Some(&resolved), &acted).await??;
         if let (Some(name), Some(kept)) = (keep_as, acted.kept) {
             self.name_database(&resolved.pool, kept, name).await?;
@@ -741,6 +747,7 @@ impl LifecycleRefusal {
                     | rtdb_value::error::ADAPTER_FENCED | rtdb_value::error::WRITER_EPOCH_STALE | rtdb_value::error::UNKNOWN_TABLE
                     | rtdb_value::error::NOT_ERASABLE | rtdb_value::error::INVALID_PREDICATE | "rtdb.auth/workload-grant"
                     | rtdb_value::error::ERASE_FAMILY_FORBIDDEN | "rtdb/idempotency-key" | rtdb_value::error::KEY_EXPIRED
+                    | rtdb_value::error::CUT_UNDONE
                     | "rtdb.adapter/frame-unavailable" | rtdb_value::error::PIN_CONFLICT | rtdb_value::error::PIN_OUT_OF_WINDOW => true,
                     _ => matches!(error.category, AnomalyCategory::Forbidden | AnomalyCategory::Incorrect),
                 }

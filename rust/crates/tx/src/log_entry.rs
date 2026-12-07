@@ -451,6 +451,7 @@ mod tests {
         assert!(gates_shard_grants(&place, None).unwrap());
         assert!(gates_shard_grants(&Record::Restored {
             cap: 4, position: Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+            previous_marker: None,
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }, None).unwrap());
         assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap());
@@ -511,6 +512,7 @@ mod tests {
 
         let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored {
             cap: 4, position: rtdb_value::position::Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+            previous_marker: None,
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }];
         let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };

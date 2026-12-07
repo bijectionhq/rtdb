@@ -125,7 +125,8 @@ pub fn timed_append(native: Anomaly) -> Status {
 
 pub fn follower(native: Anomaly) -> Status {
     let stable = matches!(native.code.as_str(), "rtdb/basis-ahead" | "rtdb/foreign-basis" | "rtdb/unknown-basis"
-        | "rtdb/cursor-expired" | "rtdb/follower-assignment" | "rtdb/follower-unavailable" | "rtdb/follower-progress-unavailable")
+        | "rtdb/cursor-expired" | "rtdb/follower-assignment" | "rtdb/follower-unavailable" | "rtdb/follower-progress-unavailable"
+        | rtdb_value::error::CUT_UNDONE)
         .then(|| native.code.clone());
     let mut error = detail(native);
     if let Some(code) = stable { error.code = code; }
@@ -167,6 +168,7 @@ pub fn detail(native: Anomaly) -> Error {
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
         | "rtdb/already-present" | "rtdb/count-constraint" | "rtdb/grouped-count-constraint"
         | "rtdb.storage/missing-object" | "rtdb/read-restarts-exhausted" | "rtdb/root-collected"
+        | rtdb_value::error::CUT_UNDONE
         | REQUIREMENT_FAILED | LATE_DURABILITY => {
             native.code.as_str()
         }

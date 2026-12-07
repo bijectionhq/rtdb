@@ -163,7 +163,13 @@ impl CellLifecycle {
 
         let _parent_turn = self.hold_turn(parent).await;
         let parent_name = parent.to_string();
-        let current = self.head(parent).await?.ok_or_else(|| unknown(&parent_name))?;
+        let parent_log = self.db_log(parent);
+        let observed = match parent_log.observe_head().await {
+            Ok(observed) => observed,
+            Err(logkeeper_contract::Refusal::NotFound) => return Err(unknown(&parent_name)),
+            Err(error) => return Err(log_error(error)),
+        };
+        let current = observed.head.clone();
         let place = decide::place(&current, self.options.me);
         match &place {
             Place::Ended { .. } => {
@@ -173,6 +179,10 @@ impl CellLifecycle {
             }
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer: *writer }),
             Place::Here | Place::Parked { .. } => {}
+        }
+        if let Some(mark) = observed.undone_restore(&parent_log.db, cut.position).map_err(log_error)? {
+            let cap_time = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+            return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
         }
         let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
         let asked = rtdb_log::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;

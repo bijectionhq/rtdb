@@ -257,6 +257,7 @@ pub struct ConfirmedHead {
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,
     pub birth: Option<SealedBirth>,
+    pub last_restore: Option<rtdb_log::scoped_head::LastRestoreEvidence>,
     pub kind: ConfirmedKind,
 }
 
@@ -294,6 +295,11 @@ pub async fn read(
     } else {
         birth_evidence(&database_log, &observed, history).await?
     };
+    let last_restore = if matches!(observed.head.value, Head::End { .. }) {
+        None
+    } else {
+        observed.last_restore(&database_log.db).map_err(log_error)?
+    };
     let kind = match &observed.head.value {
         Head::Hot { genesis, .. } => ConfirmedKind::Awake {
             genesis: genesis.clone(),
@@ -308,7 +314,7 @@ pub async fn read(
     };
     Ok(ConfirmedHead {
         version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
-        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, kind,
+        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, last_restore, kind,
     })
 }
 

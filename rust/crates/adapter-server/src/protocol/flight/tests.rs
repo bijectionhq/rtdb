@@ -2121,6 +2121,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
             evidence: Some(proto::restorable_floor::Evidence::Genesis(proto::GenesisStart::default())),
         }),
         birth: None,
+        last_restore: None,
     }
 }
 
@@ -2642,6 +2643,63 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
     assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last_restore() {
+    let id = Bytes::from_static(&DATABASE);
+    let undone = proto::refusal::Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 9, time_micros: Some(50) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+    });
+    let expected = undone.clone();
+    let request = proto::ReadRequest { database_id: Some(id.clone()), at: Some(6), ..Default::default() };
+    let mut output = read_exchange(
+        BOUND,
+        move |_| async move { Err(undone) },
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(request, Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
+    assert!(output.next().await.is_none());
+
+    // validate::read_refusal accepts valid Undone and rejects malformed bounds/ids/times.
+    assert!(validate::read_refusal(&expected, Some(&DATABASE)).is_ok());
+    assert!(validate::read_refusal(&expected, Some(&[9; 16])).is_err());
+    for bad in [
+        proto::refusal::Undone { restored_marker: None, cap: Some(cut(4)) },
+        proto::refusal::Undone { restored_marker: Some(cut(9)), cap: None },
+        proto::refusal::Undone {
+            restored_marker: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+            cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+        },
+        proto::refusal::Undone {
+            restored_marker: Some(proto::Cut { database_id: id.clone(), position: 9, time_micros: Some(60) }),
+            cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+        },
+        proto::refusal::Undone {
+            restored_marker: Some(proto::Cut { database_id: id.clone(), position: 9, time_micros: Some(1) }),
+            cap: Some(proto::Cut { database_id: id, position: 0, time_micros: Some(1) }),
+        },
+    ] {
+        assert!(validate::read_refusal(&proto::refusal::Reason::Undone(bad), Some(&DATABASE)).is_err());
+    }
+
+    // HeadEvidence.last_restore is rejected on Head::Refusal.
+    let mut refused_head = proto::HeadEvidence {
+        database_id: Bytes::from(vec![1; 16]),
+        head: Some(proto::head_evidence::Head::Refusal(proto::Refusal::new(
+            proto::refusal::Reason::Unauthorized(proto::Empty {}),
+            RefusalEffect::NotApplied,
+        ))),
+        ..Default::default()
+    };
+    let asked = proto::HeadsRequest { databases: vec![head_query(1)] };
+    assert!(validate::head_evidence(&asked, &[refused_head.clone()]).is_ok());
+    refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
+    assert!(validate::head_evidence(&asked, &[refused_head]).is_err());
 }
 
 #[test]

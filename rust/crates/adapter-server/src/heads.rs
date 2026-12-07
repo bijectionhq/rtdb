@@ -27,11 +27,20 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     );
     let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     let birth = head.birth.as_ref().map(birth_evidence).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let last_restore = head.last_restore.map(|restore| {
+        let time_micros = (restore.cap_position > 0).then_some(restore.cap_time_micros).flatten();
+        proto::LastRestoreEvidence {
+            marker: Some(proto::Cut { database_id: database_id.clone(), position: restore.marker_position, time_micros }),
+            cap: Some(proto::Cut { database_id: database_id.clone(), position: restore.cap_position, time_micros }),
+            sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
+        }
+    });
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
         restorable_floor: Some(floor),
         birth,
+        last_restore,
     })
 }
 

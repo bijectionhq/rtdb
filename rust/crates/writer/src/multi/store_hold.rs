@@ -268,6 +268,7 @@ impl StoreRetention<'_> {
             }
             At::Exactly(basis) => {
                 let position = basis.position();
+                self.database.state().transactions.head().meta.check_not_undone(position)?;
                 if basis <= current.basis
                     && (basis == current.basis
                         || position == 0
@@ -322,6 +323,9 @@ impl StoreRetention<'_> {
                         high = middle;
                     }
                 }
+                let meta = &self.database.state().transactions.head().meta;
+                let low = meta.surviving_position_at(low, time);
+                meta.check_not_undone(low)?;
                 Ok(Basis::new(current.basis.database_id(), low))
             }
         }

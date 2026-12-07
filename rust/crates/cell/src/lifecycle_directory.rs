@@ -97,6 +97,7 @@ pub enum LifecycleRefusal {
     Redirect(Option<NodeRef>),
     Unsupported(&'static str),
     Cut { db: Db, cut: TerminalCut, reason: serve::CutRefusal },
+    Undone { db: Db, mark: crate::seam::RestoreMark },
     Suspension { pool: Pool, cell: Cell, refusal: SuspensionRefusal },
     Anomaly(Anomaly),
 }

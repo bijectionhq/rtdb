@@ -563,6 +563,19 @@ pub(super) fn read_refusal(
         Reason::HistoryTruncated(cut) => cut,
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
         Reason::CutUnsealable(unsealable) => unsealable.cut.as_ref().ok_or_else(invalid)?,
+        Reason::Undone(undone) => {
+            let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
+            let cap = undone.cap.as_ref().ok_or_else(invalid)?;
+            if !valid_read_cut(marker) || !valid_read_cut(cap)
+                || marker.position == 0 || cap.position >= marker.position
+                || cap.database_id != marker.database_id
+                || marker.time_micros != cap.time_micros
+                || database.is_some_and(|expected| expected != marker.database_id.as_ref())
+            {
+                return Err(invalid());
+            }
+            return Ok(());
+        }
         _ => return Ok(()),
     };
     if !valid_read_cut(cut)
@@ -1173,7 +1186,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         if evidence.database_id != query.database_id { return Err(invalid()); }
         if let Some(Head::Refusal(refused)) = &evidence.head {
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
-                || evidence.restorable_floor.is_some() || evidence.birth.is_some()
+                || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
                 || refused.reason.is_none()
                 || refused.effect() == proto::refusal::Effect::Unspecified
             { return Err(invalid()); }
@@ -1196,12 +1209,18 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
                     || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
                 { return Err(invalid()); }
                 restorable_floor(cut, floor, Some(&genesis))?;
+                if let Some(last_restore) = &evidence.last_restore {
+                    head_last_restore(&query.database_id, placed, cut, last_restore, Some(&genesis))?;
+                }
             }
             Some(Head::Parked(parked)) => {
                 if parked.chain.len() != 32 || parked.through != cut.position {
                     return Err(invalid());
                 }
                 restorable_floor(cut, floor, None)?;
+                if let Some(last_restore) = &evidence.last_restore {
+                    head_last_restore(&query.database_id, placed, cut, last_restore, None)?;
+                }
                 match &parked.evidence {
                     Some(proto::parked_head::Evidence::Exact(_)) => { verify_parked_exact(evidence).map_err(|_| invalid())?; }
                     Some(proto::parked_head::Evidence::FenceBacked(_)) => { parked_fence(evidence).map_err(|_| invalid())?; }
@@ -1246,6 +1265,36 @@ fn head_birth(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+fn head_last_restore(
+    database_id: &[u8], scope: &proto::ServingScope, cut: &proto::Cut,
+    last_restore: &proto::LastRestoreEvidence, awake: Option<&logkeeper_contract::SegmentGenesis>,
+) -> Result<(), Status> {
+    use crate::protocol::seal_evidence::decode;
+    let invalid = || internal("invalid adapter head last_restore evidence");
+    let marker = last_restore.marker.as_ref()
+        .filter(|marker| marker.database_id.as_ref() == database_id && marker.position > 0)
+        .ok_or_else(invalid)?;
+    let cap = last_restore.cap.as_ref()
+        .filter(|cap| cap.database_id.as_ref() == database_id && cap.position < marker.position)
+        .ok_or_else(invalid)?;
+    if (cap.position == 0 && cap.time_micros.is_some()) || marker.time_micros != cap.time_micros {
+        return Err(invalid());
+    }
+    let exact = last_restore.sealed.as_ref()
+        .filter(|sealed| sealed.kind == proto::SealKind::Exact as i32)
+        .ok_or_else(invalid)?;
+    let (genesis, batch) = decode(exact, None).map_err(|_| invalid())?;
+    let batch = batch.as_ref().and_then(|batch| VerifiedSeal::verify(&genesis, batch).ok()).ok_or_else(invalid)?;
+    if genesis.db.db.0.to_be_bytes().as_slice() != database_id
+        || genesis.db.cell.as_str() != scope.cell.as_str()
+        || !batch.holds(logkeeper_contract::Lsn(marker.position))
+        || (marker.position > cut.position && awake != Some(&genesis))
+    {
+        return Err(invalid());
     }
     Ok(())
 }

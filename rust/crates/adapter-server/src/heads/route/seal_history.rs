@@ -71,6 +71,13 @@ impl BoundHeads {
             HistoryError::Retired(floor) => Reason::CutRetired(proto::refusal::CutRetired {
                 cut: Some(proto::Cut { database_id: request.database_id, position: floor, time_micros: None }),
             }),
+            HistoryError::Undone(mark) => {
+                let time_micros = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+                Reason::Undone(proto::refusal::Undone {
+                    restored_marker: Some(proto::Cut { database_id: request.database_id.clone(), position: mark.at, time_micros }),
+                    cap: Some(proto::Cut { database_id: request.database_id, position: mark.position, time_micros }),
+                })
+            }
             HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(through.clone()) }),
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
             HistoryError::Read(error) => refusal(&error),

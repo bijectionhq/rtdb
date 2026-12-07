@@ -129,6 +129,9 @@ pub const CUT_RETIRED: &str = "rtdb.adapter/cut-retired";
 /// An adapter cut has no committed frame in this database's log and cannot acquire an Exact seal.
 pub const CUT_UNSEALABLE: &str = "rtdb.adapter/cut-unsealable";
 
+/// A read, change feed or fork named a position strictly inside `(cap, marker)` of an in-place restore.
+pub const CUT_UNDONE: &str = "rtdb.adapter/cut-undone";
+
 /// A pin's expiry is absent or beyond the history window.
 pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 
@@ -371,6 +374,20 @@ impl Anomaly {
             }
             None => moved,
         }
+    }
+
+    pub fn cut_undone(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
+        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
+        let cap_time = (cap > 0).then_some(cap_time).flatten();
+        Self::new(
+            AnomalyCategory::Conflict,
+            CUT_UNDONE,
+            "The requested position was undone by an in-place restore",
+        )
+        .with_context("database", hex.into())
+        .with_context("restored-marker", marker.into())
+        .with_context("cap-position", cap.into())
+        .with_context("cap-time", cap_time.map_or(Value::Null, Value::from))
     }
 
     pub fn is_gone(&self) -> bool {

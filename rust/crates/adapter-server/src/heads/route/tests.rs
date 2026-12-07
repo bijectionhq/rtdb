@@ -2052,3 +2052,119 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
     assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::InvalidRequest(_))));
 }
+
+#[tokio::test]
+async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
+    use logkeeper_contract::chain_base;
+    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_log::scoped_head::LastRestoreEvidence;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use proto::seals_after_request::Start;
+
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 41).await;
+    let db_address = address(db);
+    let pool = Pool::new("pool");
+    let store = Arc::new(MemoryStore::default());
+    fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
+
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let segment = hot.value.segment().unwrap();
+    let writer = writer.unwrap();
+    for at in 1_u64..=5 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
+    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let principal = reader(&["orders"]).await;
+    let route = HeadsRoute(fixture.heads.clone()).bind(principal.clone(), None);
+    let id = query(db).database_id;
+
+    // Before any restore, HeadEvidence.last_restore is absent.
+    let before_heads = route.heads(vec![query(db)]).await.unwrap();
+    assert!(before_heads[0].last_restore.is_none());
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &before_heads).unwrap();
+
+    // Publish first restore: marker=5, cap=2 (undone interval (2, 5)).
+    let first_restore = LastRestoreEvidence {
+        marker_position: 5,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        sealed: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seals[4]) },
+    };
+    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
+
+    let after_first_heads = route.heads(vec![query(db)]).await.unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &after_first_heads).unwrap();
+    let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
+    assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
+    assert_eq!(observed_restore.cap, Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }));
+    assert!(observed_restore.sealed.is_some());
+
+    let from_genesis = proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::copy_from_slice(&segment.genesis.id().0.to_be_bytes()),
+            chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
+            position: 0,
+        })),
+        through: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+    };
+    assert_eq!(route.seals_after(from_genesis.clone()).await.unwrap().entries.len(), 2, "positions at or below cap stay readable");
+
+    let expected_first_undone = Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+    });
+    // `through` inside (2, 5) refuses Undone.
+    let through_undone = proto::SealsAfterRequest {
+        through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
+        ..from_genesis.clone()
+    };
+    assert_eq!(route.seals_after(through_undone).await, Err(expected_first_undone.clone()));
+    // `start` inside (2, 5) refuses Undone.
+    let start_undone = proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
+        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+    };
+    assert_eq!(route.seals_after(start_undone).await, Err(expected_first_undone));
+
+    // Nested second restore: append 6..=7, publish marker=7, cap=1.
+    for at in 6_u64..=7 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let more = fixture.log.seals_after(&segment, Lsn(5), 2).await.unwrap();
+    let second_restore = LastRestoreEvidence {
+        marker_position: 7,
+        cap_position: 1,
+        cap_time_micros: Some(1),
+        sealed: WriterSeal { genesis: segment.genesis.clone(), seal: Some(more[1]) },
+    };
+    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
+
+    let after_second_heads = route.heads(vec![query(db)]).await.unwrap();
+    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)] }, &after_second_heads).unwrap();
+    let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
+    assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }));
+    assert_eq!(observed_second.cap, Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }));
+
+    let expected_second_undone = Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }),
+    });
+    // Previously readable cap position 2 and old marker 5 now both refuse Undone under (1, 7).
+    assert_eq!(route.seals_after(from_genesis.clone()).await, Err(expected_second_undone.clone()));
+    let at_old_marker = proto::SealsAfterRequest {
+        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        ..from_genesis.clone()
+    };
+    assert_eq!(route.seals_after(at_old_marker).await, Err(expected_second_undone));
+    // Position 1 (at new cap) stays readable.
+    let at_new_cap = proto::SealsAfterRequest {
+        through: Some(proto::Cut { database_id: id, position: 1, time_micros: Some(1) }),
+        ..from_genesis
+    };
+    assert_eq!(route.seals_after(at_new_cap).await.unwrap().entries.len(), 1);
+}

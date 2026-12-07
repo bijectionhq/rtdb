@@ -28,6 +28,14 @@ impl CapturedHead {
         self.0.cut()
     }
 
+    pub fn check_not_undone(&self, position: u64) -> Result<()> {
+        self.0.meta.check_not_undone(position)
+    }
+
+    pub fn surviving_position_at(&self, position: u64, time: rtdb_value::timestamp::Timestamp) -> u64 {
+        self.0.meta.surviving_position_at(position, time)
+    }
+
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
         self.0.meta.census_register()
     }
@@ -304,7 +312,9 @@ async fn select(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<
         }
         At::Exactly(basis) => exact(head, storage, basis).await,
         At::AsOf(time) => {
+            if time >= current.system_time { return Ok(current); }
             let position = storage.batch_at(head, time).await?;
+            let position = head.surviving_position_at(position, time);
             exact(head, storage, Basis::new(current.basis.database_id(), position)).await
         }
     }
@@ -313,7 +323,16 @@ async fn select(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
     let current = head.cut();
     require_database_id(current, basis)?;
-    if basis > current.basis { return Err(basis_ahead()); }
+    head.check_not_undone(basis.position())?;
+    if basis > current.basis {
+        if head.fold().meta.restores().iter().any(|restore| restore.at == basis.position())
+            && basis.position() <= head.fold().catalog.at().0
+        {
+            let system_time = storage.recorded_time(head, basis.position()).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
+            return Ok(Cut { basis, system_time });
+        }
+        return Err(basis_ahead());
+    }
     if basis == current.basis { return Ok(current); }
     Ok(Cut { basis, system_time: storage.batch_time(head, basis.position()).await? })
 }

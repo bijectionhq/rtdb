@@ -50,9 +50,16 @@ pub async fn fork_cap(
 ) -> Result<Option<Timestamp>> {
     let time = match from {
         ForkFrom::Head => return Ok(None),
-        ForkFrom::AsOf(time) | ForkFrom::Exact { time, .. } => time,
-        ForkFrom::Position(position) if position >= head.cut().basis.position() => return Ok(None),
-        ForkFrom::Position(position) => batch_time(head, storage, position).await?,
+        ForkFrom::AsOf(time) => time,
+        ForkFrom::Exact { position, time } => {
+            head.check_not_undone(position)?;
+            time
+        }
+        ForkFrom::Position(position) => {
+            head.check_not_undone(position)?;
+            if position >= head.cut().basis.position() { return Ok(None); }
+            batch_time(head, storage, position).await?
+        }
     };
     let range = restorable_range(head, storage, read_floor, store_floor).await?;
     if time < range.from {

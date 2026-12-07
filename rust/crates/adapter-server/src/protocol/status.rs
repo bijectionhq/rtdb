@@ -126,6 +126,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::WriterEpochStale(_)
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_)
+        | Reason::Undone(_)
         | Reason::ForkNeverAdmitted(_)
         | Reason::SplitChildRejected(_)
         | Reason::AppendEnvelopeExceeded(_)
@@ -193,7 +194,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::ForkNeverAdmitted(_)
         | Reason::ForkAttachSelected(_)
         | Reason::ForkDiscardSelected(_)
-        | Reason::PoolHeadReplayHistoryLoss(_) => Code::FailedPrecondition,
+        | Reason::PoolHeadReplayHistoryLoss(_)
+        | Reason::Undone(_) => Code::FailedPrecondition,
     }
 }
 

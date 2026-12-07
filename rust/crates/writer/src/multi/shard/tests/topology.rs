@@ -300,7 +300,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
 
 async fn restored(database: &Database, cap: i64, shards: &[ShardId]) -> Record {
     let census = database.persist_empty_census(Timestamp(cap), shards).await;
-    Record::Restored { cap, position: Version(0), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None, census }
+    Record::Restored { cap, position: Version(0), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None, previous_marker: None, census }
 }
 
 #[tokio::test]

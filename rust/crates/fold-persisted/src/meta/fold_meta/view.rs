@@ -20,6 +20,7 @@ pub trait FoldMetaView {
     fn ancestors(&self) -> &[Ancestor];
     fn birth_edge(&self) -> Option<ForkEdge>;
     fn check_feed_resume(&self, after: u64) -> Result<()>;
+    fn check_not_undone(&self, position: u64) -> Result<()>;
     fn fork_edge(&self) -> Option<ForkEdge>;
     fn feed_bound(&self, after: u64, upper: u64) -> Result<FeedBound>;
     fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore;
@@ -28,8 +29,11 @@ pub trait FoldMetaView {
     fn lineage_id(&self) -> LineageId;
     fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp>;
     fn kept_name(&self, child: &[u8; 16]) -> Option<&str>;
+    fn last_restore_marker(&self) -> Option<u64>;
     fn restore_coverage(&self, floor: u64) -> RestoreCoverage;
     fn restores(&self) -> &[Restore];
+    fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64;
+    fn undone_restore(&self, position: u64) -> Option<rtdb_log::applied_cut::RestoreMark>;
     fn succeeds_loss(&self) -> Option<[u8; 16]>;
 
     fn changed_catalog(&self) -> Option<Basis>;
@@ -96,6 +100,8 @@ impl FoldMetaView for FoldMeta {
 
     fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
 
+    fn check_not_undone(&self, position: u64) -> Result<()> { FoldMeta::check_not_undone(self, position) }
+
     fn fork_edge(&self) -> Option<ForkEdge> { self.lineage.edge() }
 
     fn feed_bound(&self, after: u64, upper: u64) -> Result<FeedBound> { self.lineage.feed_bound(after, upper) }
@@ -112,9 +118,15 @@ impl FoldMetaView for FoldMeta {
 
     fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
 
+    fn last_restore_marker(&self) -> Option<u64> { self.lineage.last_restore_marker() }
+
     fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
 
     fn restores(&self) -> &[Restore] { self.lineage.restores() }
+
+    fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 { self.lineage.surviving_position_at(position, time) }
+
+    fn undone_restore(&self, position: u64) -> Option<rtdb_log::applied_cut::RestoreMark> { self.lineage.undone_restore(position) }
 
     fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
 

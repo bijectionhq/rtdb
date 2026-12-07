@@ -84,21 +84,38 @@ impl Forks<'_> {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
             let position = rtdb_fold_persisted::persisted::batch_at(&point.head, &self.database.buffers, point.cap).await?;
+            let position = point.head.meta.surviving_position_at(position, point.cap);
+            let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
             let restore = Restore {
                 position, cap: point.cap, at: at_version.0, through: point.at, root: point.root,
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                 scope_change: None,
+                previous_marker,
             };
             let time = self.database.commit_time().await?;
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let record = Record::Restored {
                 cap: point.cap.0, position: rtdb_value::position::Version(position), at: rtdb_value::position::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
+                previous_marker: previous_marker.map(rtdb_value::position::Version),
                 census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
             };
             self.database.writes().append_control(writer_epoch, record).await?;
+            if let Some(seat) = self.database.db_log.seat()
+                && let Some(registers) = &seat.log.scoped_heads
+                && let Some((genesis, seal)) = seat.log.seal_holding(at_lsn).await.map_err(log_anomaly)?
+            {
+                let cap_time_micros = (position > 0 && point.cap != Timestamp::MIN).then_some(point.cap.0);
+                let last_restore = rtdb_log::scoped_head::LastRestoreEvidence {
+                    marker_position: at_version.0,
+                    cap_position: position,
+                    cap_time_micros,
+                    sealed: WriterSeal { genesis, seal: Some(seal) },
+                };
+                registers.publish_last_restore(&seat.log.db, &last_restore).await.map_err(log_anomaly)?;
+            }
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
@@ -263,9 +280,11 @@ impl Forks<'_> {
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let cap_time = cap.unwrap_or(Timestamp::MIN);
                 let version = self.database.state().stream.version(at)?;
+                let previous_marker = self.database.state().transactions.head().meta.last_restore_marker();
                 let restore = Restore {
                     position: to.position, cap: cap_time, at: version.0, through: parked.root_publish.through.0, root: parked.root_publish.root,
                     kept: None, scope_change: Some(record_scope.clone()),
+                    previous_marker,
                 };
                 let fence = match self.database.options.domain_storage.directory_registers() {
                     Some(registers) => registers.census_fences()
@@ -284,6 +303,7 @@ impl Forks<'_> {
                     record: Record::Restored {
                         cap: cap_time.0, position: rtdb_value::position::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
+                        previous_marker: previous_marker.map(rtdb_value::position::Version),
                         census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
                     },
                 };
@@ -291,11 +311,13 @@ impl Forks<'_> {
                 (frame.record, frame.accepted)
             }
         };
+        let expected_previous = self.database.state().transactions.head().meta.last_restore_marker();
         let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
-        let Record::Restored { position, at: through, root, scope_change: Some(bound), kept: None, .. } = &entry.record else {
+        let Record::Restored { position, at: through, root, scope_change: Some(bound), kept: None, previous_marker, .. } = &entry.record else {
             return Err(invalid_restore());
         };
         if !frame.masking || position.0 != to.position || *through != parked.root_publish.through || *root != parked.root_publish.root
+            || previous_marker.map(|marker| marker.0) != expected_previous
             || bound.database != scope.database || bound.retry_digest != retry || bound.predecessor_epoch != scope.predecessor_epoch
             || bound.successor_epoch != scope.successor_epoch || bound.pool != scope.pool || bound.cell != scope.cell
             || to.time_micros.is_some_and(|time| Some(time) != bound.cut_time_micros)
@@ -424,7 +446,15 @@ impl Forks<'_> {
         self.database.certify_parked_checkpoint(epoch, log, &image).await?;
         if let Some(registers) = &log.scoped_heads {
             let evidence = RecordedCut::parked(scope.cut_time_micros, recorded.marker.frame_digest);
-            registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &recorded.encode()?).await.map_err(log_anomaly)?;
+            let sealed = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
+            let last_restore = rtdb_log::scoped_head::LastRestoreEvidence {
+                marker_position: recorded.restore.at,
+                cap_position: recorded.restore.position,
+                cap_time_micros: (recorded.restore.position > 0).then_some(scope.cut_time_micros).flatten(),
+                sealed,
+            };
+            registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
+                .await.map_err(log_anomaly)?;
         }
         Ok(())
     }
@@ -451,7 +481,7 @@ impl Forks<'_> {
     }
 }
 
-const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x02";
+const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x03";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordedRestore {
@@ -764,4 +794,15 @@ struct FlushedPoint {
     at: u64,
     root: Digest,
     cap: Timestamp,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_receipt_refuses_format_v2_without_predecessor_marker() {
+        let legacy = b"RTDB-RESTORED\x02\xa0";
+        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code, "rtdb/restore-evidence");
+    }
 }

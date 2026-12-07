@@ -893,11 +893,12 @@ impl Committed {
             Record::Refuse { tx } => {
                 self.timed_globals.remove(tx);
             }
-            Record::Restored { cap, position, at, root, kept, scope_change, .. } => {
+            Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, .. } => {
                 let restore = Restore {
                     position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
                     kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                     scope_change: scope_change.clone(),
+                    previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let restored = self.transactions.head().restored_shard(restore)?;
                 self.install_restore_census(version, restored)?;
@@ -1032,7 +1033,7 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        if let Record::Restored { cap, position, at, root, kept, scope_change, census } = &entry.record
+        if let Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, census } = &entry.record
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
             let version = self.version_of(lsn, entry)?;
@@ -1041,6 +1042,7 @@ impl Committed {
                     position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
                     kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                     scope_change: scope_change.clone(),
+                    previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let head = self.transactions.head();
                 let restored = match self.scope {
@@ -1294,7 +1296,7 @@ impl Committed {
                     self.transactions.fold_control(effect)?;
                 }
             }
-            Record::Restored { cap, position, at, root, kept, scope_change, .. } => {
+            Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, .. } => {
                 if !self.rooted(frame_version) {
                     if let Some(scope) = scope_change {
                         use rtdb_format::log_record::restore::RestoreCutProof;
@@ -1324,6 +1326,7 @@ impl Committed {
                         position: position.0, cap: Timestamp(*cap), at: frame_version.0, through: at.0, root: *root,
                         kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                         scope_change: scope_change.clone(),
+                        previous_marker: previous_marker.map(|marker| marker.0),
                     };
                     let restored = self.transactions.head().restored(restore)?;
                     self.install_restore_census(frame_version, restored)?;

@@ -13,7 +13,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -57,7 +57,7 @@ enum Kind {
     HistoryPin(HistoryPin),
     #[prost(message, tag = "34")]
     HistoryPinReleased(HistoryPinReleased),
-    #[prost(message, tag = "41")]
+    #[prost(message, tag = "55")]
     Restored(Restored),
     #[prost(message, tag = "42")]
     Forked(Forked),
@@ -208,6 +208,8 @@ struct Restored {
     scope_change: Option<RestoreScope>,
     #[prost(message, repeated, tag = "8")]
     census: Vec<PersistedCensus>,
+    #[prost(uint64, optional, tag = "9")]
+    previous_marker: Option<u64>,
 }
 
 #[derive(Message)]
@@ -525,13 +527,19 @@ impl TryFrom<&super::Record> for Record {
                 original_at: original_at.map(|at| at.0),
             }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
-            Restored { cap, position, at, root, kept, scope_change, census } => Kind::Restored(self::Restored {
-                cap: *cap, position: position.0, at: at.0, root: root.to_vec(),
-                kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
-                kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
-                scope_change: scope_change.as_ref().map(RestoreScope::from),
-                census: encode_census(census)?,
-            }),
+            Restored { cap, position, at, root, kept, scope_change, previous_marker, census } => {
+                if previous_marker.is_some_and(|marker| marker.0 == 0) {
+                    return Err(invalid("A restore predecessor marker must be nonzero"));
+                }
+                Kind::Restored(self::Restored {
+                    cap: *cap, position: position.0, at: at.0, root: root.to_vec(),
+                    kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
+                    kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
+                    scope_change: scope_change.as_ref().map(RestoreScope::from),
+                    census: encode_census(census)?,
+                    previous_marker: previous_marker.map(|marker| marker.0),
+                })
+            }
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             CensusRegister { previous, declaration, census } => Kind::CensusRegister(self::CensusRegister {
@@ -650,17 +658,23 @@ impl TryFrom<Record> for super::Record {
                     original_at: pin.original_at.map(Version),
                 },
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
-                Kind::Restored(restored) => Self::Restored {
-                    cap: restored.cap, position: Version(restored.position), at: Lsn(restored.at),
-                    scope_change: restored.scope_change.map(RestoreScopeChange::try_from).transpose()?,
-                    root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
-                    kept: match (restored.kept.is_empty(), restored.kept_name.is_empty()) {
-                        (true, true) => None,
-                        (false, false) => Some(super::KeptFork { child: uuid(&restored.kept)?, name: restored.kept_name }),
-                        _ => return Err(invalid("A kept fork has both a child and a name")),
-                    },
-                    census: decode_census(restored.census)?,
-                },
+                Kind::Restored(restored) => {
+                    if restored.previous_marker == Some(0) {
+                        return Err(invalid("A restore predecessor marker must be nonzero"));
+                    }
+                    Self::Restored {
+                        cap: restored.cap, position: Version(restored.position), at: Lsn(restored.at),
+                        scope_change: restored.scope_change.map(RestoreScopeChange::try_from).transpose()?,
+                        root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
+                        kept: match (restored.kept.is_empty(), restored.kept_name.is_empty()) {
+                            (true, true) => None,
+                            (false, false) => Some(super::KeptFork { child: uuid(&restored.kept)?, name: restored.kept_name }),
+                            _ => return Err(invalid("A kept fork has both a child and a name")),
+                        },
+                        previous_marker: restored.previous_marker.map(Version),
+                        census: decode_census(restored.census)?,
+                    }
+                }
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::CensusRegister(register) => Self::CensusRegister {

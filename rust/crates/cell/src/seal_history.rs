@@ -18,6 +18,7 @@ pub enum HistoryStart {
 #[derive(Debug)]
 pub enum HistoryError {
     Retired(u64),
+    Undone(rtdb_log::applied_cut::RestoreMark),
     Unsealable,
     Discontinuous,
     Read(Anomaly),
@@ -59,9 +60,9 @@ impl SealHistory {
             HistoryStart::After(after) => batch(after)?.last,
             HistoryStart::Genesis { position, .. } => *position,
         };
-        check_floor(log, at).await?;
+        check_head(log, at, through).await?;
         let page = Self::read_page(&archive, log, start, at, through, max).await;
-        check_floor(log, at).await?;
+        check_head(log, at, through).await?;
         page
     }
 
@@ -174,10 +175,15 @@ impl SealHistory {
     }
 }
 
-async fn check_floor(log: &DatabaseLog, at: Lsn) -> Result<(), HistoryError> {
-    let head = log.head().await.map_err(log_error)?;
-    let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&head).map_err(log_error)?.position;
+async fn check_head(log: &DatabaseLog, at: Lsn, through: Lsn) -> Result<(), HistoryError> {
+    let observed = log.observe_head().await.map_err(log_error)?;
+    let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?.position;
     if at.0 < floor { return Err(HistoryError::Retired(floor)); }
+    if let Some(mark) = observed.undone_restore(&log.db, at.0).map_err(log_error)?
+        .or(observed.undone_restore(&log.db, through.0).map_err(log_error)?)
+    {
+        return Err(HistoryError::Undone(mark));
+    }
     Ok(())
 }
 

@@ -1699,6 +1699,21 @@ message HeadEvidence {
   // advances past birth. Absent on a refusal or before the first writer seals
   // the birth batch.
   BirthEvidence birth = 11;
+  // The newest in-place restore committed to this database, read from this
+  // same register observation. Absent on a refusal or when there was no restore.
+  LastRestoreEvidence last_restore = 12;
+}
+
+// The newest in-place restore committed to a database, from the same head
+// register observation as HeadEvidence.
+message LastRestoreEvidence {
+  // The Restored marker cut in this database. Its time is the restore cap,
+  // omitted if absent.
+  Cut marker = 1;
+  // The surviving cut the restore rolled back to, in this database.
+  Cut cap = 2;
+  // Exact batch seal authenticating the Restored marker frame at marker.position.
+  SealEvidence sealed = 3;
 }
 
 message RestorableFloor {
@@ -2599,6 +2614,13 @@ message Refusal {
   // DEFINITE: this position was never written in the database's log and
   // has no Exact batch seal. No rows or evidence are returned.
   message CutUnsealable { Cut cut = 1; }
+  // DEFINITE (NOT_APPLIED): the requested position lies strictly inside
+  // (cap.position, restored_marker.position) of an in-place restore.
+  // No rows or evidence are returned. Positions at or below cap stay readable.
+  message Undone {
+    Cut restored_marker = 1;
+    Cut cap = 2;
+  }
   // The database is suspended under scope.
   // Only erasure and database obligations may commit, and writer-scoped
   // operations are refused.
@@ -2733,6 +2755,7 @@ message Refusal {
     Empty internal = 60;
     // The call was cancelled before completing.
     Empty cancelled = 61;
+    Undone undone = 62;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

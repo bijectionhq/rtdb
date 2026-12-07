@@ -51,6 +51,9 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     let floor = root.catalog.fold().read_floor();
     within_floor(cut, floor)?;
     let snapshot = root.snapshot.clone().with_read_floor(floor);
+    if suffix.is_none() && cut != root.cut() {
+        root.meta.check_not_undone(cut.basis.position())?;
+    }
     let (snapshot, meta) = match suffix {
         None if cut == root.cut() => (snapshot, Arc::clone(&root.meta)),
         None => (snapshot.with_system_time_cap(Some(cut.system_time))?, Arc::clone(&root.meta)),

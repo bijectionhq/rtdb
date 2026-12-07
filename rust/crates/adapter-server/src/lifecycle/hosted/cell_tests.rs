@@ -108,7 +108,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None, undone: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -1629,7 +1629,7 @@ impl Acts for TerminalScripted {
         self.acts.lock().unwrap().push(act.clone());
         let acted = Acted {
             outcome: Answered::Done, kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None,
-            bound_at: None, terminal: self.answer.clone(), sealed: None, suspension: None, scope: None, fork_time_micros: None,
+            bound_at: None, terminal: self.answer.clone(), sealed: None, suspension: None, scope: None, fork_time_micros: None, undone: None,
         };
         Box::pin(async move { Ok(acted) })
     }
@@ -2189,4 +2189,69 @@ async fn a_timers_end_of_an_unbound_database_records_the_deadline_its_disposal_p
     let unbound = registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
     local.node.lifecycle.end_unbound(unbound, Some("orders")).await.expect("the unbound timer ends it");
     assert!(registers.shared().drops().dropped(&pool("p"), unbound).await.unwrap().is_some(), "a timer's drop records its deadline");
+}
+
+#[tokio::test]
+async fn a_fork_at_an_undone_parent_cut_is_refused_and_at_cap_stays_allowed() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let parent = db_of(&created.database_id);
+
+    // Append two committed frames (pos 1 and pos 2) and capture their exact seals before restoring.
+    local.node.lifecycle.wake(parent, false).await.unwrap();
+    let before = head(&local.node.log, parent).await;
+    let segment = before.value.segment().unwrap();
+    let base = local.node.db(parent).segments.query(&segment).await.unwrap().commit.0;
+    let cap_pos = base + 1;
+    let undone_pos = base + 2;
+    local.node.writer_of(parent).append(logkeeper_contract::Lsn(cap_pos), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"kept"), [0; 32])]).await.unwrap();
+    local.node.writer_of(parent).append(logkeeper_contract::Lsn(undone_pos), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"undone"), [0; 32])]).await.unwrap();
+    let cap_seal = local.node.lifecycle.cut_seal("orders", cap_pos).await.unwrap().expect("seal at cap");
+    let undone_seal = local.node.lifecycle.cut_seal("orders", undone_pos).await.unwrap().expect("seal at undone");
+
+    // Restore in place back to cap_pos; marker lies strictly above undone_pos.
+    let restored = backend.restore(scoped_restore(parent, before.version.0, cap_pos, 2)).await.unwrap();
+    let marker_pos = restored.marker_evidence.as_ref().unwrap().cut.as_ref().unwrap().position;
+    assert!(cap_pos < undone_pos && undone_pos < marker_pos);
+
+    async fn fork_at(node: &Node, parent: Db, position: u64, seal: &rtdb_log::writer_seal::WriterSeal, key: u8) -> proto::ForkRequest {
+        proto::ForkRequest {
+            parent_cut: Some(proto::Cut {
+                database_id: super::wire(parent),
+                position,
+                time_micros: cut_time_at(position),
+            }),
+            parent_seal: Some(crate::protocol::seal_evidence::seal_evidence(
+                &seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact,
+            )),
+            child_database_id: Bytes::from(vec![key + 120; 16]),
+            retry_key: fork_retry_key(node, key).await,
+            mode: proto::LifecycleMode::Order.into(),
+            key_ranges: Vec::new(),
+            feed_key: Bytes::new(),
+        }
+    }
+
+    // Fork at the undone parent_cut is refused with Reason::Undone naming (marker, cap).
+    let refused = backend.fork(fork_at(&local.node, parent, undone_pos, &undone_seal, 3).await).await.unwrap_err();
+    assert_eq!(refused, Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: super::wire(parent), position: marker_pos, time_micros: cut_time_at(cap_pos) }),
+        cap: Some(proto::Cut { database_id: super::wire(parent), position: cap_pos, time_micros: cut_time_at(cap_pos) }),
+    }));
+
+    // Fork at cap_pos (at or below the cap) still succeeds.
+    backend.fork(fork_at(&local.node, parent, cap_pos, &cap_seal, 4).await).await.expect("fork at cap stays readable");
+
+    // Second nested restore to genesis (0) makes cap_pos undone too.
+    let after_first = head(&local.node.log, parent).await;
+    let second = backend.restore(scoped_restore(parent, after_first.version.0, 0, 5)).await.unwrap();
+    let marker2 = second.marker_evidence.as_ref().unwrap().cut.as_ref().unwrap().position;
+    assert!(marker2 > marker_pos);
+    let refused_nested = backend.fork(fork_at(&local.node, parent, cap_pos, &cap_seal, 6).await).await.unwrap_err();
+    assert_eq!(refused_nested, Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: super::wire(parent), position: marker2, time_micros: None }),
+        cap: Some(proto::Cut { database_id: super::wire(parent), position: 0, time_micros: None }),
+    }));
 }

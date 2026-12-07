@@ -139,6 +139,10 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::CutRetired(refusal::CutRetired { cut: None }),
         Reason::CutUnsealable(refusal::CutUnsealable { cut: None }),
+        Reason::Undone(refusal::Undone {
+            restored_marker: None,
+            cap: None,
+        }),
         Reason::ForkNeverAdmitted(Empty {}),
         Reason::SplitChildRejected(refusal::SplitChildRejected {
             child_database_id: Bytes::new(),

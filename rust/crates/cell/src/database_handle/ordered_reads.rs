@@ -107,16 +107,19 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
     let current = head.cut();
     Ok(match at {
         None => current,
-        Some(position) if position == current.basis.position() => current,
-        Some(position) if position > current.basis.position().max(head.fold().catalog.at().0) => {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
-        }
         Some(position) => {
-            let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
-            if system_time < head.history_floor() {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_RETIRED, "The requested cut is below the published history floor"));
+            head.check_not_undone(position)?;
+            if position == current.basis.position() {
+                current
+            } else if position > current.basis.position().max(head.fold().catalog.at().0) {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
+            } else {
+                let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
+                if system_time < head.history_floor() {
+                    return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_RETIRED, "The requested cut is below the published history floor"));
+                }
+                Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
             }
-            Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
         }
     })
 }

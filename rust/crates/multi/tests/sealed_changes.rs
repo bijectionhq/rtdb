@@ -606,3 +606,87 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     cell.logs().log().lock().unwrap().set_time(retain_until.0 + 1_000_000);
     assert!(matches!(route().bind(principal, None).pending_row_dues(request).await, Err(Reason::Gone(_))));
 }
+
+#[tokio::test]
+async fn sealed_changes_refuses_undone_after_and_through_positions() {
+    let store = Arc::new(MemoryStore::default());
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = TestCell::over(
+        Arc::clone(&store) as Arc<dyn rtdb_unit_store::ObjectStore>,
+        {
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        },
+        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
+    );
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let heads = NodeHeads::new(HeadAccess::new(
+        registers.clone(),
+        Arc::clone(&logs) as Arc<dyn PoolLogs>,
+        None,
+        None,
+        Cell::new("cell"),
+    ));
+    heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
+    let route = HeadsRoute(heads);
+
+    let db = Db(Uuid::from_u128(51));
+    let successor = Db(Uuid::from_u128(52));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+
+    let mut writer = cell.writer(db.0, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let table = TableRef::new("public", "bytes");
+    let submit = |retry: u8, micros: i64, value: &'static [u8]| adapter::Submit {
+        database_id,
+        retry_key: vec![retry; 16],
+        requested: Timestamp(micros),
+        guards: vec![],
+        ops: vec![adapter::Op::Put {
+            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"k") },
+            value: Bytes::from_static(value),
+        }],
+        alternative: None,
+        anchor: None,
+    };
+
+    clock.store(110, Ordering::SeqCst);
+    let cap_pos = writer.writes().adapter_submit(epoch, [4; 32], submit(1, 110, b"v1")).await.unwrap().basis.position();
+    writer.flush_writer().flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    let undone_pos = writer.writes().adapter_submit(epoch, [4; 32], submit(2, 120, b"v2")).await.unwrap().basis.position();
+    writer.flush_writer().flush().await.unwrap();
+
+    writer.forks().restore_to(Timestamp(110), None).await.unwrap();
+    let marker = writer.head().meta.restores().last().unwrap().at;
+    assert!(cap_pos < undone_pos && undone_pos < marker);
+
+    clock.store(150, Ordering::SeqCst);
+    let after_restore = writer.writes().adapter_submit(epoch, [4; 32], submit(3, 150, b"v3")).await.unwrap().basis.position();
+    writer.flush_writer().park().await.unwrap();
+    drop(writer);
+
+    let retain_until = Timestamp(1_000_000_000);
+    cell.logs().log().lock().unwrap().set_time(500_000_000);
+    let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(retain_until)).await;
+    assert!(terminal >= after_restore);
+
+    let authorized = route.bind(reader(&["orders"]).await, None);
+    let expected = Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: marker, time_micros: Some(110) }),
+        cap: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: cap_pos, time_micros: Some(110) }),
+    });
+    assert_eq!(authorized.sealed_changes(sealed_request(db, undone_pos, None, 10)).await.err(), Some(expected.clone()));
+    assert_eq!(authorized.sealed_changes(sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
+
+    // Reading up to cap_pos stays readable.
+    let ChangeResponse::Page(page, rows) = authorized.sealed_changes(sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap() else {
+        panic!("expected sealed changes page at cap");
+    };
+    assert_exact_seal(&page, cap_pos);
+    assert_eq!(rows.get(0).unwrap().value, Some(&b"v1"[..]));
+}

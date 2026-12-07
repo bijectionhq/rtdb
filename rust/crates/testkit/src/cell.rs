@@ -808,8 +808,13 @@ impl RestoreStorage for FakeStorage {
             } else { RestoreCutProof::Genesis });
             let cap = scope_change.cut_time_micros.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
             let root = root_digest(&root_at(through));
+            let previous_marker = self.restores.lock().iter()
+                .filter(|((stored, _), _)| *stored == db)
+                .map(|(_, recorded)| recorded.restore.at)
+                .max();
             let bytes = rtdb_format::log_record::Record::Restored {
                 position: rtdb_value::position::Version(to.position), cap: cap.0, at: rtdb_value::position::Lsn(through.0), root, kept: None, scope_change: Some(scope_change.clone()),
+                previous_marker: previous_marker.map(rtdb_value::position::Version),
                 census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [0; 32] }],
             }.encode()?;
             let frame_digest = rtdb_fold_core::digest::stored_frame_digest(&bytes);
@@ -819,13 +824,24 @@ impl RestoreStorage for FakeStorage {
             let segment = writer.segment().clone();
             let appended = writer.append(at, vec![Record::masking(bytes, [0; 32])]).await.map_err(write_error)?;
             let seal = log.segments.seal_holding(&segment, at).await.map_err(log_error)?;
+            let marker_seal = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
+            let cap_time_micros = scope_change.cut_time_micros;
             let recorded = RecordedRestore {
-                restore: Restore { position: to.position, cap, at: at.0, through: through.0, root, kept: None, scope_change: Some(scope_change) },
-                marker: RestoredCutSeal { frame_digest, sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap() },
+                restore: Restore { position: to.position, cap, at: at.0, through: through.0, root, kept: None, scope_change: Some(scope_change), previous_marker },
+                marker: RestoredCutSeal { frame_digest, sealed: marker_seal.bytes().unwrap() },
             };
             self.restores.lock().insert(retry, recorded.clone());
             log.heads.seal(&log.db, hot.version, Next::Park { root: root_at(at), through: at, chain: appended.chain, last_masking: at })
                 .await.map_err(write_error)?;
+            if let Some(registers) = &log.scoped_heads {
+                let last_restore = rtdb_log::scoped_head::LastRestoreEvidence {
+                    marker_position: at.0,
+                    cap_position: to.position,
+                    cap_time_micros: (to.position > 0).then_some(cap_time_micros).flatten(),
+                    sealed: marker_seal,
+                };
+                registers.publish_last_restore(&log.db, &last_restore).await.map_err(log_error)?;
+            }
             Ok(Some(recorded))
         })
     }

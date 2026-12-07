@@ -378,6 +378,14 @@ fn lifecycle_refusal(reason: &LifecycleRefusal) -> Reason {
                 CutRefusal::SealUnavailable => Reason::SealUnavailable(proto::refusal::SealUnavailable { cut }),
             }
         }
+        LifecycleRefusal::Undone { db, mark } => {
+            let database_id = wire(*db);
+            let time_micros = (mark.cap > 0).then_some(mark.cap_time_micros).flatten();
+            Reason::Undone(proto::refusal::Undone {
+                restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: mark.at, time_micros }),
+                cap: Some(proto::Cut { database_id, position: mark.cap, time_micros }),
+            })
+        }
         LifecycleRefusal::Suspension { pool, cell, refusal } => suspension_refusal(refusal, pool, cell),
         LifecycleRefusal::Anomaly(error) => refusal(error),
     }

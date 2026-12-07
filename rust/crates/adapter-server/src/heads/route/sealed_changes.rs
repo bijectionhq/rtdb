@@ -48,6 +48,10 @@ impl BoundHeads {
         if let Some(requested) = request.through.filter(|&through| through > terminal) {
             return Err(unsealable(&request.database_id, requested));
         }
+        sealed.head().check_not_undone(request.after).map_err(|error| refusal(&error))?;
+        if let Some(requested) = request.through {
+            sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
+        }
         let target = request.through.unwrap_or(terminal);
         let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
         let scope = self.principal.label_scope().map(|scope| scope.labels().clone());

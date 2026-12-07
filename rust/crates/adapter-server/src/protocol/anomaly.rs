@@ -1,12 +1,13 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, CUT_UNDONE, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, OutOfWindow,
-        OverloadDimension, Overloaded, Reason, Rescope, Suspended, Unsupported, WriterEpochStale,
+        OverloadDimension, Overloaded, Reason, Rescope, Suspended, Undone, Unsupported,
+        WriterEpochStale,
     },
 };
 
@@ -74,6 +75,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         // A refusal relayed by its code alone names no scope.
         SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
         HEAD_MOVED => head_moved(error),
+        CUT_UNDONE => cut_undone(error),
         WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
@@ -149,6 +151,21 @@ fn suspended(error: &Anomaly) -> Option<Reason> {
     Some(Reason::Suspended(Suspended { scope: Some(scope), fence_cut }))
 }
 
+fn cut_undone(error: &Anomaly) -> Option<Reason> {
+    let database = decode_hex(error.context.get("database")?.as_str()?)?;
+    if database.len() != 16 { return None; }
+    let restored_marker = error.context.get("restored-marker")?.as_u64()?;
+    let cap = error.context.get("cap-position")?.as_u64()?;
+    let cap_time = (cap > 0)
+        .then(|| error.context.get("cap-time").and_then(|time| time.as_i64()))
+        .flatten();
+    let database_id: bytes::Bytes = database.into();
+    Some(Reason::Undone(Undone {
+        restored_marker: Some(Cut { database_id: database_id.clone(), position: restored_marker, time_micros: cap_time }),
+        cap: Some(Cut { database_id, position: cap, time_micros: cap_time }),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::AnomalyCategory;
@@ -159,6 +176,22 @@ mod tests {
     fn quarantine_has_its_own_definite_refusal() {
         let error = Anomaly::new(AnomalyCategory::Conflict, WRITER_QUARANTINED, "quarantined");
         assert_eq!(anomaly_refusal(&error), Some(Reason::WriterQuarantined(Empty {})));
+    }
+
+    #[test]
+    fn cut_undone_anomaly_maps_to_typed_undone_refusal() {
+        let database = [9; 16];
+        let error = Anomaly::cut_undone(database, 12, 5, Some(500));
+        let id = bytes::Bytes::copy_from_slice(&database);
+        assert_eq!(anomaly_refusal(&error), Some(Reason::Undone(Undone {
+            restored_marker: Some(Cut { database_id: id.clone(), position: 12, time_micros: Some(500) }),
+            cap: Some(Cut { database_id: id.clone(), position: 5, time_micros: Some(500) }),
+        })));
+        let at_genesis = Anomaly::cut_undone(database, 7, 0, Some(999));
+        assert_eq!(anomaly_refusal(&at_genesis), Some(Reason::Undone(Undone {
+            restored_marker: Some(Cut { database_id: id.clone(), position: 7, time_micros: None }),
+            cap: Some(Cut { database_id: id, position: 0, time_micros: None }),
+        })));
     }
 
     #[test]

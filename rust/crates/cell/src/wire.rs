@@ -320,6 +320,9 @@ pub struct Acted {
     /// For a suspend or a resume that reached its register, the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suspension: Option<SuspensionAnswer>,
+    /// When a fork's parent cut was undone by an in-place restore, its marker and cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<RestoreMark>,
 }
 
 impl Acted {
@@ -387,7 +390,7 @@ impl Act {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
         outcome: outcome.into(), kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None, bound_at: None,
-        terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
+        terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None, undone: None,
     };
     let mut acted = match act {
         Act::Create { name, tier, window_secs, db, source, claimed } => {
@@ -424,23 +427,37 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         }
         Act::PrepareFork { parent, child, cut, evidence, tier, expires_at } => {
             let window = ChildWindow { asked: None, cap: tier.max_history_window() };
-            let outcome = lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await?;
-            let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
-                Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
-                ))?)
-            } else { None };
-            Acted { sealed, ..plain(outcome) }
+            match lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await {
+                Ok(outcome) => {
+                    let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
+                        Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
+                            rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                        ))?)
+                    } else { None };
+                    Acted { sealed, ..plain(outcome) }
+                }
+                Err(error) => match undone_mark(&error) {
+                    Some(mark) => Acted { undone: Some(mark), ..plain(Outcome::Done) },
+                    None => return Err(error),
+                },
+            }
         }
         Act::PrepareFilteredFork { parent, child, cut, evidence, tier, expires_at, filter } => {
             let window = ChildWindow { asked: None, cap: tier.max_history_window() };
-            let outcome = lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await?;
-            let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
-                Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
-                ))?)
-            } else { None };
-            Acted { sealed, ..plain(outcome) }
+            match lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await {
+                Ok(outcome) => {
+                    let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
+                        Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
+                            rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                        ))?)
+                    } else { None };
+                    Acted { sealed, ..plain(outcome) }
+                }
+                Err(error) => match undone_mark(&error) {
+                    Some(mark) => Acted { undone: Some(mark), ..plain(Outcome::Done) },
+                    None => return Err(error),
+                },
+            }
         }
         Act::AttachFork { name, db, tier } => {
             let outcome = lifecycle.attach_fork(&name, db, tier).await?;
@@ -472,21 +489,29 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::Fork { parent, child, tier, as_of_micros, window_secs, at_position, db } => {
             let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
             let window = window_secs.map(Duration::from_secs);
-            let outcome = if let Some(tier) = tier {
+            let forked = if let Some(tier) = tier {
                 if let Some(window) = window { super::decide::check_window(tier, window)?; }
                 let window = ChildWindow { asked: window, cap: tier.max_history_window() };
-                lifecycle.fork_routed_as(&parent, &child, from, window, db, Some(tier)).await?
+                lifecycle.fork_routed_as(&parent, &child, from, window, db, Some(tier)).await
             } else {
-                lifecycle.fork_windowed_as(&parent, &child, from, window, db).await?
+                lifecycle.fork_windowed_as(&parent, &child, from, window, db).await
             };
-            let (cut_time_micros, sealed) = match (&outcome, at_position) {
-                (Outcome::Created { .. }, Some(position)) => (
-                    lifecycle.cut_time(&parent, position).await?,
-                    lifecycle.cut_seal(&parent, position).await?.and_then(|seal| seal.bytes()),
-                ),
-                _ => (None, None),
-            };
-            Acted { cut_time_micros, sealed, ..plain(outcome) }
+            match forked {
+                Ok(outcome) => {
+                    let (cut_time_micros, sealed) = match (&outcome, at_position) {
+                        (Outcome::Created { .. }, Some(position)) => (
+                            lifecycle.cut_time(&parent, position).await?,
+                            lifecycle.cut_seal(&parent, position).await?.and_then(|seal| seal.bytes()),
+                        ),
+                        _ => (None, None),
+                    };
+                    Acted { cut_time_micros, sealed, ..plain(outcome) }
+                }
+                Err(error) => match undone_mark(&error) {
+                    Some(mark) => Acted { undone: Some(mark), ..plain(Outcome::Done) },
+                    None => return Err(error),
+                },
+            }
         }
         Act::ResolveRestoreTime { name, as_of_micros } => {
             let (outcome, resolved) = lifecycle.resolve_restore_time(&name, as_of_micros).await?;
@@ -494,8 +519,13 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Acted { scope, restore_to, ..plain(outcome) }
         }
         Act::Restore { name, scope, retry_digest, to, keep_as, kept } => {
-            let (outcome, kept, restored) = lifecycle.restore(&name, scope, to, keep_as.as_deref(), kept, retry_digest).await?;
-            Acted { kept, restored, ..plain(outcome) }
+            match lifecycle.restore(&name, scope, to, keep_as.as_deref(), kept, retry_digest).await {
+                Ok((outcome, kept, restored)) => Acted { kept, restored, ..plain(outcome) },
+                Err(error) => match undone_mark(&error) {
+                    Some(mark) => Acted { undone: Some(mark), ..plain(Outcome::Done) },
+                    None => return Err(error),
+                },
+            }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
@@ -544,6 +574,16 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         acted.scope = Some(lifecycle.serving_scope(db).await?);
     }
     Ok(acted)
+}
+
+fn undone_mark(error: &Anomaly) -> Option<RestoreMark> {
+    if error.code != rtdb_value::error::CUT_UNDONE { return None; }
+    let at = error.context.get("restored-marker")?.as_u64()?;
+    let cap = error.context.get("cap-position")?.as_u64()?;
+    let cap_time_micros = (cap > 0)
+        .then(|| error.context.get("cap-time").and_then(|time| time.as_i64()))
+        .flatten();
+    Some(RestoreMark { cap, at, cap_time_micros })
 }
 
 #[cfg(test)]
@@ -605,7 +645,7 @@ mod tests {
         ] {
             let acted = Acted { terminal: Some(answer), ..Acted {
                 outcome: Answered::Done, kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None,
-                bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
+                bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None, undone: None,
             } };
             assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
         }

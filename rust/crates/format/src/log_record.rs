@@ -142,10 +142,11 @@ pub enum Record {
         name: String,
     },
     /// Restores this database in place, at its head at position `at` whose root's top-page digest is `root`, to its
-    /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at]` reads as never
-    /// written, and the log goes on. `kept` is the fork the record pins that root for, to keep the undone head
+    /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at)` is undone and
+    /// refuses `Undone`, and the log goes on. `kept` is the fork the record pins that root for, to keep the undone head
     /// under a name. `position` is the version of the batch restored to; `at` is the log position the head's root
-    /// covers (engine audit A9).
+    /// covers (engine audit A9). `previous_marker` names the immediately preceding `Restored` record's marker version,
+    /// or `None` for the first restore after birth, so the restore chain walks back to `HeadEvidence.birth`.
     Restored {
         cap: i64,
         position: Version,
@@ -153,6 +154,7 @@ pub enum Record {
         root: [u8; 32],
         kept: Option<KeptFork>,
         scope_change: Option<RestoreScopeChange>,
+        previous_marker: Option<Version>,
         census: Vec<PersistedCensus>,
     },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.

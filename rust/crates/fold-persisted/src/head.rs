@@ -157,6 +157,12 @@ impl HeadState {
 
     pub fn cut(&self) -> Cut { self.meta.head() }
 
+    pub fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
+
+    pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
+        self.meta.surviving_position_at(position, time)
+    }
+
     pub fn live(&self) -> &LiveIndex { self.snapshot.live() }
 
     /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
@@ -565,6 +571,8 @@ impl HeadState {
 impl crate::snapshot::ReadBasis for HeadState {
     fn snapshot(&self) -> &Snapshot { &self.snapshot }
     fn cut(&self) -> Cut { HeadState::cut(self) }
+    fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
+    fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 { self.meta.surviving_position_at(position, time) }
 
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         HeadState::unresident(self, tables)
@@ -701,7 +709,7 @@ mod tests {
         let meta = Arc::new(both.meta.advance(head).unwrap());
         first.meta = Arc::clone(&meta);
         both.meta = meta;
-        let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None };
+        let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
 
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
 
