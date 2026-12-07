@@ -7,13 +7,12 @@ use std::sync::Arc;
 use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, Versioned, WriteError, root_digest,
 };
-use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, segment_log::Epoch};
+use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::{Epoch, SeatedLog}};
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version};
 use uuid::Uuid;
 
 use super::{MultiDatabase, MultiOptions, WriterEpoch};
-use rtdb_log::segment_log::Seat as LogSeat;
 use rtdb_store::directory::registers::quarantine::QuarantineRecord;
 
 use rtdb_tx::replay::Committed;
@@ -76,7 +75,7 @@ impl Seating {
     }
 }
 
-pub(super) struct Seat {
+pub(super) struct WriterState {
     pub(super) health: Health,
     pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
     pub(super) keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
@@ -97,7 +96,7 @@ pub(super) struct Seat {
     pub(super) segments_read: u64,
 }
 
-impl Seat {
+impl WriterState {
     pub(super) fn unseated(options: &MultiOptions) -> Self {
         let clock = options.runtime_clock;
         let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
@@ -215,8 +214,8 @@ impl SeatLifecycle<'_> {
                     ReadHead::Latest => walk(&log, store, &segment).await?,
                 };
                 let clock = database.options.runtime_clock;
-                let seat = LogSeat {
-                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, move || clock.runtime_now())), epoch: Epoch(head.version.0),
+                let seat = SeatedLog {
+                    log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || clock.runtime_now())), epoch: Epoch(head.version.0),
                     witnessed: Arc::clone(&database.seat.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
@@ -314,8 +313,8 @@ impl SeatLifecycle<'_> {
             self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }
         let clock = self.database.runtime_clock();
-        self.database.db_log = self.database.db_log.seated(LogSeat {
-            log, writer: Arc::new(SeatWriter::new(writer, tail, move || clock.runtime_now())
+        self.database.db_log = self.database.db_log.seated(SeatedLog {
+            log, writer: Arc::new(Seat::new(writer, tail, move || clock.runtime_now())
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
@@ -428,8 +427,8 @@ impl SeatLifecycle<'_> {
     }
 
     /// The writer's roll in place, when it must roll ([`SeatStatus::needs_reseal`]) and its segment is unfenced
-    /// ([`SeatWriter::unfenced`]): the segment's lifetime or record count, or a lost member. Its seat's capability seals
-    /// the head onto a fresh segment and `K_S` ([`SeatWriter::roll`]), handing over the newest checkpoint a root object
+    /// ([`Seat::unfenced`]): the segment's lifetime or record count, or a lost member. Its seat's capability seals
+    /// the head onto a fresh segment and `K_S` ([`Seat::roll`]), handing over the newest checkpoint a root object
     /// carries in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
     /// segment return first.
     /// A fenced reseal never rolls in place: it answers [`Roll::Fenced`], and the writer seals onward by teardown.
@@ -497,7 +496,7 @@ impl SeatStatus<'_> {
         self.database.seat.health.incident().is_some() || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
-    /// When this writer's segment comes due to roll by its age alone (`SeatWriter::roll_due`); `None` with no seat.
+    /// When this writer's segment comes due to roll by its age alone (`Seat::roll_due`); `None` with no seat.
     pub fn roll_due(&self) -> Option<tokio::time::Instant> {
         self.database.db_log.seat().map(|seat| seat.writer.roll_due())
     }
@@ -515,7 +514,7 @@ impl SeatStatus<'_> {
 }
 
 /// The head version a seal over `seat` expects: the head's, while it names the seat's segment, else `rtdb/no-writer`.
-pub(super) async fn seat_version(seat: &LogSeat) -> Result<HeadVersion> {
+pub(super) async fn seat_version(seat: &SeatedLog) -> Result<HeadVersion> {
     let head = seat.log.head().await.map_err(log_anomaly)?;
     match head.value {
         Head::Hot { segment, .. } if segment == seat.segment().id => Ok(head.version),

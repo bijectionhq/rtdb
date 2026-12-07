@@ -154,7 +154,7 @@ pub struct SegmentLog {
     pub database: Uuid,
     tail: Arc<TailPoll>,
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
-    seat: Option<Seat>,
+    seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
     fork_birth: Option<(crate::frame_header::ForkBirthCut, Option<Bytes>)>,
 }
@@ -162,21 +162,21 @@ pub struct SegmentLog {
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
 /// before it that hold the records above the root it opened from.
 #[derive(Clone)]
-pub struct Seat {
+pub struct SeatedLog {
     pub log: crate::DatabaseLog,
-    pub writer: Arc<crate::SeatWriter>,
+    pub writer: Arc<crate::seat::Seat>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub epoch: Epoch,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
     pub witnessed: Arc<crate::WitnessedTime>,
 }
 
-impl Seat {
+impl SeatedLog {
     /// The segment this writer alone appends to.
     pub fn segment(&self) -> SegmentRef { self.writer.segment() }
 
     /// Its segment and the tail below it, as one value.
-    pub fn stand(&self) -> Arc<crate::Stand> { self.writer.stand() }
+    pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
     pub fn has_head_lease(&self) -> Option<std::time::Instant> {
         self.writer.has_head_lease(self.log.limits?.quiet_ms)
@@ -298,14 +298,14 @@ impl SegmentLog {
     }
 
     /// This log with its appends going to `seat`'s segment.
-    pub fn seated(&self, seat: Seat) -> Self {
+    pub fn seated(&self, seat: SeatedLog) -> Self {
         Self { seat: Some(seat), ..self.clone() }
     }
 
-    pub fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
+    pub fn seat(&self) -> Option<&SeatedLog> { self.seat.as_ref() }
 
     /// The seat a page, an append or a drop goes through: a database with none reads only what storage holds.
-    fn seated_on(&self) -> SegmentLogResult<&Seat> {
+    fn seated_on(&self) -> SegmentLogResult<&SeatedLog> {
         self.seat.as_ref().ok_or(SegmentLogError::Unavailable)
     }
 

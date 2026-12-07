@@ -2857,7 +2857,8 @@ value ColdRoot {
 
 rule WriterOpensOnWonHead {
     -- The control plane installs a writer on a `Hot{segment, writer}` head it won by CAS, with the root it opens from, the fenced segments that hold the records above that root, and the writer capability Logkeeper's seal returned with the head (`Sealed::Hot`).
-    -- The capability is the only way to append to the segment: it is not `Clone`, the seat holds it in one monitor its appender and flusher share (`SeatWriter`), a roll in place swaps it there, and only a self-seal takes it out, consuming it.
+    -- The appender and flusher share the one append capability through the `Seat` monitor.
+    -- A roll in place replaces the capability, and a self-seal consumes it.
     -- The writer reads the head first and appends nothing unless the head names its segment at the version its CAS produced.
     -- Every reader of a `Cold` or `End` head checks its `RootBasis` against the position and chain it records (`checked_head`, Logkeeper's `Head::check_basis`), under the verifier of the cell CA that issued the keepers' identities.
     -- A wake from a `Cold` head whose basis does not admit its recorded end, a head stripped of its basis, a minority certificate on a head that declares no loss, and the adopt of a moved database's `End` failing the same check, are refused `rtdb/fence-certificate`.
@@ -2935,14 +2936,15 @@ rule FreshRead {
 rule WriterCoversRolledSegments {
     -- The log rolls a writer's segment `ROLL_LEAD` before `D_SEG`, or near `MAX_SEGMENT_RECORDS` records, whichever comes first, or once a member is lost (`Writer::needs_reseal`), and the writer rolls onto a fresh segment, handing over its old segment's newest checkpoint.
     -- The writer tick's roll and a keeper-loss roll are rolls in place (`SeatLifecycle::roll`): the writer is still the writer, so it keeps its seat and every append in flight.
-    -- A roll is in place only while its segment is unfenced: no call on it was answered `Fenced` or left `Unknown`, and the keepers answer it unfenced (`SeatWriter::unfenced`).
+    -- A roll in place requires the keepers to report the segment unfenced and every prior call to have returned an outcome other than `Fenced` or `Unknown` (`Seat::unfenced`).
     -- A fenced reseal never rolls in place: another writer may hold authority, so the writer tears down and seals onward through the fenced path (`SeatLifecycle::withdraw`, `Withdrawn::reseal`, a fresh `open_writer`).
     -- An append whose outcome Logkeeper could not settle (`WriteError::Unknown`, which includes a member answering `Fenced` after the batch was sent while another may hold it) is never read as not applied: the writer reseals by teardown, and the recovered end decides whether the batch landed.
     -- Only a definite refusal (`WriteError::Definite`) says nothing of the batch was appended.
     -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state.
     -- An `Expired` refusal is definite, since the log appended nothing of the batch: the seat rolls its segment in place and sends the batch once more at the same position on the fresh segment.
     -- That retry is the only one the seat makes: an `Unknown` outcome goes to the caller's keyed retry, settled by the recovered end, and is never sent again by the seat.
-    -- A roll in place (`SeatWriter::roll`) is the head CAS of a self-seal, `Writer::reseal`, with the fresh `K_S` written before the CAS, taken once every call in flight on the old segment returned; the database, its seat and its epoch stay, and the old segment joins the seat's tail.
+    -- After every in-flight call on the old segment returns, a roll in place (`Seat::roll`) writes the fresh `K_S` and installs the new segment by head CAS.
+    -- The database, seat and epoch continue, and the old segment joins the seat's tail.
     -- A roll refused before any fence leaves the capability writing the old segment; any other failure leaves the seat with none, and the next wake seals onward.
     -- A fence landing after the unfenced check races the roll's own seal: each certificate authenticates its own recovered end of the old segment, and the two may differ by unacknowledged positions; the same-version CAS installs exactly one, and quorum intersection puts every acknowledged append in its end.
     -- A roll in place, like an open above a fenced segment, flushes at once to cover the segment it left.

@@ -21,7 +21,7 @@ use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;
-use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
+use rtdb_log::{PoolLog, seat::Seat, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_native_api::flight::exchange::{ExchangeCall, FlightExchange, RequestOrigin};
 use rtdb_session::serving::Attachment;
@@ -1389,7 +1389,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
     let first = 9i64.to_be_bytes();
     writer.append(Lsn(1), vec![evidence_record(&first)]).await.unwrap();
     writer.roll(writer.segment().id, None).await.unwrap();
@@ -1839,7 +1839,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let query = query(db);
     let cold = fixture.log.head(&database).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(&database, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
     writer.append(Lsn(1), vec![evidence_record(b"before roll")]).await.unwrap();
     let principal = reader(&["orders"]).await;
     let route = HeadsRoute(Arc::clone(&fixture.heads));

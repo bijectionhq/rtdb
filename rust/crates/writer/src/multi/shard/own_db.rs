@@ -27,8 +27,8 @@ use logkeeper_contract::{
 use rtdb_budget::kernel::RootPublish;
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
-use rtdb_log::{DatabaseLog, SeatWriter, WitnessedTime, log_anomaly, write_anomaly};
-use rtdb_log::segment_log::{DropCoveredError, Epoch, FreshHead, Seat, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
+use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
+use rtdb_log::segment_log::{DropCoveredError, Epoch, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -71,12 +71,12 @@ impl LogShardDatabases {
 
     /// `database`'s log over `seat`, as home's log appends: each frame sealed under home's protection at the
     /// coordinates the port places it at, the next append starting after `head`.
-    fn home_log(&self, database: Uuid, seat: Seat, head: Lsn) -> Result<Arc<dyn HomeLog>> {
+    fn home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<Arc<dyn HomeLog>> {
         Ok(self.segment_home_log(database, seat, head)?.1)
     }
 
     /// [`Self::home_log`], with the seated log it appends through.
-    fn segment_home_log(&self, database: Uuid, seat: Seat, head: Lsn) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
+    fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let epoch = seat.epoch;
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
         let log: Arc<dyn HomeLog> = Arc::new(SegmentHomeLog::new(db_log.clone(), epoch, Arc::clone(&self.clock), head)?);
@@ -94,8 +94,8 @@ impl LogShardDatabases {
         let Won { log, writer, version, tail, .. } = won;
         let head = Lsn(writer.segment().genesis.base.0.saturating_sub(1));
         let now = Arc::clone(&self.runtime_now);
-        let seat = Seat {
-            log, writer: Arc::new(SeatWriter::new(writer, tail, move || now())), epoch: Epoch(version.0),
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::new(writer, tail, move || now())), epoch: Epoch(version.0),
             witnessed: self.witnessed(),
         };
         let (db_log, log) = self.segment_home_log(database, seat, head)?;
@@ -163,7 +163,7 @@ impl ShardDatabases for LogShardDatabases {
     }
 
     /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
-    /// reads the stream back and appends nothing (`SeatWriter::reading`).
+    /// reads the stream back and appends nothing (`Seat::reading`).
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let log = self.log_of(database);
         let current = log.head().await.map_err(log_anomaly)?;
@@ -176,8 +176,8 @@ impl ShardDatabases for LogShardDatabases {
         let (_, tail) = walk(&log, self.store.as_ref(), &segment).await?;
         let head = Lsn(segment.genesis.base.0.saturating_sub(1));
         let now = Arc::clone(&self.runtime_now);
-        let seat = Seat {
-            log, writer: Arc::new(SeatWriter::reading(segment, tail, move || now())), epoch: Epoch(current.version.0),
+        let seat = SeatedLog {
+            log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: Epoch(current.version.0),
             witnessed: self.witnessed(),
         };
         self.home_log(database, seat, head)

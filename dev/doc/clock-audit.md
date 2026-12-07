@@ -46,7 +46,7 @@ Status:
 | `adapter/src/feed/selected.rs` | `HostClock::runtime_now` | pacing | Caps a Changes exchange's wait for the next covered page. | injected runtime clock |
 | `log/src/signed_time.rs:49` | `Instant::now` | pacing | When a witness started waiting unfolded, so the writer appends a `Beacon` (`beacon_due`). | injected runtime clock |
 | Directory register callers | `Clock::unix_millis` | pacing | Members, keeper hints and retry records use Unix millisecond deadlines. | injected in the callers |
-| `log/src/seat_writer.rs` (`Stand::seated`) | `Instant::now` | pacing | When a segment's writer was seated or rolled in place, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | injected runtime clock |
+| `log/src/seat.rs` (`Stand::seated`) | `Instant::now` | pacing | When a segment's writer was seated or rolled in place, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | injected runtime clock |
 | `multi/src/command.rs:191` | `SystemTime::now` | decision | Certificate validity when the identity is loaded; X.509 is defined on wall time, and a keeper witness is only reachable over TLS. | injected |
 | `multi/src/command.rs:199` | `SystemTime::now` | decision | Same, for an issued identity. | injected |
 | `multi/src/command.rs:220` | `SystemTime::now` | decision | The standing of a certificate that is never renewed. | injected |

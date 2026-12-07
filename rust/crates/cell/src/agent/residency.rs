@@ -691,8 +691,8 @@ impl Residency {
     /// longer holds is not scheduled again.
     ///
     /// An append whose outcome Logkeeper could not settle (`Unknown(Append)`, a post-send `Fenced` among them), or one
-    /// refused `Expired` that the seat's own roll in place (`SeatWriter::append`) did not clear, leaves the writer's
-    /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's [`InUse`] reseals at once, and the
+    /// refused `Expired` that the seat's own roll in place (`rtdb_log::seat::Seat::append`) did not clear, leaves the writer's
+    /// capability needing a reseal (`rtdb_log::seat::Seat::needs_reseal`): the call's [`InUse`] reseals at once, and the
     /// reseal's recovered end decides what landed. A segment that nears its lifetime is visited when it comes due
     /// to roll; one that loses a member while its database is idle is caught by the next append, whose refusal rolls
     /// it, or by the next visit.

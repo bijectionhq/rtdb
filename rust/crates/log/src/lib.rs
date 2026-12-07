@@ -12,7 +12,7 @@ pub mod restorable_floor;
 mod head_annex;
 pub mod scoped_head;
 pub mod head_feed;
-pub mod seat_writer;
+pub mod seat;
 pub mod segment_continuity;
 pub mod signed_time;
 pub mod terminal;
@@ -23,7 +23,6 @@ pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, Epoch, Qu
 pub use limits::{LogId, LogLimits, ROLL_LEAD, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};
-pub use seat_writer::{SeatWriter, Stand};
 pub use signed_time::{BoundedTime, FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
 pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
 

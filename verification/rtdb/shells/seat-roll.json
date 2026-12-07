@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/log/src/seat_writer.rs"
+        "rust/crates/log/src/seat.rs"
       ],
       "require": {
         "only a definite expiry gets a single resend at the same position": "(?s)pub async fn append\\(&self, at: Lsn, records: Vec<Record>\\) -> WriteResult<Appended> \\{\\s*let expired = match self\\.held\\.read\\(\\)\\.await\\.as_ref\\(\\) \\{\\s*None => return Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\),\\s*Some\\(writer\\) if self\\.archive_limit\\.is_some_and\\(\\|limit\\| \\{\\s*at\\.0\\.saturating_sub\\(writer\\.segment\\(\\)\\.genesis\\.base\\.0\\)\\.saturating_add\\(records\\.len\\(\\) as u64\\) > limit\\s*\\}\\) => writer\\.segment\\(\\)\\.id,\\s*Some\\(writer\\) => match self\\.append_on\\(writer\\.as_ref\\(\\), at, records\\.clone\\(\\)\\)\\.await \\{\\s*Err\\(WriteError::Definite\\(Refusal::Expired\\)\\) => writer\\.segment\\(\\)\\.id,\\s*outcome => return outcome,\\s*\\},\\s*\\};\\s*if self\\.roll\\(expired, None\\)\\.await\\.is_err\\(\\) \\{\\s*return Err\\(WriteError::Definite\\(Refusal::Expired\\)\\);\\s*\\}\\s*match self\\.held\\.read\\(\\)\\.await\\.as_ref\\(\\) \\{\\s*Some\\(writer\\) => self\\.append_on\\(writer\\.as_ref\\(\\), at, records\\)\\.await,\\s*None => Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\),\\s*\\}\\s*\\}",

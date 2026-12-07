@@ -24,12 +24,12 @@ const CLOCK_RATE_DRIFT_PPM: u64 = logkeeper_contract::WITNESS_DRIFT_PPM;
 /// Monitor, whose roll and withdrawal wait until every call in flight on the capability has returned.
 ///
 /// The pipeline appends with the database unlocked while the flusher checkpoints under its lock, so both reach the
-/// capability here. Only [`SeatWriter::roll`] swaps it, in place, and only [`SeatWriter::withdraw`] takes it out, once.
+/// capability here. Only [`Seat::roll`] swaps it, in place, and only [`Seat::withdraw`] takes it out, once.
 /// After that every call refuses `Fenced`, as Logkeeper's own handle does once fenced: nothing was sent.
 ///
 /// A fenced reseal never rolls in place. Fenced means another writer may hold authority, so the writer tears down and
-/// re-wakes through the fenced path; only a roll whose segment is unfenced ([`SeatWriter::unfenced`]) keeps the seat.
-pub struct SeatWriter {
+/// re-wakes through the fenced path; only a roll whose segment is unfenced ([`Seat::unfenced`]) keeps the seat.
+pub struct Seat {
     held: RwLock<Option<Box<dyn Writer>>>,
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
@@ -82,7 +82,7 @@ impl Stand {
     }
 }
 
-impl SeatWriter {
+impl Seat {
     /// The seat of `writer`, above the fenced segments `tail`, oldest first.
     pub fn new(
         writer: Box<dyn Writer>,
@@ -391,7 +391,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_delayed_ack_cannot_restart_the_head_lease_at_receipt() {
         let (_, _, capability) = hot_writer().await;
-        let writer = SeatWriter::new(Box::new(DelayedAck(capability)), Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(Box::new(DelayedAck(capability)), Vec::new(), crate::test_runtime_now);
         writer.append(writer.segment().genesis.base, record()).await.unwrap();
         assert!(writer.has_head_lease(100).is_none());
     }
@@ -399,7 +399,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_head_lease_requires_an_acknowledged_record_on_the_current_segment() {
         let (_, log, capability) = hot_writer().await;
-        let writer = SeatWriter::new(capability, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(capability, Vec::new(), crate::test_runtime_now);
         let segment = writer.segment();
         assert!(writer.has_head_lease(100).is_none());
 
@@ -474,7 +474,7 @@ mod tests {
     async fn a_writer_rolls_within_the_roll_lead_of_its_segments_lifetime() {
         let (_world, _log, writer) = hot_writer().await;
         let before = tokio::time::Instant::now();
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now).rolling_within(Duration::from_millis(800));
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now).rolling_within(Duration::from_millis(800));
         let lead = Duration::from_millis(600);
         assert!((before + lead..=tokio::time::Instant::now() + lead).contains(&writer.roll_due()), "the roll is due one lead before its lifetime");
         assert!(!writer.needs_reseal(), "a fresh segment");
@@ -485,7 +485,7 @@ mod tests {
     #[tokio::test]
     async fn a_withdrawn_writer_hands_out_its_capability_once_and_then_appends_nothing() {
         let (_world, _log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let segment = writer.segment();
         let taken = writer.withdraw().await.expect("the capability");
         assert_eq!(taken.segment().id, segment.id);
@@ -498,7 +498,7 @@ mod tests {
     #[tokio::test]
     async fn a_seat_whose_append_was_answered_as_equivocation_never_rolls_in_place() {
         let (world, log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let segment = writer.segment();
         world.lock().unwrap().forge_resign(segment.id);
         let records = vec![Record::plain(bytes::Bytes::from_static(b"a"), [0; 32]), Record::plain(bytes::Bytes::from_static(b"b"), [0; 32])];
@@ -511,7 +511,7 @@ mod tests {
     #[tokio::test]
     async fn a_roll_in_place_keeps_the_seat_writing_and_its_old_segment_joins_the_tail() {
         let (_world, log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let old = writer.segment();
         let first = writer.append(old.genesis.base, record()).await.expect("an append on the old segment").end;
 
@@ -533,7 +533,7 @@ mod tests {
     async fn an_expired_append_rolls_the_seat_in_place_and_lands_once_on_the_fresh_segment() {
         let (world, log, writer) = hot_writer().await;
         world.lock().unwrap().set_max_segment_records(1);
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let old = writer.segment();
         let first = writer.append(old.genesis.base, record()).await.expect("the old segment's one record").end;
 
@@ -551,7 +551,7 @@ mod tests {
     async fn a_roll_refused_before_any_fence_leaves_the_seat_writing_its_old_segment() {
         let (_world, log, writer) = hot_writer().await;
         let old = writer.segment().clone();
-        let writer = SeatWriter::new(Box::new(RefusingReseal(writer)), Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(Box::new(RefusingReseal(writer)), Vec::new(), crate::test_runtime_now);
 
         assert_eq!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::Unreachable)));
         let stand = writer.stand();
@@ -566,7 +566,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_tick_roll_keeps_the_seat_writing_loses_nothing_in_flight_and_moves_the_old_segment_to_the_tail() {
         let (_world, log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now).rolling_within(Duration::from_millis(800));
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now).rolling_within(Duration::from_millis(800));
         let old = writer.segment();
         let first = writer.append(old.genesis.base, record()).await.expect("an append on the old segment").end;
         tokio::time::sleep(Duration::from_millis(610)).await;
@@ -593,7 +593,7 @@ mod tests {
     #[tokio::test]
     async fn a_keeper_loss_rolls_the_seat_in_place_onto_fresh_members() {
         let (world, log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let old = writer.segment();
         let first = writer.append(old.genesis.base, record()).await.expect("an append on the old segment").end;
         world.lock().unwrap().lose_member(old.id);
@@ -611,7 +611,7 @@ mod tests {
     #[tokio::test]
     async fn a_fenced_seat_never_reads_as_unfenced() {
         let (_world, log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let old = writer.segment();
         Maintenance::fence(&log, &old).await.expect("a fence of the seat's segment");
         assert!(!writer.unfenced(&log).await, "the keepers answer the segment fenced");
@@ -626,7 +626,7 @@ mod tests {
         let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), CellId::new("cell").unwrap(), PoolId::new("pool").unwrap(),
             Arc::new(NoRoots));
         world.lock().unwrap().silence([1; 32]);
-        let writer = SeatWriter::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new(), crate::test_runtime_now);
         let first = writer.append(old.genesis.base, record()).await.expect("an append before the check").end;
 
         assert!(writer.unfenced(&log).await, "the check passes");
@@ -648,7 +648,7 @@ mod tests {
     #[tokio::test]
     async fn a_fence_answered_after_the_check_refuses_the_roll_in_place_and_keeps_the_capability() {
         let (_world, log, writer) = hot_writer().await;
-        let writer = SeatWriter::new(writer, Vec::new(), crate::test_runtime_now);
+        let writer = Seat::new(writer, Vec::new(), crate::test_runtime_now);
         let old = writer.segment();
         assert!(writer.unfenced(&log).await, "the check passes");
         Maintenance::fence(&log, &old).await.expect("a fence after the check");

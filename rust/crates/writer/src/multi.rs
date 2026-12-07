@@ -259,7 +259,7 @@ pub struct MultiDatabase {
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    seat: seat::Seat,
+    seat: seat::WriterState,
     custody: custody::Custody,
     write_state: pipeline::WriteState,
     catalogs: Catalogs,
@@ -303,7 +303,7 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
-        let seat = seat::Seat::unseated(&options);
+        let seat = seat::WriterState::unseated(&options);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&seat.time_witnesses), *options.database.as_bytes()));
         Ok(Self {
             db_log,
