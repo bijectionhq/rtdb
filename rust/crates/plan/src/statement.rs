@@ -15,6 +15,10 @@ pub enum Dml {
     Erase { table: QualifiedTable, input: Arc<Relation> },
     Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter },
     Assert { input: Arc<Relation>, message: Option<String> },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Ddl {
     /// `placement` is Home unless the statement placed the table (SHARD-v1 §7).
     CreateTable {
         table: QualifiedTable, columns: Vec<(String, LogicalType)>,
@@ -48,6 +52,7 @@ pub enum Statement {
     Show { name: Vec<Identifier> },
     Explain { relation: Arc<Relation>, mode: crate::ExplainMode },
     Control(Box<crate::ControlStatement>),
+    Ddl(Ddl),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

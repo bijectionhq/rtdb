@@ -205,12 +205,8 @@ fn statement_places(
             }
             Dml::Delete { input, .. } | Dml::Erase { input, .. } | Dml::Assert { input, .. } =>
                 relation_places(input, parameters, rows),
-            // Definitions, grants and indexes are global records of home's (V6).
-            Dml::CreateTable { .. } | Dml::GrantRole { .. } | Dml::CreateSearchIndex { .. } | Dml::DropSearchIndex { .. }
-            | Dml::CreateOrderedIndex { .. } | Dml::DropOrderedIndex { .. } | Dml::CreateVectorIndex { .. }
-            | Dml::DropVectorIndex { .. } => Some(BTreeSet::from([Place::Home])),
         },
-        Statement::Control(_) => Some(BTreeSet::from([Place::Home])),
+        Statement::Control(_) | Statement::Ddl(_) => Some(BTreeSet::from([Place::Home])),
         Statement::Begin { .. } | Statement::Commit | Statement::Rollback | Statement::Set { .. } | Statement::Show { .. } =>
             Some(BTreeSet::new()),
     }

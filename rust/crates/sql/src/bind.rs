@@ -263,23 +263,23 @@ impl<'input> StatementBinder<'_, 'input> {
                         rtdb_value::id::PlacementClass::Group { name: group.normalized(), column: column.normalized() },
                 };
                 placement.validate()?;
-                Ok(Statement::Dml(Dml::CreateTable { table: self.target(table)?, columns, placement }))
+                Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(table)?, columns, placement }))
             }
-            Syntax::GrantRole { user, role, revoke } => Ok(Statement::Dml(Dml::GrantRole { user: user.normalized(), role: role.normalized(), revoke: *revoke })),
+            Syntax::GrantRole { user, role, revoke } => Ok(Statement::Ddl(Ddl::GrantRole { user: user.normalized(), role: role.normalized(), revoke: *revoke })),
             Syntax::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
                 let columns: Vec<_> = columns.iter().map(Identifier::normalized).collect();
                 if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() { return Err(error("CREATE SEARCH INDEX repeats a column")); }
                 if columns.iter().any(|name| name.starts_with('_')) { return Err(error("CREATE SEARCH INDEX cannot index internal columns")); }
-                Ok(Statement::Dml(Dml::CreateSearchIndex { name: name.normalized(), table: self.target(table)?, columns, analyzer: *analyzer, history: *history, if_not_exists: *if_not_exists }))
+                Ok(Statement::Ddl(Ddl::CreateSearchIndex { name: name.normalized(), table: self.target(table)?, columns, analyzer: *analyzer, history: *history, if_not_exists: *if_not_exists }))
             }
-            Syntax::DropSearchIndex { name } => Ok(Statement::Dml(Dml::DropSearchIndex { name: name.normalized() })),
+            Syntax::DropSearchIndex { name } => Ok(Statement::Ddl(Ddl::DropSearchIndex { name: name.normalized() })),
             Syntax::CreateOrderedIndex { name, table, columns, if_not_exists } => {
                 let columns: Vec<_> = columns.iter().map(Identifier::normalized).collect();
                 if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() { return Err(error("CREATE INDEX repeats a column")); }
                 if columns.iter().any(|name| name.starts_with('_') && name != "_id") { return Err(error("CREATE INDEX cannot index internal columns")); }
-                Ok(Statement::Dml(Dml::CreateOrderedIndex { name: name.normalized(), table: self.target(table)?, columns, if_not_exists: *if_not_exists }))
+                Ok(Statement::Ddl(Ddl::CreateOrderedIndex { name: name.normalized(), table: self.target(table)?, columns, if_not_exists: *if_not_exists }))
             }
-            Syntax::DropOrderedIndex { name } => Ok(Statement::Dml(Dml::DropOrderedIndex { name: name.normalized() })),
+            Syntax::DropOrderedIndex { name } => Ok(Statement::Ddl(Ddl::DropOrderedIndex { name: name.normalized() })),
             Syntax::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
                 let column = column.normalized();
                 let partition: Vec<_> = partition.iter().map(Identifier::normalized).collect();
@@ -287,10 +287,10 @@ impl<'input> StatementBinder<'_, 'input> {
                 if partition.iter().collect::<BTreeSet<_>>().len() != partition.len() || partition.contains(&column) {
                     return Err(error("CREATE VECTOR INDEX requires distinct partition columns other than the vector column"));
                 }
-                Ok(Statement::Dml(Dml::CreateVectorIndex { name: name.normalized(), table: self.target(table)?, column, partition,
+                Ok(Statement::Ddl(Ddl::CreateVectorIndex { name: name.normalized(), table: self.target(table)?, column, partition,
                     dimensions: *dimensions, method: method.clone(), recall: *recall, if_not_exists: *if_not_exists }))
             }
-            Syntax::DropVectorIndex { name } => Ok(Statement::Dml(Dml::DropVectorIndex { name: name.normalized() })),
+            Syntax::DropVectorIndex { name } => Ok(Statement::Ddl(Ddl::DropVectorIndex { name: name.normalized() })),
             Syntax::Records { patch, table, columns, records } => {
                 use crate::{StaticMutation, StaticMutationKind};
                 let StaticMutation { table, input, kind } = self.record_rows(*patch, table, columns, records)?;

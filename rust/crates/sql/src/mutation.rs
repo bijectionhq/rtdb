@@ -112,14 +112,17 @@ pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareO
 
 fn prepare_tx_with(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, forms: crate::bind::FormAllocation<'_>) -> Result<Mutation> {
     let prepared = crate::prepare_with(sql, catalog, options, forms)?;
-    let Statement::Dml(dml) = prepared.statement else { return Err(Anomaly::incorrect("xtdb.query/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")); };
-    lower(dml)
+    match prepared.statement {
+        Statement::Dml(dml) => lower_dml(dml),
+        Statement::Ddl(ddl) => Ok(lower_ddl(ddl)),
+        _ => Err(Anomaly::incorrect("xtdb.query/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")),
+    }
 }
 
 pub(crate) fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 pub(crate) fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 
-fn lower(dml: Dml) -> Result<Mutation> {
+fn lower_dml(dml: Dml) -> Result<Mutation> {
     Ok(match dml {
         Dml::Insert { table, input } => {
             if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("INSERT requires an _id column")); }
@@ -165,16 +168,21 @@ fn lower(dml: Dml) -> Result<Mutation> {
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
             Mutation::Patch { table, input: Arc::new(input.project(expressions)?) }
         }
-        Dml::CreateTable { table, columns, placement } => Mutation::CreateTable { table, columns, placement },
-        Dml::GrantRole { user, role, revoke } => Mutation::GrantRole { user, role, revoke },
-        Dml::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists },
-        Dml::DropSearchIndex { name } => Mutation::DropSearchIndex { name },
-        Dml::CreateOrderedIndex { name, table, columns, if_not_exists } => Mutation::CreateOrderedIndex { name, table, columns, if_not_exists },
-        Dml::DropOrderedIndex { name } => Mutation::DropOrderedIndex { name },
-        Dml::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } =>
-            Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists },
-        Dml::DropVectorIndex { name } => Mutation::DropVectorIndex { name },
     })
+}
+
+fn lower_ddl(ddl: Ddl) -> Mutation {
+    match ddl {
+        Ddl::CreateTable { table, columns, placement } => Mutation::CreateTable { table, columns, placement },
+        Ddl::GrantRole { user, role, revoke } => Mutation::GrantRole { user, role, revoke },
+        Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists },
+        Ddl::DropSearchIndex { name } => Mutation::DropSearchIndex { name },
+        Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => Mutation::CreateOrderedIndex { name, table, columns, if_not_exists },
+        Ddl::DropOrderedIndex { name } => Mutation::DropOrderedIndex { name },
+        Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } =>
+            Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists },
+        Ddl::DropVectorIndex { name } => Mutation::DropVectorIndex { name },
+    }
 }
 
 /// The input exposes `_iid` and a non-null `doc` struct.

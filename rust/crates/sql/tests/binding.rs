@@ -218,9 +218,10 @@ fn sql_writes_carry_no_iid_for_the_resolver_to_derive() {
 }
 
 #[test]
-fn create_or_alter_table_and_role_membership_are_transaction_operations() {
+fn table_and_role_declarations_bind_as_ddl_and_lower_in_transactions() {
     for sql in ["CREATE TABLE empty_table", "CREATE OR ALTER TABLE empty_table (_id, v)", "GRANT reader TO alice", "REVOKE reader FROM alice"] {
-        assert!(matches!(prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement, Statement::Dml(_)));
+        assert!(matches!(prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement, Statement::Ddl(_)));
+        assert!(rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).is_ok());
     }
 }
 
@@ -228,7 +229,7 @@ fn create_or_alter_table_and_role_membership_are_transaction_operations() {
 fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
     let sql = r#"CREATE TABLE docs (_id TEXT, "ExactName" BIGINT, effective TIMESTAMPTZ, tags TEXT[], dynamic)"#;
     let statement = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement;
-    let Statement::Dml(rtdb_plan::Dml::CreateTable { columns, .. }) = statement else {
+    let Statement::Ddl(rtdb_plan::Ddl::CreateTable { columns, .. }) = statement else {
         panic!("Expected a table declaration");
     };
     use rtdb_value::logical::TimeUnit;
@@ -253,7 +254,7 @@ fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
 fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
     use rtdb_value::id::PlacementClass;
     let placement = |sql: &str| {
-        let Statement::Dml(rtdb_plan::Dml::CreateTable { placement, .. }) = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement
+        let Statement::Ddl(rtdb_plan::Ddl::CreateTable { placement, .. }) = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement
         else { panic!("Expected a table declaration: {sql}") };
         placement
     };

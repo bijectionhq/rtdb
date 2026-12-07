@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(plan): bound definitions have their own ddl type` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-sql --test binding declarations_bind` and `cargo test --locked -p rtdb-sql --test binding create_table_places_a_table`.
+
 - `refactor(tx): finishing resolution produces a resolved write` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session write_retry` and `cargo test --locked -p rtdb-node --test native each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wrote`.
 - `refactor(cell): declare all control-plane families in rtdb-cell::records with HistoryPolicy and typed LifecycleOutcome` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell records`.
 
