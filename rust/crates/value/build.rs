@@ -7,7 +7,6 @@ use std::{env, fs::File, io::Read, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=src/tzdb.rs");
-    println!("cargo:rerun-if-changed=src/tzdb/legacy.rs");
     let path = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory")).join("data/tzdb/2026e.dat");
     println!("cargo:rerun-if-changed={}", path.display());
     let mut bytes = Vec::new();

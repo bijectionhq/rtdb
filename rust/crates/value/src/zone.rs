@@ -1,7 +1,7 @@
 use std::{fmt, sync::OnceLock};
 use crate::error::{Anomaly, Result};
 use crate::{calendar::{CivilDate, CivilDateTime}, instant_text::Instant};
-use crate::tzdb::{self, Database, Rule, Rules, legacy::LegacyRules};
+use crate::tzdb::{self, Database, Rule, Rules};
 
 const MIN_INSTANT_SECOND: i64 = -31_557_014_167_219_200;
 const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
@@ -230,16 +230,8 @@ impl fmt::Display for ZoneId {
 pub fn timezone_names() -> Result<impl ExactSizeIterator<Item = &'static str>> { Ok(database()?.zones.iter().map(|zone| zone.name.as_str())) }
 
 /// The version of the bundled time-zone rules.
-/// - Errors: `xtdb/tzdb-unavailable` when the zone database cannot be loaded.
+/// - Errors: `rtdb/tzdb-unavailable` when the zone database cannot be loaded.
 pub fn tzdb_version() -> Result<&'static str> { Ok(database()?.version.as_str()) }
-
-/// A region's name, the name `TimeZone` resolves it to, and its `TimeZone` rules; `None` when the database has no such region.
-pub fn legacy_rules(name: &str) -> Result<Option<(&'static str,&'static str,&'static LegacyRules)>> {
-    let database = database()?;
-    let Ok(index) = database.zones.binary_search_by(|zone| zone.name.as_str().cmp(name)) else { return Ok(None); };
-    let zone = &database.zones[index];
-    Ok(Some((zone.name.as_str(),zone.legacy_name.as_str(),&database.legacy[zone.rules])))
-}
 
 /// The OpenJDK `tzdb.dat` the build selected and validated.
 static BUNDLED_TZDB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tzdb.dat"));

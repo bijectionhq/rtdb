@@ -25,9 +25,8 @@ fn deps_stay_within_the_kernel_dag() {
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
         ("rtdb-budget", &["rtdb-value"][..]),
         ("rtdb-columnar", &["rtdb-budget", "rtdb-value"][..]),
-        ("rtdb-format", &["rtdb-budget", "rtdb-columnar", "rtdb-java-date", "rtdb-value"][..]),
+        ("rtdb-format", &["rtdb-budget", "rtdb-columnar", "rtdb-value"][..]),
         ("rtdb-identity", &["rtdb-budget", "rtdb-log", "rtdb-value"][..]),
-        ("rtdb-java-date", &["rtdb-budget", "rtdb-value"][..]),
         ("rtdb-keys", &["rtdb-budget", "rtdb-value"][..]),
         ("rtdb-log", &["rtdb-value"][..]),
         ("rtdb-observe", &["rtdb-budget", "rtdb-value"][..]),

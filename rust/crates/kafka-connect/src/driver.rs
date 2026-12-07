@@ -6,8 +6,8 @@ use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, Sou
 use {rtdb_budget::allocation::AllocationScope, rtdb_value::error::{Anomaly, Result}};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use super::{ConnectConfig, ConversionContext, Converter, DateEnvironment, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, error};
-use rtdb_java_date::jvm_number::signed_integer;
+use super::{ConnectConfig, ConversionContext, Converter, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, error};
+fn signed_integer(s: &str) -> Option<i64> { s.trim().parse::<i64>().ok() }
 use crate::cluster::KafkaClusterConfig;
 use crate::transport::BrokerTransport;
 mod native_account;
@@ -98,16 +98,15 @@ pub struct SourceDriver {
     plugins: PluginRegistry,
     indexer: Box<dyn RecordIndexer>,
     memory: Arc<MemoryBudget>,
-    environment: Arc<DateEnvironment>,
     progress: Arc<SourceProgress>,
     metrics: Option<(SourceIdentity, Arc<dyn SourceObserver>)>,
 }
 impl SourceDriver {
     /// The assignment owner must await `run`; all converter, consumer, and transform state ends with that future.
-    pub fn new(cluster: KafkaClusterConfig, source: SourceConfig, options: SourceOptions, plugins: PluginRegistry, indexer: Box<dyn RecordIndexer>, memory: Arc<MemoryBudget>, environment: Arc<DateEnvironment>) -> Result<Self> {
+    pub fn new(cluster: KafkaClusterConfig, source: SourceConfig, options: SourceOptions, plugins: PluginRegistry, indexer: Box<dyn RecordIndexer>, memory: Arc<MemoryBudget>) -> Result<Self> {
         options.validate()?;
         let config = source.validate()?;
-        Ok(Self { cluster, source, config, options, plugins, indexer, memory, environment, progress: Arc::new(SourceProgress(watch::channel(SourceStatus::default()).0)), metrics: None })
+        Ok(Self { cluster, source, config, options, plugins, indexer, memory, progress: Arc::new(SourceProgress(watch::channel(SourceStatus::default()).0)), metrics: None })
     }
     pub fn with_observer(mut self, database: String, observer: Arc<dyn SourceObserver>) -> Self {
         self.metrics = Some((SourceIdentity { database, topic: self.source.topic.clone(), partition: self.options.partition }, observer)); self
@@ -128,7 +127,7 @@ impl SourceDriver {
         let mut assignment = TopicPartitionList::new();
         assignment.add_partition_offset(&self.source.topic, self.options.partition, Offset::Offset(next)).map_err(transport)?;
         consumer.assign(&assignment).map_err(transport)?;
-        let mut chain = self.plugins.chain_with_environment(&self.config, Arc::clone(&self.environment))?;
+        let mut chain = self.plugins.chain(&self.config)?;
         self.progress.0.send_modify(|state| state.connected = true);
         let _connected = ConnectionGuard(Arc::clone(&self.progress));
         let raw_bound = self.options.maximum_batch_bytes.checked_add(self.options.maximum_batch_records.checked_mul(1024).ok_or_else(overflow)?).ok_or_else(overflow)?;
@@ -167,7 +166,7 @@ impl SourceDriver {
                 record.timestamp_millis = raw.timestamp;
                 record.headers = raw.headers.into_iter().map(|(name, bytes)| {
                     context.reserve(bytes.as_ref().map_or(0, Vec::len).checked_mul(512).and_then(|size| size.checked_add(4096)).ok_or_else(overflow)?)?;
-                    Ok((name, super::header::decode_with_environment(bytes.as_deref(), &self.environment)?))
+                    Ok((name, super::header::decode(bytes.as_deref())?))
                 }).collect::<Result<_>>()?;
                 record.reservations = context.into_charges();
                 if let Some(record) = chain.apply(record)? { records.push((offset, record)); }

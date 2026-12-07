@@ -845,23 +845,11 @@ fn logical_value(
     let invalid = || error("conversion-error", "Invalid Protobuf logical value");
     let millis = match name {
         DATE => {
-            use rtdb_java_date::java_date::{CUTOVER_DAY, date_from_epoch_day, gregorian_day, julian_day};
-            use rtdb_value::calendar::MILLIS_PER_DAY;
+            use rtdb_value::calendar::{CivilDate, MILLIS_PER_DAY};
             let year = i32::try_from(integer("year")?).map_err(|_| invalid())?;
-            let month = u8::try_from(integer("month")?).map_err(|_| invalid())?;
-            let day = u8::try_from(integer("day")?).map_err(|_| invalid())?;
-            if year <= 0 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-                return Err(invalid());
-            }
-            let gregorian = gregorian_day(year, month, day);
-            let epoch_day = if gregorian >= CUTOVER_DAY {
-                gregorian
-            } else {
-                julian_day(year, month, day)
-            };
-            if date_from_epoch_day(epoch_day) != (year, month, day) {
-                return Err(invalid());
-            }
+            let month = u32::try_from(integer("month")?).map_err(|_| invalid())?;
+            let day = u32::try_from(integer("day")?).map_err(|_| invalid())?;
+            let epoch_day = CivilDate::from_ymd(year, month, day).map_err(|_| invalid())?.epoch_day();
             epoch_day.checked_mul(MILLIS_PER_DAY).ok_or_else(invalid)?
         }
         TIME => {

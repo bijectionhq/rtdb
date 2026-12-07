@@ -2073,17 +2073,6 @@ checksum = "4443176a9f2c162692bd3d352d745ef9413eec5782a80d8fd6f8a1ac692a07f7"
 [[package]]
 name = "fancy-regex"
 version = "0.16.2"
-dependencies = [
- "bit-set",
- "regex-automata",
- "regex-syntax",
- "stacker",
- "unicode-normalization",
-]
-
-[[package]]
-name = "fancy-regex"
-version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "998b056554fbe42e03ae0e152895cd1a7e1002aec800fdc6635d20270260c46f"
 dependencies = [
@@ -5322,7 +5311,6 @@ dependencies = [
  "bigdecimal",
  "chrono",
  "chrono-tz",
- "fancy-regex 0.16.2",
  "futures",
  "half",
  "num-bigint",
@@ -5331,9 +5319,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
- "rtdb-format",
  "rtdb-geometry",
- "rtdb-java-date",
  "rtdb-plan",
  "rtdb-session",
  "rtdb-sql-syntax",
@@ -5748,26 +5734,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-java-date"
-version = "0.1.0"
-dependencies = [
- "arrow-buffer",
- "bigdecimal",
- "fancy-regex 0.16.2",
- "num-bigint",
- "num-rational",
- "num-traits",
- "regex",
- "regex-syntax",
- "rtdb-budget",
- "rtdb-value",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "unicode-normalization",
-]
-
-[[package]]
 name = "rtdb-kafka"
 version = "0.1.0"
 dependencies = [
@@ -5783,8 +5749,8 @@ dependencies = [
  "openssl",
  "openssl-sys",
  "rdkafka",
+ "regex",
  "rtdb-budget",
- "rtdb-java-date",
  "rtdb-testkit",
  "rtdb-tls",
  "rtdb-value",
@@ -5823,7 +5789,6 @@ dependencies = [
  "reqwest 0.13.4",
  "rtdb-budget",
  "rtdb-format",
- "rtdb-java-date",
  "rtdb-keys",
  "rtdb-testkit",
  "rtdb-tx",
@@ -6951,7 +6916,7 @@ dependencies = [
  "base64 0.22.1",
  "bytecount",
  "email_address",
- "fancy-regex 0.16.2 (registry+https://github.com/rust-lang/crates.io-index)",
+ "fancy-regex",
  "fraction",
  "idna",
  "itoa",

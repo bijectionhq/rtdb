@@ -197,22 +197,13 @@ async fn eligible_schema_id_response_uses_typed_admission_on_the_live_get() {
         context.allocation_limit() - context.allocation_remaining()
     };
     drop(converter);
-    let mut projection_context = ConversionContext::new(Arc::clone(&memory));
-    schema_id::decode(body, &mut projection_context).unwrap().unwrap();
-    let projection = projection_context.allocation_limit() - projection_context.allocation_remaining();
-    drop(projection_context);
     let mut converter = RegistryConverter::open(&spec, RegistryFormat::Avro, false).unwrap();
-    let mut combined = ConversionContext::with_limit(Arc::clone(&memory), transport_charge + projection);
+    let mut combined = ConversionContext::new(Arc::clone(&memory));
     let root = tokio::time::timeout(std::time::Duration::from_secs(5), converter.fetch_schema_id(17, &mut combined)).await.unwrap().unwrap();
     assert_eq!(root.schema, "\"string\"");
-    assert_eq!(combined.allocation_remaining(), 0);
-    let mut legacy = ConversionContext::with_limit(Arc::clone(&memory), projection);
-    let failure = json_admission::parse(body, &mut legacy).unwrap_err();
-    assert!(failure.code.ends_with("/batch-too-large"));
     tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap();
     drop(root);
     drop(combined);
-    drop(legacy);
     drop(converter);
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -415,7 +406,7 @@ async fn registry_requests_use_the_supplied_transport() -> Result<()> {
         class_name: "io.confluent.connect.avro.AvroConverter".into(),
         options: BTreeMap::from([("schema.registry.url".into(), "https://registry.invalid".into())]),
     };
-    let mut converter = RegistryConverter::with_parsers(&spec, RegistryFormat::Avro, false, Some(broker), ParserFactories::default())?;
+    let mut converter = RegistryConverter::open_with_broker(&spec, RegistryFormat::Avro, false, Some(broker))?;
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
     let mut context = ConversionContext::new(Arc::clone(&memory));
     let response = converter.request(&["schemas".into(), "ids".into(), "7".into()], None, &mut context).await?;

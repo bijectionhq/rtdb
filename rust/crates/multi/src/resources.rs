@@ -48,20 +48,8 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVau
             parse_jaas: rtdb_kafka::config::parse_jaas,
             registry_http: connect_transport::registry_http,
         };
-        let now_millis = rtdb_auth::Clock::now(&clock).0.div_euclid(1000);
-        let environment = rtdb_kafka_connect::DateEnvironmentInput {
-            language: "en".into(),
-            script: String::new(),
-            region: "US".into(),
-            variant: String::new(),
-            unicode: std::collections::BTreeMap::new(),
-            timezone: "UTC".into(),
-            initialized_at: now_millis,
-            observed_at: now_millis,
-            constructed_at: now_millis,
-        };
         let factory = rtdb_kafka_connect::KafkaConnectSourceFactory::new(
-            Arc::clone(credentials), Arc::clone(memory), environment, broker,
+            Arc::clone(credentials), Arc::clone(memory), broker,
         );
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }

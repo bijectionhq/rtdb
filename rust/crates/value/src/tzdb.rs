@@ -3,9 +3,6 @@
 
 use std::collections::BTreeMap;
 
-#[path = "tzdb/legacy.rs"]
-pub mod legacy;
-
 pub const MAX_BYTES: usize = 1_048_576;
 
 /// The last version of a `tzdb.dat`: its regions in lexical order and the rules they share.
@@ -14,13 +11,11 @@ pub struct Database {
     pub version: String,
     pub zones: Vec<Zone>,
     pub rules: Vec<Rules>,
-    /// `TimeZone`'s form of each of `rules`, at the same index.
-    pub legacy: Vec<legacy::LegacyRules>,
 }
 
-/// A region identifier, the identifier `TimeZone` resolves it to, and the index of its rules.
+/// A region identifier and the index of its rules.
 #[derive(Debug)]
-pub struct Zone { pub name: String, pub legacy_name: String, pub rules: usize }
+pub struct Zone { pub name: String, pub rules: usize }
 
 #[derive(Debug)]
 pub struct Rules { pub initial: i32, pub fixed: bool, pub standard_initial: i32, pub standards: Vec<(i64,i32)>, pub transitions: Vec<(i64, i32)>, pub recurring: Vec<Rule> }
@@ -157,19 +152,6 @@ pub fn decode(bytes: &[u8]) -> Result<Database, String> {
         }
     }
     if zones.is_empty() { return Err("TZDB version contains no zones".into()); }
-    let mut aliases = BTreeMap::new();
-    while reader.position < bytes.len() {
-        let count = reader.count(4096)?;
-        aliases.clear();
-        for _ in 0..count {
-            let alias = reader.short()?;let target = reader.short()?;
-            if alias >= regions.len() || target >= regions.len() { return Err("Unknown TZDB alias index".into()); }
-            aliases.insert(regions[alias].clone(),regions[target].clone());
-        }
-    }
-    let legacy_entries = rules.iter().try_fold(0usize,|count,rules|count.checked_add(legacy::allocation_entries(rules)?).ok_or_else(||"Legacy TZDB table bound overflow".to_owned()))?;
-    if legacy_entries > 1_048_576 { return Err("Derived legacy TZDB transitions exceed the one-million-entry resource limit".into()); }
-    let legacy = rules.iter().map(legacy::build).collect();
-    let zones = zones.into_iter().map(|(name, rules)| Zone { legacy_name: aliases.get(&name).unwrap_or(&name).clone(), name, rules }).collect();
-    Ok(Database { version, zones, rules, legacy })
+    let zones = zones.into_iter().map(|(name, rules)| Zone { name, rules }).collect();
+    Ok(Database { version, zones, rules })
 }

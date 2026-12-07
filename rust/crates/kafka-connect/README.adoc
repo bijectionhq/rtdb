@@ -132,8 +132,7 @@ Client certificate selection retains all keystore identities and matches signatu
 PKCS12 store and private-key passwords are independent.
 Registry default trust uses the pinned Temurin 25.0.1+8 certificate store under a retained decode reservation; configured trust retains its keystore reservation.
 The native trust-store allocation bound requires runtime qualification.
-Date patterns use native hybrid Gregorian, Buddhist and five-era Japanese calendars with the pinned CLDR locale data, week fields, localized names/numbers, named zones and construction-time two-digit-year pivots.
-link:LEGACY-DATES.adoc[Connect date conversion] records the raw-millisecond boundary, process environment, resource ownership and remaining provider qualifications.
+Legacy Connect date transforms and Java date environments have been removed; header date/time literals use ISO-8601 parsing.
 Java regex, charset, float formatting, Gregorian cutover behavior, and header inference edge cases remain to be matched against their reference assertions.
 Source metrics expose an assignment-scoped registration guard and status channel, including native high-watermark minus application-offset lag.
 The guard receives every retained record's timestamp lag after a successful indexer batch, using the same millisecond clock observation for the entire batch.

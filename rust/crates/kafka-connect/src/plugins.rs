@@ -77,7 +77,6 @@ pub struct PluginRegistry {
     transforms: BTreeMap<String, Arc<dyn TransformFactory>>,
     predicates: BTreeMap<String, Arc<dyn PredicateFactory>>,
     broker: Option<BrokerTransport>,
-    parser_factories: super::registry::ParserFactories,
 }
 impl PluginRegistry {
     pub fn with_broker(mut self, broker: BrokerTransport) -> Self {
@@ -106,17 +105,10 @@ impl PluginRegistry {
     }
     pub fn converter(&self, spec: &PluginSpec, is_key: bool) -> Result<Box<dyn Converter>> {
         if let Some(factory) = self.converters.get(&spec.class_name) { return factory.open(&spec.options, is_key); }
-        super::converter::open(spec, is_key, self.broker, &self.parser_factories)
+        super::converter::open(spec, is_key, self.broker)
     }
-    /// Opens an assignment-owned, single-writer transform chain with explicit process date defaults.
-    /// It opens each referenced predicate once in first-use order, then opens the transforms in declaration order.
-    /// On failure it drops opened plugins in reverse opening order.
-    /// A completed chain drops transforms in step order, then predicates in first-use order.
-    /// Both orders assume normally returning plugin destructors.
-    /// Built-in date transforms retain the shared environment; custom factories retain their own configuration.
-    /// Eager configuration and allocation failures return before publishing the chain.
-    /// TimestampRouter constructs its formatter on the first timestamped record, so its pattern errors are returned by `apply`.
-    pub fn chain_with_environment(&self, config: &ConnectConfig, environment: Arc<super::DateEnvironment>) -> Result<TransformChain> {
+    /// Opens an assignment-owned, single-writer transform chain.
+    pub fn chain(&self, config: &ConnectConfig) -> Result<TransformChain> {
         let mut opening = OpeningChain { chain: TransformChain { steps: Vec::new(), predicates: Vec::new() } };
         let mut predicate_slots = BTreeMap::new();
         for alias in config.transforms.iter().filter_map(|spec| spec.predicate.as_deref()) {
@@ -128,7 +120,7 @@ impl PluginRegistry {
             }
         }
         for spec in &config.transforms {
-            let transform = match self.transforms.get(&spec.plugin.class_name) { Some(factory) => factory.open(&spec.plugin.options)?, None => super::transforms::open(&spec.plugin, Arc::clone(&environment))? };
+            let transform = match self.transforms.get(&spec.plugin.class_name) { Some(factory) => factory.open(&spec.plugin.options)?, None => super::transforms::open(&spec.plugin)? };
             let configuration_bytes = spec.plugin.options.iter().try_fold(4096usize, |size, (key, value)| size.checked_add(key.len()).and_then(|size| size.checked_add(value.len())).ok_or_else(|| error("allocation-overflow", "Transform configuration size overflow")))?;
             let predicate = spec.predicate.as_deref().map(|alias| predicate_slots[alias]);
             opening.chain.steps.push(Step { transform, predicate, negate: spec.negate, configuration_bytes });

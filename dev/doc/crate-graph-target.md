@@ -9,7 +9,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-value`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-value`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.

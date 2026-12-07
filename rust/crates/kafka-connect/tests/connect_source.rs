@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::source::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceDriver as _, SourceStart, SourceWrite};
 use rtdb_kafka_connect::cluster::KafkaClusterConfig;
-use rtdb_kafka_connect::{DateEnvironment, DateEnvironmentInput, DocsIndexer, SourceConfig, SourceDriver, SourceOptions, watermarks};
+use rtdb_kafka_connect::{DocsIndexer, SourceConfig, SourceDriver, SourceOptions, watermarks};
 use rtdb_value::id::{EntityId, TableRef};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -98,13 +98,9 @@ async fn registry_avro_records_become_documents_and_a_rule_failure_reaches_the_d
             ("value.converter.dlq.topic".into(), "failures".into()),
             ("value.converter.buffer.memory".into(), (1 << 20).to_string()),
         ]) };
-    let environment = DateEnvironment::from_inputs(DateEnvironmentInput {
-        language: "en".into(), script: String::new(), region: "US".into(), variant: String::new(), unicode: BTreeMap::new(), timezone: "UTC".into(),
-        initialized_at: 1_600_000_000_000, observed_at: 1_600_000_000_000, constructed_at: 1_600_000_000_000,
-    }, &memory).unwrap();
     let table = TableRef::new("public", "events");
     let source = SourceDriver::new(KafkaClusterConfig::new(cluster.bootstrap_servers()), source, SourceOptions::default(), rtdb_testkit::kafka_connect::plugins(),
-        Box::new(DocsIndexer::new(table.clone())), Arc::clone(&memory), environment).unwrap();
+        Box::new(DocsIndexer::new(table.clone())), Arc::clone(&memory)).unwrap();
     let cancellation = CancellationToken::new();
     let port = Arc::new(RecordingPort::default());
     let source_job = tokio::spawn(Box::new(source).run(SourceStart { bound_at: 3, cursor: None }, port.clone(), cancellation.clone()));
@@ -158,12 +154,8 @@ async fn a_source_resumes_after_its_cursor_and_reads_its_watermarks_from_the_bro
             ("value.converter.schemas.enable".into(), "false".into()),
         ]) };
     assert_eq!(watermarks(rtdb_testkit::kafka_connect::broker(), &kafka, &source, &SourceOptions::default(), &memory).await.unwrap(), (0, 3));
-    let environment = DateEnvironment::from_inputs(DateEnvironmentInput {
-        language: "en".into(), script: String::new(), region: "US".into(), variant: String::new(), unicode: BTreeMap::new(), timezone: "UTC".into(),
-        initialized_at: 1_600_000_000_000, observed_at: 1_600_000_000_000, constructed_at: 1_600_000_000_000,
-    }, &memory).unwrap();
     let driver = SourceDriver::new(kafka, source, SourceOptions::default(), rtdb_testkit::kafka_connect::plugins(),
-        Box::new(DocsIndexer::new(TableRef::new("public", "events"))), Arc::clone(&memory), environment).unwrap();
+        Box::new(DocsIndexer::new(TableRef::new("public", "events"))), Arc::clone(&memory)).unwrap();
     let cancellation = CancellationToken::new();
     let port = Arc::new(RecordingPort::default());
     let job = tokio::spawn(Box::new(driver).run(SourceStart { bound_at: 1, cursor: Some(partition(1)) }, port.clone(), cancellation.clone()));

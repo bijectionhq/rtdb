@@ -4,13 +4,6 @@ use prost_types::Any;
 use rtdb_kafka_connect::{ConnectConfig, ConnectData, PluginRegistry, SinkRecord, SourceConfig, SOURCE_TYPE};
 use rtdb_value::value::Value;
 
-fn environment() -> std::sync::Arc<rtdb_kafka_connect::DateEnvironment> {
-    use rtdb_kafka_connect::{DateEnvironment,DateEnvironmentInput};
-    DateEnvironment::from_inputs(DateEnvironmentInput {
-        language: "en".into(),script: String::new(),region: "US".into(),variant: String::new(),unicode: BTreeMap::new(),timezone: "UTC".into(),
-        initialized_at: 1_600_000_000_000,observed_at: 1_600_000_000_000,constructed_at: 1_600_000_000_000,
-    },&rtdb_budget::memory::MemoryBudget::new(256 << 20)).unwrap()
-}
 fn properties() -> BTreeMap<String, String> { BTreeMap::from([
     ("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()),
     ("value.converter".into(), "org.apache.kafka.connect.json.JsonConverter".into()),
@@ -28,11 +21,9 @@ fn transform_config(class: &str, options: &[(&str, &str)]) -> ConnectConfig {
 }
 
 const STOCK_TRANSFORMS: &[(&[&str], &[(&str, &str)])] = &[
-    (&["Cast$Key", "Cast$Value"], &[("spec", "int32")]),
     (&["DropHeaders"], &[("headers", "id")]),
     (&["ExtractField$Key", "ExtractField$Value"], &[("field", "id")]),
     (&["Filter"], &[]),
-    (&["Flatten$Key", "Flatten$Value"], &[]),
     (&["HeaderFrom$Key", "HeaderFrom$Value"], &[("fields", "id"), ("headers", "id"), ("operation", "copy")]),
     (&["HoistField$Key", "HoistField$Value"], &[("field", "id")]),
     (&["InsertField$Key", "InsertField$Value"], &[("topic.field", "source")]),
@@ -41,32 +32,32 @@ const STOCK_TRANSFORMS: &[(&[&str], &[(&str, &str)])] = &[
     (&["RegexRouter"], &[("regex", "events"), ("replacement", "records")]),
     (&["ReplaceField$Key", "ReplaceField$Value"], &[]),
     (&["SetSchemaMetadata$Key", "SetSchemaMetadata$Value"], &[("schema.name", "Event")]),
-    (&["TimestampConverter$Key", "TimestampConverter$Value"], &[("target.type", "unix")]),
-    (&["TimestampRouter"], &[]),
     (&["ValueToKey"], &[("fields", "id")]),
 ];
 
 #[test]
 fn all_concrete_kafka_transformation_classes_open_by_their_binary_names() {
     let registry = PluginRegistry::default();
-    let environment = environment();
     for &(names, options) in STOCK_TRANSFORMS {
         for name in names {
             let class = format!("org.apache.kafka.connect.transforms.{name}");
-            registry.chain_with_environment(&transform_config(&class, options), environment.clone())
+            registry.chain(&transform_config(&class, options))
                 .unwrap_or_else(|error| panic!("{class}: {error}"));
         }
+    }
+    for removed in ["Cast$Value", "Flatten$Value", "TimestampConverter$Value", "TimestampRouter"] {
+        let class = format!("org.apache.kafka.connect.transforms.{removed}");
+        assert_eq!(registry.chain(&transform_config(&class, &[])).err().unwrap().code, "xtdb.kafka-connect-source/unsupported-transform");
     }
 }
 
 #[test]
 fn whole_record_transform_suffixes_fail_class_lookup_before_option_validation() {
     let registry = PluginRegistry::default();
-    let environment = environment();
     for name in ["DropHeaders", "Filter", "InsertHeader", "RegexRouter", "TimestampRouter", "ValueToKey"] {
         for suffix in ["$Key", "$Value"] {
             let class = format!("org.apache.kafka.connect.transforms.{name}{suffix}");
-            let error = registry.chain_with_environment(&transform_config(&class, &[]), environment.clone())
+            let error = registry.chain(&transform_config(&class, &[]))
                 .err().unwrap_or_else(|| panic!("{class} opened"));
             assert_eq!(error.code, "xtdb.kafka-connect-source/plugin-class-not-found", "{class}");
             assert!(error.message.as_deref().is_some_and(|message| message.contains(class.as_str())), "{class}: {error}");
@@ -77,11 +68,10 @@ fn whole_record_transform_suffixes_fail_class_lookup_before_option_validation() 
 #[test]
 fn abstract_transform_classes_require_a_concrete_key_or_value_class() {
     let registry = PluginRegistry::default();
-    let environment = environment();
     for &(names, options) in STOCK_TRANSFORMS {
         if let Some(name) = names[0].strip_suffix("$Key") {
             let class = format!("org.apache.kafka.connect.transforms.{name}");
-            assert!(registry.chain_with_environment(&transform_config(&class, options), environment.clone()).is_err(), "{class}");
+            assert!(registry.chain(&transform_config(&class, options)).is_err(), "{class}");
         }
     }
 }
@@ -99,7 +89,7 @@ fn an_explicit_transform_factory_is_selected_before_stock_class_lookup() {
 
     let class = "org.apache.kafka.connect.transforms.Filter$Key";
     let registry = PluginRegistry::default().with_transform(class.into(), std::sync::Arc::new(Factory)).unwrap();
-    let error = registry.chain_with_environment(&transform_config(class, &[]), environment()).err().unwrap();
+    let error = registry.chain(&transform_config(class, &[])).err().unwrap();
     assert_eq!(error.code, "test/factory-option-error");
 }
 
@@ -170,7 +160,7 @@ async fn transforms_run_in_declared_order_and_predicate_negation_preserves_tombs
         ("predicates".into(), "deleted".into()), ("predicates.deleted.type".into(), "org.apache.kafka.connect.transforms.predicates.RecordIsTombstone".into()),
     ]);
     let config = ConnectConfig::parse(&values).unwrap(); let plugins = PluginRegistry::default();
-    let mut converter = plugins.converter(&config.value, false).unwrap(); let mut chain = plugins.chain_with_environment(&config,environment()).unwrap();
+    let mut converter = plugins.converter(&config.value, false).unwrap(); let mut chain = plugins.chain(&config).unwrap();
     let data = converter.decode("events", Some(br#"{"payload":{"old":42}}"#), &mut context).await.unwrap();
     let record = SinkRecord::new("events".into(), 0, 7, ConnectData::schemaless(Value::Utf8("id".into())), data);
     let record = chain.apply(record).unwrap().unwrap();
@@ -198,7 +188,7 @@ fn regex_router_uses_full_match_and_java_numeric_replacement_groups() {
         ("transforms.route.regex".into(), "(a|ab)".into()),
         ("transforms.route.replacement".into(), "$1suffix".into()),
     ]);
-    let mut chain = PluginRegistry::default().chain_with_environment(&ConnectConfig::parse(&values).unwrap(),environment()).unwrap();
+    let mut chain = PluginRegistry::default().chain(&ConnectConfig::parse(&values).unwrap()).unwrap();
     let record = SinkRecord::new("ab".into(), 0, 0, ConnectData::null(), ConnectData::null());
     assert_eq!(chain.apply(record).unwrap().unwrap().topic, "absuffix");
 }
@@ -226,7 +216,7 @@ fn header_from_moves_fields_and_insert_field_preserves_source_metadata() {
         ("transforms.headers.fields".into(), "origin".into()), ("transforms.headers.headers".into(), "x-origin".into()),
         ("transforms.headers.operation".into(), "move".into()),
     ]);
-    let mut chain = PluginRegistry::default().chain_with_environment(&ConnectConfig::parse(&values).unwrap(),environment()).unwrap();
+    let mut chain = PluginRegistry::default().chain(&ConnectConfig::parse(&values).unwrap()).unwrap();
     let record = SinkRecord::new("events".into(), 2, 17, ConnectData::null(), ConnectData::schemaless(Value::Map { entries: Vec::new(), sorted: false }));
     let record = chain.apply(record).unwrap().unwrap();
     assert_eq!(record.headers[0].0, "x-origin"); assert_eq!(record.headers[0].1.value, Value::Utf8("source".into()));
@@ -244,47 +234,12 @@ fn converter_limit_counts_all_charges_and_shared_owners_once() {
 }
 
 #[test]
-fn cast_uses_java_numeric_narrowing_and_string_range_checks() {
-    let mut values = properties(); values.extend([("transforms".into(), "cast".into()), ("transforms.cast.type".into(), "org.apache.kafka.connect.transforms.Cast$Value".into()), ("transforms.cast.spec".into(), "int8".into())]);
-    let mut chain = PluginRegistry::default().chain_with_environment(&ConnectConfig::parse(&values).unwrap(),environment()).unwrap();
-    let record = |value| SinkRecord::new("events".into(), 0, 1, ConnectData::null(), ConnectData::schemaless(value));
-    assert_eq!(chain.apply(record(Value::I64(257))).unwrap().unwrap().value.value, Value::I8(1));
-    assert_eq!(chain.apply(record(Value::F64(f64::INFINITY))).unwrap().unwrap().value.value, Value::I8(-1));
-    assert!(chain.apply(record(Value::Utf8("257".into()))).is_err());
-    assert_eq!(chain.apply(record(Value::Null)).unwrap().unwrap().value.value, Value::Null);
-}
-
-#[tokio::test]
-async fn flatten_propagates_ancestor_optional_defaults_and_preserves_arrays() {
-    let mut context = context(); let mut values = properties(); values.insert("value.converter.schemas.enable".into(), "true".into());
-    values.extend([("transforms".into(), "flatten".into()), ("transforms.flatten.type".into(), "org.apache.kafka.connect.transforms.Flatten$Value".into())]);
-    let config = ConnectConfig::parse(&values).unwrap(); let mut converter = PluginRegistry::default().converter(&config.value, false).unwrap();
-    let value = converter.decode("events", Some(br#"{"schema":{"type":"struct","fields":[{"field":"nested","type":"struct","optional":true,"fields":[{"field":"n","type":"int64","default":9},{"field":"xs","type":"array","items":{"type":"string"}}]}]},"payload":{"nested":{"n":null,"xs":["a","b"]}}}"#), &mut context).await.unwrap();
-    let mut chain = PluginRegistry::default().chain_with_environment(&config,environment()).unwrap();
-    let record = chain.apply(SinkRecord::new("events".into(), 0, 1, ConnectData::null(), value)).unwrap().unwrap();
-    assert_eq!(record.value.value, Value::Struct(StructFields::from([("nested.n".into(), Value::I64(9)), ("nested.xs".into(), Value::list(vec![Value::Utf8("a".into()), Value::Utf8("b".into())]))])));
-    let schema = record.value.schema.unwrap(); assert!(schema.field("nested.n").unwrap().schema.optional); assert_eq!(schema.field("nested.n").unwrap().schema.default, Some(Value::I64(9)));
-}
-
-#[test]
 fn mask_field_adds_missing_schemaless_fields_as_null_and_rejects_binary_masks() {
     let mut values = properties(); values.extend([("transforms".into(), "mask".into()), ("transforms.mask.type".into(), "org.apache.kafka.connect.transforms.MaskField$Value".into()), ("transforms.mask.fields".into(), "secret,missing".into())]);
-    let mut chain = PluginRegistry::default().chain_with_environment(&ConnectConfig::parse(&values).unwrap(),environment()).unwrap();
+    let mut chain = PluginRegistry::default().chain(&ConnectConfig::parse(&values).unwrap()).unwrap();
     let record = |value| SinkRecord::new("events".into(), 0, 1, ConnectData::null(), ConnectData::schemaless(Value::Map { entries: vec![(Value::Utf8("secret".into()), value)], sorted: false }));
     assert_eq!(chain.apply(record(Value::Utf8("sensitive".into()))).unwrap().unwrap().value.value, Value::Map { entries: vec![(Value::Utf8("missing".into()), Value::Null), (Value::Utf8("secret".into()), Value::Utf8(String::new()))], sorted: false });
     assert!(chain.apply(record(Value::Binary(vec![1, 2]))).is_err());
-}
-
-#[test]
-fn timestamp_router_replaces_timestamp_placeholders_inserted_from_topic_and_header_infers_width() {
-    let mut values = properties(); values.extend([
-        ("transforms".into(), "header,route".into()), ("transforms.header.type".into(), "org.apache.kafka.connect.transforms.InsertHeader".into()),
-        ("transforms.header.header".into(), "sequence".into()), ("transforms.header.value.literal".into(), "128".into()),
-        ("transforms.route.type".into(), "org.apache.kafka.connect.transforms.TimestampRouter".into()),
-    ]);
-    let mut chain = PluginRegistry::default().chain_with_environment(&ConnectConfig::parse(&values).unwrap(),environment()).unwrap();
-    let mut record = SinkRecord::new("events-${timestamp}".into(), 0, 1, ConnectData::null(), ConnectData::null()); record.timestamp_millis = Some(86_400_000);
-    let record = chain.apply(record).unwrap().unwrap(); assert_eq!(record.topic, "events-19700102-19700102"); assert_eq!(record.headers[0].1.value, Value::I16(128));
 }
 
 #[tokio::test]

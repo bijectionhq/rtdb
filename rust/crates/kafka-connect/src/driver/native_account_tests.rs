@@ -1,8 +1,8 @@
 use super::*;
 use std::collections::BTreeMap;
-use super::super::{DateEnvironment, PluginRegistry, SourceConfig, SourceContext, SourceDriver, SourceOptions};
+use super::super::{PluginRegistry, SourceConfig, SourceContext, SourceDriver, SourceOptions};
 
-use crate::{DateEnvironmentInput, DocsIndexer};
+use crate::DocsIndexer;
 use rdkafka::consumer::{BaseConsumer, Consumer};
 
 fn configuration() -> ClientConfig {
@@ -18,13 +18,8 @@ fn driver(memory: &Arc<MemoryBudget>) -> SourceDriver {
             ("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()),
             ("value.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()),
         ]) };
-    let environment = DateEnvironment::from_inputs(DateEnvironmentInput {
-        language: "en".into(), script: String::new(), region: "US".into(), variant: String::new(),
-        unicode: BTreeMap::new(), timezone: "UTC".into(), initialized_at: 1_600_000_000_000,
-        observed_at: 1_600_000_000_000, constructed_at: 1_600_000_000_000,
-    }, &MemoryBudget::new(256 << 20)).unwrap();
     SourceDriver::new(KafkaClusterConfig::new(""), source, SourceOptions::default(), PluginRegistry::default().with_broker(crate::transport::test_broker()),
-        Box::new(DocsIndexer::new(rtdb_value::id::TableRef::new("public", "docs"))), Arc::clone(memory), environment).unwrap()
+        Box::new(DocsIndexer::new(rtdb_value::id::TableRef::new("public", "docs"))), Arc::clone(memory)).unwrap()
 }
 
 fn context(driver: &SourceDriver) -> SourceContext {

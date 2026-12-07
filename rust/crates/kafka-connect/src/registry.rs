@@ -3,7 +3,6 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::Result;
 use crate::transport::{BrokerTransport, HttpBody, HttpClient};
-use rtdb_java_date::java_text::JavaText;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use super::{ConnectData, ConversionContext, Converter, PluginSpec, error};
@@ -14,15 +13,10 @@ mod dlq;
 mod body;
 mod references;
 mod json_admission;
-mod schema_id;
-mod factory;
 mod protobuf;
-pub(super) use factory::ParserFactories;
 use references::{ResolvedReferences, ResolvedSchema};
 #[cfg(test)]
 mod http_tests;
-mod response;
-pub(super) use response::symbols as reader_symbols;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RegistryFormat { Avro, Json, Protobuf }
@@ -34,8 +28,6 @@ pub(super) struct RegistryConverter {
     urls: Vec<reqwest::Url>,
     security: security::Security,
     format: RegistryFormat,
-    parsers: ParserFactories,
-    avro: Option<super::avro::AvroSchemaRuntime>,
     protobuf: Option<protobuf::Options>,
     is_key: bool,
     options: BTreeMap<String, String>,
@@ -241,9 +233,9 @@ struct Reference {
 impl RegistryConverter {
     #[cfg(test)]
     pub fn open(spec: &PluginSpec, format: RegistryFormat, is_key: bool) -> Result<Self> {
-        Self::with_parsers(spec, format, is_key, Some(crate::transport::test_broker()), ParserFactories::default())
+        Self::open_with_broker(spec, format, is_key, Some(crate::transport::test_broker()))
     }
-    pub(super) fn with_parsers(spec: &PluginSpec, format: RegistryFormat, is_key: bool, broker: Option<BrokerTransport>, parsers: ParserFactories) -> Result<Self> {
+    pub(super) fn open_with_broker(spec: &PluginSpec, format: RegistryFormat, is_key: bool, broker: Option<BrokerTransport>) -> Result<Self> {
         let options = &spec.options;
         let urls = options.get("schema.registry.url").ok_or_else(|| error("invalid-plugin-config", "schema.registry.url is required"))?.split(',').map(|value| {
             let url = reqwest::Url::parse(value.trim()).map_err(|cause| error("invalid-plugin-config", cause))?;
@@ -266,15 +258,10 @@ impl RegistryConverter {
             }
         }
         let protobuf = (format == RegistryFormat::Protobuf).then(|| protobuf::Options::parse(options, is_key)).transpose()?;
-        Ok(Self { client: None, broker, urls, security, format, parsers, avro: None, protobuf, is_key, options: options.clone(), schemas: BTreeMap::new(), order: VecDeque::new(), capacity, maximum_schema_bytes: 256 * 1024, next_avro_union: 0, reader_selection, latest, bindings: BTreeMap::new(), binding_order: VecDeque::new(), dlq: BTreeMap::new() })
+        Ok(Self { client: None, broker, urls, security, format, protobuf, is_key, options: options.clone(), schemas: BTreeMap::new(), order: VecDeque::new(), capacity, maximum_schema_bytes: 256 * 1024, next_avro_union: 0, reader_selection, latest, bindings: BTreeMap::new(), binding_order: VecDeque::new(), dlq: BTreeMap::new() })
     }
     async fn fetch_schema_id(&mut self, id: u32, context: &mut ConversionContext) -> Result<RegistrySchema> {
         let response = self.request_raw(&["schemas".into(), "ids".into(), id.to_string()], &[], None, context).await?;
-        if self.format == RegistryFormat::Avro {
-            if let Some(bytes) = response.bytes() {
-                if let Some(schema) = schema_id::decode(bytes, context)? { return Ok(schema); }
-            }
-        }
         let value = Self::decode_response(response, context)?;
         references::admit_typed_references(&value, context)?;
         serde_json::from_value(value).map_err(|cause| error("schema-registry", cause))
@@ -408,21 +395,12 @@ impl RegistryConverter {
             RegistryFormat::Protobuf => return protobuf::Document::parse(&document.root.schema, document.references.by_name(), context).map(DocumentPlan::Protobuf),
             RegistryFormat::Avro => (),
         }
-        let count = document.references.by_name().len();
-        let slots = count.checked_mul(std::mem::size_of::<JavaText<'_>>()).and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(|| error("allocation-overflow", "Avro reference slots exceed addressable memory"))?;
-        context.reserve(slots)?;
-        let mut references = Vec::new();
-        references.try_reserve_exact(count).map_err(|cause| error("allocation-failed", cause))?;
-        references.extend(document.references.texts().map(JavaText::from_utf8));
-        if self.avro.is_none() { self.avro = Some(self.parsers.avro(context)?); }
-        let runtime = self.avro.as_mut().expect("Avro runtime initialized");
-        let policy = super::avro::SourcePolicy { validate_defaults: false, fixed_bytes: super::avro::FixedBytesLimit::DEFAULT };
-        let plan = runtime.parse(Some(JavaText::from_utf8(&document.root.schema)), &references, &self.options, policy, context)?;
+        let references: Vec<String> = document.references.texts().map(str::to_owned).collect();
+        let plan = super::avro::AvroDatumPlan::parse(&document.root.schema, &references, &self.options)?;
         let bytes = std::mem::size_of::<super::avro::AvroDatumPlan>().checked_add(512)
             .ok_or_else(|| error("allocation-overflow", "Avro plan wrapper exceeds addressable memory"))?;
         let charge = context.reserve(bytes)?;
-        let datum = Arc::new(plan.expect("non-null Avro schema produced a datum plan"));
+        let datum = Arc::new(plan);
         Ok(DocumentPlan::Avro { datum, charge })
     }
     async fn reader_document(&mut self, writer: &SchemaDocument, id: u32, context: &mut ConversionContext) -> Result<Option<Arc<SchemaDocument>>> {

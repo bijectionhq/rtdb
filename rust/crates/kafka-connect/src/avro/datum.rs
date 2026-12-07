@@ -1,5 +1,4 @@
 use super::*;
-mod map_order;
 mod binary;
 mod numeric;
 pub(super) use numeric::{NumericInput, NumericKind, PackedArray, PackedLayout};
@@ -18,6 +17,7 @@ pub(super) enum PhysicalValue {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum MapKey { Utf8(Vec<u8>), String(String) }
 impl MapKey {
+    pub(super) fn as_bytes(&self) -> &[u8] { match self { Self::Utf8(value) => value.as_slice(), Self::String(value) => value.as_bytes() } }
     pub(super) fn len(&self) -> usize { match self { Self::Utf8(value) => value.len(), Self::String(value) => value.len() } }
     pub(super) fn into_text(self) -> String { match self { Self::Utf8(value) => java_utf8(&value), Self::String(value) => value } }
     fn as_string(&self) -> Self { match self { Self::Utf8(value) => Self::String(java_utf8(value)), Self::String(value) => Self::String(value.clone()) } }
@@ -39,11 +39,14 @@ impl<T> AvroMap<T> {
     fn order(&self) -> Result<Vec<usize>> {
         match self {
             Self::Ordered(entries) => Ok((0..entries.len()).collect()),
-            Self::Insertions { first_block, entries, strings: true } => {
-                let keys = entries.iter().map(|(key, _)| key.as_string()).collect::<Vec<_>>();
-                map_order::indices(*first_block, keys.iter())
+            Self::Insertions { entries, strings: true, .. } => {
+                let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_string()).collect();
+                Ok(sorted_key_indices(&keys))
             }
-            Self::Insertions { first_block, entries, strings: false } => map_order::indices(*first_block, entries.iter().map(|(key, _)| key)),
+            Self::Insertions { entries, strings: false, .. } => {
+                let keys: Vec<_> = entries.iter().map(|(key, _)| key.clone()).collect();
+                Ok(sorted_key_indices(&keys))
+            }
         }
     }
     pub(super) fn first_value(&self) -> Result<Option<&T>> { Ok(self.order()?.first().map(|index| &self.entries()[*index].1)) }
@@ -66,7 +69,21 @@ impl AvroDatum {
     pub(super) fn untracked(plan: Arc<AvroDatumPlan>, value: Avro) -> Self { Self { value, plan } }
 }
 pub(super) fn decode(plan: &AvroDatumPlan, bytes: &[u8]) -> Result<Avro> { binary::decode(plan, bytes) }
-pub(super) fn string_map_order<T>(entries: &[(MapKey, T)]) -> Result<Vec<usize>> { map_order::indices(entries.len(), entries.iter().map(|(key, _)| key)) }
+pub(super) fn string_map_order<T>(entries: &[(MapKey, T)]) -> Result<Vec<usize>> {
+    let mut last_by_key: BTreeMap<&[u8], usize> = BTreeMap::new();
+    for (idx, (key, _)) in entries.iter().enumerate() {
+        last_by_key.insert(key.as_bytes(), idx);
+    }
+    Ok(last_by_key.into_values().collect())
+}
+
+fn sorted_key_indices(keys: &[MapKey]) -> Vec<usize> {
+    let mut last_by_key: BTreeMap<&[u8], usize> = BTreeMap::new();
+    for (idx, key) in keys.iter().enumerate() {
+        last_by_key.insert(key.as_bytes(), idx);
+    }
+    last_by_key.into_values().collect()
+}
 pub(super) fn selected<'a>(mut schema: &'a Schema, mut value: &'a Avro, names: &'a BTreeMap<String, Schema>) -> Result<(&'a Schema, &'a Avro)> {
     loop {
         schema = resolve(schema, names)?;

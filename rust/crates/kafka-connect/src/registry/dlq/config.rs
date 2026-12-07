@@ -1,8 +1,10 @@
 use std::{collections::BTreeMap, time::Duration};
 use rtdb_value::error::Result;
-use rtdb_java_date::jvm_number::{signed_integer, trim_java};
 use crate::transport::{OAuthSetup, TranslateProducer};
 use super::{error, overflow};
+
+fn trim_java(s: &str) -> &str { s.trim() }
+fn signed_integer(s: &str) -> Option<i64> { s.trim().parse::<i64>().ok() }
 
 pub(super) struct Settings {
     pub properties: BTreeMap<String, String>,

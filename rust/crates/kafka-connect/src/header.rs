@@ -2,17 +2,17 @@ use std::{str::FromStr, sync::Arc};
 use rtdb_value::{decimal_text::DecimalValue, error::Result, value::Value};
 use super::{ConnectData, ConnectSchema, SchemaKind, error};
 
-pub(super) fn decode_with_environment(bytes: Option<&[u8]>, environment: &Arc<super::DateEnvironment>) -> Result<ConnectData> {
+pub(super) fn decode(bytes: Option<&[u8]>) -> Result<ConnectData> {
     let Some(bytes) = bytes else { return Ok(ConnectData::null()); };
-    match literal_with_environment(&String::from_utf8_lossy(bytes), environment) {
+    match literal(&String::from_utf8_lossy(bytes)) {
         Ok(value) => Ok(value),
         Err(cause) if cause.category == rtdb_value::error::AnomalyCategory::Incorrect => Ok(typed(SchemaKind::Bytes, Value::Binary(bytes.to_vec()))),
         Err(cause) => Err(cause),
     }
 }
-pub(super) fn literal_with_environment(text: &str, environment: &Arc<super::DateEnvironment>) -> Result<ConnectData> {
+pub(super) fn literal(text: &str) -> Result<ConnectData> {
     if text.is_empty() { return Ok(ConnectData::null()); }
-    let mut parser = Parser { original: text, tokens: tokens(text), next: 0, environment };
+    let mut parser = Parser { original: text, tokens: tokens(text), next: 0 };
     parser.value(false, 0)
 }
 fn typed(kind: SchemaKind, value: Value) -> ConnectData { ConnectData { schema: Some(Arc::new(ConnectSchema::new(kind))), value } }
@@ -28,7 +28,7 @@ fn tokens(text: &str) -> Vec<&str> {
     }
     if start < text.len() { result.push(&text[start..]); } result
 }
-struct Parser<'a> { original: &'a str, tokens: Vec<&'a str>, next: usize, environment: &'a Arc<super::DateEnvironment> }
+struct Parser<'a> { original: &'a str, tokens: Vec<&'a str>, next: usize }
 impl Parser<'_> {
     fn take(&mut self) -> Result<&str> { let value = self.tokens.get(self.next).copied().ok_or_else(|| error("header-parse", "Unexpected end of header literal"))?; self.next += 1; Ok(value) }
     fn can(&mut self, expected: &str) -> bool {
@@ -41,7 +41,7 @@ impl Parser<'_> {
         if embedded && self.can("\"") {
             let mut content = String::new();
             while self.next < self.tokens.len() { if self.can("\"") { break; } content.push_str(self.take()?); }
-            return Ok(temporal(&content,self.environment)?.unwrap_or_else(|| typed(SchemaKind::String, Value::Utf8(content))));
+            return Ok(temporal(&content)?.unwrap_or_else(|| typed(SchemaKind::String, Value::Utf8(content))));
         }
         for (token, value) in [("null", None), ("true", Some(true)), ("false", Some(false))] {
             let mark = self.next;
@@ -62,7 +62,7 @@ impl Parser<'_> {
         if token.starts_with(|character: char| rtdb_value::decimal_text::decimal_digit(character).is_some()) {
             if self.next + 4 <= self.tokens.len() {
                 let extended = format!("{token}{}", self.tokens[self.next..self.next + 4].concat());
-                if let Some(value) = temporal(&extended,self.environment)? { self.next += 4; return Ok(value); }
+                if let Some(value) = temporal(&extended)? { self.next += 4; return Ok(value); }
             }
             if let Some(value) = temporal(token,self.environment)? { return Ok(value); }
         }
@@ -180,19 +180,26 @@ fn exact_integer(coefficient: &num_bigint::BigInt, scale: i32) -> Option<i64> {
         integer.parse().ok()
     }
 }
-fn temporal(text: &str, environment: &Arc<super::DateEnvironment>) -> Result<Option<ConnectData>> {
+fn temporal(text: &str) -> Result<Option<ConnectData>> {
+    use chrono::{DateTime, NaiveTime, Timelike};
+    use rtdb_value::calendar::{CivilDate, MILLIS_PER_DAY};
     let text = text.replace("\\:", ":");
-    let (kind, name, pattern) = match text.encode_utf16().count() {
-        10 => (SchemaKind::I32, "Date", "yyyy-MM-dd"),
-        13 => (SchemaKind::I32, "Time", "HH:mm:ss.SSS'Z'"),
-        24 => (SchemaKind::I64, "Timestamp", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"),
+    let (kind, name, millis) = match text.len() {
+        10 => {
+            let Ok(date) = CivilDate::parse_iso(&text) else { return Ok(None); };
+            let Some(ms) = date.epoch_day().checked_mul(MILLIS_PER_DAY) else { return Ok(None); };
+            (SchemaKind::I32, "Date", ms)
+        }
+        13 if text.ends_with('Z') => {
+            let Ok(t) = NaiveTime::parse_from_str(&text[..12], "%H:%M:%S%.3f") else { return Ok(None); };
+            let ms = i64::from(t.num_seconds_from_midnight()) * 1000 + i64::from(t.nanosecond() / 1_000_000);
+            (SchemaKind::I32, "Time", ms)
+        }
+        24 if text.ends_with('Z') => {
+            let Ok(dt) = DateTime::parse_from_rfc3339(&text) else { return Ok(None); };
+            (SchemaKind::I64, "Timestamp", dt.timestamp_millis())
+        }
         _ => return Ok(None),
-    };
-    let mut pattern = super::DatePattern::compile(pattern,Arc::clone(environment),false)?;
-    let millis = match pattern.read(&text) {
-        Ok(value) => value,
-        Err(cause) if cause.category == rtdb_value::error::AnomalyCategory::Incorrect => return Ok(None),
-        Err(cause) => return Err(cause),
     };
     let value = super::data::date_value(millis);
     let mut schema = ConnectSchema::new(kind); schema.name = Some(format!("org.apache.kafka.connect.data.{name}")); schema.version = Some(1);
@@ -202,7 +209,6 @@ fn temporal(text: &str, environment: &Arc<super::DateEnvironment>) -> Result<Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn literal(text: &str) -> Result<ConnectData> { literal_with_environment(text,&super::super::date_environment::test_environment("en","US","UTC")) }
     #[test]
     fn header_literals_preserve_top_level_quotes_and_narrow_numeric_types() {
         assert_eq!(literal("\"text\"").unwrap().value, Value::Utf8("\"text\"".into()));
@@ -239,7 +245,7 @@ mod tests {
     fn header_temporal_literals_preserve_logical_names_and_millisecond_values() {
         assert_eq!(literal("12:34:56.789Z").unwrap().value, super::super::data::date_value(45_296_789));
         assert_eq!(literal("1970-01-02").unwrap().value, super::super::data::date_value(86_400_000));
-        assert_eq!(decode_with_environment(None,&super::super::date_environment::test_environment("en","US","UTC")).unwrap(), ConnectData::null());
+        assert_eq!(decode(None).unwrap(), ConnectData::null());
     }
     #[test]
     fn header_alignment_preserves_raw_dates_and_rejects_untyped_numeric_conversion() {
@@ -249,14 +255,5 @@ mod tests {
         assert_eq!(align(super::super::data::date_value(-1), schema).unwrap(), super::super::data::date_value(-1));
         assert!(align(date.value, &ConnectSchema::new(SchemaKind::I32)).is_err());
         assert_eq!(literal("[1970-01-02,32768]").unwrap().value, Value::Utf8("[1970-01-02,32768]".into()));
-    }
-    #[test]
-    fn literal_z_suffix_keeps_default_zone_and_hybrid_lenient_calendar() {
-        let environment = super::super::date_environment::test_environment("en","US","GMT+01:00");
-        assert_eq!(literal_with_environment("1970-01-02",&environment).unwrap().value,super::super::data::date_value(23 * 3_600_000));
-        assert_eq!(literal_with_environment("00:00:00.000Z",&environment).unwrap().value,super::super::data::date_value(-3_600_000));
-        assert_eq!(literal_with_environment("1970-01-32",&environment).unwrap().value,super::super::data::date_value(31 * 86_400_000 - 3_600_000));
-        let julian = super::super::legacy_calendar::RawFields { year: 1500,month0: 1,day: 29,..Default::default() }.local_millis();
-        assert_eq!(literal_with_environment("1500-02-29",&environment).unwrap().value,super::super::data::date_value(julian - 3_600_000));
     }
 }

@@ -8,7 +8,7 @@ use rtdb_keys::secret_vault::{Secret, SecretVault};
 use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
 use crate::cluster::KafkaClusterConfig;
 use crate::transport::BrokerTransport;
-use crate::{DateEnvironment, DateEnvironmentInput, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
+use crate::{DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use tokio_util::sync::CancellationToken;
 
@@ -60,14 +60,12 @@ pub struct KafkaConnectSourceFactory {
     options: SourceOptions,
     memory: Arc<MemoryBudget>,
     observer: Option<Arc<dyn SourceObserver>>,
-    environment: DateEnvironmentInput,
 }
 impl KafkaConnectSourceFactory {
-    /// `environment` supplies the declared locale and timezone defaults for this factory's formatters.
     /// A binding's cluster connection and credentials are its key-home credential, dereferenced through `credentials`
     /// when the binding opens or is polled.
-    pub fn new(credentials: Arc<dyn SecretVault>, memory: Arc<MemoryBudget>, environment: DateEnvironmentInput, broker: BrokerTransport) -> Self {
-        Self { credentials, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), broker, options: SourceOptions::default(), memory, observer: None, environment }
+    pub fn new(credentials: Arc<dyn SecretVault>, memory: Arc<MemoryBudget>, broker: BrokerTransport) -> Self {
+        Self { credentials, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), broker, options: SourceOptions::default(), memory, observer: None }
     }
     pub fn with_observer(mut self, observer: Arc<dyn SourceObserver>) -> Self { self.observer = Some(observer); self }
     pub fn with_plugins(mut self, plugins: PluginRegistry) -> Self { self.plugins = plugins; self }
@@ -112,8 +110,7 @@ impl SourceFactory for KafkaConnectSourceFactory {
         else { self.indexers.get(&source.indexer.type_url).ok_or_else(|| invalid("Kafka Connect indexer type is not registered"))?.open(&source.indexer)? };
         let bound = binding.settings.len().checked_mul(512).and_then(|bytes| bytes.checked_add(self.remote_bound(&remote).ok()?)).ok_or_else(allocation_overflow)?;
         let reservation = self.memory.reserve(bound)?;
-        let environment = DateEnvironment::from_inputs(self.environment.clone(), &self.memory)?;
-        let driver = SourceDriver::new(remote, source, self.options.clone(), self.plugins.clone().with_broker(self.broker), indexer, Arc::clone(&self.memory), environment)?;
+        let driver = SourceDriver::new(remote, source, self.options.clone(), self.plugins.clone().with_broker(self.broker), indexer, Arc::clone(&self.memory))?;
         let database = uuid::Uuid::from_bytes(binding.owner).to_string();
         let driver = match &self.observer { Some(observer) => driver.with_observer(database, Arc::clone(observer)), None => driver };
         Ok(Box::new(KafkaConnectDriver { driver, _reservation: reservation }))
@@ -165,7 +162,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use rtdb_format::source::CredentialRef;
     use rtdb_tx::external_source::SourceWrite;
-    use crate::{DateEnvironmentInput, SinkRecord};
+    use crate::SinkRecord;
     struct Indexer;
     impl RecordIndexer for Indexer {
         fn index(&self, _record: &mut SinkRecord) -> Result<Vec<SourceWrite>> { Ok(Vec::new()) }
@@ -191,17 +188,10 @@ mod tests {
             connect_config: BTreeMap::from([("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()), ("value.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into())]) }
             .encode().value
     }
-    fn fixture_date_environment() -> DateEnvironmentInput {
-        DateEnvironmentInput {
-            language: "en".into(), script: String::new(), region: "US".into(), variant: String::new(),
-            unicode: BTreeMap::new(), timezone: "UTC".into(),
-            initialized_at: 1_600_000_000_000, observed_at: 1_600_000_000_000, constructed_at: 1_600_000_000_000,
-        }
-    }
     fn factory(memory: &Arc<MemoryBudget>, opens: &Arc<AtomicUsize>) -> KafkaConnectSourceFactory {
         let cluster = KafkaCredential { bootstrap_servers: "unused.invalid".into(), properties: BTreeMap::new(), schema_registry_url: None };
         let credentials = Credentials(BTreeMap::from([("kafka".into(), cluster.secret().unwrap().expose().to_vec())]));
-        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), fixture_date_environment(), crate::transport::test_broker())
+        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), crate::transport::test_broker())
             .with_indexer("fixture".into(), Arc::new(Factory { opens: Arc::clone(opens) })).unwrap()
     }
     fn binding(credential: &str) -> SourceBinding {

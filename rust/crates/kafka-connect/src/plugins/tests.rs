@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use super::{ConnectConfig, PluginRegistry, Predicate, PredicateFactory, SinkRecord, Transform, TransformChain, TransformFactory};
-use crate::{ConnectData, date_environment::test_environment};
+use crate::ConnectData;
 use rtdb_value::error::Result;
 
 const RECORDING_PREDICATE: &str = "xtdb.kafka.connectsrc.RecordingPredicate";
@@ -78,7 +78,7 @@ fn open(registry: &PluginRegistry, options: &[(&str, &str)]) -> Result<Transform
     for &(key, value) in options {
         properties.insert(key.into(), value.into());
     }
-    registry.chain_with_environment(&ConnectConfig::parse(&properties)?, test_environment("en", "US", "UTC"))
+    registry.chain(&ConnectConfig::parse(&properties)?)
 }
 
 #[test]

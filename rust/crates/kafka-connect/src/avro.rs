@@ -17,11 +17,6 @@ use wire::WireDatum;
 mod default_json;
 mod reader;
 mod names;
-mod java_schema;
-pub(super) use java_schema::{FixedBytesLimit, SourcePolicy};
-pub(super) use java_schema::{SchemaStringFactory, InputBuffers, TokenBuffer, TokenRecycler};
-mod runtime;
-pub(super) use runtime::{AvroSchemaRuntime, ThreadTokenPool};
 pub(super) use datum::AvroDatum;
 use datum::{PhysicalValue as Avro, AvroMap, MapKey};
 pub(super) use resolution::AvroResolution;
@@ -34,7 +29,6 @@ pub(super) struct AvroDatumPlan {
     unions: graph::UnionOptions,
     reader: reader::ReaderMode,
     schema_bytes: usize,
-    source: Option<java_schema::AdmittedSource>,
 }
 pub(super) struct AvroPlan { datum: Arc<AvroDatumPlan>, branch: Option<u32>, connect: Arc<ConnectSchema>, projection: projection::Projection, charges: Vec<Arc<rtdb_budget::memory::MemoryReservation>> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -123,45 +117,10 @@ fn naming_references(references: Vec<String>) -> Result<Vec<String>> {
     Ok(named)
 }
 impl AvroDatumPlan {
-    #[cfg(test)]
-    pub fn parse_admitted_source(
-        text: &str,
-        references: &[String],
-        options: &BTreeMap<String, String>,
-        policy: SourcePolicy,
-        context: &mut ConversionContext,
-    ) -> Result<Self> {
-        java_schema::ParsedPair::parse(text, references, options, policy, context).map(java_schema::ParsedPair::into_datum)
-    }
-    #[cfg(test)]
-    pub(in crate::avro) fn parse_admitted_source_with_logical(
-        text: &str,
-        references: &[String],
-        options: &BTreeMap<String, String>,
-        policy: SourcePolicy,
-        logical: &mut dyn java_schema::LogicalEnvironment,
-        context: &mut ConversionContext,
-    ) -> Result<Self> {
-        java_schema::ParsedPair::parse_with_logical(text, references, options, policy, logical, context)
-            .map(java_schema::ParsedPair::into_datum)
-    }
-    #[cfg(test)]
-    pub fn parse_admitted_java_text(
-        text: rtdb_java_date::java_text::JavaText<'_>,
-        references: &[rtdb_java_date::java_text::JavaText<'_>],
-        options: &BTreeMap<String, String>,
-        policy: SourcePolicy,
-        context: &mut ConversionContext,
-    ) -> Result<Self> {
-        java_schema::ParsedPair::parse_java_text(text, references, options, policy, context)
-            .map(java_schema::ParsedPair::into_datum)
-    }
-    pub(super) fn retain_source(&self, context: &mut ConversionContext) -> Result<()> {
-        if let Some(source) = &self.source { source.retain(context)?; }
+    pub(super) fn retain_source(&self, _context: &mut ConversionContext) -> Result<()> {
         Ok(())
     }
-    #[cfg(test)]
-    pub fn parse(text: &str, references: &[String], options: &BTreeMap<String, String>) -> Result<Self> {
+    pub(super) fn parse(text: &str, references: &[String], options: &BTreeMap<String, String>) -> Result<Self> {
         Self::parse_with_name_policy(text, references, options, None)
     }
     fn parse_with_name_policy(text: &str, references: &[String], options: &BTreeMap<String, String>, policy: Option<&dyn apache_avro::schema::SchemaNamePolicy>) -> Result<Self> {
@@ -185,7 +144,7 @@ impl AvroDatumPlan {
         for schema in &mut references { restore_field_defaults(schema, metadata.root(), &metadata); }
         let mut names = BTreeMap::new(); collect_names(&root, &mut names);
         for reference in &references { collect_names(reference, &mut names); }
-        Ok(Self { root, names, metadata, defaults, unions, reader, schema_bytes, source: None })
+        Ok(Self { root, names, metadata, defaults, unions, reader, schema_bytes })
     }
     pub fn validate_reader(&self, selected: Option<&Self>) -> Result<()> { self.reader.validate(self, selected) }
     pub fn connect_plan(self: &Arc<Self>, branch: Option<u32>, version: Option<i32>, next_union: &mut i32, context: &mut ConversionContext) -> Result<AvroPlan> {

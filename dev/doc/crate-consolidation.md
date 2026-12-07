@@ -8,7 +8,6 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-columnar`](../../rust/crates/columnar/README.adoc) | base | Owns funded Arrow arrays, batches and column operations. |
 | [`rtdb-format`](../../rust/crates/format/README.adoc) | base | Defines persisted encodings, trie layout, page formats and their readers. |
 | [`rtdb-identity`](../../rust/crates/identity/README.adoc) | base | Issues and verifies node certificate identities. |
-| [`rtdb-java-date`](../../rust/crates/java-date/README.adoc) | base | Supplies Java-compatible date, time and value operations. |
 | [`rtdb-metrics`](../../rust/crates/metrics/README.adoc) | base | Records and exports runtime observations. |
 | [`rtdb-observe`](../../rust/crates/observe/README.adoc) | base | Defines the passive observation ports and values used by folds and storage. |
 | [`rtdb-text`](../../rust/crates/text/README.adoc) | base | Supplies the shared search tokenizer and text normalization. |
