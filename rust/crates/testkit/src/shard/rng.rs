@@ -20,6 +20,7 @@ pub mod component {
     pub const PLACEMENT: u64 = 2;
     pub const SCHEDULE: u64 = 3;
     pub const SPLITS: u64 = 4;
+    pub const LINKS: u64 = 5;
 }
 
 /// A deterministic xorshift generator. Never zero.

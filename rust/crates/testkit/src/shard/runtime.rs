@@ -250,11 +250,20 @@ pub struct Link {
     home: Arc<Home>,
     armed: Mutex<Option<Loss>>,
     lost: Mutex<Vec<(Loss, FrameBatch)>>,
+    /// How long each grant's answer and each submission is on the way, in scheduler turns: concurrent writers'
+    /// submissions reach home in another order than their grants, as on a network.
+    delays: Mutex<Rng>,
 }
 
 impl Link {
-    pub fn new(home: Arc<Home>) -> Arc<Self> {
-        Arc::new(Self { home, armed: Mutex::new(None), lost: Mutex::new(Vec::new()) })
+    pub fn new(home: Arc<Home>, delays: Rng) -> Arc<Self> {
+        Arc::new(Self { home, armed: Mutex::new(None), lost: Mutex::new(Vec::new()), delays: Mutex::new(delays) })
+    }
+
+    /// Yields to the other writers for a drawn number of turns.
+    async fn travel(&self) {
+        let turns = self.delays.lock().unwrap_or_else(|error| error.into_inner()).below(4);
+        for _ in 0..turns { tokio::task::yield_now().await; }
     }
 
     /// Loses the next submission that carries frames.
@@ -287,9 +296,14 @@ fn lost() -> Anomaly {
 
 #[async_trait::async_trait]
 impl ShardPort for Link {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
+        let granted = self.home.grant(ask).await;
+        self.travel().await;
+        granted
+    }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        self.travel().await;
         let loss = if batch.frames.is_empty() { None } else { self.armed.lock().unwrap_or_else(|error| error.into_inner()).take() };
         match loss {
             None => self.home.submit(batch).await,
@@ -461,6 +475,7 @@ struct Runtime {
     merges: u32,
     failovers: u32,
     kills: u32,
+    links: u64,
 }
 
 impl Runtime {
@@ -477,11 +492,11 @@ impl Runtime {
             acked: vec![false; writes.len()], writes, txns, submitted: 0, stamps: Vec::new(),
             history: History { shards: config.shards, seals: vec![(Lsn(1), HOME_EPOCH.0)], ..History::default() },
             problems: Vec::new(), rng: Rng::of(config.seed, component::SCHEDULE), round: 0, settling: false,
-            next_shard: config.shards, splits: 0, merges: 0, failovers: 0, kills: 0,
+            next_shard: config.shards, splits: 0, merges: 0, failovers: 0, kills: 0, links: 0,
         };
 
         // Home's writer declares the placed table before any shard exists, so every shard starts knowing its class.
-        let link = Link::new(Arc::clone(&runtime.home));
+        let link = runtime.link();
         let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
         let mut writer = ShardWriter::open(runtime.parts(ShardId::HOME, HOME_EPOCH.0, durable, Version(0), &link)).await?;
         let declared = writer.transact(&[declare_orders()]).await.pop()
@@ -498,13 +513,19 @@ impl Runtime {
             if owner.shard != ShardId::HOME { runtime.home.place(vec![span.range()], owner.shard, owner.epoch).await?; }
         }
         for shard in (1..config.shards).map(ShardId) {
-            let link = Link::new(Arc::clone(&runtime.home));
+            let link = runtime.link();
             let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
             let writer = ShardWriter::open(runtime.parts(shard, 1, durable, runtime.seed_globals, &link)).await?;
             runtime.slots.insert(shard, Slot { writer, link, status: Status::Live, own_stream: true });
         }
         runtime.stamp();
         Ok(runtime)
+    }
+
+    /// A new link to home, whose delays draw from their own stream under the run's seed.
+    fn link(&mut self) -> Arc<Link> {
+        self.links += 1;
+        Link::new(Arc::clone(&self.home), Rng::of(self.config.seed.wrapping_add(self.links << 32), component::LINKS))
     }
 
     fn parts(&self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version, link: &Arc<Link>) -> ShardWriterParts {
@@ -787,7 +808,7 @@ impl Runtime {
                 durable
             }
         };
-        let link = Link::new(Arc::clone(&self.home));
+        let link = self.link();
         match ShardWriter::open(self.parts(shard, epoch, durable, globals, &link)).await {
             Ok(writer) => {
                 self.slots.insert(shard, Slot { writer, link, status: Status::Live, own_stream });
@@ -810,12 +831,12 @@ impl Runtime {
             let Slot { writer, status, own_stream, .. } = slot;
             let globals = writer.globals_through();
             let writer_epoch = if shard == ShardId::HOME { epoch.0 } else { writer.epoch() };
-            let link = Link::new(Arc::clone(&self.home));
+            let link = self.link();
             let writer = ShardWriter::open(self.parts(shard, writer_epoch, writer.end(), globals, &link)).await?;
             self.slots.insert(shard, Slot { writer, link, status, own_stream });
         }
         for pending in std::mem::take(&mut self.pending) {
-            let link = Link::new(Arc::clone(&self.home));
+            let link = self.link();
             let Pending { handoff, writer, frontier, .. } = pending;
             let globals = writer.globals_through();
             let writer = ShardWriter::new(self.parts(handoff.receiver, handoff.epoch, writer.end(), globals, &link))?;
@@ -857,7 +878,7 @@ impl Runtime {
         };
         self.next_shard += 1;
         self.splits += 1;
-        let link = Link::new(Arc::clone(&self.home));
+        let link = self.link();
         let durable = TransactState::new(base, MemoryBudget::new(1 << 24));
         match ShardWriter::new(self.parts(receiver, handoff.epoch, durable, globals, &link)) {
             Ok(writer) => {
