@@ -1,0 +1,353 @@
+//! Pure, self-contained decision steps for adapter submission judgement,
+//! history-window checking, and readable-window basis retirement.
+//!
+//! Kept free of `sha2`, `serde`, `bytes`, and crate-internal imports so Verus
+//! can mount this file directly via `#[path]`.
+
+#![allow(unexpected_cfgs)]
+
+/// Which side of a history window an assigned history time fell outside.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum WindowViolation {
+    Early,
+    Late,
+}
+
+/// Bounds of a non-empty half-open history window `[not_before, before)`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum WindowBounds {
+    NotBefore(i64),
+    Before(i64),
+    Between { not_before: i64, before: i64 },
+}
+
+/// Whether `(not_before, before)` defines a non-empty half-open window `[not_before, before)`.
+pub fn valid_between(not_before: i64, before: i64) -> bool {
+    not_before < before
+}
+
+/// Judges an assigned history time `assigned` against `window`.
+pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowViolation> {
+    match window {
+        WindowBounds::NotBefore(not_before) => {
+            if assigned < not_before {
+                Err(WindowViolation::Early)
+            } else {
+                Ok(())
+            }
+        }
+        WindowBounds::Before(before) => {
+            if assigned >= before {
+                Err(WindowViolation::Late)
+            } else {
+                Ok(())
+            }
+        }
+        WindowBounds::Between { not_before, before } => {
+            if assigned < not_before {
+                Err(WindowViolation::Early)
+            } else if assigned >= before {
+                Err(WindowViolation::Late)
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Result of evaluating an optional history window on an assigned history time.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum WindowDecision {
+    Admitted,
+    Outside(WindowViolation),
+}
+
+/// Evaluates `within` against `assigned` before guard evaluation and branch selection.
+///
+/// `WindowDecision::Outside(side)` short-circuits to a receipted refusal with no guard
+/// evaluation and no alternative arm selected.
+pub fn judge_within(within: Option<WindowBounds>, assigned: i64) -> WindowDecision {
+    match within {
+        Some(window) => match judge_window(window, assigned) {
+            Ok(()) => WindowDecision::Admitted,
+            Err(side) => WindowDecision::Outside(side),
+        },
+        None => WindowDecision::Admitted,
+    }
+}
+
+/// Retained receipt state for `(principal, retry_key)` at the predecessor.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+pub enum ReceiptState<R> {
+    Absent,
+    Redacted { position: u64 },
+    Expired,
+    Comparable { fingerprint_matches: bool, recorded: R },
+}
+
+/// Decision of the single receipt rule over `(principal, retry_key)`.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+pub enum ReceiptStep<R> {
+    Proceed,
+    Replay(R),
+    RetryUnverifiable { position: u64 },
+    KeyExpired,
+    KeyConflict,
+}
+
+/// Applies the single receipt rule over `(principal, retry_key)`.
+pub fn decide_receipt<R>(receipt: ReceiptState<R>) -> ReceiptStep<R> {
+    match receipt {
+        ReceiptState::Absent => ReceiptStep::Proceed,
+        ReceiptState::Redacted { position } => ReceiptStep::RetryUnverifiable { position },
+        ReceiptState::Expired => ReceiptStep::KeyExpired,
+        ReceiptState::Comparable {
+            fingerprint_matches,
+            recorded,
+        } => {
+            if fingerprint_matches {
+                ReceiptStep::Replay(recorded)
+            } else {
+                ReceiptStep::KeyConflict
+            }
+        }
+    }
+}
+
+/// Computes the next log position after `head_through`, refusing when the head's time is
+/// already `i64::MAX` (`Timestamp::MAX`) or when `head_through` overflows `u64`.
+pub fn next_position(head_through: u64, head_time: Option<i64>) -> Option<u64> {
+    if head_time == Some(i64::MAX) {
+        return None;
+    }
+    head_through.checked_add(1)
+}
+
+/// Per-guard evaluation outcome against one ordered predecessor.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum GuardCheck {
+    Passed,
+    Conflict { at: u64 },
+    BasisAfterPredecessor { predecessor: u64 },
+    BasisRetired { floor: u64 },
+    EvidenceUnavailable,
+}
+
+/// Refusal produced while folding primary guard checks.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum GuardRefusal {
+    BasisAfterPredecessor { guard: usize, predecessor: u64 },
+    BasisRetired { guard: usize, floor: u64 },
+    EvidenceUnavailable,
+    AssertFailed { guard: usize },
+}
+
+/// Checks whether an `Unchanged` guard's `since` position is at or below `predecessor`.
+pub fn check_unchanged_basis(predecessor: u64, since: u64) -> Result<(), u64> {
+    if predecessor < since {
+        Err(predecessor)
+    } else {
+        Ok(())
+    }
+}
+
+/// Combines one guard conflict `(at, index)` into the earliest conflict seen so far, breaking
+/// ties by lower guard index.
+pub fn earliest_conflict(current: Option<(u64, usize)>, at: u64, index: usize) -> (u64, usize) {
+    match current {
+        None => (at, index),
+        Some((best_at, best_index)) => {
+            if at < best_at || (at == best_at && index < best_index) {
+                (at, index)
+            } else {
+                (best_at, best_index)
+            }
+        }
+    }
+}
+
+/// Folds per-guard check results for the primary guards in guard order.
+///
+/// Immediate errors (`BasisAfterPredecessor`, `BasisRetired`, `EvidenceUnavailable`) refuse in
+/// guard order; otherwise the guard with the earliest conflicting `(at, index)` refuses
+/// `AssertFailed { guard }`.
+pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
+    let mut first_conflict: Option<(u64, usize)> = None;
+    let mut index: usize = 0;
+    while index < checks.len() {
+        match checks[index] {
+            GuardCheck::Passed => {}
+            GuardCheck::Conflict { at } => {
+                first_conflict = Some(earliest_conflict(first_conflict, at, index));
+            }
+            GuardCheck::BasisAfterPredecessor { predecessor } => {
+                return Err(GuardRefusal::BasisAfterPredecessor {
+                    guard: index,
+                    predecessor,
+                });
+            }
+            GuardCheck::BasisRetired { floor } => {
+                return Err(GuardRefusal::BasisRetired { guard: index, floor });
+            }
+            GuardCheck::EvidenceUnavailable => {
+                return Err(GuardRefusal::EvidenceUnavailable);
+            }
+        }
+        index += 1;
+    }
+    match first_conflict {
+        Some((_, guard)) => Err(GuardRefusal::AssertFailed { guard }),
+        None => Ok(()),
+    }
+}
+
+/// Whether an `Unchanged` guard's basis `since` (at history time `time_at_since`) has retired
+/// outside `window` relative to `head_time`.
+///
+/// Genesis (`since == 0`) never retires; a positive `since` retires iff
+/// `time_at_since < head_time.saturating_sub(window)`.
+pub fn retired_basis(since: u64, time_at_since: i64, head_time: i64, window: i64) -> bool {
+    if since == 0 {
+        return false;
+    }
+    let cutoff = match head_time.checked_sub(window) {
+        Some(cutoff) => cutoff,
+        None => {
+            if window >= 0 {
+                i64::MIN
+            } else {
+                i64::MAX
+            }
+        }
+    };
+    time_at_since < cutoff
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_between_requires_strictly_ordered_bounds() {
+        assert!(!valid_between(10, 10));
+        assert!(!valid_between(11, 10));
+        assert!(valid_between(10, 11));
+        assert!(valid_between(i64::MIN, i64::MAX));
+        assert!(!valid_between(i64::MAX, i64::MIN));
+    }
+
+    #[test]
+    fn judge_window_and_judge_within_enforce_half_open_bounds() {
+        assert_eq!(judge_within(None, 0), WindowDecision::Admitted);
+        assert_eq!(
+            judge_window(WindowBounds::NotBefore(100), 99),
+            Err(WindowViolation::Early)
+        );
+        assert_eq!(judge_window(WindowBounds::NotBefore(100), 100), Ok(()));
+        assert_eq!(judge_window(WindowBounds::Before(100), 99), Ok(()));
+        assert_eq!(
+            judge_window(WindowBounds::Before(100), 100),
+            Err(WindowViolation::Late)
+        );
+        let between = WindowBounds::Between {
+            not_before: 100,
+            before: 200,
+        };
+        assert_eq!(
+            judge_within(Some(between), 99),
+            WindowDecision::Outside(WindowViolation::Early)
+        );
+        assert_eq!(judge_within(Some(between), 100), WindowDecision::Admitted);
+        assert_eq!(judge_within(Some(between), 199), WindowDecision::Admitted);
+        assert_eq!(
+            judge_within(Some(between), 200),
+            WindowDecision::Outside(WindowViolation::Late)
+        );
+    }
+
+    #[test]
+    fn decide_receipt_covers_every_retained_state() {
+        assert_eq!(decide_receipt::<u32>(ReceiptState::Absent), ReceiptStep::Proceed);
+        assert_eq!(
+            decide_receipt::<u32>(ReceiptState::Redacted { position: 7 }),
+            ReceiptStep::RetryUnverifiable { position: 7 }
+        );
+        assert_eq!(
+            decide_receipt::<u32>(ReceiptState::Expired),
+            ReceiptStep::KeyExpired
+        );
+        assert_eq!(
+            decide_receipt(ReceiptState::Comparable {
+                fingerprint_matches: true,
+                recorded: 42u32,
+            }),
+            ReceiptStep::Replay(42)
+        );
+        assert_eq!(
+            decide_receipt(ReceiptState::Comparable {
+                fingerprint_matches: false,
+                recorded: 42u32,
+            }),
+            ReceiptStep::KeyConflict
+        );
+    }
+
+    #[test]
+    fn next_position_refuses_max_time_and_position_overflow() {
+        assert_eq!(next_position(0, None), Some(1));
+        assert_eq!(next_position(5, Some(100)), Some(6));
+        assert_eq!(next_position(5, Some(i64::MAX)), None);
+        assert_eq!(next_position(u64::MAX, Some(100)), None);
+    }
+
+    #[test]
+    fn guard_basis_and_fold_select_earliest_conflict_or_first_error() {
+        assert_eq!(check_unchanged_basis(5, 5), Ok(()));
+        assert_eq!(check_unchanged_basis(5, 4), Ok(()));
+        assert_eq!(check_unchanged_basis(5, 6), Err(5));
+
+        assert_eq!(fold_guards(&[]), Ok(()));
+        assert_eq!(fold_guards(&[GuardCheck::Passed, GuardCheck::Passed]), Ok(()));
+        assert_eq!(
+            fold_guards(&[
+                GuardCheck::Conflict { at: 4 },
+                GuardCheck::Conflict { at: 2 },
+                GuardCheck::Conflict { at: 2 },
+            ]),
+            Err(GuardRefusal::AssertFailed { guard: 1 })
+        );
+        assert_eq!(
+            fold_guards(&[
+                GuardCheck::Conflict { at: 4 },
+                GuardCheck::BasisRetired { floor: 3 },
+            ]),
+            Err(GuardRefusal::BasisRetired { guard: 1, floor: 3 })
+        );
+        assert_eq!(
+            fold_guards(&[GuardCheck::BasisAfterPredecessor { predecessor: 5 }]),
+            Err(GuardRefusal::BasisAfterPredecessor {
+                guard: 0,
+                predecessor: 5,
+            })
+        );
+        assert_eq!(
+            fold_guards(&[GuardCheck::EvidenceUnavailable]),
+            Err(GuardRefusal::EvidenceUnavailable)
+        );
+    }
+
+    #[test]
+    fn retired_basis_checks_positive_since_against_saturating_readable_window() {
+        assert!(!retired_basis(0, i64::MIN, 1_000, 100));
+        assert!(retired_basis(1, 899, 1_000, 100));
+        assert!(!retired_basis(1, 900, 1_000, 100));
+        assert!(!retired_basis(1, 950, 1_000, 100));
+        assert!(!retired_basis(1, i64::MIN, i64::MIN + 5, 100));
+        assert!(retired_basis(1, i64::MAX - 1, i64::MAX, -1));
+    }
+}

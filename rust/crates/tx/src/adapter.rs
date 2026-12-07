@@ -16,6 +16,7 @@ use crate::{
 
 mod bounded_add;
 mod frame;
+pub mod judge_step;
 pub use frame::SubmitFrame;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -120,10 +121,10 @@ fn guard_conflict(
         } => {
             let since = Version(*since);
             let predecessor = head.cut.through;
-            if predecessor < since {
+            if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
                 return Err(Refusal::BasisAfterPredecessor {
                     guard: index,
-                    predecessor,
+                    predecessor: Version(predecessor),
                 });
             }
             let changes = view.changes(table, since).map_err(|error| match error {
@@ -221,16 +222,42 @@ fn selected<'a>(
     head: Head,
     submit: &'a Submit,
 ) -> Result<(Branch, Vec<Write>, &'a [Op]), Refusal> {
-    let mut first_conflict = None;
+    let mut checks = Vec::with_capacity(submit.guards.len());
     for (index, guard) in submit.guards.iter().enumerate() {
-        if let Some(at) = guard_conflict(view, head, guard, index)? {
-            first_conflict =
-                Some(first_conflict.map_or((at, index), |first| (at, index).min(first)));
+        match guard_conflict(view, head, guard, index) {
+            Ok(None) => checks.push(judge_step::GuardCheck::Passed),
+            Ok(Some(at)) => checks.push(judge_step::GuardCheck::Conflict { at: at.0 }),
+            Err(Refusal::BasisAfterPredecessor { predecessor, .. }) => {
+                checks.push(judge_step::GuardCheck::BasisAfterPredecessor {
+                    predecessor: predecessor.0,
+                });
+                break;
+            }
+            Err(Refusal::BasisRetired { floor, .. }) => {
+                checks.push(judge_step::GuardCheck::BasisRetired { floor: floor.0 });
+                break;
+            }
+            Err(Refusal::EvidenceUnavailable) => {
+                checks.push(judge_step::GuardCheck::EvidenceUnavailable);
+                break;
+            }
+            Err(other) => return Err(other),
         }
     }
-    if let Some((_, guard)) = first_conflict {
-        return Err(Refusal::AssertFailed { guard });
-    }
+    judge_step::fold_guards(&checks).map_err(|refusal| match refusal {
+        judge_step::GuardRefusal::BasisAfterPredecessor { guard, predecessor } => {
+            Refusal::BasisAfterPredecessor {
+                guard,
+                predecessor: Version(predecessor),
+            }
+        }
+        judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired {
+            guard,
+            floor: Version(floor),
+        },
+        judge_step::GuardRefusal::EvidenceUnavailable => Refusal::EvidenceUnavailable,
+        judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard },
+    })?;
     let Some(alternative) = &submit.alternative else {
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
@@ -409,39 +436,43 @@ impl SubmitJudge {
         if !(16..=64).contains(&submit.retry_key.len()) {
             return Err(Refusal::InvalidKey);
         }
-        match view.receipt(&principal, &submit.retry_key)? {
-            None => {}
+        let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
+            None => judge_step::ReceiptState::Absent,
             Some(RetainedReceipt::Redacted { position }) => {
-                return Err(Refusal::RetryUnverifiable { position });
+                judge_step::ReceiptState::Redacted { position: position.0 }
             }
-            Some(RetainedReceipt::Expired) => return Err(Refusal::KeyExpired),
+            Some(RetainedReceipt::Expired) => judge_step::ReceiptState::Expired,
             Some(RetainedReceipt::Comparable {
                 fingerprint: original,
                 recorded,
-            }) => {
-                return if original == fingerprint(submit)? {
-                    Ok(Resolution::Replay(recorded))
-                } else {
-                    Err(Refusal::KeyConflict)
-                };
+            }) => judge_step::ReceiptState::Comparable {
+                fingerprint_matches: original == fingerprint(submit)?,
+                recorded,
+            },
+        };
+        match judge_step::decide_receipt(receipt_state) {
+            judge_step::ReceiptStep::Proceed => {}
+            judge_step::ReceiptStep::Replay(recorded) => return Ok(Resolution::Replay(recorded)),
+            judge_step::ReceiptStep::RetryUnverifiable { position } => {
+                return Err(Refusal::RetryUnverifiable {
+                    position: Version(position),
+                });
             }
+            judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),
+            judge_step::ReceiptStep::KeyConflict => return Err(Refusal::KeyConflict),
         }
-        if head.time == Some(Timestamp::MAX) {
-            return Err(Refusal::EvidenceUnavailable);
-        }
-        let position = head
-            .cut
-            .through
-            .0
-            .checked_add(1)
+        let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;
         let previous = head.time.map(|time| time.0);
         let time = assign_time(previous)?;
         let fingerprint = fingerprint(submit)?;
-        if let Some(window) = submit.within
-            && let Err(side) = window.judge(time)
-        {
+        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
+            submit
+                .within
+                .map(crate::adapter_request::HistoryWindow::bounds),
+            time.0,
+        ) {
             return Ok(Resolution::Append(PreparedBatch {
                 predecessor: head,
                 position,
@@ -450,7 +481,7 @@ impl SubmitJudge {
                 principal,
                 retry_key: submit.retry_key.clone(),
                 fingerprint,
-                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side)),
+                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
             }));
         }
         let (branch, writes, ops) = selected(view, head, submit)?;

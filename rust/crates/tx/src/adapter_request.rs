@@ -254,6 +254,15 @@ pub enum WindowSide {
     Late,
 }
 
+impl From<crate::adapter::judge_step::WindowViolation> for WindowSide {
+    fn from(side: crate::adapter::judge_step::WindowViolation) -> Self {
+        match side {
+            crate::adapter::judge_step::WindowViolation::Early => Self::Early,
+            crate::adapter::judge_step::WindowViolation::Late => Self::Late,
+        }
+    }
+}
+
 /// One non-empty witnessed history-time window `[not_before, before)`.
 ///
 /// `Between` is constructible only with `not_before < before`, so an empty,
@@ -288,8 +297,24 @@ impl TryFrom<RawHistoryWindow> for HistoryWindow {
 }
 
 impl HistoryWindow {
+    pub(crate) fn bounds(self) -> crate::adapter::judge_step::WindowBounds {
+        match self {
+            Self::NotBefore(not_before) => {
+                crate::adapter::judge_step::WindowBounds::NotBefore(not_before.0)
+            }
+            Self::Before(before) => crate::adapter::judge_step::WindowBounds::Before(before.0),
+            Self::Between { not_before, before } => {
+                crate::adapter::judge_step::WindowBounds::Between {
+                    not_before: not_before.0,
+                    before: before.0,
+                }
+            }
+        }
+    }
+
     pub fn between(not_before: Timestamp, before: Timestamp) -> Option<Self> {
-        (not_before < before).then_some(Self::Between { not_before, before })
+        crate::adapter::judge_step::valid_between(not_before.0, before.0)
+            .then_some(Self::Between { not_before, before })
     }
 
     pub fn from_bounds(not_before: Option<Timestamp>, before: Option<Timestamp>) -> Result<Option<Self>, &'static str> {
@@ -304,23 +329,8 @@ impl HistoryWindow {
     }
 
     pub fn judge(self, assigned: Timestamp) -> Result<(), WindowSide> {
-        match self {
-            Self::NotBefore(not_before) => {
-                if assigned < not_before { Err(WindowSide::Early) } else { Ok(()) }
-            }
-            Self::Before(before) => {
-                if assigned >= before { Err(WindowSide::Late) } else { Ok(()) }
-            }
-            Self::Between { not_before, before } => {
-                if assigned < not_before {
-                    Err(WindowSide::Early)
-                } else if assigned >= before {
-                    Err(WindowSide::Late)
-                } else {
-                    Ok(())
-                }
-            }
-        }
+        crate::adapter::judge_step::judge_window(self.bounds(), assigned.0)
+            .map_err(WindowSide::from)
     }
 }
 

@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter_request.rs"
+      ],
+      "require": {
+        "HistoryWindow::between delegates bound ordering to judge_step::valid_between": "pub\\s+fn\\s+between\\(not_before:\\s*Timestamp,\\s*before:\\s*Timestamp\\)\\s*->\\s*Option<Self>\\s*\\{\\s*crate::adapter::judge_step::valid_between\\(not_before\\.0,\\s*before\\.0\\)\\s*\\.then_some\\(Self::Between\\s*\\{\\s*not_before,\\s*before\\s*\\}\\)\\s*\\}",
+        "HistoryWindow::judge delegates window checking to judge_step::judge_window": "pub\\s+fn\\s+judge\\(self,\\s*assigned:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\),\\s*WindowSide>\\s*\\{\\s*crate::adapter::judge_step::judge_window\\(self\\.bounds\\(\\),\\s*assigned\\.0\\)\\s*\\.map_err\\(WindowSide::from\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "SubmitJudge::judge_at delegates receipt replay and conflict judgement to judge_step::decide_receipt": "match\\s+judge_step::decide_receipt\\(receipt_state\\)\\s*\\{\\s*judge_step::ReceiptStep::Proceed\\s*=>\\s*\\{\\}\\s*judge_step::ReceiptStep::Replay\\(recorded\\)\\s*=>\\s*return\\s+Ok\\(Resolution::Replay\\(recorded\\)\\),\\s*judge_step::ReceiptStep::RetryUnverifiable\\s*\\{\\s*position\\s*\\}\\s*=>\\s*\\{\\s*return\\s+Err\\(Refusal::RetryUnverifiable\\s*\\{\\s*position:\\s*Version\\(position\\),\\s*\\}\\);\\s*\\}\\s*judge_step::ReceiptStep::KeyExpired\\s*=>\\s*return\\s+Err\\(Refusal::KeyExpired\\),\\s*judge_step::ReceiptStep::KeyConflict\\s*=>\\s*return\\s+Err\\(Refusal::KeyConflict\\),\\s*\\}",
+        "SubmitJudge::judge_at delegates next position and Timestamp::MAX refusal to judge_step::next_position": "let\\s+position\\s*=\\s*judge_step::next_position\\(head\\.cut\\.through\\.0,\\s*head\\.time\\.map\\(\\|time\\|\\s*time\\.0\\)\\)\\s*\\.map\\(Version\\)\\s*\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;",
+        "SubmitJudge::judge_at delegates window short-circuit before guards to judge_step::judge_within": "if\\s+let\\s+judge_step::WindowDecision::Outside\\(side\\)\\s*=\\s*judge_step::judge_within\\(\\s*submit\\s*\\.within\\s*\\.map\\(crate::adapter_request::HistoryWindow::bounds\\),\\s*time\\.0,\\s*\\)\\s*\\{\\s*return\\s+Ok\\(Resolution::Append\\(PreparedBatch\\s*\\{[\\s\\S]*?outcome:\\s*BatchOutcome::Refused\\(Refusal::OutsideWindow\\(side\\.into\\(\\)\\)\\),\\s*\\}\\)\\);\\s*\\}\\s*let\\s+\\(branch,\\s*writes,\\s*ops\\)\\s*=\\s*selected\\(view,\\s*head,\\s*submit\\)\\?;",
+        "guard_conflict delegates Unchanged basis ordering to judge_step::check_unchanged_basis": "if\\s+let\\s+Err\\(predecessor\\)\\s*=\\s*judge_step::check_unchanged_basis\\(predecessor\\.0,\\s*since\\.0\\)\\s*\\{\\s*return\\s+Err\\(Refusal::BasisAfterPredecessor\\s*\\{\\s*guard:\\s*index,\\s*predecessor:\\s*Version\\(predecessor\\),\\s*\\}\\);\\s*\\}",
+        "selected delegates primary guard folding to judge_step::fold_guards": "judge_step::fold_guards\\(&checks\\)\\.map_err\\(\\|refusal\\|\\s*match\\s+refusal\\s*\\{\\s*judge_step::GuardRefusal::BasisAfterPredecessor\\s*\\{\\s*guard,\\s*predecessor\\s*\\}\\s*=>\\s*\\{\\s*Refusal::BasisAfterPredecessor\\s*\\{\\s*guard,\\s*predecessor:\\s*Version\\(predecessor\\),\\s*\\}\\s*\\}\\s*judge_step::GuardRefusal::BasisRetired\\s*\\{\\s*guard,\\s*floor\\s*\\}\\s*=>\\s*Refusal::BasisRetired\\s*\\{\\s*guard,\\s*floor:\\s*Version\\(floor\\),\\s*\\},\\s*judge_step::GuardRefusal::EvidenceUnavailable\\s*=>\\s*Refusal::EvidenceUnavailable,\\s*judge_step::GuardRefusal::AssertFailed\\s*\\{\\s*guard\\s*\\}\\s*=>\\s*Refusal::AssertFailed\\s*\\{\\s*guard\\s*\\},\\s*\\}\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "table_changes delegates readable-window basis retirement to judge_step::retired_basis": "if\\s+crate::adapter::judge_step::retired_basis\\(since\\.0,\\s*after\\.0,\\s*head\\.system_time\\.0,\\s*window\\)\\s*\\{\\s*return\\s+Ok\\(Err\\(ChangeError::Retired\\s*\\{\\s*floor:\\s*Version\\(head\\.basis\\.position\\(\\)\\)\\s*\\}\\)\\);\\s*\\}"
+      }
+    }
+  ]
+}

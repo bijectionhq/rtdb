@@ -191,7 +191,7 @@ fn table_changes(
         Err(_) => return Ok(Err(ChangeError::Unavailable)),
     };
     let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
-    if since.0 > 0 && after.0 < head.system_time.0.saturating_sub(window) {
+    if crate::adapter::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
         return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
     }
     let latest = Version(head.basis.position());

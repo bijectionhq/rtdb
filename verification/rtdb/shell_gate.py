@@ -3654,19 +3654,65 @@ class ShellTests(unittest.TestCase):
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
         recorded = "an appended submission is recorded at its judged time with its receipt, and a refused one writes nothing"
         for law, original, replacement in (
-            (judged, "if assigned < not_before { Err(WindowSide::Early) } else { Ok(()) }",
-             "if false { Err(WindowSide::Early) } else { Ok(()) }"),
-            (judged, "if assigned >= before { Err(WindowSide::Late) } else { Ok(()) }",
-             "if assigned > before { Err(WindowSide::Late) } else { Ok(()) }"),
+            (judged, "            if assigned < not_before {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }",
+             "            if false {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }"),
+            (judged, "            if assigned >= before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }",
+             "            if assigned > before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }"),
             (judged, "} else if assigned >= before {", "} else if false {"),
-            (appended, "&& let Err(side) = window.judge(time)", "&& let Err(side) = window.judge(observed)"),
+            (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::adapter_request::HistoryWindow::bounds),\n            time.0,\n        ) {",
+             "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::adapter_request::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
             (appended, "            return Ok(Resolution::Append(PreparedBatch {",
-             "            return Err(Refusal::OutsideWindow(side));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+             "            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Vec::new()),",
              "BatchOutcome::Refused(_) => return Err(clock_refused()),"),
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
+
+    def test_adapter_callers_bind_the_pure_judge_step_functions(self):
+        for law, original, replacement in (
+            (
+                "HistoryWindow::between delegates bound ordering to judge_step::valid_between",
+                "crate::adapter::judge_step::valid_between(not_before.0, before.0)",
+                "true",
+            ),
+            (
+                "HistoryWindow::judge delegates window checking to judge_step::judge_window",
+                "crate::adapter::judge_step::judge_window(self.bounds(), assigned.0)",
+                "Ok(())",
+            ),
+            (
+                "SubmitJudge::judge_at delegates receipt replay and conflict judgement to judge_step::decide_receipt",
+                "match judge_step::decide_receipt(receipt_state) {",
+                "match judge_step::ReceiptStep::Proceed {",
+            ),
+            (
+                "SubmitJudge::judge_at delegates next position and Timestamp::MAX refusal to judge_step::next_position",
+                "judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))",
+                "Some(head.cut.through.0 + 1)",
+            ),
+            (
+                "SubmitJudge::judge_at delegates window short-circuit before guards to judge_step::judge_within",
+                "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::adapter_request::HistoryWindow::bounds),\n            time.0,\n        ) {",
+                "        if let judge_step::WindowDecision::Outside(side) = judge_step::WindowDecision::Admitted {",
+            ),
+            (
+                "guard_conflict delegates Unchanged basis ordering to judge_step::check_unchanged_basis",
+                "if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {",
+                "if let Err(predecessor) = Ok::<(), u64>(()) {",
+            ),
+            (
+                "selected delegates primary guard folding to judge_step::fold_guards",
+                "judge_step::fold_guards(&checks)",
+                "Ok(())",
+            ),
+            (
+                "table_changes delegates readable-window basis retirement to judge_step::retired_basis",
+                "if crate::adapter::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {",
+                "if false {",
+            ),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
 
     def test_collection_aborts_on_missing_evidence_and_requires_reach_before_delete(self):
         root_law = "root object retirement aborts on missing or unreadable evidence and keeps protected roots"
