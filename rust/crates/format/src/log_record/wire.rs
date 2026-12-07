@@ -29,10 +29,6 @@ enum Kind {
     Settle(TimedDecision),
     #[prost(message, tag = "8")]
     Refuse(TimedDecision),
-    #[prost(message, tag = "15")]
-    StorePurgeFloor(StorePurgeFloor),
-    #[prost(message, tag = "16")]
-    StorePurgeReclaim(StorePurgeReclaim),
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
@@ -425,26 +421,6 @@ struct Unpin {
 }
 
 #[derive(Message)]
-struct StorePurgeFloor {
-    #[prost(bytes, tag = "1")]
-    since: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    keep_from: u64,
-}
-
-#[derive(Message)]
-struct StorePurgeReclaim {
-    #[prost(bytes, tag = "1")]
-    since: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    keep_from: u64,
-    #[prost(sint64, optional, tag = "3")]
-    census_micros: Option<i64>,
-    #[prost(sint64, optional, tag = "4")]
-    lower_bound_micros: Option<i64>,
-}
-
-#[derive(Message)]
 struct TimedDecision {
     #[prost(uint64, tag = "1")]
     tx_lsn: u64,
@@ -474,19 +450,6 @@ impl TryFrom<&super::Record> for Record {
             }),
             Settle { tx } => Kind::Settle(TimedDecision { tx_lsn: tx.0 }),
             Refuse { tx } => Kind::Refuse(TimedDecision { tx_lsn: tx.0 }),
-            StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
-                since: since.to_bytes().to_vec(),
-                keep_from: keep_from.0,
-            }),
-            StorePurgeReclaim { since, keep_from, clock } => {
-                if !clock.covers_census() {
-                    return Err(invalid("The Store purge census is ahead of its lower clock bound"));
-                }
-                Kind::StorePurgeReclaim(self::StorePurgeReclaim {
-                    since: since.to_bytes().to_vec(), keep_from: keep_from.0,
-                    census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
-                })
-            },
             Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: at.0, root: root.to_vec() }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             Forked { parent, at, root, cap, filter } => Kind::Forked(self::Forked {
@@ -585,25 +548,6 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::Refuse(decision) => Self::Refuse {
                     tx: Version(decision.tx_lsn),
-                },
-                Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {
-                    since: Basis::from_bytes(&floor.since)
-                        .map_err(|_| invalid("The store purge floor has an invalid basis"))?,
-                    keep_from: Version(floor.keep_from),
-                },
-                Kind::StorePurgeReclaim(floor) => {
-                    let clock = super::StorePurgeClock {
-                        census_micros: floor.census_micros.ok_or_else(|| invalid("A Store purge records its census clock"))?,
-                        lower_bound_micros: floor.lower_bound_micros.ok_or_else(|| invalid("A Store purge records its lower clock bound"))?,
-                    };
-                    if !clock.covers_census() {
-                        return Err(invalid("The Store purge census is ahead of its lower clock bound"));
-                    }
-                    Self::StorePurgeReclaim {
-                        since: Basis::from_bytes(&floor.since)
-                            .map_err(|_| invalid("The store purge floor has an invalid basis"))?,
-                        keep_from: Version(floor.keep_from), clock,
-                    }
                 },
                 Kind::Fork(fork) => Self::Fork {
                     child: uuid(&fork.database_id)?, at: Lsn(fork.at),

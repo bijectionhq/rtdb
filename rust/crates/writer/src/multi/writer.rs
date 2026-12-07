@@ -1510,7 +1510,6 @@ impl JoinedRetries {
             }
         }
         let answer = database.write_view().project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
-        trace_store_receipt(database, &work.request, &answer);
         let _ = work.reply.send(answer);
     }
 
@@ -1522,28 +1521,6 @@ impl JoinedRetries {
         }
         let _ = work.reply.send(Err(error));
     }
-}
-
-fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Result<Receipt>) {
-    if !diagnostic_trace::enabled() || request.store_append().is_none() {
-        return;
-    }
-    let (Role::Writer(epoch), Ok(receipt)) = (database.role(), result) else { return };
-    let position = receipt.basis.position();
-    diagnostic_trace::record("store_receipt", || serde_json::json!({
-        "key_sha256": trace_digest(&receipt.key),
-        "stream_id": format!("{:032x}", database.log_number()),
-        "epoch": epoch.0,
-        "position": position,
-        "log_position": database.state().stream.lsn(Version(position)).map(|lsn| lsn.0),
-        "replayed": receipt.replayed,
-        "refusal_code": match &receipt.outcome {
-            rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => Some(error.code.as_str()),
-            _ => None,
-        },
-        "system_time_micros": receipt.system_time.0,
-        "store_reading_micros": receipt.store_reading.map(|time| time.0),
-    }));
 }
 
 async fn fail(
@@ -1908,7 +1885,7 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let now = match witnessed {
             Some(time) => time.lower(),
-            None => self.database.write_view().sample_ordering_clock(request).await,
+            None => (self.database.clock)(),
         };
         let features = self.database.write_view().write_features();
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| match scope {
@@ -1979,7 +1956,7 @@ impl Writes<'_> {
                 };
                 let now = match witnessed {
                     Some(time) => time.lower(),
-                    None => self.database.write_view().sample_ordering_clock(request).await,
+                    None => (self.database.clock)(),
                 };
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let stream = self.database.state().stream;
@@ -2149,10 +2126,6 @@ impl Writes<'_> {
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
-        let store_purge_floor = writes.iter().find_map(|write| match &write.entry.record {
-            Record::StorePurgeReclaim { keep_from, .. } => Some(keep_from.0),
-            _ => None,
-        });
         let writer_history_floor = writes.iter().filter_map(|write| match &write.entry.record {
             Record::RootPublish(root) => Some(root.writer_history_floor),
             _ => None,
@@ -2224,9 +2197,6 @@ impl Writes<'_> {
             writer.pipeline = pipeline;
             writer.acknowledged = through;
             return Ok(Vec::new());
-        }
-        if let Some(keep_from) = store_purge_floor {
-            writer.pipeline.reclaim_store_history(keep_from)?;
         }
         for anchor in anchors {
             writer.pipeline.fold_control(anchor)?;
@@ -2373,10 +2343,6 @@ impl Writes<'_> {
                 }
                 Record::RootPublish(root) => {
                     writer.pipeline.compact_writer_history(root.writer_history_floor)?;
-                    None
-                }
-                Record::StorePurgeReclaim { keep_from, .. } => {
-                    writer.pipeline.reclaim_store_history(keep_from.0)?;
                     None
                 }
                 record => {
@@ -2546,19 +2512,6 @@ impl WriteView<'_> {
             return Err(no_writer());
         }
         Ok(())
-    }
-
-    pub(super) fn sample_ordering_clock(&self, request: &Transact)
-        -> impl std::future::Future<Output = Timestamp> + use<>
-    {
-        let supplied = request.store_writer_reading_floor();
-        let inherited = (request.store_append().is_some() || supplied.is_some())
-            .then(|| self.database.write_state.writer.as_ref()?.pipeline.last_store_reading()).flatten();
-        let floor = inherited.into_iter().chain(supplied).max();
-        let clock = Arc::clone(&self.database.clock);
-        let skew = self.database.options.drift_micros;
-        let runtime_clock = self.database.options.runtime_clock;
-        async move { rtdb_tx::transact::sample_store_clock(&*clock, runtime_clock, floor, skew).await }
     }
 
     pub(super) fn append_authority(&self, epoch: WriterEpoch) -> Result<Authority> {

@@ -6,14 +6,14 @@ use super::*;
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: Some(Erasure::Pending), decision_clock: None, store_reading: None, adapter: None,
+        replayed: false, erasure: Some(Erasure::Pending), decision_clock: None, adapter: None,
     }
 }
 
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
         receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]), workload: None,
-        workload_digest: None, timed_store: None, installed: None, anchor: Default::default(),
+        workload_digest: None, installed: None, anchor: Default::default(),
     }
 }
 
@@ -136,73 +136,15 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 }
 
 #[test]
-fn a_store_reading_is_an_effect_ahead_of_the_rows() {
-    let mut receipt = receipt(&[4; 16]);
-    receipt.store_reading = Some(Timestamp(5));
-    let effects = state::with_store_reading(&receipt, &[Effect::Erase { table: store_table(), id: EntityId::Binary(vec![1]) }]);
-    assert!(matches!(effects.as_slice(), [Effect::StoreReading(Timestamp(5)), Effect::Erase { .. }]));
-}
-
-fn store_record() -> (ResolvedTransact, FoldMeta) {
-    let request = Transact {
-        key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(),
-        ops: vec![Op::Store(StoreAppend { writes: Vec::new(), bounds: Vec::new(), derives: Vec::new(), window: Window::default(), alternative: None })],
-        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None, anchor: Default::default(),
-    };
-    let canonical = request.canonical_request().unwrap();
-    let mut receipt = receipt(&request.key);
-    receipt.erasure = None;
-    receipt.store_reading = Some(Timestamp(20));
-    let tx = ResolvedTransact {
-        fingerprint: Sha256::digest(canonical.as_bytes()).into(), receipt, effects: Vec::new(), before: None,
-        receipt_namespace: None, admitted_at: Timestamp(20), commit_ts: Timestamp(20), workload: None, workload_digest: None,
-        request: Some(canonical), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
-    };
-    (tx, FoldMeta::new([7; 16]))
-}
-
-#[test]
-fn a_store_record_is_bound_to_the_request_it_carries() {
-    let (tx, meta) = store_record();
-    state::check_store_binding(&meta, &tx).unwrap();
-    let refused = |change: fn(&mut ResolvedTransact)| {
-        let mut tx = tx.clone();
-        change(&mut tx);
-        state::check_store_binding(&meta, &tx).unwrap_err().code
-    };
-    let invalid = invalid_record().code;
-    assert_eq!(refused(|tx| tx.fingerprint = [0; 32]), invalid, "a fingerprint of another request");
-    assert_eq!(refused(|tx| tx.receipt.key = vec![6; 16]), invalid, "a receipt under another key");
-    assert_eq!(refused(|tx| tx.receipt_namespace = Some([1; 32])), invalid, "a scoped namespace");
-    assert_eq!(refused(|tx| tx.workload_digest = Some([1; 32])), invalid, "a workload authorization");
-    assert_eq!(refused(|tx| tx.receipt.erasure = Some(Erasure::Pending)), invalid, "an erasure");
-    assert_eq!(refused(|tx| tx.request = None), invalid, "no request");
-}
-
-#[test]
-fn only_a_store_record_writes_receiver_owned_address_state() {
-    let (mut tx, meta) = store_record();
-    let owned = Effect::Erase { table: store_table(), id: EntityId::Binary(rtdb_fold_persisted::store::closure_fence::SCAN_ROUTES.to_vec()) };
-    tx.effects = vec![owned];
-    state::check_store_binding(&meta, &tx).unwrap();
-    tx.receipt.store_reading = None;
-    assert_eq!(state::check_store_binding(&meta, &tx).unwrap_err().code, invalid_record().code);
-    tx.effects.clear();
-    state::check_store_binding(&meta, &tx).unwrap();
-    tx.receipt_namespace = Some(address_close::scan::receipt_namespace());
-    assert_eq!(state::check_store_binding(&meta, &tx).unwrap_err().code, invalid_record().code,
-        "an ordinary record cannot answer in the scan namespace");
-}
-
-#[test]
 fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
+    let table = || TableRef::new("public", "notes");
     let request = |ops: Vec<Op>, otherwise: Vec<Op>| Transact {
         key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise, requires: Vec::new(),
         custody_request_digest: None, request_memory: None, anchor: Default::default(),
     };
-    let erase = || Op::Erase { table: store_table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
-    let scope = || Op::EraseScope { table: store_table(), permit_digest: None };
-    let delete = || Op::Delete { table: store_table(), ids: vec![EntityId::Binary(vec![1])], valid: None };
+    let erase = || Op::Erase { table: table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
+    let scope = || Op::EraseScope { table: table(), permit_digest: None };
+    let delete = || Op::Delete { table: table(), ids: vec![EntityId::Binary(vec![1])], valid: None };
     assert!(request(vec![erase()], Vec::new()).erasure_only());
     assert!(request(vec![scope()], vec![erase()]).erasure_only());
     assert!(!request(vec![erase(), delete()], Vec::new()).erasure_only(), "an erase beside a delete commits the delete");
@@ -212,15 +154,20 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     assert!(request(vec![revoke()], Vec::new()).erasure_only(), "a revocation owes its key's destroy");
     assert!(!request(vec![revoke(), Op::CreateCustodyGroup { group: [3; 16] }], Vec::new()).erasure_only());
 
-    let (mut tx, _) = store_record();
+    let canonical = request(vec![erase()], Vec::new()).canonical_request().unwrap();
+    let mut tx = ResolvedTransact {
+        fingerprint: Sha256::digest(canonical.as_bytes()).into(), receipt: receipt(&[5; 16]), effects: Vec::new(), before: None,
+        receipt_namespace: None, admitted_at: Timestamp(20), commit_ts: Timestamp(20), workload: None, workload_digest: None,
+        request: Some(canonical), adapter_frame: None, receipt_elsewhere: false,
+    };
     assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");
-    tx.effects = vec![Effect::Erase { table: store_table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: store_table() }];
+    tx.effects = vec![Effect::Erase { table: table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: table() }];
     assert!(!tx.writes_beyond_erasure());
     tx.effects.push(Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { group: [1; 16] }));
     assert!(!tx.writes_beyond_erasure(), "a revocation is erasure");
     let mut created = tx.clone();
     created.effects.push(Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }));
     assert!(created.writes_beyond_erasure(), "a custody group's creation is an ordinary write");
-    tx.effects.push(Effect::StoreKey(vec![1]));
+    tx.effects.push(Effect::Delete { table: table(), id: EntityId::Binary(vec![1]), valid: Interval::ALL });
     assert!(tx.writes_beyond_erasure());
 }

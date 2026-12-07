@@ -46,8 +46,6 @@ pub(crate) struct StoredReceipt {
     pub(super) workload: Option<WorkloadFamily>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) workload_digest: Option<[u8; 32]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) timed_store: Option<TimedStoreEvidence>,
     /// Set only on the pending erase receipt, once replication installs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) installed: Option<InstalledReceipt>,
@@ -60,7 +58,7 @@ impl StoredReceipt {
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Self {
         Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
-            workload: tx.workload, workload_digest: tx.workload_digest, timed_store: tx.timed_store, installed: None,
+            workload: tx.workload, workload_digest: tx.workload_digest, installed: None,
             anchor: tx.anchor(),
         }
     }

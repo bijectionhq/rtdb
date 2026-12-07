@@ -28,15 +28,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Unpin { id: pin.id },
         Record::Settle { tx: rtdb_value::coord::Version(1) },
         Record::Refuse { tx: rtdb_value::coord::Version(u64::MAX) },
-        Record::StorePurgeFloor {
-            since: Basis::new([0xab; 16], u64::MAX),
-            keep_from: rtdb_value::coord::Version(u64::MAX - 1),
-        },
-        Record::StorePurgeReclaim {
-            since: Basis::new([0xab; 16], u64::MAX),
-            keep_from: rtdb_value::coord::Version(u64::MAX - 1),
-            clock: StorePurgeClock { census_micros: 7, lower_bound_micros: 8 },
-        },
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
@@ -297,15 +288,13 @@ fn root_publish() -> kernel::RootPublish {
 }
 
 #[test]
-fn store_purge_census_requires_ordered_clock_coverage() {
-    let since = Basis::new([0xab; 16], 8);
-    let record = |census_micros, lower_bound_micros| Record::StorePurgeReclaim {
-        since, keep_from: rtdb_value::coord::Version(7), clock: StorePurgeClock { census_micros, lower_bound_micros },
-    };
-    assert!(record(7, 6).encode().is_err());
-    assert!(record(-1, 6).encode().is_err());
-    let before_first_sample = record(0, -1);
-    assert_eq!(Record::decode(&before_first_sample.encode().unwrap()).unwrap(), before_first_sample);
+fn a_format_237_store_purge_record_is_refused() {
+    let mut floor = Vec::new();
+    prost::encoding::bytes::encode(1, &Basis::new([0xab; 16], 8).to_bytes().to_vec(), &mut floor);
+    prost::encoding::uint64::encode(2, &7, &mut floor);
+    let mut raw = RECORD_HEADER.to_vec();
+    prost::encoding::bytes::encode(15, &floor, &mut raw);
+    assert!(Record::decode(&raw).is_err(), "removed StorePurgeFloor tag 15 must be refused");
 }
 
 #[test]
@@ -470,7 +459,6 @@ fn every_shard_record_is_refused_with_its_typed_code() {
 fn a_records_scope_is_derived_from_its_kind() {
     use shard::{RecordScope::{Global, Stream}, ShardRecord};
     let manifest = object(ObjectKind::Manifest);
-    let since = Basis::new([0xab; 16], 8);
     let cases = [
         (Record::Tx { payload: vec![], objects: vec![] }, Stream),
         (Record::publish(&publication(), files()).unwrap(), Stream),
@@ -480,8 +468,6 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
         (Record::Settle { tx: rtdb_value::coord::Version(1) }, Stream),
         (Record::Refuse { tx: rtdb_value::coord::Version(1) }, Stream),
-        (Record::StorePurgeFloor { since, keep_from: Version(1) }, Stream),
-        (Record::StorePurgeReclaim { since, keep_from: Version(1), clock: StorePurgeClock { census_micros: 0, lower_bound_micros: 0 } }, Stream),
         (Record::Beacon, Stream),
         (Record::Pin(Pin { id: Uuid::from_u128(1), manifest, until: None }), Global),
         (Record::Unpin { id: Uuid::from_u128(1) }, Global),

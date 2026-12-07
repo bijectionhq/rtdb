@@ -28,7 +28,6 @@ mod row_address;
 pub mod search;
 pub mod sketch;
 pub mod snapshot;
-pub mod store;
 pub mod table_catalog;
 pub mod table_history;
 #[cfg(test)]
@@ -50,8 +49,6 @@ pub mod erase_predicate;
 pub mod scoped_hold;
 
 pub mod range_evidence;
-
-pub mod store_writer;
 
 pub mod valid_time;
 

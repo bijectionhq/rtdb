@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["vendor/bijection-store-derive", "vendor/bijection-store-filter", "vendor/bijection-store-judge", "vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser", "vendor/bijection/store_read", "vendor/bijection/kernel_text"]
+exclude = ["vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser"]
 
 [patch.crates-io]
 arrow-data = { path = "vendor/arrow-data" }
@@ -23,8 +23,6 @@ rtdb-budget = { path = "crates/budget" }
 rtdb-crypto = { path = "crates/crypto" }
 rtdb-effects = { path = "crates/effects" }
 allocator-api2 = "=0.2.21"
-# Store resolves its geo and text workspace dependencies from the same revision.
-store = { package = "bijection-store", git = "https://github.com/bijectionhq/bijection", rev = "c7aecef5b4a983228893ff908c13f3e91cb97bd1" }
 stacker = "0.1.25"
 rtdb-adapter-api = { path = "crates/adapter-api" }
 rtdb-adapter-server = { path = "crates/adapter-server" }

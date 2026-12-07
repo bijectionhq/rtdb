@@ -169,11 +169,10 @@ pub fn matches_row_selections(selections: &[RowSelection], table: &TableRef, row
 }
 
 fn selected_tables(head: &CapturedHead, selections: &[RowSelection]) -> Vec<TableRef> {
-    let keys_index = rtdb_fold_persisted::meta::store_rows::store_keys_table();
     if selections.iter().any(|selection| selection.table.is_none()) {
         head.tables()
             .into_iter()
-            .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA && *table != keys_index)
+            .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA)
             .collect()
     } else {
         let mut tables = BTreeSet::new();

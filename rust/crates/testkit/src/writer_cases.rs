@@ -205,40 +205,6 @@ macro_rules! writer_case_helpers {
             };
             writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
         }
-
-        /// Claims `writer`'s store writer and writes each of `keys` through it, one store append each.
-        pub(super) async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
-            use rtdb_store::writer::StoreWriterFence;
-            use rtdb_store::append::StoreWrite;
-            use rtdb_tx::transact::{Guard, StoreAppend};
-            let database_id = writer.database_id();
-            let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
-            let claim = [3; 16];
-            let generation = writer.apply_transaction(&Transact::claim_store_writer(database_id, fence, claim)).await.unwrap().basis.position();
-            for (n, key) in keys.iter().enumerate() {
-                let append = StoreAppend {
-                    writes: vec![StoreWrite { key: key.to_vec(), value: Some(b"kept".to_vec()), key_stamp: None, value_stamp: None }],
-                    bounds: vec![], derives: vec![], window: Window::default(), alternative: None,
-                };
-                let store = Transact {
-                    guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
-                    ..request(100 + u8::try_from(n).unwrap(), Op::Store(append))
-                };
-                let receipt = writer.apply_transaction(&store).await.unwrap();
-                assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{receipt:?}");
-            }
-        }
-
-        /// The store keys `db`'s head lists across the whole key space.
-        pub(super) async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
-            use rtdb_fold_persisted::meta::{store_rows::StoreReads as _, store_rows::store_table};
-            use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
-            let head = db.head();
-            let key = rtdb_fold_persisted::persisted::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
-            let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-            let reads = rtdb_fold_persisted::persisted::prefetch(&head, &db.buffers(), &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
-            reads.range(&store_table(), &[], &[]).unwrap().iter().map(|(key, _)| key.clone()).collect()
-        }
     };
 }
 

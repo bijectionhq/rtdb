@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
 
-use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
+use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
@@ -56,11 +56,6 @@ impl FoldMeta {
                 restores: _, // (2): the parent's restores are positions of the parent's feed
                 evicted_restore: _, // (2)
                 kept_names: _, // (2)
-            },
-            store: StoreFence {
-                history_floor: store_history_floor, // (1)
-                last_reading: last_store_reading, // (1)
-                writers: _, // (2)
             },
             definitions: Definitions {
                 tables: definitions, // (1)
@@ -136,7 +131,6 @@ impl FoldMeta {
         let fresh = FoldMeta::new(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
         let meta = FoldMeta {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
-            store: StoreFence { history_floor: *store_history_floor, last_reading: *last_store_reading, ..StoreFence::default() },
             definitions: Definitions { tables: definitions, changed: None },
             custody: Custody { groups: custody, placement_floor: *placement_floor, ..Custody::default() },
             format_floor: FormatFloor(*format_floor),
@@ -194,10 +188,8 @@ mod tests {
             .advance(timed(2, 200))?
             .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [6; 16] })?
-            .apply(FoldMetaEffect::ReclaimStoreHistory { keep_from: 2 })?
             .apply(FoldMetaEffect::SetHistoryWindow { micros: 5 })?
             .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: crate::meta::fold_meta::PinnedRoot { at: 1, root: [3; 32] } })?
-            .record_store_reading(Timestamp(150))?
             .raise_format_floor(3)
             .advance(timed(3, 300))
     }
@@ -233,8 +225,6 @@ mod tests {
         assert_eq!(child.custody().group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
         assert_eq!(child.custody().group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
         assert_eq!(child.custody().revocations().collect::<Vec<_>>(), [([6; 16], Basis::new(CHILD, 2))]);
-        assert_eq!(child.store().history_floor(), parent.store().history_floor());
-        assert_eq!(child.store().last_reading(), parent.store().last_reading());
         assert_eq!(child.format_floor(), 3);
         assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
@@ -248,7 +238,6 @@ mod tests {
 
         assert_eq!(child.retention().fork_pins().count(), 0);
         assert_eq!(child.custody().latest_revocation(), None);
-        assert!(child.store().writers().is_empty());
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())
     }

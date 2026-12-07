@@ -5,7 +5,7 @@ use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, 
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
-use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::store_keys_table, store_rows::store_table};
+use rtdb_fold_persisted::meta::FoldMetaView;
 use super::*;
 
 mod tally;
@@ -31,8 +31,6 @@ pub(super) struct Candidate<'a> {
     single_label: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
-    /// The store balances this arm moved, as they stand after its writes; written as rows by [`Self::into_effects`].
-    sizes: BTreeMap<rtdb_fold_persisted::store::sizes::SizeBucket, rtdb_fold_persisted::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_fold_persisted::meta::CountedGroup, rtdb_fold_persisted::meta::GroupCount>,
     /// Recomputed census secondary-index bytes for surviving pre-existing rows of reindexed tables.
@@ -106,7 +104,7 @@ impl<'a> Candidate<'a> {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
             cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
-            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), sizes: BTreeMap::new(), counts: BTreeMap::new(),
+            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), provisional: None,
         })
     }
@@ -191,7 +189,6 @@ impl<'a> Candidate<'a> {
     }
 
     pub(super) fn into_effects(mut self) -> Vec<Effect> {
-        self.effects.extend(std::mem::take(&mut self.sizes).into_iter().map(|(bucket, balance)| Effect::StoreSize { bucket, balance }));
         self.effects.extend(std::mem::take(&mut self.counts).into_iter().map(|(group, count)| Effect::CountGroup { group, count }));
         self.effects.extend(std::mem::take(&mut self.census_indexes).into_iter()
             .filter(|(_, rows)| !rows.is_empty())
@@ -359,8 +356,6 @@ impl<'a> Candidate<'a> {
                     self.meta.check_custody_response_admission(admission)?;
                 }
                 Op::ScopedHold(_) => return Err(invalid_scoped_hold()),
-                Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. }
-                | Op::StoreReadmissionEpochs { .. } => return Err(store_append_shape()),
                 Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
             }
         }
@@ -514,15 +509,7 @@ impl<'a> Candidate<'a> {
         };
         self.effects.push(effect);
         self.touched.insert(table.clone());
-        if *table == store_table() { self.erase_store_key(self.view.head.snapshot.iids(table).of(id)); }
         Ok(())
-    }
-
-    /// A store row's erase erases its key's nomination too, which the key index holds under the row's own iid.
-    fn erase_store_key(&mut self, iid: rtdb_value::id::Iid) {
-        let keys = store_keys_table();
-        self.effects.push(Effect::EraseIid { table: keys.clone(), iid });
-        self.touched.insert(keys);
     }
 
     /// A tallied table's erased row is erased by its id, so that its tallies drop it; an iid no row of the table holds
@@ -545,7 +532,6 @@ impl<'a> Candidate<'a> {
                 None => {
                     self.effects.push(Effect::EraseIid { table: table.clone(), iid: *iid });
                     self.touched.insert(table.clone());
-                    if *table == store_table() { self.erase_store_key(*iid); }
                 }
             }
         }

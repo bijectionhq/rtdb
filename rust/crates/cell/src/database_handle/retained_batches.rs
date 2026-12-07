@@ -6,8 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::StoreReads, store_rows::store_key};
-use rtdb_fold_persisted::store::watch::StoreWatchIndex;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
@@ -34,21 +33,6 @@ pub struct BatchWrite {
     pub table: TableRef,
     pub id: EntityId,
     pub event: StoredEvent,
-}
-
-impl AppliedBatch {
-    pub fn store_keys(&self) -> impl Iterator<Item = &[u8]> {
-        self.writes.iter().filter_map(|write| store_key(&write.table, &write.id))
-    }
-}
-
-/// The store keys each of `batches` touched, by position.
-pub fn batch_store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
-    let mut touches = StoreWatchIndex::default();
-    for batch in batches {
-        touches.record_group(batch.store_keys(), batch.cut.basis.position());
-    }
-    touches
 }
 
 /// Restore boundaries from the same head that supplies a change page.

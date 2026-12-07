@@ -1097,7 +1097,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             _ if workload.is_some_and(|grant| grant.kind() == GrantKind::Footprint) =>
                 return Err(call.error(forbidden_status("The workload grant admits only footprint commands"))),
             Some(Verb::GrantRoots | Verb::Capabilities) => None,
-            _ if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_) | GrantKind::Provisioning)) =>
+            _ if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_))) =>
                 return Err(call.error(forbidden_status("The workload grant does not admit this adapter command"))),
             Some(verb @ (Verb::Read | Verb::Submit | Verb::Changes)) if scoped || self.workload_scope.is_some() => {
                 let route = match verb {
@@ -1112,11 +1112,11 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             }
             Some(Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
-                matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
+                matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)
             }) => None,
-            Some(Verb::ForkFilterOpening) if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)) => None,
+            Some(Verb::ForkFilterOpening) if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(|grant| {
-                matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
+                matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)
             }) => None,
             _ if scoped => return Err(call.error(forbidden_status("The workload grant does not admit this adapter command"))),
             _ => None,

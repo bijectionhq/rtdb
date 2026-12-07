@@ -87,10 +87,6 @@ impl CapturedHead {
         self.0.catalog.fold().read_floor()
     }
 
-    pub fn store_history_floor(&self) -> u64 {
-        self.0.meta.store_history_floor()
-    }
-
     pub fn has_label_history(&self) -> bool {
         self.0.meta.has_visibility_history()
     }

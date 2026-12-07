@@ -232,7 +232,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::Punctured { .. } => true,
         // Inherited erasures and custody revocations advancing this fold's head and logical census mask older cuts.
         Record::LineageMask { .. } => true,
-        Record::HistoryWindow { .. } | Record::CensusRegister { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
+        Record::HistoryWindow { .. } | Record::CensusRegister { .. } => false,
         Record::FormatFloor { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
@@ -313,8 +313,7 @@ fn effect_masks(effect: &Effect) -> bool {
     match effect {
         Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } => true,
         Effect::Meta(change) => fold_meta_masks(change),
-        Effect::Put { .. } | Effect::Delete { .. } | Effect::StoreReading(_) | Effect::StoreKey(_)
-        | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
     }
 }
@@ -323,14 +322,12 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     match change {
         FoldMetaEffect::RevokeCustodyGroup { .. } => true,
         FoldMetaEffect::CustodyRelease(_) => false,
-        FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. } => false,
+        FoldMetaEffect::SetHistoryWindow { .. } => false,
         // A cut below the head reads the definitions in force at its own system time.
         FoldMetaEffect::Define { .. } => false,
         FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }
         | FoldMetaEffect::ActivateCustodyOccurrence { .. } | FoldMetaEffect::ActivateDerivedCustodyOccurrence { .. }
         | FoldMetaEffect::ScopedHold { .. } => false,
-        FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
-        | FoldMetaEffect::ClaimStoreWriter { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
         FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
         FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::UnbindSource => false,
@@ -349,8 +346,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
         Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::Settle { .. } | Record::Refuse { .. } | Record::StorePurgeFloor { .. }
-        | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
+        | Record::Settle { .. } | Record::Refuse { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
@@ -443,10 +439,7 @@ mod tests {
             "a placed delete is a row write, as a delete is");
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
-        for change in [FoldMetaEffect::SetHistoryWindow { micros: 5 }, FoldMetaEffect::ReclaimStoreHistory { keep_from: 5 }]
-        {
-            assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
-        }
+        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
 
         for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx: Version(1) },
             Record::EraseRecorded { at: Version(3), ledger_at: 3, masked_through: 3 },

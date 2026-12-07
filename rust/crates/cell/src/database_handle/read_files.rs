@@ -2,7 +2,7 @@ use super::read_capture::CapturedHead;
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::{HeadState, inventory::CatalogTrie, meta::store_rows::StoreReads, persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet}, table_catalog::Admission};
+use rtdb_fold_persisted::{HeadState, inventory::CatalogTrie, persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet}, table_catalog::Admission};
 use rtdb_format::data::{EventBatch, StoredEvent};
 use rtdb_unit_store::cache::BufferPool;
 use {

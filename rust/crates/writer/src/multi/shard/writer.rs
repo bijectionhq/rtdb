@@ -199,8 +199,6 @@ impl ShardWriter {
     pub async fn read_point(
         &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Vec<rtdb_format::data::StoredEvent>> {
-        use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
-
         let head = self.head();
         let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(table), head.snapshot.placement(table).clone());
         let iid = rows.of(id, locality).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,

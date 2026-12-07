@@ -6,7 +6,7 @@ use rtdb_unit_store::cache::BufferPool;
 use crate::snapshot::ReadBasis;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
-use super::{batch_time, first_batch_time_from};
+use super::batch_time;
 
 /// Where a fork cuts its parent's history: at its head, as of a system time, or through a committed position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,18 +35,14 @@ pub fn before_history(floor: Timestamp) -> Anomaly {
         .with_context("earliest-system-time", floor.0.into())
 }
 
-/// The retained history runs from the later of the catalog floor and the first batch at or above the Store floor.
-pub async fn restorable_range(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, read_floor: Timestamp, store_floor: u64,
-) -> Result<RestorableRange> {
-    let through = head.cut().system_time;
-    let store_from = first_batch_time_from(head, storage, store_floor).await?.unwrap_or(through);
-    Ok(RestorableRange { from: read_floor.max(store_from), through })
+/// The retained history runs from the catalog's read floor through the head's system time.
+pub fn restorable_range(head: &impl ReadBasis, read_floor: Timestamp) -> RestorableRange {
+    RestorableRange { from: read_floor, through: head.cut().system_time }
 }
 
 /// The parent system time a fork reads as of, when its cut precedes the retained head.
 pub async fn fork_cap(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, from: ForkFrom, read_floor: Timestamp, store_floor: u64,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, from: ForkFrom, read_floor: Timestamp,
 ) -> Result<Option<Timestamp>> {
     let time = match from {
         ForkFrom::Head => return Ok(None),
@@ -61,7 +57,7 @@ pub async fn fork_cap(
             batch_time(head, storage, position).await?
         }
     };
-    let range = restorable_range(head, storage, read_floor, store_floor).await?;
+    let range = restorable_range(head, read_floor);
     if time < range.from {
         return Err(before_history(range.from));
     }

@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
-store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 rtdb-budget.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true

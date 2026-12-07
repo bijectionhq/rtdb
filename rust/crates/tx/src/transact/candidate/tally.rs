@@ -1,8 +1,6 @@
-//! The tallies a candidate's row writes move: the store's byte balances and the counts of grouped constraints, each
-//! kept as a row that the candidate reads by point lookup and rewrites once per record.
+//! The tallies a candidate's row writes move: the counts of grouped constraints, kept as a row that the candidate
+//! reads by point lookup and rewrites once per record.
 
-use rtdb_fold_persisted::store::{VALUE_COLUMN, sizes::SizeBalance, sizes::SizeBucket, sizes::SizeDelta, sizes::size_change, sizes::store_sizes_table};
-use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_fold_persisted::meta::{FoldMetaView, BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts};
 use rtdb_fold_persisted::meta::group_counts_table;
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, time::Interval, timestamp::Timestamp, value::Value};
@@ -16,7 +14,7 @@ type Steps = BTreeMap<Timestamp, i64>;
 impl Candidate<'_> {
     /// Whether a write to `table` moves a tally, so its prior history has to be kept until [`Self::fold_tallies`].
     pub(super) fn tallied(&self, table: &TableRef) -> bool {
-        *table == store_table() || self.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
+        self.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
     }
 
     /// Keeps the history `id` had before this candidate's first write to it since the last fold.
@@ -27,13 +25,6 @@ impl Candidate<'_> {
         Ok(())
     }
 
-    /// The balance of `bucket` as this candidate stands: its own tally, else the bucket's row.
-    fn size_balance(&self, bucket: &SizeBucket) -> Result<SizeBalance> {
-        if let Some(balance) = self.sizes.get(bucket) { return Ok(*balance); }
-        let history = self.view.reads.history(&store_sizes_table(), &bucket.id())?;
-        SizeBalance::from_cells(visible(&history, self.cut.system_time).and_then(|version| version.cells.as_ref()))
-    }
-
     /// The count of `group` as this candidate stands: its own tally, else the group's row.
     fn group_count(&self, group: &CountedGroup) -> Result<GroupCount> {
         if let Some(count) = self.counts.get(group) { return Ok(count.clone()); }
@@ -41,25 +32,13 @@ impl Candidate<'_> {
         GroupCount::from_cells(visible(&history, self.cut.system_time).and_then(|version| version.cells.as_ref()))
     }
 
-    /// Folds what the remembered writes did to the store's balances and the grouped counts into this candidate's
-    /// tallies.
+    /// Folds what the remembered writes did to the grouped counts into this candidate's tallies.
     pub(super) fn fold_tallies(&mut self) -> Result<()> {
         let now = self.cut.system_time;
-        let mut sizes = BTreeMap::<SizeBucket, SizeDelta>::new();
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
         let keys = self.view.head.snapshot.lineage_keys().clone();
         for ((table, id), before) in std::mem::take(&mut self.before) {
             let after = self.history(&table, &id)?;
-            if table == store_table() {
-                let EntityId::Binary(key) = &id else { continue; };
-                let (was, is) = (value_len(&before, now), value_len(&after, now));
-                if was.is_none() && is.is_some() { self.effects.push(Effect::StoreKey(key.clone())); }
-                if let Some((bucket, delta)) = size_change(key, was, is)? {
-                    let sum = sizes.entry(bucket).or_default();
-                    *sum = sum.plus(delta)?;
-                }
-                continue;
-            }
             let rules = self.meta.table(&table).map(|definition| definition.grouped_constraints.clone()).unwrap_or_default();
             for (constraint, rule) in rules {
                 let Some(epoch) = self.meta.group_count_epoch(&table, &constraint) else { continue; };
@@ -70,11 +49,6 @@ impl Candidate<'_> {
                     }
                 }
             }
-        }
-        for (bucket, delta) in sizes {
-            if delta.is_zero() { continue; }
-            let balance = self.size_balance(&bucket)?.apply(delta)?;
-            self.sizes.insert(bucket, balance);
         }
         for (group, steps) in groups {
             let steps = steps.into_iter().filter(|(_, step)| *step != 0).collect::<Vec<_>>();
@@ -118,7 +92,7 @@ impl Candidate<'_> {
     /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table`
     /// when a declaration adds or drops an ordered or ranked secondary index.
     pub(super) fn recount_declared_indexes(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
-        if !rtdb_fold_persisted::census::includes(table) || *table == store_table() {
+        if !rtdb_fold_persisted::census::includes(table) {
             return Ok(());
         }
         if definition.dropped {
@@ -170,13 +144,6 @@ impl Candidate<'_> {
             }
         }
         Ok(())
-    }
-}
-
-fn value_len(history: &[Version], now: Timestamp) -> Option<usize> {
-    match visible(history, now)?.cells.as_ref()?.get(VALUE_COLUMN)? {
-        Value::Binary(value) => Some(value.len()),
-        _ => None,
     }
 }
 

@@ -38,13 +38,8 @@ PINNED_PROJECTIONS = {
     'verification/lean/branch_index_table_generation.py': BRANCH_REVISION,
     'verification/lean/ordered_effect_publication.py': '37da47c1d92896938e63ddea8311f7232a7fda22',
     'verification/lean/ordered_effect_supplier.py': '4a5a8f7edb838bb89e5bd3045fdc57adeb3c5656',
-    'verification/lean/mixed_original_receipt.py': '5461dd3a46db6e0318ed24eb701b2957feaec7f0',
 }
-BIJECTION_PROJECTIONS = {
-    'verification/lean/fact_close_policy_json.py',
-    'verification/lean/mixed_journal_roundtrip.py',
-    'verification/lean/mixed_original_receipt.py',
-}
+BIJECTION_PROJECTIONS = set()
 RELATIVE_BASES = {
     # gate.py runs the oracle with the Lake project as its working directory.
     'verification/rtdb/oracle/Main.lean': 'verification/rtdb',

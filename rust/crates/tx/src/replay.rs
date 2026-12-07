@@ -7,15 +7,13 @@ use futures::StreamExt;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_store::read::KeyRange;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
-use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::WriterEpoch;
 use crate::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_budget::kernel::{RootPublish, Cut, ForkEdge, ObjectRef},
 };
 use sha2::{Digest, Sha256};
@@ -25,7 +23,6 @@ use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream, SHARD_FRAME_UNSUPPORTED};
 use crate::log_entry::{AppliedLogHead, RecordLog};
-use crate::store_delivery::store_delivery_expired;
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 /// The code of the definite refusal replay gives a frame of another shard whose `(shard, epoch)` or home epoch was not
@@ -243,7 +240,6 @@ pub struct Committed {
     /// Home's timed originals a [`FoldScope::Shard`] replay read and whose terminals it has not: their global effects
     /// fold at their `Settle`, and not at all on a `Refuse` (V6).
     timed_globals: BTreeMap<Version, Record>,
-    pub store_purge_floor: u64,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -349,7 +345,6 @@ impl Committed {
             scope: FoldScope::Home,
             shard_frontier: None,
             timed_globals: BTreeMap::new(),
-            store_purge_floor: 0,
             root,
             root_publishes,
             cut: None,
@@ -683,22 +678,6 @@ impl Committed {
 
     pub fn retained_bytes(&self) -> Option<u64> {
         self.retained_bytes_complete.then_some(self.retained_bytes)
-    }
-
-    /// The position after which a watch reads Store changes: from the roots and the fold, whatever the log retains.
-    pub fn retained_changes_after(&self) -> Result<u64> {
-        Ok(self.store_purge_floor.max(self.transactions.head().meta.store_history_floor()))
-    }
-
-    /// Validate a materialized Store reply against the current log, without applying its suffix.
-    pub async fn require_retained_store_delivery(
-        &self, db_log: &SegmentLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
-    ) -> Result<()> {
-        let head = self.transactions.head();
-        let floor = self.store_purge_floor.max(head.meta.store_history_floor());
-        crate::store_delivery::require_retained_store_delivery(
-            db_log, head, buffers, self.applied_log_head(), floor, oldest, served, ranges,
-        ).await
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.
@@ -1461,28 +1440,6 @@ impl Committed {
                         None => (None, newest),
                     });
                 }
-            }
-            Record::StorePurgeFloor { since, keep_from } | Record::StorePurgeReclaim { since, keep_from, .. } => {
-                let keep_from = &keep_from.0;
-                if let Record::StorePurgeReclaim { clock, .. } = &entry.record
-                    && !clock.covers_census()
-                {
-                    return Err(invalid("The Store purge census is ahead of its clock"));
-                }
-                let reclaim = matches!(&entry.record, Record::StorePurgeReclaim { .. });
-                let meta = &self.transactions.head().meta;
-                let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store_history_floor();
-                if !advances
-                    || self.transactions.recover_pending().is_some()
-                    || self.transactions.pending_erasure().is_some()
-                {
-                    return Err(invalid("The store purge floor must advance at a settled writer cut"));
-                }
-                meta.check_store_purge_basis(*since, *keep_from)?;
-                if reclaim {
-                    self.transactions.reclaim_store_history(*keep_from)?;
-                }
-                self.store_purge_floor = self.store_purge_floor.max(*keep_from);
             }
             Record::EraseRecorded { at, ledger_at, masked_through } => {
                 self.transactions.arm_erasure(at.0, *ledger_at, *masked_through)?;

@@ -116,7 +116,7 @@ async fn recount_parked_docs(
     fixture: &Fixture, head: &Versioned<Head>, register: &CensusRegister, ids: &[i64],
 ) -> (BTreeMap<String, rtdb_fold_persisted::census::Totals>, rtdb_fold_persisted::census::Totals) {
     use rtdb_fold_persisted::{
-        census::Totals, meta::store_rows::StoreReads, persisted::{ReadKey, prefetch}, table_catalog::Admission,
+        census::Totals, persisted::{ReadKey, prefetch}, table_catalog::Admission,
     };
     use rtdb_format::data::StoredOperation;
 

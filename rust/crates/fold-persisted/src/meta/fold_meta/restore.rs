@@ -104,7 +104,6 @@ impl FoldMeta {
         let FoldMeta {
             head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names },
-            store,
             definitions: Definitions { tables: definitions, changed: _ },
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor },
             retention,
@@ -142,7 +141,6 @@ impl FoldMeta {
         Ok(Self {
             head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names },
-            store,
             definitions: Definitions { tables: definitions, changed: Some(head.basis) },
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor },
             retention,

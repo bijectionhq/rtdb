@@ -3,7 +3,7 @@ use std::sync::Arc;
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
+use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window};
 use rtdb_tx::transaction_api::request::Anchor;
 use {rtdb_reclaim::erase::settlement::Erasure, rtdb_tx::transaction_api::settlement::Outcome};
 use {
@@ -23,22 +23,21 @@ pub struct OrderedReceipt {
     pub outcome: Outcome,
     pub replayed: bool,
     pub erasure: Option<Erasure>,
-    pub store_reading: Option<Timestamp>,
     pub adapter: Option<Evidence>,
     decision_clock: Option<FundedReceipt>,
 }
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock } = receipt;
-        Self { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock }
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, store_reading, adapter, decision_clock }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock }
     }
 }
 
@@ -47,12 +46,6 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
         Outcome::Then => NativeOutcome::Then,
         Outcome::Otherwise { failed } => NativeOutcome::Otherwise { failed },
         Outcome::Refused { error } => NativeOutcome::Refused(error),
-        Outcome::StoreWriterClosed { .. } => NativeOutcome::Refused(Anomaly::fault(
-            "rtdb.store/writer-close", "Read this disposition through the Store writer fence interface",
-        )),
-        Outcome::StoreDenied => NativeOutcome::Refused(Anomaly::fault(
-            STORE_DENIAL_COMMITTED, "Read this denial through the Store append interface",
-        )),
     };
     NativeReceipt {
         key: receipt.key,
@@ -222,7 +215,6 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
         replayed: true,
         erasure: Some(Erasure::Armed { unreadable_by: rtdb_value::timestamp::Timestamp(60) }),
         decision_clock: None,
-        store_reading: None,
         adapter: None,
     }.into());
     assert_eq!(receipt.basis, basis);

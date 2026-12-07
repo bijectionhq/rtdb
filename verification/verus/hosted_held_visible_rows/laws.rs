@@ -1,7 +1,13 @@
-use crate::{producer, winner};
+use crate::winner;
 use vstd::prelude::*;
 
 verus! {
+
+pub(crate) struct VisibleEntry {
+    pub key: Vec<u8>,
+    pub value: Vec<u8>,
+    pub written: u64,
+}
 
 /// Candidate fields from the one authenticated Root Store table. For the
 /// ordinary branch-written event its own basis is its writing version.
@@ -75,7 +81,7 @@ spec fn candidate_matches(
     &&& *candidate.image.unwrap() == source
 }
 
-pub(crate) open spec fn entry_view(entry: producer::VisibleEntry) -> EntryView {
+pub(crate) open spec fn entry_view(entry: VisibleEntry) -> EntryView {
     (entry.key@, entry.value@, entry.written)
 }
 
@@ -113,7 +119,7 @@ fn copy_bytes(bytes: &[u8]) -> (out: Vec<u8>)
 /// binary image and original branch writing position.
 pub(crate) fn original_at_held_cut(
     key: &[u8], events: &[IndexedEvent<'_>], cut: HeldCut,
-) -> (out: Option<producer::VisibleEntry>)
+) -> (out: Option<VisibleEntry>)
     ensures
         match out {
             None => original_row(key@, events@, cut).is_none(),
@@ -179,7 +185,7 @@ pub(crate) fn original_at_held_cut(
             if let Some(until) = event.expires {
                 if cut.time >= until { return None; }
             }
-            Some(producer::VisibleEntry { key: copy_bytes(key), value: copy_bytes(value), written: event.version })
+            Some(VisibleEntry { key: copy_bytes(key), value: copy_bytes(value), written: event.version })
         },
     }
 }
@@ -197,50 +203,6 @@ pub(crate) open spec fn ordered_visible(
             Some(entry) => preceding.push(entry),
         }
     }
-}
-
-pub(crate) open spec fn entry_views(
-    entries: Seq<Result<producer::VisibleEntry, ()>>,
-) -> Seq<EntryView> {
-    entries.map_values(|result: Result<producer::VisibleEntry, ()>| entry_view(result.unwrap()))
-}
-
-/// The source enumerator supplies every binary key in the original range
-/// in strictly ascending BTree order, with its exact held event history.
-/// This is the ordered full-value filter passed to the native collector.
-pub(crate) fn keep_every_ordered_visible_row(
-    rows: &[IndexedKey<'_>], cut: HeldCut,
-) -> (out: Vec<Result<producer::VisibleEntry, ()>>)
-    ensures
-        entry_views(out@) == ordered_visible(rows@, cut),
-        forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i]).is_ok(),
-{
-    let mut entries = Vec::new();
-    let mut i = 0;
-    while i < rows.len()
-        invariant
-            0 <= i <= rows@.len(),
-            entry_views(entries@) == ordered_visible(rows@.take(i as int), cut),
-            forall|j: int| 0 <= j < entries@.len() ==> (#[trigger] entries@[j]).is_ok(),
-        decreases rows@.len() - i,
-    {
-        let row = &rows[i];
-        let selected = original_at_held_cut(row.key, row.events, cut);
-        proof {
-            assert(rows@.take(i as int + 1).drop_last() =~= rows@.take(i as int));
-            assert(rows@.take(i as int + 1).last() == *row);
-        }
-        let ghost prior = entries@;
-        if let Some(entry) = selected {
-            entries.push(Ok(entry));
-            proof {
-                assert(entry_views(entries@) =~= entry_views(prior).push(entry_view(entry)));
-            }
-        }
-        i += 1;
-    }
-    proof { assert(rows@.take(i as int) =~= rows@); }
-    entries
 }
 
 /// Binary IDs use unsigned lexicographic byte order.
@@ -324,51 +286,6 @@ pub(crate) proof fn visible_keys_keep_the_native_range_order(
             }
         }
     }
-}
-
-/// In one actual native bounded page, the visible Root input keeps the
-/// exact logical sequence of the held cut. The native collector supplies
-/// the exact prefix, with its own last key on a continued reply.
-pub(crate) fn exact_visible_prefix_at_held_cut(
-    rows: &[IndexedKey<'_>], cut: HeldCut, limit: usize, clock: i64,
-    start: Ghost<Seq<u8>>, end: Ghost<Option<Seq<u8>>>, after: Ghost<Option<Seq<u8>>>,
-) -> (out: producer::EventPage)
-    requires
-        0 < limit,
-        ordered_in_range(rows@, start@, end@, after@),
-    ensures
-        out.header.at == cut.position,
-        out.header.incarnation@ == cut.incarnation@,
-        out.header.clock_micros == Some(clock),
-        out.entries@.len() == if ordered_visible(rows@, cut).len() > limit {
-            limit as nat
-        } else {
-            ordered_visible(rows@, cut).len()
-        },
-        forall|i: int| 0 <= i < out.entries@.len() ==>
-            entry_view(#[trigger] out.entries@[i]) == ordered_visible(rows@, cut)[i],
-        forall|i: int| 0 <= i < out.entries@.len() ==>
-            in_ascending_range((#[trigger] out.entries@[i]).key@, start@, end@, after@),
-        forall|i: int, j: int| 0 <= i < j < out.entries@.len() ==>
-            key_less((#[trigger] out.entries@[i]).key@, (#[trigger] out.entries@[j]).key@),
-        out.resume.is_some() == (ordered_visible(rows@, cut).len() > limit),
-        out.resume.is_some() ==> out.resume.unwrap()@ == out.entries@[out.entries@.len() as int - 1].key@,
-{
-    let entries = keep_every_ordered_visible_row(rows, cut);
-    let ghost full = entries@;
-    let result = producer::exact_held_event_page(
-        entries.into_iter(), limit, cut.incarnation, cut.position, cut.incarnation, cut.position, clock,
-    ).unwrap();
-    proof {
-        visible_keys_keep_the_native_range_order(rows@, cut, start@, end@, after@);
-        assert(producer::produced_complete_prefix(result, full, limit as nat));
-        assert forall|i: int| 0 <= i < result.entries@.len() implies
-            entry_view(#[trigger] result.entries@[i]) == ordered_visible(rows@, cut)[i] by {
-            assert(full[i] == Ok(result.entries@[i]));
-            assert(entry_views(full)[i] == entry_view(result.entries@[i]));
-        }
-    }
-    result
 }
 
 /// A lawful future event shares the earlier record's valid interval.

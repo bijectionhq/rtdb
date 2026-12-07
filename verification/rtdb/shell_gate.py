@@ -2294,12 +2294,12 @@ class ShellTests(unittest.TestCase):
             ("a suspended transaction checks both operation branches",
              "| Op::RevokeCustodyGroup { .. }))", "))"),
             ("erase tallies may pass but puts are commits",
-             "| Effect::StoreSize { .. } | Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
+             "| Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
              "| Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
-             "            Effect::StoreSize { .. } | Effect::CountGroup { .. } => true,"),
+             "            Effect::CountGroup { .. } => true,"),
             ("erase tallies may pass but puts are commits",
-             "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,",
-             "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,"),
+             "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,",
+             "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 

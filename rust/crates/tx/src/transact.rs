@@ -5,11 +5,6 @@ use bytes::Bytes;
 use rtdb_fold_persisted::custody_release::{CustodyGroupId, CustodyWriterFence, CustodyRelease, CustodyResponseAdmission};
 pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, CustodyOccurrence, CustodyReservation, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, IndexDefinition, PlacedOccurrence, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
 use rtdb_format::protected_row::CustodyPayload;
-use rtdb_store::read::KeyRange;
-use rtdb_store::append::{StoreBound, StoreDenial, StoreDenialCheck, StoreWrite};
-use rtdb_fold_persisted::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND, StoreStamp, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, closure_fence::{is_contribution_key, owns_address_key}, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes};
-use rtdb_fold_persisted::meta::store_rows::store_table;
-use rtdb_store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -23,14 +18,13 @@ use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
 pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
-mod address_close;
 mod candidate;
 pub use candidate::check_search_index_name;
 use crate::transaction_api::{BRANCHES_RETIRED, branches_retired};
 mod codec;
 use codec::record_receipt;
 #[cfg(test)]
-use codec::{APPOINTMENT_RECORD_VERSION, MANAGED_APPOINTMENT_RECORD_VERSION, RECORD_VERSION, TIMED_STORE_RECORD_VERSION};
+use codec::{APPOINTMENT_RECORD_VERSION, MANAGED_APPOINTMENT_RECORD_VERSION, RECORD_VERSION};
 mod custody_prepare;
 mod custody_release;
 pub(crate) mod decide;
@@ -46,24 +40,15 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
 mod pipeline;
 mod publication;
-mod readmission_epochs;
-pub use readmission_epochs::{ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds};
 mod receipts;
 use receipts::{StoredReceipt, conflicting_key, replay, unknown_receipt, validate_key};
 pub use receipts::{InstalledReceipt, Lookup, read_until};
 pub(crate) mod state;
 pub use state::{Applied, PreparedAppend, Resolved, TransactState};
-mod store_apply;
-mod store_bound_group;
-mod store_clock;
-pub use store_clock::sample_store_clock;
-mod store_resolve;
-mod store_writer;
 pub mod system_tables;
 pub mod workload;
 use crate::transaction_api::workload::Family as WorkloadFamily;
 
-pub use address_close::{ClosureRoute, EpochCloseRetirementRequest, EpochPredecessorRoster, EpochRetirementProfile, FactCloseFollowup, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, NativeClosureCoverage, OriginalClosureRequest, OriginalEpochClose, OriginalFactClose, OriginalNativeReadiness, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, custody_writer_matches, custody_writer_read_key};
 pub use pipeline::{Decision, Frame, GrantedTime, PipelineDecision, Terminal, TransactPipeline, TxKey};
@@ -102,22 +87,10 @@ pub struct Transact {
 /// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
 pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 
-const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v4\0";
-const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v5\0";
-const EPOCH_SEEDS_CANONICAL: &[u8] = b"\xffrtdb.store.readmission-epoch-seeds.v1\0";
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes.
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 impl Transact {
-    /// The ordinary append payload of a single Store operation.
-    pub fn store_append(&self) -> Option<&StoreAppend> {
-        match self.ops.as_slice() {
-            [Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
-                | Op::StoreReadmissionEpochs { append, .. }] => Some(append),
-            _ => None,
-        }
-    }
-
     /// The principal and submission of a single adapter operation.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &crate::adapter_request::Submit)> {
         match self.ops.as_slice() {
@@ -141,25 +114,8 @@ impl Transact {
         }
     }
 
-    fn store_close_batch(&self) -> Option<address_close::CloseBatch<'_>> {
-        match self.ops.as_slice() {
-            [Op::StoreAddressCloses { closes, .. }] => Some(address_close::CloseBatch::Address(closes)),
-            [Op::StoreCloses { closes, .. }] => Some(address_close::CloseBatch::WithFacts(closes)),
-            _ => None,
-        }
-    }
-
-    fn readmission_epoch_seeds(&self) -> Option<&ReadmissionEpochSeeds> {
-        match self.ops.as_slice() {
-            [Op::StoreReadmissionEpochs { seeds, .. }] => Some(seeds),
-            _ => None,
-        }
-    }
-
     /// Whether the request only validates: no operations in either arm. It answers at
-    /// the acquired basis and publishes no record. A store append is never one, even
-    /// without writes: every outcome but `outside` is a receipt under its key
-    /// ([`TransactState::resolve_store`]).
+    /// the acquired basis and publishes no record.
     pub fn validates_only(&self) -> bool {
         self.otherwise.is_empty() && self.ops.is_empty()
     }
@@ -203,26 +159,20 @@ impl Transact {
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         let payload = encoding::encode(self)
             .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?;
-        let request = match self.store_close_batch() {
-            Some(address_close::CloseBatch::Address(_)) => [ADDRESS_CLOSE_CANONICAL, payload.as_slice()].concat(),
-            Some(address_close::CloseBatch::WithFacts(_)) => [FACT_CLOSE_CANONICAL, payload.as_slice()].concat(),
-            None if self.readmission_epoch_seeds().is_some() => [EPOCH_SEEDS_CANONICAL, payload.as_slice()].concat(),
-            None => payload,
-        };
         Ok(CanonicalRequest(match self.anchor {
-            Place::Home => request,
-            Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), request.as_slice()].concat(),
+            Place::Home => payload,
+            Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
         }))
     }
 
     /// Decode a request captured by an input log. The caller still resolves it
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
-        let payload = strip_owned_store_domain(bytes);
+        let (anchor, payload) = split_anchor(bytes);
         let mut request: Self = encoding::decode(payload).map_err(|error| {
             Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
         })?;
-        request.anchor = split_anchor(bytes).0;
+        request.anchor = anchor;
         validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
             return Err(Anomaly::incorrect("rtdb/transaction-encoding", "The logged transaction request is not canonical"));
@@ -276,7 +226,6 @@ impl Transact {
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
         scope.or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
-            .or_else(|| self.store_writer_change().map(|_| store_writer::receipt_namespace()))
     }
 
     pub fn scoped_hold(command: ScopedHoldCommand) -> Self {
@@ -319,33 +268,17 @@ fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
     }
 }
 
-fn strip_owned_store_domain(bytes: &[u8]) -> &[u8] {
-    let bytes = split_anchor(bytes).1;
-    bytes.strip_prefix(EPOCH_SEEDS_CANONICAL)
-        .or_else(|| bytes.strip_prefix(ADDRESS_CLOSE_CANONICAL))
-        .or_else(|| bytes.strip_prefix(FACT_CLOSE_CANONICAL)).unwrap_or(bytes)
-}
-
 /// A [`Transact`]'s canonical encoding, as its logs record it, digests cover it
 /// and peers forward it inside [`peer`]'s encoding. [`Transact::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalRequest(Vec<u8>);
 
 impl CanonicalRequest {
-    fn is_store_close(&self) -> bool {
-        let bytes = split_anchor(&self.0).1;
-        bytes.starts_with(ADDRESS_CLOSE_CANONICAL) || bytes.starts_with(FACT_CLOSE_CANONICAL)
-    }
-
-    fn is_epoch_seed(&self) -> bool {
-        split_anchor(&self.0).1.starts_with(EPOCH_SEEDS_CANONICAL)
-    }
-
     /// The place the request anchored its receipt at.
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
     fn payload(&self) -> &[u8] {
-        strip_owned_store_domain(self.as_bytes())
+        split_anchor(&self.0).1
     }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
@@ -408,16 +341,6 @@ pub enum Guard {
         expect: Version,
     },
     CountAtMost { range: CountRange, when: When },
-    /// The store contract's read validation: nothing in `range` of the store
-    /// relation was written or erased after `since`.
-    Unwritten { range: KeyRange, since: Basis },
-    /// The store's final private guard names an exact retained dependency.
-    RetainedStoreBasis { basis: Basis },
-    StoreWriter { database_id: [u8; 16], fence: StoreWriterFence },
-    SetStoreWriter { database_id: [u8; 16], fence: StoreWriterFence },
-    HandoffStoreWriter { database_id: [u8; 16], handoff: StoreWriterHandoff },
-    ClaimStoreWriter { database_id: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
-    StoreWriterGeneration { database_id: [u8; 16], fence: StoreWriterFence, generation: u64, claim: [u8; 16] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -477,18 +400,10 @@ pub enum Op {
     ReserveReviewedCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
     LandCustodyBranch { branch: String, placements: Vec<ReviewedCustodyPlacement> },
     ScopedHold(ScopedHoldCommand),
-    /// `rtdb.store.v1.Append`'s writes and window: the request's only operation,
-    /// resolved by [`TransactState::resolve_store`], never executed as an operation.
-    Store(StoreAppend),
-    // Keep the native-only tags occupied so later canonical operations can
-    // be decoded without renumbering earlier request fingerprints.
     #[serde(deserialize_with = "reject_native_operation")]
     CustodyRelease(CustodyRelease),
     #[serde(deserialize_with = "reject_native_operation")]
     AdmitCustodyResponse(CustodyResponseAdmission),
-    StoreAddressCloses { append: StoreAppend, closes: Vec<StoreAddressClose> },
-    StoreCloses { append: StoreAppend, closes: Vec<StoreClose> },
-    StoreReadmissionEpochs { append: StoreAppend, seeds: ReadmissionEpochSeeds },
     /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseIids { table: TableRef, iids: Vec<rtdb_value::id::Iid> },
@@ -525,54 +440,6 @@ pub struct PlacedEntity {
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
     Err(serde::de::Error::custom("A writer-only operation cannot be decoded from a request"))
-}
-
-/// A store append (`dev/doc/ordered-bytes-store.adoc`): its writes, with stamp
-/// placeholders the resolver fills at the ordering point, its atomic bounded
-/// counter updates (`bounds`), and its clock window, judged against the clock
-/// sample the stamp carries. No writes or bounds only validates.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreAppend {
-    pub writes: Vec<StoreWrite>,
-    #[serde(default)]
-    pub bounds: Vec<StoreBound>,
-    #[serde(default)]
-    pub derives: Vec<Vec<u8>>,
-    pub window: Window,
-    #[serde(default)]
-    pub alternative: Option<StoreDenial>,
-}
-
-/// The clock sample is before the store window's `not_before`.
-pub const STORE_OUTSIDE_EARLY: &str = "rtdb.store/outside-early";
-/// The clock sample is at or past the store window's `before`.
-pub const STORE_OUTSIDE_LATE: &str = "rtdb.store/outside-late";
-/// A `Bound` check left `[min, max]` or overflowed `i64`; nothing was written.
-pub const STORE_BOUND: &str = "rtdb.store/bound";
-/// A derive's unique claim, filled at the stamp, counted a second claimant
-/// (Bijection T7-4, `store::derive::claim_exceeded`); nothing was written.
-pub const STORE_CLAIM: &str = "rtdb.store/claim";
-pub const STORE_CLOSED_BY_OWN_ERASURE: &str = "rtdb.store/closed-by-own-erasure";
-/// Code of a store append whose ordered derivation work exhausted its budget.
-pub const STORE_DERIVATION_WORK_BOUND: &str = INDEX_DERIVATION_WORK_BOUND;
-/// A store-ordered denial selected and committed its alternative effects.
-pub const STORE_DENIAL_COMMITTED: &str = "rtdb.store/denial-committed";
-
-/// Defence in depth for an ordering point that failed to wait for its clock.
-fn store_time_order() -> Anomaly {
-    Anomaly::fault("rtdb.tx/system-time", "The ordering clock is behind the last Store reading")
-}
-
-fn timed_store_shape() -> Anomaly {
-    Anomaly::incorrect("rtdb.store/timed-append-shape", "A timed Store append needs a write and a finite window covering its log cutoff")
-}
-
-fn timed_store_refused() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/timed-append-refused", "The timed Store append cannot stage its accepted effects")
-}
-
-fn store_append_shape() -> Anomaly {
-    Anomaly::incorrect("rtdb.store/append-shape", "A store append carries only its store operation and read guards")
 }
 
 fn invalid_scoped_hold() -> Anomaly {
@@ -666,8 +533,6 @@ pub struct Receipt {
     pub erasure: Option<Erasure>,
     #[serde(default)]
     pub decision_clock: Option<FundedReceipt>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub store_reading: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<crate::adapter_request::Evidence>,
@@ -695,71 +560,6 @@ pub struct FundedDecisionInput<'a> {
     pub authority: Option<ScopedTransact<'a>>,
     pub funding: FundingInput,
     pub record_limit: usize,
-}
-
-/// Two Store appends reserved together, with the timed effect immediately after its companion.
-pub struct TimedStorePair<'a> {
-    pub position: u64,
-    pub companion: &'a Transact,
-    pub effect: &'a Transact,
-    pub now: Timestamp,
-    pub commit_ts: Option<Timestamp>,
-    pub features: &'a [&'a str],
-    pub cutoff: TimedLogCutoff,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct TimedStoreEvidence {
-    before: Timestamp,
-    certificate_sha256: [u8; 32],
-}
-
-impl From<TimedLogCutoff> for TimedStoreEvidence {
-    fn from(cutoff: TimedLogCutoff) -> Self {
-        Self { before: cutoff.before(), certificate_sha256: cutoff.certificate_sha256() }
-    }
-}
-
-impl TimedStoreEvidence {
-    fn cutoff(self) -> Result<TimedLogCutoff> {
-        TimedLogCutoff::new(self.before, self.certificate_sha256).map_err(|_| invalid_record())
-    }
-
-    fn fingerprint(self, request: &CanonicalRequest) -> [u8; 32] {
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.store/timed-append/v1\0");
-        digest.update(self.before.0.to_be_bytes());
-        digest.update(self.certificate_sha256);
-        digest.update(request.as_bytes());
-        digest.finalize().into()
-    }
-
-    fn check_request(self, request: &Transact) -> Result<()> {
-        let append = request.store_append().ok_or_else(timed_store_shape)?;
-        let (Some(start), Some(end)) = (append.window.not_before, append.window.before) else {
-            return Err(timed_store_shape());
-        };
-        if append.writes.is_empty() || request.store_close_batch().is_some() || request.readmission_epoch_seeds().is_some()
-            || start >= self.before || self.before > end
-            || request.window != Window::default() || !request.otherwise.is_empty()
-            || !request.require.is_empty() || !request.requires.is_empty() || request.custody_request_digest.is_some()
-        {
-            return Err(timed_store_shape());
-        }
-        Ok(())
-    }
-
-    fn check_receipt(self, receipt: &Receipt) -> Result<()> {
-        self.cutoff()?;
-        if !receipt.store_reading.is_some_and(|reading| store_apply::timed_store_may_publish(
-            receipt.outcome == Outcome::Then, reading.0, self.before.0,
-        ))
-            || receipt.decision_clock.is_some() || receipt.erasure.is_some()
-        {
-            return Err(invalid_record());
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -806,8 +606,6 @@ pub struct ResolvedTransact {
     workload: Option<WorkloadFamily>,
     workload_digest: Option<[u8; 32]>,
     request: Option<CanonicalRequest>,
-    #[serde(skip)]
-    timed_store: Option<TimedStoreEvidence>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     #[serde(skip)]
     adapter_frame: Option<Vec<u8>>,
@@ -865,8 +663,7 @@ impl ResolvedTransact {
                     place.copy_from_slice(&iid.0[..4]);
                     Place::At(place)
                 }),
-                Effect::StoreReading(_) | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. }
-                | Effect::EraseScope { .. } => owns(Place::Home),
+                Effect::CountGroup { .. } | Effect::EraseScope { .. } => owns(Place::Home),
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
                         if owns(Place::Home) {
@@ -924,8 +721,8 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::StoreReading(_)
-            | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } | Effect::Place { .. }
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_)
+            | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } => None,
         }).collect()
     }
@@ -941,9 +738,9 @@ impl ResolvedTransact {
     /// tally follows the row effects of its record, an erase's included, and commits nothing of its own.
     pub fn writes_beyond_erasure(&self) -> bool {
         self.effects.iter().any(|effect| match effect {
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. }
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::CountGroup { .. }
             | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
-            Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,
+            Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) => true,
             Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
         })
     }
@@ -953,8 +750,8 @@ impl ResolvedTransact {
     pub fn needs_terminal(&self) -> bool { self.before.is_some() }
 
     pub fn immediate_clear_cut(&self) -> Option<Cut> {
-        (self.before.is_none() && self.timed_store.is_none() && self.receipt.erasure.is_none()
-            && self.receipt.decision_clock.is_none() && self.receipt.store_reading.is_none()
+        (self.before.is_none() && self.receipt.erasure.is_none()
+            && self.receipt.decision_clock.is_none()
             && self.receipt_namespace.is_none() && self.workload.is_none()
             && matches!(self.receipt.outcome, Outcome::Then | Outcome::Otherwise { .. } | Outcome::Refused { .. }))
             .then_some(Cut { basis: self.receipt.basis, system_time: self.receipt.system_time })

@@ -4,8 +4,6 @@ pub(super) const RECORD_VERSION: u8 = 6;
 const FUNDED_RECORD_VERSION: u8 = 7;
 pub(super) const APPOINTMENT_RECORD_VERSION: u8 = 8;
 pub(super) const MANAGED_APPOINTMENT_RECORD_VERSION: u8 = 9;
-const STORE_RECORD_VERSION: u8 = 14;
-pub(super) const TIMED_STORE_RECORD_VERSION: u8 = 15;
 /// A record carrying an adapter submission's submit frame beside the transaction.
 pub(super) const ADAPTER_RECORD_VERSION: u8 = 18;
 
@@ -18,11 +16,6 @@ impl TransactionRecord {
             ));
         }
         let encoded = if let Self::Tx(tx) = self
-            && let Some(timing) = tx.timed_store
-        {
-            tx.validate_admission()?;
-            encoding::encode_versioned(TIMED_STORE_RECORD_VERSION, &(self, timing))
-        } else if let Self::Tx(tx) = self
             && let Some(frame) = &tx.adapter_frame
         {
             encoding::encode_versioned(ADAPTER_RECORD_VERSION, &(self, frame))
@@ -41,18 +34,9 @@ impl TransactionRecord {
             .ok_or_else(unknown_transaction_version)?;
         let decode_error =
             |error: bincode::Error| Anomaly::fault("rtdb/transaction-decoding", error.to_string());
-        let mut record: Self = match version {
-            RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION | STORE_RECORD_VERSION => {
+        let record: Self = match version {
+            RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION => {
                 encoding::decode(record).map_err(decode_error)?
-            }
-            TIMED_STORE_RECORD_VERSION => {
-                let (mut record, timing): (Self, TimedStoreEvidence) =
-                    encoding::decode(record).map_err(decode_error)?;
-                let Self::Tx(tx) = &mut record else {
-                    return Err(invalid_record());
-                };
-                tx.timed_store = Some(timing);
-                record
             }
             ADAPTER_RECORD_VERSION => {
                 let (mut record, frame): (Self, Vec<u8>) = encoding::decode(record).map_err(decode_error)?;
@@ -66,12 +50,6 @@ impl TransactionRecord {
             }
             _ => return Err(unknown_transaction_version()),
         };
-        if matches!(version, STORE_RECORD_VERSION | TIMED_STORE_RECORD_VERSION) {
-            let Self::Tx(tx) = &mut record else {
-                return Err(invalid_record());
-            };
-            tx.receipt.store_reading = Some(tx.admitted_at);
-        }
         if version != record.version() {
             return Err(unknown_transaction_version());
         }
@@ -83,9 +61,7 @@ impl TransactionRecord {
 
     fn version(&self) -> u8 {
         match self {
-            Self::Tx(tx) if tx.timed_store.is_some() => TIMED_STORE_RECORD_VERSION,
             Self::Tx(tx) if tx.adapter_frame.is_some() => ADAPTER_RECORD_VERSION,
-            Self::Tx(tx) if tx.receipt.store_reading.is_some() => STORE_RECORD_VERSION,
             Self::Tx(tx) => tx.receipt.record_version(tx.receipt_namespace),
             _ => RECORD_VERSION,
         }
@@ -95,26 +71,16 @@ impl TransactionRecord {
         bytes.first() == Some(&ADAPTER_RECORD_VERSION)
     }
 
-    pub fn is_timed_store_record(bytes: &[u8]) -> bool {
-        bytes.first() == Some(&TIMED_STORE_RECORD_VERSION)
-    }
-
     pub fn timed_log_cutoff(bytes: &[u8]) -> Result<Option<TimedLogCutoff>> {
         match bytes.first().copied() {
-            Some(RECORD_VERSION | STORE_RECORD_VERSION | ADAPTER_RECORD_VERSION) => return Ok(None),
-            Some(
-                FUNDED_RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION
-                | TIMED_STORE_RECORD_VERSION,
-            ) => (),
+            Some(RECORD_VERSION | ADAPTER_RECORD_VERSION) => return Ok(None),
+            Some(FUNDED_RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION) => (),
             _ => return Err(unknown_transaction_version()),
         }
         let Self::Tx(tx) = Self::decode(bytes)? else {
             return Err(invalid_record());
         };
-        match tx.timed_store {
-            Some(timing) => timing.cutoff().map(Some),
-            None => Ok(tx.funded_guard()?.map(|(_, _, cutoff)| cutoff)),
-        }
+        Ok(tx.funded_guard()?.map(|(_, _, cutoff)| cutoff))
     }
 
     pub fn funded_log_cutoff(bytes: &[u8]) -> Result<Option<TimedLogCutoff>> {
@@ -186,7 +152,6 @@ pub(super) mod record_receipt {
             replayed,
             erasure,
             decision_clock,
-            store_reading: None,
             adapter: None,
         })
     }
@@ -200,13 +165,6 @@ impl ResolvedTransact {
         if self.request.as_ref().is_some_and(super::decide::erasure::is_admission) {
             return super::decide::erasure::validate_admission(self);
         }
-        if self
-            .request
-            .as_ref()
-            .is_some_and(address_close::scan::is_scan)
-        {
-            return address_close::scan::validate_log_admission(self);
-        }
         // The leading fields of `Transact`, in its declaration order.
         #[derive(Deserialize)]
         struct AdmissionFields {
@@ -217,40 +175,6 @@ impl ResolvedTransact {
 
         if self.workload_digest.is_some() && (self.workload.is_none() || self.request.is_none()) {
             return Err(invalid_record());
-        }
-        if let Some(reading) = self.receipt.store_reading {
-            let canonical = self.request.as_ref().ok_or_else(invalid_record)?;
-            let request = canonical.decode().map_err(|_| invalid_record())?;
-            if request.store_append().is_none()
-                || reading != self.admitted_at
-                || self.before.is_some()
-                || self.receipt.decision_clock.is_some()
-            {
-                return Err(invalid_record());
-            }
-        }
-        if let Some(timing) = self.timed_store {
-            let canonical = self.request.as_ref().ok_or_else(invalid_record)?;
-            let request = canonical.decode().map_err(|_| invalid_record())?;
-            timing
-                .check_request(&request)
-                .map_err(|_| invalid_record())?;
-            timing.check_receipt(&self.receipt)?;
-            if self.before != Some(timing.before)
-                || self.receipt_namespace.is_some()
-                || self.workload.is_some()
-                || self.effects.is_empty()
-                || request.key != self.receipt.key
-                || timing.fingerprint(canonical) != self.fingerprint
-                || self.admitted_at > self.receipt.system_time
-                || request
-                    .store_append()
-                    .and_then(|append| append.window.not_before)
-                    .is_none_or(|start| self.admitted_at < start)
-            {
-                return Err(invalid_record());
-            }
-            return Ok(());
         }
         if let Some(funding) = self.receipt.decision_clock {
             let request = self.request.as_ref().ok_or_else(invalid_record)?;

@@ -1156,14 +1156,6 @@ mod tests {
         let second = writer.apply_transaction(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
-        let read = || StoreRead {
-            range: rtdb_store::read::KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_store::read::Projection::Keys,
-            filter: None, reverse: false,
-        };
-        assert_eq!(reader.read_store(read(), At::Latest, Timestamp(10), &cancellation).await.unwrap().0.cut.basis, first.basis);
-        assert_eq!(reader.read_store(read(), At::Exactly(second.basis), Timestamp(10), &cancellation).await
-            .err().unwrap().code, "rtdb/basis-ahead");
 
         for selector in [At::AtLeast(second.basis), At::Exactly(second.basis)] {
             assert_eq!(select(selector, false).await.err().unwrap().code, "rtdb/basis-ahead");

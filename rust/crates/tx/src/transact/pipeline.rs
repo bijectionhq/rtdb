@@ -154,15 +154,6 @@ struct Timed {
     write: Arc<StagedWrite>,
 }
 
-struct TimedStoreDecisionInput<'a> {
-    frame: Frame,
-    request: &'a Transact,
-    now: Timestamp,
-    features: &'a [&'a str],
-    cutoff: TimedLogCutoff,
-    derive_work_capacity: u64,
-}
-
 pub struct TransactPipeline {
     durable: TransactState,
     /// The staged writes of every unacknowledged decision, by the position each publishes at.
@@ -222,12 +213,6 @@ impl TransactPipeline {
 
     pub fn into_durable(self) -> TransactState { self.durable }
 
-    /// Raises the store history floor in the durable head and in the metadata every staged decision publishes, so neither
-    /// the next decision nor the adoption of an acknowledged one reverts it.
-    pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
-        self.fold_control(FoldMetaEffect::ReclaimStoreHistory { keep_from })
-    }
-
     /// Folds a control record's effect into the durable head and into the metadata every staged decision publishes, so
     /// neither the next decision nor the adoption of an acknowledged one drops it.
     pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
@@ -267,8 +252,6 @@ impl TransactPipeline {
         }
         Ok(())
     }
-
-    pub fn last_store_reading(&self) -> Option<Timestamp> { self.meta.last_store_reading() }
 
     /// The highest position the pipeline has decided or holds for a terminal record; a caller's
     /// next reservation lies above it.
@@ -348,66 +331,6 @@ impl TransactPipeline {
         Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head())
     }
 
-    pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
-        let head = self.speculative()?;
-        let reads = db_writer::Reads::new(reads, &head);
-        let view = state::View { head: &head, cut: self.cut, reads: &reads, settlement: Settlement::Ready };
-        let result = address_close::scan::next_route(&view, after);
-        let misses = reads.misses();
-        if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
-        result.map(Lookup::Found)
-    }
-
-    /// Whether a closure scan of `route` would stage a page at the durable head. A route whose inventory reaches an exact
-    /// fact contributor that cannot yet retire its markers would not, until a later write changes that.
-    pub fn closure_scan_ready(&self, reads: &ReadSet, route: ClosureRoute) -> Result<Lookup<bool>> {
-        let head = self.durable_read()?;
-        let reads = db_writer::Reads::new(reads, &head);
-        let view = state::View { head: &head, cut: self.cut, reads: &reads, settlement: Settlement::Ready };
-        let result = address_close::scan::PreparedScan::take(&view, route).map(|scan| scan.is_some());
-        let misses = reads.misses();
-        if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
-        result.map(Lookup::Found)
-    }
-
-    /// Stage one private bounded closure inventory page and its exact marker tombstones at the
-    /// acknowledged predecessor. The record's acknowledgement advances scan progress while the
-    /// serving fence remains in place.
-    /// Decides the closure scan of `route` at `frame`'s version and the time its grant assigned (SHARD-v1 §5).
-    pub fn decide_closure_scan(&mut self, frame: Frame, route: ClosureRoute, writer: StoreWriterClaim, reads: &ReadSet,
-        now: Timestamp) -> Result<Option<Decision>>
-    {
-        let position = frame.position.0;
-        if !self.in_flight.is_empty() || !self.timed.is_empty() || self.durable.pending.is_some() {
-            return Ok(None);
-        }
-        self.require_after_decided(position)?;
-        let head = self.durable_read()?;
-        let set = reads;
-        let reads = db_writer::Reads::new(set, &head);
-        let view = state::View { head: &head, cut: self.cut, reads: &reads, settlement: Settlement::Ready };
-        let staged = (|| {
-            address_close::scan::require_writer(&view, writer)?;
-            let Some(scan) = address_close::scan::PreparedScan::take(&view, route)? else { return Ok(None); };
-            let (tx, cut) = scan.stage(&view, writer, position, frame.time, frame.commit_ts, now)?;
-            if view.receipt_at(tx.anchor(), tx.receipt_namespace, &tx.receipt.key)?.is_some() {
-                return Err(invalid_record());
-            }
-            Ok(Some((tx, cut)))
-        })();
-        let misses = reads.misses();
-        if !misses.is_empty() { return Ok(Some(Decision::NeedReads(misses))); }
-        let Some((tx, cut)) = staged? else { return Ok(None); };
-        let key = TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() };
-        let row = StoredReceipt::of(tx.receipt.clone(), &tx).row(tx.receipt_namespace)?;
-        let Staged { write, meta } = stage(&head, cut, tx.commit_ts, &tx.effects, Some(row), self.durable.memory(), tx.adapter_frame.as_deref())?;
-        let record = TransactionRecord::Tx(tx.clone()).encode()?;
-        self.push_staged(position, write.clone(), meta.clone(), cut);
-        self.deciding.insert(key.clone(), position);
-        self.in_flight.push_back(InFlight { position, key, entry: Entry::Untimed { tx, write, meta, cut } });
-        Ok(Some(Decision::Append { position, record }))
-    }
-
     fn push_staged(&mut self, position: u64, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) {
         self.staged.push_back((position, write));
         self.meta = meta;
@@ -448,8 +371,7 @@ impl TransactPipeline {
         authority: Option<ScopedTransact<'_>>,
     ) -> Result<Decision> {
         self.decide_with(frame, Input {
-            request, position: 0, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None, timed_store: None,
-            derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
+            request, position: 0, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None,
         }, reads, None)
     }
 
@@ -458,7 +380,6 @@ impl TransactPipeline {
                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
         self.decide_with(frame, Input {
             request, position: 0, time: None, commit_ts: None, now, features, claims, authority: None, workload: Some(workload), funding: None,
-            timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
 
@@ -471,114 +392,7 @@ impl TransactPipeline {
         let FundedDecisionInput { frame, request, now, features, authority, funding, record_limit } = input;
         self.decide_with(frame, Input {
             request, position: 0, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: Some(funding),
-            timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, Some(record_limit))
-    }
-
-    /// Preview two fresh Store writes from the acknowledged prefix without staging them.
-    /// The caller reserves `pair.position` for the companion and the next position for the effect.
-    /// `reads` is prefetched at the durable head for both requests, so the effect can only read keys its companion leaves untouched.
-    pub fn preview_timed_store_pair(
-        &self, pair: TimedStorePair<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier,
-    ) -> Result<(Decision, Decision)> {
-        self.preview_timed_store_pair_with_derive_capacity(pair, reads, claims, MAX_ORDERED_DERIVE_WORK)
-    }
-
-    fn preview_timed_store_pair_with_derive_capacity(
-        &self, pair: TimedStorePair<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier, derive_work_capacity: u64,
-    ) -> Result<(Decision, Decision)> {
-        let TimedStorePair { position, companion, effect, now, commit_ts, features, cutoff } = pair;
-        self.require_store_pair_prefix()?;
-        self.require_after_decided(position)?;
-        if companion.key == effect.key || companion.readmission_epoch_seeds().is_some()
-            || companion.store_append().is_none_or(|append| append.writes.is_empty())
-        {
-            return Err(timed_store_shape());
-        }
-        let memory = self.durable.memory();
-        type Staged = (Decision, PreparedAppend, Arc<StagedWrite>);
-        let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
-            let input = Input { request, position, time: None, commit_ts, now, features, claims, authority: None, workload: None, funding: None,
-                timed_store: timing, derive_work_capacity };
-            match state::resolve(head, Settlement::Ready, memory, self.durable.adapter_receipt_retention(), reads, input)? {
-                Resolved::NeedReads(keys) => Ok(Err(keys)),
-                Resolved::Answered(_) => Err(timed_store_refused()),
-                Resolved::Decided(prepared, write) => {
-                    let TransactionRecord::Tx(tx) = prepared.record() else {
-                        return Err(order_error("A Store append must prepare a resolved transaction"));
-                    };
-                    if tx.receipt.outcome != Outcome::Then || tx.effects.is_empty() {
-                        return Err(timed_store_refused());
-                    }
-                    let record = prepared.record().encode()?;
-                    Ok(Ok((Decision::Append { position, record }, prepared, write)))
-                }
-            }
-        };
-        let durable = &self.durable_read()?;
-        let (companion_decision, prepared, write) = match resolve(companion, durable, position, None)? {
-            Ok(staged) => staged,
-            Err(keys) => return Ok((Decision::NeedReads(keys.clone()), Decision::NeedReads(keys))),
-        };
-        let TransactionRecord::Tx(written) = prepared.record() else { return Err(timed_store_refused()); };
-        let effect_reads = state::read_keys(&durable.meta, &durable.snapshot, effect, None);
-        let written_point = |written: &Effect, table: &TableRef, id: &EntityId| {
-            let iid = match written {
-                Effect::DeletePlaced { iid, .. } => *iid,
-                Effect::Put { cells, .. } => durable.snapshot.row_iid(table, id, Some(cells)).unwrap_or_else(|_| durable.snapshot.iids(table).of(id)),
-                _ => durable.snapshot.row_iid(table, id, None).unwrap_or_else(|_| durable.snapshot.iids(table).of(id)),
-            };
-            rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid }
-        };
-        if written.effects.iter().filter_map(|written| Some((written, written.row_key()?)))
-            .any(|(written, (table, id))| effect_reads.contains(&written_point(written, table, &id))
-                || effect.guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range, .. }
-                    if *table == store_table() && matches!(&id, EntityId::Binary(key) if range.contains(key)))))
-        {
-            return Err(timed_store_shape());
-        }
-        let root = self.root();
-        let suffix = rtdb_fold_persisted::read::Suffix { writes: std::slice::from_ref(&write), meta: &prepared.meta };
-        let after = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head();
-        let effect_position = position.checked_add(1).ok_or_else(exhausted)?;
-        let effect_decision = match resolve(effect, &after, effect_position, Some(cutoff.into()))? {
-            Ok((decision, _, _)) => decision,
-            Err(keys) => Decision::NeedReads(keys),
-        };
-        Ok((companion_decision, effect_decision))
-    }
-
-    /// Stage the timed effect after its companion is acknowledged.
-    #[allow(clippy::too_many_arguments)]
-    pub fn decide_timed_store(
-        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        cutoff: TimedLogCutoff,
-    ) -> Result<Decision> {
-        self.decide_timed_store_with_derive_capacity(TimedStoreDecisionInput {
-            frame, request, now, features, cutoff, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
-        }, reads, claims)
-    }
-
-    fn decide_timed_store_with_derive_capacity(
-        &mut self, input: TimedStoreDecisionInput<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier,
-    ) -> Result<Decision> {
-        let TimedStoreDecisionInput { frame, request, now, features, cutoff, derive_work_capacity } = input;
-        self.require_store_pair_prefix()?;
-        let decision = self.decide_with(frame, Input {
-            request, position: 0, time: None, commit_ts: None, now, features, claims, authority: None, workload: None, funding: None,
-            timed_store: Some(cutoff.into()), derive_work_capacity,
-        }, reads, None)?;
-        match decision {
-            Decision::Answer(_) => Err(timed_store_refused()),
-            decision => Ok(decision),
-        }
-    }
-
-    fn require_store_pair_prefix(&self) -> Result<()> {
-        if !self.in_flight.is_empty() || !self.timed.is_empty() || self.durable.pending.is_some() {
-            return Err(pending_error());
-        }
-        Ok(())
     }
 
     /// A source step occupies one frame and is staged with its own receipt.
@@ -712,7 +526,7 @@ impl TransactPipeline {
     }
 
     fn decide_with(&mut self, frame: Frame, input: Input<'_>, reads: &ReadSet, record_limit: Option<usize>) -> Result<Decision> {
-        let Input { request, workload, authority, funding, timed_store, .. } = input;
+        let Input { request, workload, authority, funding, .. } = input;
         let namespace = workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
             .or(funding.and_then(|input| input.managed_appointment_namespace()));
         let identity = TxKey { namespace: request.receipt_namespace(namespace), key: request.key.clone() };
@@ -720,7 +534,7 @@ impl TransactPipeline {
         if funding.is_some_and(|input| input.is_appointment()) && !self.in_flight.is_empty() {
             return Err(pending_error());
         }
-        if timed_store.is_none() && funding.is_none() && workload.is_none() && request.validates_only() {
+        if funding.is_none() && workload.is_none() && request.validates_only() {
             // A validation answers at the durable head: never reveal an unacknowledged decision.
             let position = self.durable.cut().basis.position();
             return match state::resolve(&self.durable_read()?, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
@@ -958,18 +772,6 @@ mod reclaim_tests {
 
     use super::*;
 
-    #[test]
-    fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
-        let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
-        pipeline.reclaim_store_history(5).unwrap();
-        pipeline.reclaim_store_history(3).unwrap();
-        assert_eq!(pipeline.durable().head().meta.store_history_floor(), 5);
-        assert_eq!(pipeline.meta.store_history_floor(), 5, "the speculative metadata sees the floor without a rebase");
-        assert_eq!(pipeline.cut, pipeline.durable().cut());
-    }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
         let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
@@ -1174,7 +976,7 @@ mod reclaim_tests {
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
         let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let events = rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &table, iid).unwrap();
+        let events = reads.point(&table, iid).unwrap();
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
         assert_eq!(rtdb_fold_persisted::meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
             "the group's count is read back from its row");
@@ -1257,7 +1059,7 @@ mod reclaim_tests {
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let point = BTreeSet::from([ReadKey::Point { table: orders(), iid }]);
         let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &point, head.cut(), &mut admission).await.unwrap();
-        let events = rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &orders(), iid).unwrap();
+        let events = reads.point(&orders(), iid).unwrap();
         assert!(matches!(events, [event] if matches!(event.operation, rtdb_format::data::StoredOperation::Put(_))), "{events:?}");
     }
 
@@ -1398,7 +1200,7 @@ mod reclaim_tests {
         let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let keys_read = iids.iter().map(|iid| ReadKey::Point { table: orders(), iid: *iid }).collect::<BTreeSet<_>>();
         let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys_read, head.cut(), &mut admission).await.unwrap();
-        iids.iter().map(|iid| rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &orders(), *iid).unwrap().iter()
+        iids.iter().map(|iid| reads.point(&orders(), *iid).unwrap().iter()
             .map(|event| event.operation.clone()).collect()).collect()
     }
 
@@ -1513,35 +1315,6 @@ mod reclaim_tests {
         assert_eq!(forced.predecessor().system_time, Timestamp(77), "the decision assigns no time of its own");
         let refused = decide_at(&mut pipeline(&store), &store,
             Frame::at(Version(1)).granted(Err(crate::system_time::TimeRefusal::Exhausted)), &delete(&[1; 16])).await;
-        assert_eq!(refused.err().map(|error| error.code), Some("xtdb/time-overflow".into()));
-    }
-
-    /// SHARD-v1 §5: a Store append takes its grant's time, which is its own rule's (after `last_sql_time`, at the
-    /// sample), so a granted Store append decides at N = 1 exactly what an ungranted one does.
-    #[tokio::test]
-    async fn a_store_append_takes_the_time_its_grant_assigned() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let append = |key: u8| transact(&[key; 16], vec![Op::Store(StoreAppend {
-            writes: Vec::new(), bounds: Vec::new(), derives: Vec::new(), window: Window::default(), alternative: None,
-        })]);
-        let mut ungranted = pipeline(&store);
-        let mut granted = pipeline(&store);
-        for position in 1..=3u8 {
-            let previous = granted.predecessor();
-            let time = crate::system_time::assign(
-                None, (previous.basis.position() > 0).then_some(previous.system_time.0),
-                crate::system_time::TimeReq::Observed(1_000),
-            ).map(Timestamp);
-            let version = Version(position.into());
-            assert!(matches!(decide_at(&mut ungranted, &store, Frame::at(version), &append(position)).await.unwrap(), Decision::Append { .. }));
-            assert!(matches!(decide_at(&mut granted, &store, Frame::at(version).granted(time), &append(position)).await.unwrap(), Decision::Append { .. }));
-            assert_eq!(granted.predecessor(), ungranted.predecessor(), "the granted time is today's time at {position}");
-        }
-        let mut forced = pipeline(&store);
-        decide_at(&mut forced, &store, Frame::at(Version(1)).granted(Ok(Timestamp(77))), &append(1)).await.unwrap();
-        assert_eq!(forced.predecessor().system_time, Timestamp(77), "the Store append assigns no time of its own");
-        let refused = decide_at(&mut pipeline(&store), &store,
-            Frame::at(Version(1)).granted(Err(crate::system_time::TimeRefusal::Exhausted)), &append(1)).await;
         assert_eq!(refused.err().map(|error| error.code), Some("xtdb/time-overflow".into()));
     }
 

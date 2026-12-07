@@ -4,12 +4,11 @@
 use crate::transaction_api::LATE_DURABILITY;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
-use rtdb_fold_persisted::store::StoreView;
 use rtdb_fold_persisted::live::StagedWrite;
 
 use super::db_writer::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
-    Version, head_cut, point, stage, store_point, visible, whole_table,
+    Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::*;
@@ -126,15 +125,6 @@ impl View<'_> {
     pub(crate) fn exact(&self, basis: Basis) -> Result<Cut> {
         exact(self.reads, self.cut, basis)
     }
-
-    /// The ordered store at the decision's cut.
-    pub(crate) fn store(&self) -> StoreView<'_> { self.reads.store(self.meta(), self.cut) }
-
-    /// The ordered store at an older applied basis. The head's read set serves it: a store row
-    /// records its written basis, so the view drops what was written after `basis`.
-    pub(crate) fn store_at(&self, basis: Basis) -> Result<StoreView<'_>> {
-        Ok(self.reads.store(self.meta(), self.exact(basis)?))
-    }
 }
 
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
@@ -236,11 +226,6 @@ impl TransactState {
         }
     }
 
-    /// Raises the store history floor in the head's fold metadata, as a `StorePurgeReclaim` record does; the cut is unchanged.
-    pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
-        self.fold_control(FoldMetaEffect::ReclaimStoreHistory { keep_from })
-    }
-
     /// Folds the effect of a control record, which no transaction carries, into the head's metadata; the cut is unchanged.
     pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
         let meta = self.head.meta.apply(effect)?;
@@ -332,8 +317,7 @@ impl TransactState {
         &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None,
-            timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, workload: None, funding: None };
         resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -391,22 +375,7 @@ impl TransactState {
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         let receipt = &tx.receipt;
-        if receipt.decision_clock.is_some() || tx.timed_store.is_some() { tx.validate_admission()?; }
-        if receipt.outcome == Outcome::StoreDenied {
-            let canonical = tx.request.as_ref().ok_or_else(invalid_record)?;
-            let request = canonical.decode().map_err(|_| invalid_record())?;
-            if tx.before.is_some() || tx.timed_store.is_some() || receipt.decision_clock.is_some()
-                || tx.effects.is_empty() || request.key != receipt.key
-                || request.store_append().is_none_or(|append| append.alternative.is_none())
-            {
-                return Err(invalid_record());
-            }
-        }
-        if matches!(&receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE)
-            && !tx.request.as_ref().is_some_and(CanonicalRequest::is_store_close)
-        {
-            return Err(invalid_record());
-        }
+        if receipt.decision_clock.is_some() { tx.validate_admission()?; }
         let expected = publication::receipt_position(position, tx.before.is_some());
         let head = self.cut();
         let booking = match receipt.decision_clock {
@@ -430,8 +399,7 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        super::adapter_resolve::check_record(tx, head)?;
-        check_store_binding(&self.head.meta, tx)
+        super::adapter_resolve::check_record(tx, head)
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
@@ -442,7 +410,7 @@ impl TransactState {
         if tx.before.is_some() || cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
             return Err(invalid_record());
         }
-        check_publication(&self.head.meta, self.cut(), &tx.receipt, tx, &tx.effects)?;
+        check_publication(&tx.receipt, tx, &tx.effects)?;
         let (taints, owed) = taints(&meta, &tx.effects, &write, position)?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
@@ -460,12 +428,12 @@ impl TransactState {
     }
 
     fn publish(&mut self, receipt: Receipt, tx: &ResolvedTransact, effects: Vec<Effect>) -> Result<Applied> {
-        check_publication(&self.head.meta, self.cut(), &receipt, tx, &effects)?;
+        check_publication(&receipt, tx, &effects)?;
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx);
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
-        let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &with_store_reading(&receipt, &effects), row, &self.memory, tx.adapter_frame.as_deref())?;
+        let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &effects, row, &self.memory, tx.adapter_frame.as_deref())?;
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
@@ -526,49 +494,6 @@ fn taints(
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
-/// A record that writes Store state is bound to the Store request it carries, and no other record writes
-/// receiver-owned address state. None of this reads a prior row, so a follower checks it as the leader did.
-pub(super) fn check_store_binding(meta: &FoldMeta, tx: &ResolvedTransact) -> Result<()> {
-    let canonical = tx.request.as_ref();
-    if canonical.is_some_and(address_close::scan::is_scan) {
-        return Ok(());
-    }
-    if tx.receipt_namespace == Some(address_close::scan::receipt_namespace()) {
-        return Err(invalid_record());
-    }
-    let store = tx.receipt.store_reading.is_some()
-        || canonical.is_some_and(|request| request.is_store_close() || request.is_epoch_seed());
-    if !store {
-        return if address_close::has_owned_effects(&tx.effects) || address_close::has_protected_append_effects(&tx.effects)
-            || address_close::changes_owned_store_table(meta, &tx.effects)
-        {
-            Err(invalid_record())
-        } else {
-            Ok(())
-        };
-    }
-    let canonical = canonical.ok_or_else(invalid_record)?;
-    let request = canonical.decode().map_err(|_| invalid_record())?;
-    let fingerprint = match tx.timed_store {
-        Some(timing) => timing.fingerprint(canonical),
-        None => Sha256::digest(canonical.as_bytes()).into(),
-    };
-    if request.store_append().is_none() || request.key != tx.receipt.key || fingerprint != tx.fingerprint
-        || tx.before != tx.timed_store.map(|timing| timing.before) || tx.receipt_namespace.is_some() || tx.workload.is_some()
-        || tx.workload_digest.is_some()
-        || tx.receipt.erasure.is_some() || tx.receipt.decision_clock.is_some()
-    {
-        return Err(invalid_record());
-    }
-    Ok(())
-}
-
-/// A store append records its raw clock sample as fold metadata, ahead of its row effects.
-pub(super) fn with_store_reading(receipt: &Receipt, effects: &[Effect]) -> Vec<Effect> {
-    receipt.store_reading.map(Effect::StoreReading)
-        .into_iter().chain(effects.iter().cloned()).collect()
-}
-
 /// The refusal of a funded original whose terminal found it durable too late to spend its offer.
 
 pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
@@ -590,48 +515,13 @@ pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
 }
 
 /// The bindings between a record's receipt and the metadata effects only a dedicated command may carry.
-fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect]) -> Result<()> {
+fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect]) -> Result<()> {
     let namespace = tx.receipt_namespace;
     let workload = tx.workload;
-    if matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
-        && !matches!(effects, [Effect::Meta(FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. })])
-    {
-        return Err(invalid_record());
-    }
     for effect in effects {
         let Effect::Meta(effect) = effect else { continue; };
         match effect {
-            FoldMetaEffect::StoreWriterFence { database_id, fence } => {
-                if namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::set_store_writer(*database_id, *fence).key
-                    || fence.writer.is_some() || workload.is_some()
-                    || receipt.erasure.is_some() || receipt.decision_clock.is_some() || receipt.store_reading.is_some()
-                    || tx.timed_store.is_some()
-                    || receipt.outcome != store_writer::close_outcome(meta, head, fence.epoch)
-                {
-                    return Err(invalid_record());
-                }
-            }
-            FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => {
-                let fence = meta.prepare_store_writer_handoff(*database_id, *handoff)?;
-                if namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::handoff_store_writer(*database_id, *handoff).key
-                    || workload.is_some() || receipt.erasure.is_some() || receipt.decision_clock.is_some()
-                    || receipt.store_reading.is_some() || tx.timed_store.is_some()
-                    || receipt.outcome != store_writer::close_outcome(meta, head, fence.epoch)
-                {
-                    return Err(invalid_record());
-                }
-            }
-            FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => {
-                if namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::claim_store_writer(*database_id, *fence, *attempt).key
-                    || receipt.outcome != Outcome::Then || workload.is_some() || *attempt == [0; 16]
-                {
-                    return Err(invalid_record());
-                }
-            }
-            FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. }
+            FoldMetaEffect::SetHistoryWindow { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
             | FoldMetaEffect::Witnessed { .. } | FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. }
             | FoldMetaEffect::StreamShard { .. } | FoldMetaEffect::LeaseVersions { .. } => return Err(invalid_record()),
@@ -679,8 +569,6 @@ pub(crate) struct Input<'a> {
     pub(crate) authority: Option<ScopedTransact<'a>>,
     pub(crate) workload: Option<&'a workload::Admission>,
     pub(crate) funding: Option<FundingInput>,
-    pub(crate) timed_store: Option<TimedStoreEvidence>,
-    pub(crate) derive_work_capacity: u64,
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
@@ -710,7 +598,7 @@ pub(crate) fn prepare(
         super::decide::Decision::Append { position, tx, cut } => {
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
-            let Staged { write, meta } = stage(head, cut, tx.commit_ts, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory, tx.adapter_frame.as_deref())?;
+            let Staged { write, meta } = stage(head, cut, tx.commit_ts, &tx.effects, Some(row), memory, tx.adapter_frame.as_deref())?;
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
         }
@@ -742,11 +630,7 @@ pub(super) fn read_keys(
                     keys.insert(db_writer::count_key(range, index, at));
                 }
             }
-            Guard::Unwritten { range, .. } => {
-                keys.insert(ReadKey::Range { table: store_table(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default() });
-            }
             Guard::Unchanged(_) => {}
-            _ => {}
         }
     }
     for op in request.ops.iter().chain(&request.otherwise) {
@@ -771,7 +655,7 @@ pub(super) fn read_keys(
                 constrained(meta, table, &mut keys);
             }
             Op::EraseIids { table, iids } => {
-                if *table == store_table() || meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty()) {
+                if meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty()) {
                     keys.extend(iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }));
                 }
                 constrained(meta, table, &mut keys);
@@ -793,11 +677,6 @@ pub(super) fn read_keys(
             }
             Op::ScopedHold(ScopedHoldCommand::Retain(hold)) => {
                 keys.insert(point(&hold.publication.table, &hold.publication.id));
-            }
-            Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
-            | Op::StoreReadmissionEpochs { append, .. } => {
-                keys.extend(append.writes.iter().map(|write| store_point(lineage_keys, &write.key)));
-                keys.extend(append.bounds.iter().map(|bound| store_point(lineage_keys, &bound.key)));
             }
             Op::Adapter { submit, .. } => {
                 super::adapter_resolve::read_keys(lineage_keys, submit, &mut keys);

@@ -513,7 +513,7 @@ impl FlushWriter<'_> {
         let through_lsn = state.stream.own_lsn(through)?;
         let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, through_lsn, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
         self.database.flush_read().advance_restorable_floor(
-            writer_epoch, t_through, meta.readable_window(), 0,
+            writer_epoch, t_through, meta.readable_window(),
         ).await?;
         let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
@@ -723,7 +723,7 @@ impl FlushWriter<'_> {
             reader_lease_floor, writer_history_floor, &publication).await?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
-                writer_epoch, meta.head().system_time, meta.readable_window(), 0,
+                writer_epoch, meta.head().system_time, meta.readable_window(),
             ).await?;
         }
         self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
@@ -735,13 +735,13 @@ impl FlushWriter<'_> {
 impl FlushRead<'_> {
     pub(super) async fn advance_history_floor(&self, writer_epoch: AppendAuthority) -> Result<Versioned<Head>> {
         let head = self.database.state().transactions.head();
-        self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.readable_window(), 0).await
+        self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.readable_window()).await
     }
 
-    /// Reserve the floor before a publication or Store purge can make an old cut
+    /// Reserve the floor before a publication can make an old cut
     /// unrestorable. An interrupted advance leaves excess history for GC to reap.
     pub(super) async fn advance_restorable_floor(
-        &self, writer_epoch: AppendAuthority, through: Timestamp, window: Duration, store_floor: u64,
+        &self, writer_epoch: AppendAuthority, through: Timestamp, window: Duration,
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
@@ -751,7 +751,7 @@ impl FlushRead<'_> {
         {
             return Err(no_writer());
         }
-        let floor = self.database.fork_history().project_floor(through, window, store_floor, None).await?;
+        let floor = self.database.fork_history().project_floor(through, window, None).await?;
         let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
         let committed = RestorableFloor::from_head(&head).map_err(rtdb_log::log_error)?;
         self.database.options.domain_storage.placed_reclaim(log.database())?.fold_confirmed_floor(committed.position).await?;

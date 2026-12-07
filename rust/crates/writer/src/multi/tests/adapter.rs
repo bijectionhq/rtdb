@@ -12,7 +12,6 @@ use super::*;
 rtdb_testkit::byte_submission_fixture!();
 
 async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
-    use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
     use rtdb_format::data::StoredOperation;

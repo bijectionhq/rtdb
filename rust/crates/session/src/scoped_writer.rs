@@ -59,7 +59,7 @@ impl WritePort<'_> {
         match receipt.outcome {
             Outcome::Then => Ok(true),
             Outcome::Refused { error } => Err(error),
-            Outcome::Otherwise { .. } | Outcome::StoreDenied | Outcome::StoreWriterClosed { .. } => Ok(false),
+            Outcome::Otherwise { .. } => Ok(false),
         }
     }
 }

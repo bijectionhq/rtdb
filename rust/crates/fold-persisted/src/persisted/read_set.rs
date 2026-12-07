@@ -4,7 +4,6 @@ use crate::inventory::CatalogTrie;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event};
-use crate::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use crate::table_catalog::Admission;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
@@ -180,14 +179,14 @@ impl ReadSet {
     pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {
         self.batch_times.get(&pos).copied().ok_or_else(miss)
     }
-}
 
-impl StoreReads for ReadSet {
-    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+    /// Every event of the entity `iid` in `table`, newest first.
+    pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
 
-    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+    /// Every key in `[lo, hi)` of `table` with its events newest first, ascending by key; an empty `hi` is unbounded.
+    pub fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
         self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
     }
 }
@@ -205,9 +204,7 @@ pub async fn prefetch(
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
-    let mut named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
-    // A store range nominates its keys from the key index.
-    if keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if *table == store_table())) { named.insert(store_keys_table()); }
+    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {
@@ -232,10 +229,6 @@ pub async fn prefetch(
                 for (iid, events) in iids.into_iter().zip(histories) {
                     set.points.insert((table.clone(), iid), events);
                 }
-            }
-            ReadKey::Range { table, lo, hi } if *table == store_table() => {
-                let entries = reader.store_range(lo, hi, &mut |event| charge.event(event)).await?;
-                set.ranges.insert((table.clone(), lo.clone(), hi.clone()), entries);
             }
             ReadKey::Range { table, lo, hi } => {
                 // Range keys are ordered by table, so one identity scan can
@@ -373,9 +366,7 @@ pub struct TableWork {
 }
 
 /// The [`TableWork`] of a [`ReadKey::Range`] over `table` at `at`, read off `head`, which has to hold `table` resident.
-/// `None` for the store table, whose ranges route through its key index instead.
 pub fn range_work(head: &impl ReadBasis, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
-    if *table == store_table() { return Ok(None); }
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::fault("rtdb/range-work-unresident", "A range's work is read off a head that holds its table"));
     }
@@ -1106,34 +1097,6 @@ impl<'a> Reader<'a> {
         }
         for events in &mut histories { newest_first(events); }
         Ok(histories)
-    }
-
-    /// The store keys in `[lo, hi)`, in key order: the nominations of the key index on pages whose `_id` bounds meet the
-    /// range (the iids are keyed and so bound no key range), filtered on the full key, then each key's events. Every
-    /// event read, nominations included, is charged.
-    async fn store_range(&self, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
-        let mut keys = BTreeSet::<Vec<u8>>::new();
-        self.visit_keys(&store_keys_table(), lo, hi, &mut |event| {
-            charge(&event)?;
-            if let StoredOperation::Put(cells) = &event.operation
-                && let Some(key) = cells.get("_id").and_then(key_bytes)
-                && key >= lo && (hi.is_empty() || key < hi)
-            {
-                keys.insert(key.to_vec());
-            }
-            Ok(())
-        }).await?;
-        let table = store_table();
-        let iids = self.snapshot.iids(&table);
-        let mut entries = Vec::with_capacity(keys.len());
-        for key in keys {
-            let iid = iids.of(&rtdb_value::id::EntityId::Binary(key.clone()));
-            let events = self.events(&table, (iid, iid), charge).await?;
-            // An erased key is listed nowhere: its row's versions read as nothing, and its erase as no version.
-            if events.is_empty() || events.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) { continue; }
-            entries.push((key, events));
-        }
-        Ok(entries)
     }
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.

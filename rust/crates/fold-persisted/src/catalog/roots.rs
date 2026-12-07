@@ -372,7 +372,6 @@ mod tests {
         FoldMeta::new(*PARENT.as_bytes()).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(cut(1, 100)).unwrap()
             .apply(define(1)).unwrap()
             .apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
-            .apply(FoldMetaEffect::ReclaimStoreHistory { keep_from: 1 }).unwrap()
             .advance(cut(2, 200)).unwrap()
             .apply(define(2)).unwrap()
     }
@@ -386,7 +385,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fork_child_opens_with_its_parents_definitions_custody_and_store_floor_at_the_pin() {
+    async fn a_fork_child_opens_with_its_parents_definitions_and_custody_at_the_pin() {
         let catalogs = catalogs();
         let parent = parent_meta();
         let pin = pinned(&catalogs, &parent).await;
@@ -397,7 +396,6 @@ mod tests {
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
         assert_eq!(meta.custody().group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
-        assert_eq!(meta.store().history_floor(), parent.store().history_floor());
         assert_eq!(meta.format_floor(), parent.format_floor());
     }
 

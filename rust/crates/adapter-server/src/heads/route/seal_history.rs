@@ -24,7 +24,7 @@ impl BoundHeads {
                 let interval = watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
                 (watch.serving_pool().to_owned(), interval.start, None)
             }
-            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Direct) => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Direct) => {
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 let Binding { database: db, pool, feed_key: key } = self.heads.resolve(&self.principal, &request.database_id, Some(grant.database()))
                     .await.map_err(|error| refusal(&error))??;

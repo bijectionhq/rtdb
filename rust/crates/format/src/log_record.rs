@@ -24,19 +24,6 @@ pub struct Pin {
     pub until: Option<i64>,
 }
 
-/// The requested retention census and the ordered writer's lower time bound.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct StorePurgeClock {
-    pub census_micros: i64,
-    pub lower_bound_micros: i64,
-}
-
-impl StorePurgeClock {
-    pub fn covers_census(self) -> bool {
-        (0..=self.lower_bound_micros.max(0)).contains(&self.census_micros)
-    }
-}
-
 /// The fork a `Restored` record keeps the undone head in, and the name the control plane binds it to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptFork {
@@ -79,16 +66,6 @@ pub enum Record {
     /// Refuses the timed transaction at version `tx`, a record of this stream.
     Refuse {
         tx: Version,
-    },
-    /// Store versions are transaction versions in `since`'s database id (engine audit A13).
-    StorePurgeFloor {
-        since: Basis,
-        keep_from: Version,
-    },
-    StorePurgeReclaim {
-        since: Basis,
-        keep_from: Version,
-        clock: StorePurgeClock,
     },
     /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
     /// page digest is `root`. `at` is the log position the root covers, its object name (engine audit A10).
@@ -227,8 +204,8 @@ impl Record {
             // Rows, their catalog, their stores' purges and their writer's own terminals and beacons belong to the
             // stream that owns the rows.
             Self::Tx { .. } | Self::Publish(_) | Self::RootPublish(_) | Self::Removed { .. } | Self::FlushCut { .. }
-            | Self::SketchesDropped { .. } | Self::Settle { .. } | Self::Refuse { .. } | Self::StorePurgeFloor { .. }
-            | Self::StorePurgeReclaim { .. } | Self::Beacon => RecordScope::Stream,
+            | Self::SketchesDropped { .. } | Self::Settle { .. } | Self::Refuse { .. }
+            | Self::Beacon => RecordScope::Stream,
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }

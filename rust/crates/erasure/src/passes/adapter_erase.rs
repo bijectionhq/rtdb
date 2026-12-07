@@ -36,7 +36,6 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
-use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
 use rtdb_fold_persisted::persisted::ReadKey;

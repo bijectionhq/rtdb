@@ -31,7 +31,6 @@ bytes.workspace = true
 sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-store.workspace = true
 tracing.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
@@ -43,7 +42,6 @@ event-listener = "5.4.2"
 prost.workspace = true
 
 [dev-dependencies]
-store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 rtdb-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

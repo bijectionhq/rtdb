@@ -19,9 +19,6 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::table_catalog::TableCatalog;
 use rtdb_fold_core::erase_mask::LineageErasures;
-use rtdb_fold_persisted::meta::store_rows::{StoreReads, store_key_iid, store_keys_table, store_table};
-use rtdb_fold_persisted::store::StoreView;
-use rtdb_fold_persisted::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
@@ -57,10 +54,6 @@ pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
 /// The read of one entity of `table`, in the database `lineage_keys` keys.
 pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
     ReadKey::Point { table: table.clone(), iid: lineage_keys.table(table).of(id) }
-}
-
-pub(crate) fn store_point(lineage_keys: &LineageKeys, key: &[u8]) -> ReadKey {
-    point(lineage_keys, &store_table(), &EntityId::Binary(key.to_vec()))
 }
 
 /// The read a count constraint over `index` makes, evaluated at `at`.
@@ -222,8 +215,15 @@ impl<'a> Reads<'a> {
 
     pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
 
-    /// The ordered store at `cut`, read through this decision's set.
-    pub(crate) fn store<'m>(&'m self, meta: &'m FoldMeta, cut: Cut) -> StoreView<'m> { StoreView::new(self, meta, cut, &self.lineage_keys) }
+    pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        self.held(ReadKey::Point { table: table.clone(), iid })?;
+        self.set.point(table, iid)
+    }
+
+    pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.held(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
+        self.set.range(table, lo, hi)
+    }
 
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
@@ -231,12 +231,12 @@ impl<'a> Reads<'a> {
     }
 
     pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
-        Ok(versions(StoreReads::point(self, table, iid)?))
+        Ok(versions(self.point(table, iid)?))
     }
 
     /// [`Self::history`] without the versions `erasures` hide, each judged by its system time and event ordinal.
     pub(crate) fn unmasked_history(&self, table: &TableRef, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
-        let events = StoreReads::point(self, table, self.entity_iid(table, id)?)?;
+        let events = self.point(table, self.entity_iid(table, id)?)?;
         Ok(events.iter()
             .filter(|event| matches!(event.operation, StoredOperation::Erase)
                 || !erasures.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time))
@@ -245,7 +245,7 @@ impl<'a> Reads<'a> {
 
     /// Every entity of a table with its iid and versions, newest first.
     pub(crate) fn table_iids(&self, table: &TableRef) -> Result<Vec<(Iid, Vec<Version>)>> {
-        let entries = StoreReads::range(self, table, &[], &[])?;
+        let entries = self.range(table, &[], &[])?;
         let mut entities = Vec::with_capacity(entries.len());
         for (_, events) in entries.iter() {
             let Some(iid) = events.first().map(|event| event.iid) else { continue; };
@@ -257,7 +257,7 @@ impl<'a> Reads<'a> {
     /// Every entity of a table with its versions, newest first. A whole-table predicate's
     /// cost is this read, bounded by the request's admission.
     pub(crate) fn table(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
-        let entries = StoreReads::range(self, table, &[], &[])?;
+        let entries = self.range(table, &[], &[])?;
         let mut entities = Vec::with_capacity(entries.len());
         for (_, events) in entries.iter() {
             let id = events.iter().find_map(|event| match &event.operation {
@@ -272,11 +272,11 @@ impl<'a> Reads<'a> {
     /// Whether an erase of `iid` committed after `at`. [`Self::history`] stops at an erase, so
     /// a claim over erased history asks this instead.
     pub(crate) fn erased_after(&self, table: &TableRef, iid: Iid, at: Timestamp) -> Result<bool> {
-        Ok(StoreReads::point(self, table, iid)?.iter().any(|event| is_erase_after(event, at)))
+        Ok(self.point(table, iid)?.iter().any(|event| is_erase_after(event, at)))
     }
 
     pub(crate) fn table_erased_after(&self, table: &TableRef, at: Timestamp) -> Result<bool> {
-        Ok(StoreReads::range(self, table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
+        Ok(self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
     }
 
     pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {
@@ -306,18 +306,6 @@ impl<'a> Reads<'a> {
     }
 }
 
-impl StoreReads for Reads<'_> {
-    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-        self.held(ReadKey::Point { table: table.clone(), iid })?;
-        self.set.point(table, iid)
-    }
-
-    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
-        self.held(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
-        self.set.range(table, lo, hi)
-    }
-}
-
 /// One effect of a resolved transaction, as the record carries it. Replaying the list onto a
 /// [`TransactionBuffer`] and [`FoldMeta`] reproduces the leader's staged write exactly.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -326,12 +314,6 @@ pub enum Effect {
     Delete { table: TableRef, id: EntityId, valid: Interval },
     Erase { table: TableRef, id: EntityId },
     Meta(FoldMetaEffect),
-    /// A store append's raw clock sample, folded ahead of its rows.
-    StoreReading(Timestamp),
-    /// A store key that became live, nominated in the order-preserving key index.
-    StoreKey(Vec<u8>),
-    /// A bucket's byte balance after the record's store writes, written as its row of `store.sizes`.
-    StoreSize { bucket: SizeBucket, balance: SizeBalance },
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
     EraseIid { table: TableRef, iid: Iid },
@@ -351,22 +333,9 @@ impl Effect {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. } => Some((table, id.clone())),
-            Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_)
-            | Self::StoreSize { .. } | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
+            Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_)
+            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
         }
-    }
-
-    /// The ordered-store key this effect puts, deletes or erases.
-    pub fn store_key(&self) -> Option<&[u8]> {
-        let (table, key) = match self {
-            Self::Put { table, cells, .. } => (table, match cells.get("_id")? {
-                Value::Binary(key) => key.as_slice(),
-                _ => return None,
-            }),
-            Self::Delete { table, id: EntityId::Binary(key), .. } | Self::Erase { table, id: EntityId::Binary(key) } => (table, key.as_slice()),
-            _ => return None,
-        };
-        (*table == store_table()).then_some(key)
     }
 
     pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseScope { .. }) }
@@ -377,14 +346,14 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) | Self::Place { table, .. } => Some(table),
-            Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
+            Self::EraseScope { .. } | Self::Meta(_)
             | Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
         }
     }
 
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::StoreSize { .. } | Self::CountGroup { .. } | Self::StoreKey(_) | Self::CensusIndex { .. })
+        matches!(self, Self::CountGroup { .. } | Self::CensusIndex { .. })
     }
 }
 
@@ -436,8 +405,7 @@ fn stage_over(
     let mut meta = before.advance_at(cut, commit_ts)?;
     let mut system = super::system_tables::Changes::default();
     let mut labels = Vec::new();
-    let mut keys_declared = false;
-    let (mut sizes_declared, mut counts_declared) = (false, false);
+    let mut counts_declared = false;
     let mut reindexed = Vec::new();
     for effect in effects {
         match effect {
@@ -447,7 +415,7 @@ fn stage_over(
                 if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if adapter_batch || *table == store_table() {
+                if adapter_batch {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
                     buffer.put(table.clone(), cells.clone(), *valid)?;
@@ -464,22 +432,6 @@ fn stage_over(
                 meta = meta.record_erase()?;
             }
             Effect::EraseScope { .. } => meta = meta.record_erase()?,
-            Effect::StoreReading(reading) => meta = meta.record_store_reading(*reading)?,
-            Effect::StoreKey(key) => {
-                let table = store_keys_table();
-                if !std::mem::replace(&mut keys_declared, true) { buffer.declare_table(table.clone(), ["_id".to_owned()])?; }
-                let iid = store_key_iid(&buffer.iids(&store_table()), key);
-                buffer.append(table, StoredEvent {
-                    position: None, origin: None, entity_key: None, iid, system_from: cut.system_time,
-                    commit_position: 0, valid_time: Interval::ALL,
-                    operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key.clone()))])), recency: None,
-                })?;
-            }
-            Effect::StoreSize { bucket, balance } => {
-                let table = store_sizes_table();
-                if !std::mem::replace(&mut sizes_declared, true) { buffer.declare_table(table.clone(), SIZE_COLUMNS.map(str::to_owned))?; }
-                if balance.is_empty() { buffer.delete(table, &bucket.id(), Interval::ALL)?; } else { buffer.put_byte_key(table, balance.cells(bucket)?, Interval::ALL)?; }
-            }
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }

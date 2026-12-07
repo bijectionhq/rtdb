@@ -11,7 +11,6 @@ use {
     rtdb_fold_core::ancestry::Ancestor,
     crate::scoped_hold::ScopedHold,
     rtdb_format::source::{SourceCursor, SourcePosition},
-    rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff},
 };
 use crate::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
 
@@ -82,15 +81,6 @@ pub trait FoldMetaView {
     fn source_phase(&self, position: SourcePosition) -> SourcePhase;
     fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>>;
     fn source_replay_below(&self) -> Option<&SourceCursor>;
-
-    fn store_history_floor(&self) -> u64;
-    fn last_store_reading(&self) -> Option<Timestamp>;
-
-    fn current_writer_handoff(&self) -> Option<StoreWriterHandoff>;
-    fn has_store_writer_fences(&self) -> bool;
-    fn writer_claim_at(&self, position: u64) -> Option<StoreWriterClaim>;
-    fn writer_fence_position(&self) -> Option<u64>;
-    fn writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff>;
 }
 
 impl FoldMetaView for FoldMeta {
@@ -238,20 +228,4 @@ impl FoldMetaView for FoldMeta {
     }
 
     fn source_replay_below(&self) -> Option<&SourceCursor> { self.source.replay_below() }
-
-    fn store_history_floor(&self) -> u64 { self.store.history_floor() }
-
-    fn last_store_reading(&self) -> Option<Timestamp> { self.store.last_reading() }
-
-    fn current_writer_handoff(&self) -> Option<StoreWriterHandoff> { self.store.writers().current_writer_handoff() }
-
-    fn has_store_writer_fences(&self) -> bool { !self.store.writers().is_empty() }
-
-    fn writer_claim_at(&self, position: u64) -> Option<StoreWriterClaim> { self.store.writers().writer_claim_at(position) }
-
-    fn writer_fence_position(&self) -> Option<u64> { self.store.writers().writer_fence_position() }
-
-    fn writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff> {
-        self.store.writers().writer_handoff_at(position)
-    }
 }

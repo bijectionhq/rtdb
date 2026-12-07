@@ -20,12 +20,6 @@ pub enum Verb {
     OriginalCustody,
     CreateDeployment,
     ManagedWorkload,
-    StoreRoute,
-    StoreReadRoute,
-    Store(DatabaseAccess),
-    StoreControl,
-    StoreContract,
-    FencedStore,
     Adapter,
     PoolAdapter,
 }
@@ -110,15 +104,14 @@ impl Verb {
         match self {
             Self::Query | Self::Changes | Self::ScopedAction => Some(DatabaseAccess::Read),
             Self::TxStatus => Some(DatabaseAccess::Write),
-            Self::Sql(access) | Self::Store(access) | Self::Transaction(access) => Some(access),
+            Self::Sql(access) | Self::Transaction(access) => Some(access),
             _ => None,
         }
     }
 
     fn allows_labels(self) -> bool {
         matches!(self, Self::Connect | Self::Close | Self::Query | Self::Changes | Self::Capabilities
-            | Self::ScopedAction | Self::Transact | Self::Transaction(_) | Self::TxStatus
-            | Self::StoreRoute | Self::StoreReadRoute)
+            | Self::ScopedAction | Self::Transact | Self::Transaction(_) | Self::TxStatus)
     }
 }
 
@@ -127,11 +120,7 @@ impl GrantKind {
         use Verb::*;
         match self {
             Self::Direct | Self::Footprint | Self::Feed | Self::Serving => matches!(verb, Connect | Close | Adapter | PoolAdapter),
-            Self::Provisioning => matches!(verb, Connect | Close | StoreRoute | StoreReadRoute | StoreContract
-                | Store(_) | PoolAdapter),
-            Self::Store => matches!(verb, Connect | Close | StoreRoute | StoreReadRoute | StoreContract
-                | Store(_) | FencedStore),
-            Self::PlacementFence(_) => matches!(verb, Connect | StoreControl | StoreContract | FencedStore | PoolAdapter),
+            Self::PlacementFence(_) => matches!(verb, Connect | PoolAdapter),
             Self::OriginalCustody => matches!(verb, Connect | OriginalCustody),
             Self::FundedAppointment => matches!(verb, Connect | Capabilities | Transact | TxStatus),
             Self::CustodyReader => matches!(verb, Connect | Query | Capabilities),
@@ -162,7 +151,5 @@ mod tests {
         assert!(!GrantKind::Assignment.allows(Verb::CreateDeployment));
         assert!(GrantKind::FundedAppointment.allows(Verb::TxStatus));
         assert!(!GrantKind::FundedAppointment.allows(Verb::ManagedWorkload));
-        assert!(GrantKind::Provisioning.allows(Verb::PoolAdapter));
-        assert!(!GrantKind::Store.allows(Verb::PoolAdapter));
     }
 }

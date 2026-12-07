@@ -119,7 +119,7 @@ impl BoundHeads {
                 watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
                 Ok(watch.serving_pool().to_owned())
             }
-            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Direct) => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Direct) => {
                 let Binding { pool, .. } = self.heads.resolve(&self.principal, child, Some(grant.database()))
                     .await.map_err(|error| refusal(&error))??;
                 if !grant.admits_scope_confirmation(child, &pool) {

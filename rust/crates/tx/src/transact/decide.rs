@@ -19,7 +19,7 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
+    let Input { request, position, time, commit_ts, now, features, claims, authority, workload, funding } = input;
     validate_key(&request.key)?;
     let appointment = funding.filter(|input| input.is_appointment());
     let funding = funding.filter(|input| !input.is_appointment());
@@ -51,9 +51,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Adapter { .. })) {
         let (principal, submit) = request.adapter_submit().ok_or_else(adapter_resolve::adapter_shape)?;
-        if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some()
-            || timed_store.is_some()
-        {
+        if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
             return Err(adapter_resolve::adapter_shape());
         }
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
@@ -67,26 +65,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let family = workload.map(workload::Admission::family);
     let workload_digest = workload.map(workload::Admission::authorization_digest);
     let canonical_request = request.canonical_request()?;
-    let fingerprint = if let Some(timing) = timed_store {
-        if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
-            return Err(timed_store_shape());
-        }
-        timing.check_request(request)?;
-        timing.fingerprint(&canonical_request)
-    } else {
-        request.retry_fingerprint(&canonical_request)
-    };
-    if let Some(command) = request.store_writer_change() {
-        if authority.is_some() || workload.is_some() || funded_request || hold.is_some()
-            || request.custody_request_digest.is_some()
-            || canonical_request != command.transaction().canonical_request()?
-        {
-            return Err(store_append_shape());
-        }
-        return store_writer::resolve_change(view, store_writer::WriterChangeResolve {
-            request, command, position, time, commit_ts, now, fingerprint, canonical_request, prior: stored.as_ref(),
-        });
-    }
+    let fingerprint = request.retry_fingerprint(&canonical_request);
     if let Some(stored) = &stored && appointment.is_none() {
         let same_request = match workload_digest {
             Some(digest) => stored.matches_workload_digest(digest)
@@ -100,18 +79,6 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             if stored.receipt.decision_clock.is_some() { return Err(conflicting_key()); }
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
-    }
-    if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Store(_) | Op::StoreAddressCloses { .. }
-        | Op::StoreCloses { .. } | Op::StoreReadmissionEpochs { .. }))
-    {
-        let append = request.store_append().ok_or_else(store_append_shape)?;
-        if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
-            return Err(store_append_shape());
-        }
-        let resolve = store_resolve::StoreResolve {
-            request, append, fingerprint, canonical_request, position, time, commit_ts, now, timed_store, derive_work_capacity,
-        };
-        return store_resolve::resolve_store(view, resolve, claims);
     }
     let funded = if let Some(input) = funding {
         if workload.is_some() { return Err(funding_invalid()); }
@@ -252,15 +219,10 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if family == Some(WorkloadFamily::AdvancePlacement) && matches!(outcome, Outcome::Then) {
         effects.push(workload::placement_marker());
     }
-    if address_close::has_owned_effects(&effects) || address_close::has_protected_append_effects(&effects)
-        || address_close::changes_owned_store_table(view.meta(), &effects)
-    {
-        return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "An ordinary transaction cannot change native closure state"));
-    }
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
-        decision_clock, store_reading: None, adapter: None,
+        decision_clock, adapter: None,
     };
     if validation {
         return Ok(Decision::Answer(receipt));
@@ -268,7 +230,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let mut tx = ResolvedTransact {
         fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, commit_ts, workload: family,
-        workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None, receipt_elsewhere: false,
+        workload_digest, request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,
     };
     if funded_terminal {
         // The original stays pending until its terminal settles its durability against the log cutoff.
@@ -345,11 +307,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     } else {
         terms_time.unwrap_or(time)
     };
-    let funded_scope = terms_time.is_some() && scope.is_some();
-    let evaluate = |guard: &Guard, rows: &dyn Rows| {
-        if funded_scope && guard.is_store_guard() { return Err(funding_invalid()); }
-        guard.evaluate(rows, guard_time, claims)
-    };
+    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, guard_time, claims);
     for (i, requirement) in request.requires.iter().enumerate() {
         if requirement.after() {
             return Err(Anomaly::incorrect("rtdb/invalid-requirement", "A count requirement must use the Before phase"));
@@ -397,7 +355,7 @@ pub(super) fn exact_original_receipt(
         || !(namespace.is_none() || stored.workload.is_some_and(&allows_family))
         || stored.receipt.decision_clock.is_some_and(|offer| offer.booked())
         || stored.receipt.erasure == Some(Erasure::Pending)
-        || matches!(stored.receipt.outcome, Outcome::Refused { .. } | Outcome::StoreDenied)
+        || matches!(stored.receipt.outcome, Outcome::Refused { .. })
     {
         return Err(unknown_receipt());
     }
@@ -413,12 +371,6 @@ impl Guard {
         matches!(self, Self::CountAtMost { when: When::After, .. })
     }
 
-    fn is_store_guard(&self) -> bool {
-        matches!(self, Self::Unwritten { .. } | Self::RetainedStoreBasis { .. } | Self::StoreWriter { .. }
-            | Self::SetStoreWriter { .. } | Self::HandoffStoreWriter { .. } | Self::ClaimStoreWriter { .. }
-            | Self::StoreWriterGeneration { .. })
-    }
-
     pub(super) fn evaluate(&self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier) -> Result<bool> {
         match self {
             Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time),
@@ -432,14 +384,6 @@ impl Guard {
                 })
             }
             Self::CountAtMost { range, .. } => rows.count_at_most(range, time),
-            Self::Unwritten { range, since } => {
-                let store = rows.reads().store(rows.meta(), rows.head());
-                store.require_store_closure_ready_at(std::slice::from_ref(range), *since)?;
-                Ok(store.store_written_since(range, *since)?.is_none())
-            }
-            Self::RetainedStoreBasis { .. } | Self::StoreWriter { .. } | Self::SetStoreWriter { .. }
-            | Self::HandoffStoreWriter { .. } | Self::ClaimStoreWriter { .. } | Self::StoreWriterGeneration { .. } =>
-                Err(store_append_shape()),
         }
     }
 }
@@ -518,6 +462,6 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };
-    let events = rtdb_fold_persisted::meta::store_rows::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
+    let events = view.reads.point(table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
     Ok(rtdb_fold_persisted::meta::scoped_publication_version(hold, events, cut.system_time, &visibility, labels).cloned())
 }

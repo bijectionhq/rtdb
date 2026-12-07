@@ -20,9 +20,9 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         .ok_or_else(invalid_record)?;
     let admitted: SourceAdmission = encoding::decode(payload).map_err(|_| invalid_record())?;
     if tx.receipt_namespace != source_namespace || tx.receipt.key != admitted.key
-        || tx.fingerprint != admitted.fingerprint || tx.before.is_some() || tx.timed_store.is_some()
+        || tx.fingerprint != admitted.fingerprint || tx.before.is_some()
         || tx.receipt.decision_clock.is_some() || tx.workload.is_some() || tx.workload_digest.is_some()
-        || tx.receipt.erasure.is_some() || tx.receipt.store_reading.is_some() || tx.adapter_frame.is_some()
+        || tx.receipt.erasure.is_some() || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
     {
         return Err(invalid_record());
@@ -49,7 +49,7 @@ pub(crate) fn decide_source(
     };
     let receipt = Receipt {
         key: retry.key.key.clone(), basis: cut.basis, system_time: cut.system_time,
-        outcome, replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None,
+        outcome, replayed: false, erasure: None, decision_clock: None, adapter: None,
     };
     let admission = SourceAdmission { key: retry.key.key.clone(), fingerprint: retry.fingerprint };
     let encoded = encoding::encode(&admission)
@@ -57,7 +57,7 @@ pub(crate) fn decide_source(
     let request = CanonicalRequest([ADMISSION_DOMAIN, &encoded].concat());
     let tx = ResolvedTransact {
         fingerprint: retry.fingerprint, receipt, effects, before: None, receipt_namespace: retry.key.namespace,
-        admitted_at: now, commit_ts, workload: None, workload_digest: None, request: Some(request), timed_store: None,
+        admitted_at: now, commit_ts, workload: None, workload_digest: None, request: Some(request),
         adapter_frame: None, receipt_elsewhere: false,
     };
     Ok(Decision::Append { position, tx, cut })

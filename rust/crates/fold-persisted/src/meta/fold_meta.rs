@@ -29,8 +29,6 @@ mod schema;
 mod scoped_hold;
 mod shard_placement;
 mod source;
-mod store_fence;
-mod store_floor;
 mod view;
 pub use view::FoldMetaView;
 pub use addresses::Addresses;
@@ -66,11 +64,8 @@ use crate::scoped_hold::ScopedHoldCommand;
 #[cfg(test)]
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
-pub(crate) use store_fence::StoreFence;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::RestoreMark};
 use crate::custody_release::{CustodyGroupId, CustodyRelease};
-use crate::store_writer::WriterHistory;
-use rtdb_store::writer::{StoreWriterFence, StoreWriterHandoff};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
@@ -345,15 +340,6 @@ pub enum FoldMetaEffect {
     CustodyRelease(CustodyRelease),
     /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
     ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
-    /// A Store hold admitted at the history floor `held.floor`, then every hold past `lower` expired.
-    /// A Store hold released or its watch turn drained, then every hold past `lower` expired.
-    /// Every Store hold past `lower` expired, as a Store purge observes.
-    StoreWriterFence { database_id: [u8; 16], fence: StoreWriterFence },
-    StoreWriterHandoff { database_id: [u8; 16], handoff: StoreWriterHandoff },
-    ClaimStoreWriter { database_id: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
-    /// Raises the floor below which store history is no longer served; logged as a `StorePurgeReclaim`, never in a
-    /// transaction.
-    ReclaimStoreHistory { keep_from: u64 },
     /// Sets the database's history window; logged as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
@@ -509,7 +495,6 @@ pub struct CensusRegisterAt {
 pub struct FoldMeta {
     head: Head,
     lineage: Lineage,
-    pub(crate) store: StoreFence,
     definitions: Definitions,
     custody: Custody,
     retention: Retention,
@@ -534,12 +519,6 @@ struct FoldMetaWire {
     lineage: LineageId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     edge: Option<ForkEdge>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    store_history_floor: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    last_store_reading: Option<Timestamp>,
-    #[serde(default, skip_serializing_if = "WriterHistory::is_empty")]
-    store_writer_fences: WriterHistory,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -593,8 +572,8 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
-        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
     }
 }
 
@@ -602,7 +581,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
     type Error = Anomaly;
 
     fn try_from(wire: FoldMetaWire) -> Result<Self> {
-        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
+        let FoldMetaWire { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
         let census: crate::census::CensusFold = census.into();
         if census_registers.is_empty()
             || !census_registers.windows(2).all(|pair| pair[0].at < pair[1].at)
@@ -610,7 +589,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
         {
             return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
         }
-        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
+        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
     }
 }
 
@@ -641,7 +620,7 @@ impl FoldMeta {
         let register = rtdb_format::census::CensusRegister::ungrouped();
         Self {
             head: Head { cut: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN }, witnessed_lo: None },
-            lineage: Lineage::genesis(database_id), store: StoreFence::default(),
+            lineage: Lineage::genesis(database_id),
             definitions: Definitions::default(), custody: Custody::default(),
             retention: Retention::default(),
             format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
@@ -685,7 +664,6 @@ impl FoldMeta {
     pub(crate) fn erasure(&self) -> &Erasure { &self.erasure }
     pub(crate) fn definitions(&self) -> &Definitions { &self.definitions }
     pub(crate) fn retention(&self) -> &Retention { &self.retention }
-    pub(crate) fn store(&self) -> &StoreFence { &self.store }
     pub(crate) fn custody(&self) -> &Custody { &self.custody }
     pub(crate) fn source(&self) -> &Source { &self.source }
 
@@ -789,12 +767,6 @@ impl FoldMeta {
     }
 
     /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
-    pub fn compact_writer_history(&self, oldest: u64) -> Result<Self> {
-        let mut next = self.clone();
-        next.store.writers.compact_before(oldest)?;
-        Ok(next)
-    }
-
     pub fn raise_format_floor(&self, version: u32) -> Self {
         let mut next = self.clone();
         next.format_floor.raise(version);
@@ -877,16 +849,6 @@ impl FoldMeta {
             }
             FoldMetaEffect::CustodyRelease(release) => self.custody.apply_release(release, head)?,
             FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.retention.apply_scoped(command, observed_at, floor, addresses)?,
-            FoldMetaEffect::StoreWriterFence { database_id, fence } => {
-                self.store.writers.apply_writer_fence(own, head.basis.position(), database_id, fence)?;
-            }
-            FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => {
-                self.store.writers.apply_writer_handoff(own, head.basis.position(), database_id, handoff)?;
-            }
-            FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => {
-                self.store.writers.apply_writer_claim(own, head.basis.position(), database_id, fence, attempt)?;
-            }
-            FoldMetaEffect::ReclaimStoreHistory { keep_from } => self.store.raise_history_floor(keep_from),
             FoldMetaEffect::SetHistoryWindow { micros } => self.retention.set_window(micros)?,
             FoldMetaEffect::ForkPinned { child, pin } => self.retention.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.retention.release_fork(&child),
@@ -949,15 +911,6 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub fn record_store_reading(&self, reading: Timestamp) -> Result<Self> {
-        if self.store.last_reading.is_some_and(|last| reading < last) {
-            return Err(Anomaly::fault("rtdb.tx/system-time", "An ordered Store reading regressed"));
-        }
-        let mut next = self.clone();
-        next.store.last_reading = Some(reading);
-        Ok(next)
-    }
-
     /// The live definition of `table` at the head.
     pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
         self.definitions.definition(table, self.head.cut.basis).filter(|definition| !definition.dropped)
@@ -1001,26 +954,6 @@ mod entries {
 /// An effect that names a row reached a fold with no catalog to key it by: a control record carried it.
 fn unaddressed() -> Anomaly {
     Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row")
-}
-
-impl FoldMeta {
-    pub fn require_store_writer(&self, writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
-        self.store.writers.require_store_writer(self.head().basis.database_id(), writer)
-    }
-
-    pub fn prepare_store_writer_handoff(
-        &self, database_id: [u8; 16], handoff: StoreWriterHandoff,
-    ) -> Result<StoreWriterFence> {
-        self.store.writers.prepare_writer_handoff(self.head().basis.database_id(), database_id, handoff)
-    }
-
-    pub fn check_store_writer_claim(&self, database_id: [u8; 16], fence: StoreWriterFence) -> Result<()> {
-        self.store.writers.check_writer_claim(self.head().basis.database_id(), database_id, fence)
-    }
-
-    pub fn check_store_writer_fence(&self, database_id: [u8; 16], requested: StoreWriterFence) -> Result<bool> {
-        self.store.writers.check_writer_fence(self.head().basis.database_id(), database_id, requested)
-    }
 }
 
 #[cfg(test)]

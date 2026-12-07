@@ -46,7 +46,7 @@ pub(super) fn decode_prefix<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::meta::{BranchTable, FoldMetaEffect};
-    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use rtdb_value::id::TableRef;
 
     use super::super::Effect;
     use super::*;
@@ -57,7 +57,7 @@ mod tests {
             let definition = BranchTable { erasable, ..BranchTable::default() };
             let effects = vec![
                 Effect::Meta(FoldMetaEffect::Define { table: TableRef::new("public", "docs"), definition }),
-                Effect::StoreReading(Timestamp(7)),
+                Effect::EraseScope { table: TableRef::new("public", "docs") },
             ];
             let decoded: Vec<Effect> = decode(&encode(&effects).unwrap()).unwrap();
             assert_eq!(format!("{decoded:?}"), format!("{effects:?}"), "erasable: {erasable}");
@@ -74,19 +74,19 @@ mod tests {
         let table = TableRef::new("public", "orders");
         let effect = Effect::DeletePlaced { table: table.clone(), id: EntityId::Integer(1), iid: Iid([7; 16]), valid: Interval::ALL };
         let encoded = encode(&effect).unwrap();
-        assert_eq!(encoded[0], 11, "the effect's tag follows Place's");
+        assert_eq!(encoded[0], 8, "the effect's tag follows Place's");
         assert_eq!(decode::<Effect>(&encoded).unwrap(), effect);
         assert_eq!(encode(&Effect::Delete { table: table.clone(), id: EntityId::Integer(1), valid: Interval::ALL }).unwrap()[0], 1,
             "a delete keeps its tag");
 
         let op = Op::DeletePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Integer(1), locality: EntityId::Integer(9) }], valid: None };
         let encoded = encode(&op).unwrap();
-        assert_eq!(encoded[0], 28, "the operation's tag follows ErasePlaced's");
+        assert_eq!(encoded[0], 21, "the operation's tag follows ErasePlaced's");
         assert_eq!(format!("{:?}", decode::<Op>(&encoded).unwrap()), format!("{op:?}"));
 
         let reindex = Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(Interval::ALL, 24)])] };
         let encoded = encode(&reindex).unwrap();
-        assert_eq!(encoded[0], 12, "the census index effect's tag follows DeletePlaced's");
+        assert_eq!(encoded[0], 9, "the census index effect's tag follows DeletePlaced's");
         assert_eq!(decode::<Effect>(&encoded).unwrap(), reindex);
     }
 }

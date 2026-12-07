@@ -272,8 +272,6 @@ fn register_mismatch() -> Anomaly {
 pub fn includes(table: &TableRef) -> bool {
     table.schema != rtdb_fold_core::temporal::time_map::SCHEMA
         && !rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table)
-        && *table != crate::meta::store_rows::store_keys_table()
-        && *table != crate::store::sizes::store_sizes_table()
         && *table != crate::meta::group_counts_table()
 }
 
@@ -282,14 +280,11 @@ pub fn table_id(keys: &LineageKeys, table: &TableRef) -> Iid {
 }
 
 pub fn index_bytes(
-    table: &TableRef,
+    _table: &TableRef,
     definition: Option<&crate::meta::BranchTable>,
     cells: &StructFields<Value>,
     key_bytes: u64,
 ) -> Result<u64> {
-    if *table == crate::meta::store_rows::store_table() {
-        return Ok(key_bytes);
-    }
     let Some(definition) = definition else { return Ok(0); };
     let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
     let add = |total: &mut u64, bytes: u64| -> Result<()> {
@@ -342,16 +337,10 @@ pub fn measure(
     };
     let mut integer = [0; 8];
     let (_, key) = id.handle_parts(&mut integer);
-    let store = *table == crate::meta::store_rows::store_table();
-    let key_bytes = key.len() as u64 + u64::from(!store);
+    let key_bytes = key.len() as u64 + 1;
     let index_bytes = index_bytes(table, definition, &cells, key_bytes)?;
     cells.remove("_id");
-    let value_bytes = if store {
-        match cells.get("v") {
-            Some(Value::Binary(value)) => value.len() as u64,
-            _ => return Err(invalid()),
-        }
-    } else {
+    let value_bytes = {
         let protected = match cells.remove(CUSTODY_PAYLOAD_COLUMN) {
             Some(Value::Binary(envelope) | Value::FixedSizeBinary(envelope)) =>
                 rtdb_unit_store::crypt::custody_payload_bytes(&envelope)?,

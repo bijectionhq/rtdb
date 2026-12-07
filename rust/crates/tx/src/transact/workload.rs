@@ -316,11 +316,7 @@ impl Assignment<'_> {
                     || guarded.requires.iter().any(|guard| {
                         guard.after()
                             || match guard {
-                                Guard::Version { .. } | Guard::CountAtMost { .. } => false,
-                                Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
-                                | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
-                                | Guard::StoreWriterGeneration { .. } => true,
-                                Guard::Unchanged(_) => false,
+                                Guard::Version { .. } | Guard::CountAtMost { .. } | Guard::Unchanged(_) => false,
                             }
                     })
                 {
@@ -471,9 +467,6 @@ impl Assignment<'_> {
             .any(|guard| match guard {
                 Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id, addresses),
                 Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table, addresses),
-                Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
-                | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
-                | Guard::StoreWriterGeneration { .. } => true,
                 Guard::Unchanged(_) => false,
             })
         {

@@ -407,7 +407,7 @@ impl FundedReceipt {
                 let ops = match receipt.outcome {
                     Outcome::Then => &request.ops,
                     Outcome::Otherwise { .. } => &request.otherwise,
-                    Outcome::Refused { .. } | Outcome::StoreDenied | Outcome::StoreWriterClosed { .. } => return Err(invalid_record()),
+                    Outcome::Refused { .. } => return Err(invalid_record()),
                 };
                 point.check_ops(ops, true).and_then(|()| point.check_effects(&tx.effects, true)).map_err(|_| invalid_record())
             }
@@ -472,7 +472,6 @@ impl FundedReceipt {
             key: key.to_vec(), basis: order.cut.basis, system_time: order.cut.system_time,
             outcome: Outcome::Then, replayed: true, erasure: None,
             decision_clock: Some(Self { phase: Phase::Appointment(Appointment { stage, ..state }), ..self }),
-            store_reading: None,
             adapter: None,
         }
     }

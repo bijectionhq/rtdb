@@ -253,7 +253,7 @@ Every lane uses these paths; the catalog lane creates them.
 | Today | After |
 | --- | --- |
 | [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_value::coord::TimedCut { basis, system_time }` |
-| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold_persisted::store_writer` for writer claims and handoffs |
+| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | retired with the Store v1 exit at format 245 |
 | custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_fold_persisted::meta::*`, same names, held by `FoldMeta` |
 | `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_fold_persisted::meta::visible_version` and its private projection |
 | `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |
@@ -714,6 +714,7 @@ The register of formats:
 | 242 | Backend catalog ledgers (`LocalCatalogLedger`, remote `CatalogLedger`, `.tmp/catalog-ledger`, `CatalogAuthority`, and `terminal_name`) are removed; every backend uses reachability collection with a derived floor. Readers refuse format 241. |
 | 243 | Delete legacy `cell::registers::member` (`member/<pool>/<ring>/<node>`, `alias/<pool>/*`, `membership/<pool>/snapshot`, `put_over`); all pool membership reads/writes use `ControlFamily::Member` and `ControlFamily::MembershipSnapshot` with conditional tag CAS (`MembershipAgent`). Readers refuse format 242. |
 | 244 | Erasure metadata patches store only `MetadataPatch { file }` without a `dropped` artefact list (X8''''); followers do not subtract artefacts through metadata patches and audits read pre-erase derived objects from catalogs. Readers refuse format 243. |
+| 245 | Remaining ordered-Store engine records and metadata (`Record::StorePurgeFloor`, `Record::StorePurgeReclaim`, `FoldMetaWire.{store_history_floor,last_store_reading,store_writer_fences}`, `Outcome::{StoreDenied,StoreWriterClosed}`, `Receipt.store_reading`, `STORE_RECORD_VERSION`) are removed with the Store v1 engine and `vendor/bijection*` exit. Readers refuse format 244 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

@@ -2139,37 +2139,6 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
 }
 
 #[tokio::test]
-async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_its_row() {
-    use rtdb_fold_persisted::meta::{store_rows::store_keys_table, store_rows::store_table};
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    put_store_keys(&mut writer, &[b"ssn:123-45-6789", b"other"]).await;
-    writer.forks().retained_root(None).await.unwrap();
-    assert_eq!(store_keys_listed(&writer).await.len(), 2);
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_fold_persisted::pages::NoSuccessors));
-    let nominations: Vec<Stored> = catalog.tries(&store_keys_table()).await.unwrap().descriptors().iter()
-        .map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect();
-    assert!(!nominations.is_empty(), "the key index was flushed");
-
-    let erase = request(3, Op::Erase { table: store_table(), ids: vec![EntityId::Binary(b"ssn:123-45-6789".to_vec())], permit_digest: None });
-    writer.apply_transaction(&erase).await.unwrap();
-    assert_eq!(store_keys_listed(&writer).await, vec![b"other".to_vec()], "the erased key is listed nowhere");
-    writer.forks().retained_root(None).await.unwrap();
-
-    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    assert!(subjects.tables.contains_key(&store_keys_table()), "the erase names the key's nomination: {subjects:?}");
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
-    for object in &nominations {
-        assert!(opening_pages(&cell, object).await.iter().all(|opens| !opens), "{} is punctured", object.key);
-    }
-    assert_eq!(store_keys_listed(&cell.reader(DATABASE).await).await, vec![b"other".to_vec()]);
-}
-
-#[tokio::test]
 async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incident_rather_than_skip_it() {
     let (_cell, writer, data) = one_row_of_many_erased().await;
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_fold_persisted::pages::NoSuccessors));

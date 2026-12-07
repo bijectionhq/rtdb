@@ -8,7 +8,6 @@
 use std::time::Duration;
 
 use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_fold_persisted::store::MAX_ORDERED_DERIVE_WORK;
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
@@ -106,8 +105,6 @@ pub(crate) fn dispatch(
                 authority: context.write.authority,
                 workload: None,
                 funding: None,
-                timed_store: None,
-                derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)

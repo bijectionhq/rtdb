@@ -313,24 +313,22 @@ impl<'a> ForkHistory<'a> {
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 
-    /// The system times a fork or restore of this database may be taken at, through its head, from the later of its
-    /// history floor and the time of its first batch at or above its store history floor: a fork earlier than either
-    /// would claim history its files no longer hold.
+    /// The system times a fork or restore of this database may be taken at, through its head, from its
+    /// history floor: a fork earlier than it would claim history its files no longer hold.
     /// Reads the folded head and its batch times, with no flush and no hold.
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.database.state().transactions.head().clone();
-        let floor = self.database.state().store_purge_floor.max(head.meta.store_history_floor());
-        rtdb_fold_persisted::persisted::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
+        Ok(rtdb_fold_persisted::persisted::history::restorable_range(&head, head.catalog.fold().read_floor()))
     }
 
     /// The floor a keeper witness permits a parked collector to publish.
     pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
         let head = self.database.state().transactions.head();
-        self.project_floor(head.cut().system_time, head.meta.readable_window(), 0, witnessed).await
+        self.project_floor(head.cut().system_time, head.meta.readable_window(), witnessed).await
     }
 
     pub(super) async fn project_floor(
-        &self, through: Timestamp, window: Duration, store_floor: u64, witnessed: Option<Timestamp>,
+        &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>,
     ) -> Result<RestorableFloor> {
         let state = self.database.state();
         let head = state.transactions.head();
@@ -348,7 +346,6 @@ impl<'a> ForkHistory<'a> {
             };
             position = position.min(held);
         }
-        position = position.max(store_floor).max(state.store_purge_floor).max(head.meta.store_history_floor());
         // The annex records a sealed cut from this database's own log. Its birth proof covers the inherited boundary.
         if head.meta.birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0) {
             return Ok(RestorableFloor::default());
@@ -500,10 +497,8 @@ impl Forks<'_> {
     /// The system time a fork cut `from` reads its inherited root as of: none at or past the head. Refuses
     /// `rtdb/history-window` below [`ForkHistory::restorable_range`].
     async fn fork_cap(&self, from: ForkFrom) -> Result<Option<Timestamp>> {
-        let state = self.database.state();
-        let head = state.transactions.head();
-        let floor = state.store_purge_floor.max(head.meta.store_history_floor());
-        rtdb_fold_persisted::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
+        let head = self.database.state().transactions.head();
+        rtdb_fold_persisted::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor()).await
     }
 }
 

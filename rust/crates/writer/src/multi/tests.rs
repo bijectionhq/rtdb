@@ -1,6 +1,5 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use futures::TryStreamExt;
-use rtdb_store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
@@ -1664,8 +1663,6 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
     parent.flush_writer().flush().await.unwrap();
     parent.apply_transaction(&put(2, 2, "second")).await.unwrap();
     let range = parent.fork_history().restorable_range().await.unwrap();
-    let floor = parent.state().store_purge_floor.max(parent.head().meta.store_history_floor());
-    assert!(floor == 0 || range.from > Timestamp::MIN, "a store floor bounds the range from below");
     let cut = range.from.max(first.system_time);
     assert!(parent.forks().fork_point(Timestamp(range.from.0.saturating_sub(1))).await.is_err() || range.from == Timestamp::MIN,
         "a time below the range is refused");
@@ -2352,32 +2349,6 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
 }
 
 #[tokio::test]
-async fn census_store_index_bytes_match_the_live_key_recount_before_and_after_erase() {
-    use rtdb_fold_persisted::{census::Totals, meta::store_rows::store_table};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    put_store_keys(&mut writer, &[b"first", b"second-key", b"third"]).await;
-    async fn assert_recount(database: &MultiDatabase) {
-        let keys = store_keys_listed(database).await;
-        let live_keys = keys.len() as u64;
-        let key_bytes = keys.iter().map(|key| key.len() as u64).sum();
-        assert_eq!(database.head().meta.census_aggregate().ungrouped(), Totals {
-            live_keys, logical_key_bytes: key_bytes, logical_value_bytes: live_keys * b"kept".len() as u64,
-            index_bytes: key_bytes,
-        });
-    }
-    assert_recount(&writer).await;
-    writer.apply_transaction(&request(6, Op::Erase {
-        table: store_table(), ids: vec![EntityId::Binary(b"second-key".to_vec())], permit_digest: None,
-    })).await.unwrap();
-    assert_recount(&writer).await;
-    writer.flush_writer().park().await.unwrap();
-    assert_recount(&cell.reader(DATABASE).await).await;
-}
-
-#[tokio::test]
 async fn census_native_secondary_index_bytes_match_the_live_recount_across_declarations_and_mutations() {
     use rtdb_fold_persisted::{
         census::{self, Aggregate},
@@ -2405,7 +2376,6 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         })
     };
     async fn assert_recount(database: &MultiDatabase) {
-        use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
         use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 
         let head = database.head();
@@ -4782,7 +4752,6 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
 
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
-    use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
     use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_value::id::EntityId;
@@ -4837,7 +4806,6 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
-    use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
     use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use std::collections::BTreeSet;
@@ -4955,19 +4923,6 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     assert!(floor.position > before.position);
     assert_eq!(floor.position, after);
     assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
-}
-
-#[tokio::test]
-async fn a_store_append_under_a_claimed_writer_is_staged_and_its_keys_read_back() {
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    put_store_keys(&mut writer, &[b"one", b"two"]).await;
-    assert_eq!(store_keys_listed(&writer).await, vec![b"one".to_vec(), b"two".to_vec()]);
-    writer.forks().retained_root(None).await.unwrap();
-    assert_eq!(store_keys_listed(&writer).await, vec![b"one".to_vec(), b"two".to_vec()], "the writer reads its flushed key index");
-    assert_eq!(store_keys_listed(&cell.reader(DATABASE).await).await, vec![b"one".to_vec(), b"two".to_vec()]);
 }
 
 /// At N = 2 a funded booking and the consume that spends its offer run on home's writer, which verifies the funding at

@@ -9,7 +9,6 @@ pub mod request;
 pub mod log_entry;
 pub mod replay;
 pub mod restore_proof;
-pub mod store_delivery;
 pub mod adapter;
 pub use decision_clock::{DecisionClock, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock, funding_unsupported};
 

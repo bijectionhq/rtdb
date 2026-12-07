@@ -1,14 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-use {rtdb_value::error::Anomaly, rtdb_value::coord::TimedCut as Cut, rtdb_store::writer::StoreWriterClaim};
+use rtdb_value::error::Anomaly;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Then,
     Otherwise { failed: Vec<usize> },
     Refused { error: Anomaly },
-    StoreDenied,
-    StoreWriterClosed { epoch: u64, final_cut: Cut, previous: Option<StoreWriterClaim> },
 }
 
 #[cfg(test)]

@@ -173,17 +173,15 @@ positional_crates=(tx budget value columnar format plan sql query spatial expr k
 self_describing_skips=(
   'rust/crates/fold-persisted/src/ledger/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'
-  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_writer_fences|succeeds_loss|witnessed_lo)'
+  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|source|source_cursor|source_reinstated|source_replay_below|succeeds_loss|witnessed_lo)'
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
   'rust/crates/fold-persisted/src/meta/fold_meta/shard_placement.rs:(lease|prepared|streams)'
-  'rust/crates/fold-persisted/src/store_writer.rs:claim'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
-  # The binary record writes a receipt through `record_receipt`, which leaves these two out.
-  'rust/crates/tx/src/transact.rs:(adapter|store_reading)'
-  'rust/crates/tx/src/transact/address_close.rs:(audit|log_erasure)'
-  'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|timed_store|workload|workload_digest)'
+  # The binary record writes a receipt through `record_receipt`, which leaves this out.
+  'rust/crates/tx/src/transact.rs:adapter'
+  'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|workload|workload_digest)'
   'rust/crates/tx/src/transaction_api/workload.rs:authoring_controls'
   'rust/crates/tx/src/transaction_api/workload.rs:clear_source_tables'
 )

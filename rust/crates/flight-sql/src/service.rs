@@ -488,7 +488,7 @@ impl Service {
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)) {
+            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)) {
                 None
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_)))
