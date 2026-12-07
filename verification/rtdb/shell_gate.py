@@ -754,6 +754,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
+        shell = "window-pending"
+        single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound, for a plain, granted and workload decision"
+        cross = "a cross-shard coordinator judges a write's not_before on its grant's keeper-witnessed lower bound and answers window-pending without a frame"
+        for law, original, replacement in (
+            (single, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
+             "let window_now = floor;"),
+            (single, "                            grant.frame(),\n                            window_now,", "                            grant.frame(),\n                            floor,"),
+            (cross, "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };", ""),
+            ("a shard writer's window-pending answer releases its versions and writes no frame",
+             "                    released.push(grant.version);\n                    released.extend(grant.terminal);\n                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))",
+             "                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn lookup_by_writer_key(\n    snapshot: Option<&PoolSnapshotRecord>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> MemberStatus {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return MemberStatus::Unknown;"
