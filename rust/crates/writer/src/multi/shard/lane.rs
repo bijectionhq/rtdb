@@ -148,7 +148,10 @@ impl Lane {
 async fn drive(
     mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>, stop: CancellationToken,
 ) -> (ShardWriter, Queue) {
-    let mut cover_at = tokio::time::Instant::now() + IDLE_MARK;
+    // The period paces the cover on the runtime's timer, which tests and the simulator pause, with no clock read here.
+    let mut cover_due = tokio::time::interval(IDLE_MARK);
+    cover_due.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    cover_due.reset();
     loop {
         let first = tokio::select! {
             biased;
@@ -157,9 +160,8 @@ async fn drive(
                 Some(job) => job,
                 None => break,
             },
-            () = tokio::time::sleep_until(cover_at) => {
+            _ = cover_due.tick() => {
                 cover(&mut writer).await;
-                cover_at = tokio::time::Instant::now() + IDLE_MARK;
                 continue;
             }
         };
@@ -192,9 +194,8 @@ async fn drive(
             due.notify_one();
         }
         // A writer kept busy by requests that append nothing covers its stream on the same period.
-        if tokio::time::Instant::now() >= cover_at {
+        if futures::FutureExt::now_or_never(cover_due.tick()).is_some() {
             cover(&mut writer).await;
-            cover_at = tokio::time::Instant::now() + IDLE_MARK;
         }
     }
     (writer, queue)
