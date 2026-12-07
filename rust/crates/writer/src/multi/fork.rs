@@ -119,7 +119,7 @@ impl Forks<'_> {
         let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
         for table in head.catalog.tables() {
-            if *table == rtdb_fold_core::temporal::time_map::receipts_table() || rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table) {
+            if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
                 continue;
             }
             let rows = rtdb_fold_persisted::persisted::filtered_fork_rows(

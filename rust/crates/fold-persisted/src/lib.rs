@@ -33,7 +33,7 @@ pub mod table_history;
 mod transaction_tests;
 
 pub use head::HeadState;
-pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
+pub use partition::{PartitionState, PartitionValue, PreparedWrite};
 
 /// The table registry lookup used to address folded rows.
 pub trait TableOids {

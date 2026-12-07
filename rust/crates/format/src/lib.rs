@@ -106,8 +106,6 @@ pub mod relation_types;
 
 pub mod term;
 
-pub mod transaction_metadata;
-
 pub mod batch_ipc;
 pub use batch_ipc::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch};
 #[cfg(test)]

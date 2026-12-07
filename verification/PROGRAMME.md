@@ -109,7 +109,7 @@ The [reader profile](tla/RTDBReclaim-reader.cfg) checks that a root stays live t
 The [turnover profile](tla/RTDBReclaim-turnover.cfg) checks eventual grant settlement across a writer change.
 The [authority profile](tla/RTDBReclaim-authority.cfg) fences grants by both the writer epoch and the ledger revision, including a [same-epoch stale-revision control](tla/RTDBReclaim-stale-snapshot.cfg).
 The [composition profile](tla/RTDBReclaim-composition.cfg) checks live-reader, recovery and fork coverage under a common ledger.
-The [authenticated reclamation ledger](../rust/crates/reclaim/src/ledger/authenticated.rs) binds the full 32-byte incarnation and exact revision.
+The former authenticated reclamation ledger bound the full 32-byte incarnation and exact revision (retired in Pass D).
 Ledger admission rejects cuts owned by a different incarnation.
 The [source interval encoding](../rust/crates/reclaim/src/name.rs) preserves the source time and ordinal when it reconstructs the shared coordinate.
 The [first activation audit](rtdb/evidence/W3-first-activation-audit.md) records the requirement for a fresh v2 ledger and a separately commissioned file key vault.
@@ -159,7 +159,7 @@ Goal: a recovery always finds a complete, readable root and the replica suffix i
 **Kernel target:** A certified recovery root covers its checkpoint image closure, the journal suffix above its cut and all associated key generations.
 The recovery fold admits the checkpoint from its ordered announcement.
 The writer trims only to the bound derived from the active roots and a covering announcement.
-The [authenticated head comparison](../rust/crates/reclaim/src/ledger/authenticated.rs) can record ordered holds and releases with the applied head in one ledger revision.
+The former authenticated head comparison recorded ordered holds and releases with the applied head in one ledger revision (retired in Pass D).
 The comparison uses the exact previous head and the edges from the new applied prefix.
 A stale predecessor leaves the ledger unchanged.
 LF L19 follows from RL-9 and ER-9.

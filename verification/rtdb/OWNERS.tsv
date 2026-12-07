@@ -72,7 +72,6 @@ rust/crates/format/src/data.rs	r-w5-compaction
 rust/crates/store/src/**	r-w3-storage
 rust/crates/columnar/src/object_keys.rs	r-w3-storage
 rust/crates/columnar/src/page_layout.rs	r-w3-storage
-rust/crates/reclaim/src/ledger/**	r-w3-storage
 rust/crates/gcs/**	r-w2-replication
 rust/crates/identity/**	eg-w8-access
 rust/crates/identity-issuer/**	eg-w8-access
@@ -88,7 +87,6 @@ rust/crates/fold-persisted/src/store/**	r-w9-retire-docs
 rust/crates/index-meta/src/fold_meta/custody*	r-w7-erase
 rust/crates/fold-persisted/src/visibility*	r-w4-query
 rust/crates/index-live/src/transaction*	r-w4-query
-rust/crates/fold-persisted/src/inventory/trie_catalog/edges.rs	r-w3-storage
 rust/crates/fold-persisted/src/inventory/trie_catalog/naming.rs	r-w3-storage
 rust/crates/fold-persisted/src/inventory/trie_catalog/restore.rs	r-w2-replication
 rust/crates/value/build.rs	r-w2-replication
@@ -171,7 +169,6 @@ rust/crates/unit-store/src/crypt/**	r-w7-erase
 rust/crates/keys/src/aad.rs	r-w7-erase
 rust/crates/keys/src/key_state.rs	r-w7-erase
 rust/crates/s3/src/version_step.rs	r-w2-replication
-rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/unit-store/src/delivery.rs	r-w7-erase
 rust/crates/store-fs/**	r-w3-storage
 rust/crates/store/src/directory/**	r-w9-retire-docs

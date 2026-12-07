@@ -11,7 +11,6 @@ pub mod erase;
 mod grant;
 mod graph;
 mod image;
-pub mod ledger;
 mod name;
 mod policy;
 mod process;

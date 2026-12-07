@@ -16,10 +16,11 @@ use rtdb_fold_persisted::live::IndexBatch;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::{EventOp, Interval}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value},
     rtdb_keys::lineage::LineageKeys,
-    rtdb_format::transaction_metadata::PLACED_ATTEMPT_OUTCOME_TABLE,
     rtdb_budget::position::SourcePosition,
 };
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
+
+const PLACED_ATTEMPT_OUTCOME_TABLE: &str = "placed_attempt_outcomes";
 
 const RECEIPT_WINDOW_MICROS: i64 = 3_600_000_000;
 use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};

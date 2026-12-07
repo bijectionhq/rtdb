@@ -7,7 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-seal.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-format.workspace = true
@@ -18,12 +17,10 @@ rtdb-observe.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
 bytes.workspace = true
-parking_lot.workspace = true
 ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
-tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
@@ -31,7 +28,6 @@ rtdb-keys.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true
 rtdb-fold-persisted.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

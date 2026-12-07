@@ -2,32 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/reclaim/src/ledger/history.rs"
-      ],
-      "require": {
-        "a range lookup walks adjacent certified ranges and is unknown across a gap": "let \\(first, last\\) = requested\\.into_inner\\(\\);\\s*let start = ranges\\.range\\(\\.\\.=first\\)\\.next_back\\(\\)\\.map_or\\(first, \\|\\(&start, _\\)\\| start\\);\\s*let mut through = first;\\s*let mut edges = BTreeSet::new\\(\\);\\s*for \\(_, range\\) in ranges\\.range\\(start\\.\\.=last\\) \\{\\s*if range\\.last < through \\{\\s*continue;\\s*\\}\\s*if range\\.first > through \\{\\s*break;\\s*\\}\\s*edges\\.extend\\(range\\.rows\\.range\\(through\\.\\.=last\\.min\\(range\\.last\\)\\)\\.flat_map\\(\\|\\(_, edges\\)\\| edges\\.iter\\(\\)\\.cloned\\(\\)\\)\\);\\s*if range\\.last >= last \\{\\s*return EdgeSet::Known\\(edges\\.into_iter\\(\\)\\.collect\\(\\)\\);\\s*\\}\\s*through = next\\(range\\.last\\)\\.expect\\(\\\"a covered range ends before the requested end\\\"\\);\\s*\\}\\s*EdgeSet::Unknown\\(Scope::Database\\)",
-        "certified ranges never overlap": "if let Some\\(\\(_, existing\\)\\) = ranges\\.range\\(\\.\\.=range\\.last\\)\\.next_back\\(\\)\\s*&& existing\\.last >= range\\.first\\s*\\{\\s*return if existing == &range \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(invalid\\(\\\"Certified edge ranges overlap\\\"\\)\\)\\s*\\};\\s*\\}",
-        "a range's rows lie inside its coordinates": "if first > last \\|\\| evidence == \\[0; 32\\] \\|\\| rows\\.keys\\(\\)\\.any\\(\\|at\\| !\\(first\\.\\.=last\\)\\.contains\\(at\\)\\) \\{",
-        "intake is read at exactly the requested cut": "fn intake_at\\(&self, source: &Src, through: Position\\) -> Option<SourcePosition> \\{\\s*self\\.history\\.intake\\.get\\(&\\(through, source\\.clone\\(\\)\\)\\)\\.map\\(\\|mark\\| mark\\.resolved\\)\\s*\\}",
-        "source heads come only from an inventory at the snapshot head": "let inventory = self\\.history\\.heads\\.as_ref\\(\\)\\?;\\s*\\(inventory\\.through == self\\.head\\)\\.then_some\\(&inventory\\.heads\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/reclaim/src/ledger/authenticated.rs"
-      ],
-      "require": {
-        "history is decoded with the state at one register revision": "let revision = storage\\.revision\\(\\);\\s*let binding = associated\\(self\\.database, revision\\);\\s*let plaintext = self\\.cipher\\.open\\(&binding, sealed\\)\\.map_err\\(invalid\\)\\?;\\s*let \\(state, renewals, key_settlements, erasure, history\\) = decode\\(self\\.database, revision, plaintext\\)\\?;",
-        "the snapshot's coverage is its history at its own head": "pub fn certified_edges\\(&self\\) -> impl Edges \\+ Sync \\+ '_ \\{\\s*self\\.history\\.at\\(self\\.state\\.head\\(\\)\\)\\s*\\}",
-        "grants decide against the snapshot's coverage": "let \\(state, grants\\) = crate::grant\\(installed, &self\\.certified_edges\\(\\), candidates\\);",
-        "replica trims decide against the snapshot's coverage": "crate::grant_trim\\(installed, &self\\.certified_edges\\(\\), through\\)\\.map_err\\(refused\\)\\?;",
-        "source trims decide against the snapshot's coverage": "crate::grant_trim_src\\(installed, &self\\.certified_edges\\(\\), source, through\\)\\.map_err\\(refused\\)\\?;",
-        "erasure clips decide against the snapshot's coverage": "clip_for_commit\\(installed, &erasure, &self\\.certified_edges\\(\\), plan, forks\\)",
-        "disposal plans decide against the snapshot's coverage": "crate::erase::disposal::plan_disposal_in_ledger\\(&self\\.state, &self\\.certified_edges\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim/src/erase/disposal.rs"
       ],
       "require": {

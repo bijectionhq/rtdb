@@ -58,7 +58,12 @@ fn rtdb_only_table(name: &str) -> bool {
     rtdb_only_table_ref(&TableRef::new(schema, table))
 }
 
-/// Transaction-metadata tables and retired RTDB-only namespaces.
+/// Legacy XTDB-refused metadata tables and retired RTDB-only namespaces.
 fn rtdb_only_table_ref(table: &TableRef) -> bool {
-    crate::transaction_metadata::stores_expiring_transaction_metadata(table) || TableRef::retired_owned_schema(&table.schema)
+    let legacy_metadata = table.schema == "xt"
+        && matches!(
+            table.table.as_str(),
+            "idempotency_receipts" | "bounded_retry_receipts" | "rtdb_replay_keys" | "placed_attempt_outcomes"
+        );
+    legacy_metadata || TableRef::retired_owned_schema(&table.schema)
 }

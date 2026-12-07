@@ -8,12 +8,11 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::kernel::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
-mod edges;
 mod naming;
 
 mod membership;
 
-pub type TrieState = membership::TrieState<Timestamp>;
+pub type TrieState = membership::TrieState<()>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogTrie {
@@ -102,7 +101,7 @@ impl CatalogTrie {
         let state = match value.trie_state.unwrap_or(0) {
             0 => TrieState::Nascent,
             1 => TrieState::Live,
-            2 => TrieState::Garbage { as_of: Timestamp(value.garbage_as_of.unwrap_or_default()) },
+            2 => TrieState::Garbage { as_of: () },
             state => return Err(invalid(format!("Unknown trie state {state}"))),
         };
         let data_file_size = value.data_file_size.unwrap_or_default();
@@ -221,14 +220,14 @@ impl CatalogTrie {
     }
 
     pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
-        let (state, garbage_as_of) = match self.state {
-            TrieState::Nascent => (0, None), TrieState::Live => (1, None),
-            TrieState::Garbage { as_of } => (2, Some(as_of.0)),
+        let state = match self.state {
+            TrieState::Nascent => 0, TrieState::Live => 1,
+            TrieState::Garbage { .. } => 2,
         };
         log_pb::TrieDetails {
             table_name: Some(table.schema_and_table()), trie_key: Some(self.key.to_string()),
             data_file_size: Some(self.data_file_size), trie_metadata: self.metadata.clone(),
-            trie_state: Some(state), garbage_as_of, artefacts: self.artefacts.clone(), published_files: self.published_files.clone(),
+            trie_state: Some(state), garbage_as_of: None, artefacts: self.artefacts.clone(), published_files: self.published_files.clone(),
             metadata_file_size: self.metadata_file_size, run_index: self.run_index.map(Into::into),
         }
     }
@@ -279,7 +278,7 @@ impl CatalogTrie {
         })
     }
 
-    fn garbage(&mut self, as_of: Timestamp) { self.state = TrieState::Garbage { as_of }; self.metadata = None; }
+    fn garbage(&mut self) { self.state = TrieState::Garbage { as_of: () }; self.metadata = None; }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -305,17 +304,17 @@ impl ShardValue {
             if trie.state == TrieState::Nascent { trie.state = TrieState::Live; }
         }
     }
-    fn supersede(&mut self, block: Version, partial_limit: Option<i64>, as_of: Timestamp) {
+    fn supersede(&mut self, block: Version, partial_limit: Option<i64>) {
         let covered: Vec<_> = self.tries.range(..=block).filter_map(|(block, trie)| {
             (trie.state == TrieState::Live && partial_limit.is_none_or(|limit| trie.data_file_size < limit)).then_some(*block)
         }).collect();
-        for block in covered { self.tries[&block].garbage(as_of); }
+        for block in covered { self.tries[&block].garbage(); }
     }
-    fn retire(&mut self, as_of: Timestamp) {
+    fn retire(&mut self) {
         let serving: Vec<_> = self.tries.iter().filter_map(|(block, trie)| {
             matches!(trie.state, TrieState::Live | TrieState::Nascent).then_some(*block)
         }).collect();
-        for block in serving { self.tries[&block].garbage(as_of); }
+        for block in serving { self.tries[&block].garbage(); }
     }
 }
 
@@ -373,30 +372,24 @@ impl TableTries {
     fn shard_with_floor(&mut self, shard: Shard, block: Version) -> &mut ShardValue {
         self.shards.entry(shard).or_insert_with(|| ShardValue { max_through: Some(block), ..ShardValue::default() })
     }
-    fn cover_l0(&mut self, block: Version, as_of: Timestamp) {
+    fn cover_l0(&mut self, block: Version) {
         // Compaction stops primary scans using these tries. Their immutable
         // descriptors still certify the original input to derived indexes.
-        self.shard_with_floor(Shard::root(0, None), block).supersede(block, None, as_of);
+        self.shard_with_floor(Shard::root(0, None), block).supersede(block, None);
     }
     /// Supersedes every trie the table holds with no successor.
     fn retire(&mut self, as_of: Timestamp) {
         let at = *self.retired.get_or_insert(as_of);
-        for shard in self.shards.values_mut() { shard.retire(at); }
+        for shard in self.shards.values_mut() { shard.retire(); }
         self.l1h_recencies.clear();
         std::sync::Arc::make_mut(&mut self.search).retire_all(at);
     }
-    fn apply(&mut self, mut trie: CatalogTrie, file_size_target: i64, as_of: Timestamp, expiring_metadata: bool) -> Result<()> {
+    fn apply(&mut self, mut trie: CatalogTrie, file_size_target: i64) -> Result<()> {
         let shard = Shard::of(&trie.key);
         let block = trie.key.through();
         if self.shards.get(&shard).is_some_and(|state| state.max_through >= Some(block)) { return Ok(()); }
-        if let Some(retired) = self.retired {
-            trie.garbage(retired);
-            self.shards.entry(shard).or_default().insert(trie);
-            return Ok(());
-        }
-        if expiring_metadata && shard == Shard::root(1, None) {
-            for covered in self.shards.values_mut() { covered.supersede(block, None, as_of); }
-            trie.state = TrieState::Live;
+        if self.retired.is_some() {
+            trie.garbage();
             self.shards.entry(shard).or_default().insert(trie);
             return Ok(());
         }
@@ -419,17 +412,17 @@ impl TableTries {
                     }
                 }
                 let state = self.shard_with_floor(Shard::root(1, None), block);
-                state.supersede(block, Some(file_size_target), as_of);
+                state.supersede(block, Some(file_size_target));
                 trie.state = TrieState::Live;
                 state.insert(trie);
-                self.cover_l0(block, as_of);
+                self.cover_l0(block);
             }
             (2, Some(recency)) => {
                 let state = self.shard_with_floor(shard, block);
-                state.supersede(block, Some(file_size_target), as_of);
+                state.supersede(block, Some(file_size_target));
                 trie.state = TrieState::Live;
                 state.insert(trie);
-                self.shard_with_floor(Shard::root(1, Some(recency)), block).supersede(block, None, as_of);
+                self.shard_with_floor(Shard::root(1, Some(recency)), block).supersede(block, None);
             }
             _ => {
                 let mut parent_part = shard.part.clone();
@@ -451,7 +444,7 @@ impl TableTries {
                         if let Some(value) = self.shards.get_mut(&sibling) { value.promote(block); }
                     }
                     self.shard_with_floor(Shard { level: shard.level - 1, recency: shard.recency, part: parent_part }, block)
-                        .supersede(block, None, as_of);
+                        .supersede(block, None);
                 }
             }
         }
@@ -649,22 +642,20 @@ impl TrieCatalog {
 
     pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(&table);
         let state = next.table_or_default(table);
         let mut directories = Vec::new();
         for mut trie in tries {
             state.install_derived(&mut trie, &mut directories, as_of)?;
-            state.apply(trie, self.file_size_target, as_of, expiring_metadata)?;
+            state.apply(trie, self.file_size_target)?;
         }
         if !directories.is_empty() { Arc::make_mut(&mut state.search).install_published_directories(directories, as_of); }
         Ok(next)
     }
     pub fn without_tries(&self, table: &TableRef, keys: &BTreeSet<TrieKey>) -> Self {
         let mut next = self.clone();
-        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table);
         if let Some(table) = next.table_mut(table) {
             for key in keys {
-                if key.level() == 0 && !expiring_metadata { continue; }
+                if key.level() == 0 { continue; }
                 if let Some(shard) = table.shards.get_mut(&Shard::of(key)) {
                     if shard.tries.get(&key.through()).is_some_and(|trie| trie.key == *key && matches!(trie.state, TrieState::Garbage { .. })) {
                         shard.tries.remove(&key.through());

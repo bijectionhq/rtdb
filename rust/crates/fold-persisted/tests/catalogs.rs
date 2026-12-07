@@ -25,10 +25,9 @@ fn historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory
     let sources: Vec<_> = next.l0_source(&table(), Version(0), Version(2))
         .map(|trie| (trie.key.through(), trie.state)).collect();
     assert_eq!(sources, [
-        (Version(1), TrieState::Garbage { as_of: Timestamp(100) }),
+        (Version(1), TrieState::Garbage { as_of: () }),
         (Version(2), TrieState::Live),
     ]);
-    assert!(next.garbage_tries(&table(), Timestamp::MAX).is_empty());
     assert_eq!(next.l0_max_through(&table()), Some(Version(2)));
 }
 
@@ -38,8 +37,10 @@ fn historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory
 fn levelled_current_files_supersede_only_partial_files() {
     let catalog = apply(&[("l01-rc-b00", 10), ("l01-r20200101-b01", 15), ("l01-rc-b01", 5), ("l01-rc-b02", 20), ("l01-rc-b03", 5)]);
     assert_eq!(current(&catalog), names(&["l01-r20200101-b01", "l01-rc-b02", "l01-rc-b03"]));
-    assert_eq!(catalog.garbage_tries(&table(), Timestamp(100)).len(), 2);
-    assert!(catalog.garbage_tries(&table(), Timestamp(99)).is_empty());
+    let garbage: Vec<_> = catalog.all_tries(&table()).into_iter()
+        .filter(|trie| matches!(trie.state, TrieState::Garbage { .. }))
+        .collect();
+    assert_eq!(garbage.len(), 2);
 }
 
 #[test]
@@ -50,7 +51,10 @@ fn four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946() {
     assert_eq!(current(&initial), names(&["l01-rc-b00"]));
     let complete = initial.with_tries(table(), [notification("l02-rc-p3-b00", 10)], Timestamp(101)).unwrap();
     assert_eq!(current(&complete), names(&["l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00", "l02-rc-p3-b00"]));
-    let garbage = complete.garbage_tries(&table(), Timestamp(101)).iter().map(|trie| trie.key.clone()).collect();
+    let garbage = complete.all_tries(&table()).into_iter()
+        .filter(|trie| trie.key.level() != 0 && matches!(trie.state, TrieState::Garbage { .. }))
+        .map(|trie| trie.key.clone())
+        .collect();
     let deleted = complete.without_tries(&table(), &garbage);
     let replayed = deleted.with_tries(table(), [notification("l01-rc-b00", 50)], Timestamp(102)).unwrap();
     assert_eq!(current(&deleted), current(&replayed));

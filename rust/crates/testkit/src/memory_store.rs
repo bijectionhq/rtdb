@@ -3,21 +3,20 @@
 macro_rules! memory_store_fixture {
     () => {
         use rtdb_store::ObjectStore as _;
-        use std::{collections::BTreeMap, path::Path, sync::{Arc, OnceLock}};
+        use std::{collections::BTreeMap, path::Path, sync::Arc};
 
         use async_trait::async_trait;
         use bytes::Bytes;
         use parking_lot::RwLock;
         use rtdb_columnar::page_layout::ObjectForm;
-        use rtdb_store::{DeleteOutcome, ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
+        use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
         use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-        use rtdb_unit_store::{ObjectStore, ReservedReads, StoredUnit, ledger::Ledger, object_store::checked_range};
+        use rtdb_unit_store::{ObjectStore, ReservedReads, StoredUnit, object_store::checked_range};
         use rtdb_unit_store::unit_name::UnitName;
 
         #[derive(Default)]
         pub struct MemoryStore {
             objects: RwLock<BTreeMap<ObjectKey, Bytes>>,
-            reclamation: OnceLock<Ledger>,
             lists: RwLock<BTreeMap<ObjectKey, u64>>,
             disable_row_reads: std::sync::atomic::AtomicBool,
         }
@@ -127,23 +126,6 @@ macro_rules! memory_store_fixture {
         impl ReservedReads for MemoryStore {
             // The map hands readers owned bytes before the atomic removal.
             fn permits_shared_read_cache(&self) -> bool { true }
-        }
-
-        #[async_trait]
-        impl rtdb_unit_store::retirement::Retirement for MemoryStore {
-            fn ledger(&self) -> rtdb_value::error::Result<Ledger> {
-                Ok(self.reclamation.get_or_init(Ledger::memory).clone())
-            }
-
-            async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<DeleteOutcome> {
-                let outcome = if self.objects.write().remove(key).is_some() {
-                    DeleteOutcome::Deleted
-                } else {
-                    DeleteOutcome::Absent
-                };
-                observer(outcome);
-                Ok(outcome)
-            }
         }
     };
 }

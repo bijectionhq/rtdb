@@ -137,7 +137,7 @@ The same durable catalog floor as ordinary collection keeps the pairs available 
 The collector resumes those intents after restart regardless of the age threshold for new garbage.
 A repaired local store reopened with a fresh journal can publish a catalog cut after it adopts the first checkpoint in that journal.
 The native reset regression keeps the old files with a catalog reader held across restart, then settles the durable intent after that reader has drained without another block adoption.
-The reclamation proof checks the production adoption predicate. [Reset retirement laws](../verus/reclaim_kernel/reset_retirement_laws.rs)
+The former reset-retirement adoption predicate was retired with the classic replication reset path in Pass D.
 TLC checks the bounded restart and release protocol. [Reset retirement model](../tla/RTDBReclaim-reset-retirement.cfg)
 The L0-inventory reset still depends on the original L0 inputs, and those files stay outside automatic collection.
 

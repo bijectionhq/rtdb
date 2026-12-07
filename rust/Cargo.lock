@@ -5655,7 +5655,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
- "parking_lot",
  "ring",
  "rtdb-blob",
  "rtdb-budget",
@@ -5664,7 +5663,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-keys",
  "rtdb-observe",
- "rtdb-seal",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-testkit",
@@ -5672,9 +5670,7 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
- "tokio-util",
  "uuid",
 ]
 

@@ -95,56 +95,6 @@ impl PartitionValue {
     }
 }
 
-/// The catalog a collection cycle selects garbage from.
-/// Readers register nothing: a trie superseded before the garbage-as-of horizon is eligible whatever catalog an
-/// in-flight read captured, as in XTDB.
-pub struct TrieCollection {
-    current: Arc<PartitionValue>,
-}
-
-impl TrieCollection {
-    pub fn current(&self) -> &PartitionValue { &self.current }
-
-    pub fn eligible(&self, table: &TableRef, as_of: Timestamp) -> Vec<TrieKey> {
-        self.current.trie_catalog().garbage_tries(table, as_of).into_iter()
-            .map(|trie| trie.key.clone()).collect()
-    }
-
-    pub fn eligible_receipt_l0(&self, table: &TableRef, as_of: Timestamp) -> impl Iterator<Item = &TrieKey> {
-        self.current.trie_catalog().iter_tries(table).filter(move |trie| {
-            rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table) && trie.key.level() == 0
-                && matches!(trie.state, TrieState::Garbage { as_of: time } if time <= as_of)
-        }).map(|trie| &trie.key)
-    }
-
-    pub fn eligible_l0_artefacts(&self, table: &TableRef, as_of: Timestamp) -> impl Iterator<Item = &TrieKey> {
-        self.current.trie_catalog().iter_tries(table).filter(move |trie| {
-            trie.key.level() == 0 && matches!(trie.state, TrieState::Garbage { as_of: time } if time <= as_of)
-                && !trie.artefacts.is_empty()
-        }).map(|trie| &trie.key)
-    }
-
-    pub fn eligible_search_runs(&self, table: &TableRef, as_of: Timestamp) -> impl Iterator<Item = &rtdb_format::log::proto::SearchRun> {
-        self.current.trie_catalog().retired_search_runs(table).filter_map(move |retired| {
-            if retired.released() || retired.superseded_at() > as_of.0 { return None; }
-            retired.run.as_ref()
-        })
-    }
-
-    pub fn eligible_search_tombstones(&self, table: &TableRef) -> impl Iterator<Item = &rtdb_format::log::proto::RetiredSearchRun> {
-        self.current.trie_catalog().retired_search_runs(table).filter(move |retired| {
-            if !retired.abandoned() || !retired.released() { return false; }
-            let Some(settled_at) = retired.settled_at_replica_msg_id else { return false; };
-            let Some(id) = retired.run.as_ref().and_then(|run| run.identity().ok()) else { return false; };
-            self.current.trie_catalog().search_tombstone_settled_at(table, &id) == Some(settled_at)
-        })
-    }
-
-    pub fn held_term_directories<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::log::proto::TermDirectoryRoot> + 'a {
-        self.current.trie_catalog().term_directories(table)
-    }
-}
-
 #[derive(Debug)]
 pub struct PartitionState {
     value: RwLock<Arc<PartitionValue>>,
@@ -176,11 +126,6 @@ impl PartitionState {
 
     /// A read of `snapshot`, a capture of this partition, under its installed root: see [`PartitionValue::read`].
     pub fn read(&self, snapshot: Snapshot) -> Result<crate::read::Read> { self.value().read(snapshot) }
-
-    /// Captures the current catalog for a collection cycle.
-    pub fn trie_collection(&self) -> TrieCollection {
-        TrieCollection { current: self.value() }
-    }
 
     /// Captures the latest applied state for a reader, including transaction resolution.
     pub fn snapshot(&self) -> Snapshot {
@@ -417,36 +362,6 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 
 #[cfg(test)]
 mod tests {
-
-    #[test]
-    fn a_retired_search_run_is_collected_after_the_horizon_whatever_a_reader_holds() {
-        use rtdb_format::log::proto::{SearchRun, SearchRunChange};
-        use rtdb_columnar::object_keys::TrieKey;
-        use rtdb_value::{coord::Version, id::TableRef};
-
-
-        fn run(id: u8, blocks: &[i64]) -> SearchRun {
-            SearchRun { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
-                blocks: blocks.to_vec(), digest: Some(vec![id; 32]), file_size: Some(100), locator: Some(vec![1]),
-                source_rows: Some(blocks.len() as i64), ..Default::default() }
-        }
-
-        let state = crate::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let table = TableRef::new("public", "docs");
-        let key = TrieKey::l0(Version(0)).unwrap();
-        let source = CatalogTrie::notification(key.clone(), 1024, None).unwrap();
-        state.add_tries(&BTreeMap::from([(table.clone(), vec![source])]), Timestamp(1)).unwrap();
-        let notify = |run, replaces| SearchRunChange { run: Some(run), replaces, ..Default::default() }.to_artefact().unwrap();
-        state.add_artefacts_at(&table, vec![(key.clone(), notify(run(1, &[0]), Vec::new()))], Timestamp(2));
-        let reader = state.snapshot();
-        state.add_artefacts_at(&table, vec![(key, notify(run(2, &[0]), vec![vec![1; 32]]))], Timestamp(3));
-        assert_eq!(reader.trie_catalog().search_runs(&table).next(), Some(&run(1, &[0])));
-        assert_eq!(state.trie_collection().eligible_search_runs(&table, Timestamp(2)).count(), 0,
-            "a run superseded after the garbage-as-of horizon is kept");
-        assert_eq!(state.trie_collection().eligible_search_runs(&table, Timestamp(4)).count(), 1,
-            "an open reader of the older catalog does not hold the run past the horizon");
-        drop(reader);
-    }
 
     use rtdb_store::ObjectStore as _;
     use super::*;

@@ -1319,8 +1319,6 @@ def main():
         "rust/crates/fold-persisted/src/inventory/trie_catalog.rs",
         "rust/crates/fold-persisted/tests/catalogs.rs",
         "rust/crates/observe/src/reclaim.rs",
-        "rust/crates/format/src/reset_retirement_step.rs",
-        "rust/crates/format/src/trie_retirement_step.rs",
         "rust/crates/fold-persisted/src/partition.rs",
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
         "rust/crates/query/src/cursor.rs",

@@ -326,7 +326,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
     if !l0.is_empty() {
         let inputs = files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == 1 && file.meta.part.is_empty())
             .cloned().chain(l0).collect();
-        let recency_mode = if rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table) { RecencyMode::Preserve } else { RecencyMode::Partition };
+        let recency_mode = RecencyMode::Partition;
         let inputs: Vec<CompactionInput> = inputs;
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {

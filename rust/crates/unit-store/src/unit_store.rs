@@ -1547,7 +1547,6 @@ mod tests {
 
     use super::*;
     use crate::memory_store::MemoryStore;
-    use crate::ledger::{CasOutcome, Ledger, RevisionListing};
     rtdb_testkit::keyring_fixtures!(crate::keyrings);
 
     const LINEAGE: LineageId = LineageId([6; 16]);
@@ -1585,28 +1584,6 @@ mod tests {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn ledger_registers_keep_create_only_control_objects_through_unit_storage() {
-        let (raw, store, _) = store().await;
-        let base = ObjectKey::new("data/erasures/ledger/domain").unwrap();
-        let ledger = Ledger::in_store(Arc::new(store.clone()), base.clone(), RevisionListing::Scan);
-        let writer = ledger.read().await.unwrap();
-        let stale = ledger.read().await.unwrap();
-        let bytes = Bytes::from_static(b"ledger revision");
-        assert_eq!(writer.cas(bytes.clone()).await.unwrap(), CasOutcome::Committed { revision: 1 });
-        assert_eq!(stale.cas(bytes.clone()).await.unwrap(), CasOutcome::Conflict);
-        assert_eq!(ledger.read().await.unwrap().revision(), 1);
-        let snapshot = Ledger::in_store(raw.clone(), base, RevisionListing::Scan).read().await.unwrap();
-        assert_eq!(snapshot.revision(), 1);
-        assert_eq!(snapshot.bytes(), Some(&bytes));
-
-        let unit_base = ObjectKey::new("~objects/ledger").unwrap();
-        let invalid = Ledger::in_store(Arc::new(store), unit_base.clone(), RevisionListing::Scan);
-        let error = invalid.read().await.unwrap().cas(bytes).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.storage/invalid-key");
-        assert!(raw.list(Some(&unit_base)).await.unwrap().is_empty());
     }
 
     #[tokio::test]

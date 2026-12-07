@@ -271,7 +271,6 @@ fn register_mismatch() -> Anomaly {
 
 pub fn includes(table: &TableRef) -> bool {
     table.schema != rtdb_fold_core::temporal::time_map::SCHEMA
-        && !rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table)
         && *table != crate::meta::group_counts_table()
 }
 
