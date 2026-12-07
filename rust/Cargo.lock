@@ -5913,6 +5913,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-outbound"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "http 1.5.0",
+ "http-body-util",
+ "hyper 1.12.0",
+ "hyper-util",
+ "rtdb-effects",
+ "rtdb-tls",
+ "rtdb-value",
+ "rustls 0.23.46",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-pg-codec"
 version = "0.1.0"
 dependencies = [

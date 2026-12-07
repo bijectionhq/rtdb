@@ -48,6 +48,7 @@ rtdb-testkit = { path = "crates/testkit" }
 rtdb-simulation = { path = "crates/simulation" }
 rtdb-ordered-index = { path = "crates/ordered-index" }
 rtdb-observe = { path = "crates/observe" }
+rtdb-outbound = { path = "crates/outbound" }
 rtdb-lang = { path = "crates/lang" }
 rtdb-eval = { path = "crates/eval" }
 rtdb-plan = { path = "crates/plan" }
