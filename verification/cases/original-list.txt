@@ -341,21 +341,21 @@ tlc-archive-envelope-legacy-read-witness
 tlc-archive-envelope-reads
 tlc-archive-envelope-stale-cache
 tlc-archive-envelope-substitute-object
-tlc-audience-writer-early-fence
-tlc-audience-writer-equal-coordinates
-tlc-audience-writer-extend-cutoff
-tlc-audience-writer-foreign-settlement
-tlc-audience-writer-handoff
-tlc-audience-writer-handoff-two-turns
-tlc-audience-writer-late-dispatch
-tlc-audience-writer-open-late
-tlc-audience-writer-parked
-tlc-audience-writer-refusal
-tlc-audience-writer-replace-certificate
-tlc-audience-writer-reuse-epoch
-tlc-audience-writer-skip-epoch
-tlc-audience-writer-stalled
-tlc-audience-writer-straddler
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-early-fence
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-equal-coordinates
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-extend-cutoff
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-foreign-settlement
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-handoff
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-handoff-two-turns
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-late-dispatch
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-open-late
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-parked
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-refusal
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-replace-certificate
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-reuse-epoch
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-skip-epoch
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-stalled
+# Retired in 51f37c55a8, source at d834c80a10: tlc-audience-writer-straddler
 tlc-blind
 tlc-bounded-reader-io
 tlc-cache-current-publisher
@@ -484,11 +484,11 @@ tlc-exact-retirement-late-retry-witness
 tlc-exact-retirement-retry
 tlc-exact-retirement-trust-partial-inventory
 tlc-exact-retirement-trust-reply
-tlc-external-confirmation
-tlc-external-confirmation-first-block-exception
-tlc-external-confirmation-preblock-witness
-tlc-external-confirmation-received-wal
-tlc-external-confirmation-volatile-apply
+# Retired in 51f37c55a8, source at d834c80a10: tlc-external-confirmation
+# Retired in 51f37c55a8, source at d834c80a10: tlc-external-confirmation-first-block-exception
+# Retired in 51f37c55a8, source at d834c80a10: tlc-external-confirmation-preblock-witness
+# Retired in 51f37c55a8, source at d834c80a10: tlc-external-confirmation-received-wal
+# Retired in 51f37c55a8, source at d834c80a10: tlc-external-confirmation-volatile-apply
 tlc-fragment-residence
 tlc-fragment-residence-ignore-epoch
 tlc-fragment-residence-matching-witness
@@ -501,13 +501,13 @@ tlc-frozen-receipt-cut
 tlc-frozen-receipt-ignores-bound
 tlc-frozen-receipt-ignores-journal
 tlc-frozen-receipt-trusts-matching-position
-tlc-funded-recovery-early-acknowledgement
-tlc-funded-recovery-endgame
-tlc-funded-recovery-expired-grant-acknowledgement
-tlc-funded-recovery-publishes-late-timed-record
-tlc-funded-recovery-resends-unknown-attempt
-tlc-funded-recovery-selects-older-survivor
-tlc-funded-recovery-trim-crosses-live-hold
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-early-acknowledgement
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-endgame
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-expired-grant-acknowledgement
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-publishes-late-timed-record
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-resends-unknown-attempt
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-selects-older-survivor
+# Retired in 51f37c55a8, source at d834c80a10: tlc-funded-recovery-trim-crosses-live-hold
 tlc-hosted-exact-retirement
 tlc-hosted-exact-retirement-abandon-authorized
 tlc-hosted-exact-retirement-erase-path
@@ -605,10 +605,10 @@ tlc-ordered-reader-releases-after-hold
 tlc-ordered-reader-route-only-enrollment
 tlc-ordered-reader-substitutes-history
 tlc-ordered-reader-without-origin-session
-tlc-owned-retirement-authorization
-tlc-owned-retirement-authorize-stale-owner
-tlc-owned-retirement-authorize-unfenced
-tlc-owned-retirement-recheck-witness
+# Retired in 51f37c55a8, source at d834c80a10: tlc-owned-retirement-authorization
+# Retired in 51f37c55a8, source at d834c80a10: tlc-owned-retirement-authorize-stale-owner
+# Retired in 51f37c55a8, source at d834c80a10: tlc-owned-retirement-authorize-unfenced
+# Retired in 51f37c55a8, source at d834c80a10: tlc-owned-retirement-recheck-witness
 tlc-pack-publication-cold-read-witness
 tlc-pack-publication-copy-witness
 tlc-pack-publication-observation
@@ -631,13 +631,13 @@ tlc-physical-owners-release-before-drain
 tlc-physical-owners-separate-admission
 tlc-pinned-reader
 tlc-pinned-reader-io
-tlc-placed-attempt-forgotten-at-restore
-tlc-placed-attempt-lookup-ignores-epoch
-tlc-placed-attempt-lookup-ignores-history
-tlc-placed-attempt-lookup-ignores-principal
-tlc-placed-attempt-outcome
-tlc-placed-attempt-recovered-witness
-tlc-placed-attempt-visible-before-commit
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-forgotten-at-restore
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-lookup-ignores-epoch
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-lookup-ignores-history
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-lookup-ignores-principal
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-outcome
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-recovered-witness
+# Retired in 51f37c55a8, source at d834c80a10: tlc-placed-attempt-visible-before-commit
 tlc-prepared-replay
 tlc-prepared-replay-early-refusal
 tlc-prepared-replay-later-trim-witness
