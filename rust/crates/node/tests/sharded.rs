@@ -134,7 +134,13 @@ async fn a_full_query_at_two_shards_through_the_session() {
         // home complete through shard 1's later write only once home's idle writer has covered its stream with a
         // marker frame (V5), and refuses that basis Busy until then. Within the lanes' idle period the marker is in
         // the log, and a follower assigned after it reads at the writer's version, every row once.
-        let fresh = writer.query().head(At::Latest, node.now(), &cancellation).await.unwrap().cut.basis;
+        // The basis is the version of shard 1's last write, which a read bounded to shard 1 answers at, not the writer's
+        // head across shards: once the lanes have idled for `IDLE_MARK`, home's marker frame is that head, and a follower
+        // cannot prove another idle shard complete through a marker's version (V5: a frame of its stream at or above
+        // it, and a marker is written only behind a real frame), so a head sampled after the marker waits out the
+        // deadline below.
+        let bounded_to_one = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };
+        let fresh = writer.query().open(QuerySource::new(At::Latest, bounded_to_one), false, node.now(), &cancellation).await.unwrap().cut.basis;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(
