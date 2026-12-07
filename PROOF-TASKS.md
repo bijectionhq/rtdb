@@ -1854,7 +1854,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: an idle shard records home's restore
 
-- status: todo
+- status: claimed RT-B 2026-12-07T15:00
 - files: `rust/crates/fold-persisted/src/meta/fold_meta/restore.rs` (`FoldMeta::restored_global_replica`, `Lineage::undone_restore`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::restored_shard`).
 - obligation: Every shard folding home's `Restored{position, cap}` at `at` holds the restore mark `(position, cap, at)` in its lineage, whether it restores in place or only its global replica, with the same eviction past `MAX_RESTORES` and kept-fork names as `FoldMeta::restored`; so `check_not_undone(p)` refuses exactly `position < p < at` on every shard as on home, and the shard's next restore chains to `at`. The replica keeps its rows, files, fork caps and pins. N = 1 is untouched: only a shard other than home restores a replica.
 - maps-to: SHARD-v1 V6, §8 "Restore"; claim-basis v2 review counterexample 2.
