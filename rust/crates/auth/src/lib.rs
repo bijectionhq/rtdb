@@ -344,12 +344,6 @@ impl Principal {
     pub fn workload_grant(&self) -> Option<&VerifiedWorkloadGrant> {
         match &self.credentials { Credentials::Scoped(Scope::Workload(grant)) => Some(grant), _ => None }
     }
-    pub fn may_handoff_writer(&self, database: &str) -> bool {
-        self.static_grants.as_ref()
-            .and_then(|grants| grants.get(database).or_else(|| grants.get("*")))
-            == Some(&GrantedAccess::ReadAndHandoffWriter)
-    }
-
 }
 #[async_trait]
 impl SessionIdentity for Principal {
@@ -368,16 +362,6 @@ impl SessionIdentity for Principal {
     }
 }
 
-impl Principal {
-    fn authorize_unscoped(&self, database: &str, access: DatabaseAccess) -> Result<()> {
-        let Some(grants) = &self.static_grants else { return Ok(()) };
-        match (grants.get(database).or_else(|| grants.get("*")), access) {
-            (Some(GrantedAccess::Write), _) | (Some(GrantedAccess::Read | GrantedAccess::ReadAndHandoffWriter), DatabaseAccess::Read) => Ok(()),
-            (Some(GrantedAccess::Read | GrantedAccess::ReadAndHandoffWriter), DatabaseAccess::Write) => Err(forbidden("xtdb.authz/read-only-grant", format!("{} may only read database '{database}'", self.user.as_deref().unwrap_or_default()))),
-            (Some(GrantedAccess::Deny) | None, _) => Err(forbidden("xtdb.authz/database-not-granted", format!("{} has no access to database '{database}'", self.user.as_deref().unwrap_or_default()))),
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
