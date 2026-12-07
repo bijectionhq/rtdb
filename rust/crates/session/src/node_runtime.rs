@@ -33,7 +33,6 @@ use rtdb_effects::WallClock;
 
 #[derive(Clone)]
 pub struct NodeServices {
-    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
@@ -55,7 +54,7 @@ pub struct NodeServices {
 /// Process-supplied initialization and ordered index capabilities for this runtime.
 pub struct RuntimeAssembly {
     pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::resolution::Resolver>,
-    pub initialize: fn(&'static dyn rtdb_budget::runtime::HostClock),
+    pub initialize: fn(&dyn rtdb_effects::WallClock),
     pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
 }
 
@@ -95,7 +94,6 @@ impl NodeRun {
 
 #[derive(Clone)]
 pub struct Node {
-    runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     factory: Arc<DatabaseFactory>,
     placement: Arc<LocalPlacement<Database, PlacedServingAttachment>>,
     run: Arc<NodeRun>,
@@ -127,7 +125,7 @@ impl Node {
             return Err(Anomaly::incorrect("rtdb.node/invalid-options", "Node capacities must be positive"));
         }
         options.default_timezone = rtdb_lang::normalize_timezone(&options.default_timezone)?;
-        (assembly.initialize)(services.runtime_clock);
+        (assembly.initialize)(services.clock.as_ref());
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
@@ -145,7 +143,7 @@ impl Node {
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(runtime::RuntimeProviders { system_database: "xtdb".into(), users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { runtime_clock: services.runtime_clock, factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans };
+        let node = Self { factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
@@ -165,8 +163,7 @@ impl Node {
     pub fn now(&self) -> Timestamp { Timestamp(self.factory.clock.now().as_micros()) }
     pub fn clock(&self) -> &Arc<dyn WallClock> { &self.factory.clock }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
-    pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.runtime_clock }
-    pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
+    pub fn runtime_now(&self) -> tokio::time::Instant { self.factory.monotonic.now().into_tokio() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
     pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.now().to_query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
@@ -325,7 +322,7 @@ impl crate::connection::NativeSessionHost for Node {
     fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
     fn query_memory(&self) -> Arc<MemoryBudget> { Node::query_memory(self) }
     fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
-    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { Node::runtime_clock(self) }
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Node::monotonic(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
 }
 
@@ -340,13 +337,12 @@ impl PlacedSessionHost for Node {
     fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
     fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
     fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
-    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { Node::runtime_clock(self) }
     fn now(&self) -> Timestamp { Node::now(self) }
     fn query_instant(&self) -> rtdb_value::instant_text::Instant { Node::query_instant(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
-    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { Some(Arc::clone(&self.factory.monotonic)) }
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
     fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }

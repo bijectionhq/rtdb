@@ -3085,10 +3085,10 @@ class ShellTests(unittest.TestCase):
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
             ("reads check the writer scope after capturing each chunk",
-             "let snapshot = reading.clock.runtime_now();\n                        reading.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = reading.monotonic.now();\n                        reading.bound_scope_after_snapshot(snapshot).await?;",
              "reading.bound_scope().await?;"),
             ("changes check the writer scope before polling and after capturing the page",
-             "let snapshot = self.call.clock.runtime_now();\n        self.call.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = self.call.monotonic.now();\n        self.call.bound_scope_after_snapshot(snapshot).await?;",
              ""),
             ("erases check the writer scope before dispatch",
              "self.call.bound_scope().await?;\n        self.route.erase(&self.call, request).await",
@@ -3111,9 +3111,9 @@ class ShellTests(unittest.TestCase):
              "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
              "let page = self.route.changes(&self.call, request, wait).await;\n"
-             "        let snapshot = self.call.clock.runtime_now();\n"
+             "        let snapshot = self.call.monotonic.now();\n"
              "        self.call.bound_scope_after_snapshot(snapshot).await?;",
-             "let snapshot = self.call.clock.runtime_now();\n"
+             "let snapshot = self.call.monotonic.now();\n"
              "        self.call.bound_scope_after_snapshot(snapshot).await?;\n"
              "        let page = self.route.changes(&self.call, request, wait).await;"),
             ("suspension", "writer scope is checked against the live register and the writer seat",

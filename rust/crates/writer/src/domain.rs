@@ -52,7 +52,6 @@ pub struct DomainOptions {
     /// The bytes of the buffer pool every database of the domain reads its units through.
     pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     /// How long a control plane waits before another pass over a disposal still in progress.
@@ -83,7 +82,6 @@ pub struct DomainOptions {
 }
 
 pub struct PlacedDomainInputs {
-    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -99,7 +97,6 @@ pub struct PlacedDomainInputs {
 impl DomainOptions {
     pub fn placed(inputs: PlacedDomainInputs) -> Self {
         Self {
-            runtime_clock: inputs.runtime_clock,
             monotonic: inputs.monotonic,
             wall: inputs.wall,
             drift_micros: 250_000,
@@ -407,7 +404,6 @@ impl DomainStorage {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
             database: db_id,
-            runtime_clock: self.options.runtime_clock,
             monotonic: Arc::clone(&self.options.monotonic),
             wall: Arc::clone(&self.options.wall),
             drift_micros: self.options.drift_micros,

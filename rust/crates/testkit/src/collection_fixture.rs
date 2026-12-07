@@ -90,7 +90,6 @@ pub fn collection_fixture(
     witnesses: Arc<dyn WitnessSource>,
 ) -> WriterCollectionStorage {
     let options = DomainOptions {
-        runtime_clock: &crate::TestHostClock,
         monotonic: crate::monotonic(),
         wall: crate::wall(),
         drift_micros: 5,

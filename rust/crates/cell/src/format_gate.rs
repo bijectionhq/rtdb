@@ -22,7 +22,7 @@ impl PoolFormatGate {
 impl rtdb_writer::FormatGate for PoolFormatGate {
     fn pool_reads(&self) -> Fut<'_, Option<u32>> {
         Box::pin(async move {
-            let now = crate::wall_millis(self.workers.clock);
+            let now = self.workers.wall.now().as_millis().max(0);
             Ok(self.workers.membership().pool(&self.pool).and_then(|view| view.read_format(&self.node, now)))
         })
     }

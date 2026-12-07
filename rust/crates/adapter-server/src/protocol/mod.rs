@@ -54,11 +54,19 @@ pub use status::{
     status_from_external, status_from_refusal, status_with_metadata,
 };
 #[cfg(test)]
-struct TestClock;
+pub(crate) struct TestClock;
 
 #[cfg(test)]
-impl rtdb_budget::runtime::HostClock for TestClock {
-    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
-    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
-    fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
+impl rtdb_effects::Monotonic for TestClock {
+    fn now(&self) -> rtdb_effects::Tick { rtdb_effects::Tick::from_tokio(tokio::time::Instant::now()) }
+    fn sleep_until(&self, deadline: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> {
+        Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+    }
+    fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+}
+
+#[cfg(test)]
+impl rtdb_effects::WallClock for TestClock {
+    fn now(&self) -> rtdb_effects::WallTime { rtdb_effects::WallTime::from_system_time(std::time::SystemTime::now()) }
 }

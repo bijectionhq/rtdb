@@ -168,7 +168,6 @@ macro_rules! writer_cell_fixture {
                 let time_witnesses = Arc::new(Witnesses::default());
                 let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
                 let options = DomainOptions {
-                    runtime_clock: &$crate::TestHostClock,
                     monotonic: $crate::monotonic(),
                     wall: $crate::wall(),
                     drift_micros: 5,

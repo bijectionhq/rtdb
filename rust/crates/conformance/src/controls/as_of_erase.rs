@@ -78,7 +78,6 @@ impl Running {
                 Arc::new(Identity),
                 Arc::new(RuntimeCatalog),
                 Arc::new(RuntimeCatalog),
-                &rtdb_metrics::ProcessClock,
             )
         };
         let (node, driver) = rtdb_host::node_assembly::open(options, services).await?;

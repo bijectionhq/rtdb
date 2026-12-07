@@ -23,11 +23,10 @@ pub fn local_services(
         Arc::new(rtdb_vector::VectorAccelerator::default()),
     ];
     NodeServices {
-        runtime_clock: &TestHostClock,
         cpu: None,
-        entropy: Some(Arc::new(TestHostClock)),
+        entropy: Some(crate::entropy()),
         monotonic: crate::monotonic(),
-        clock: Arc::new(TestHostClock),
+        clock: crate::wall(),
         transaction_authorization,
         catalog_users,
         catalog_metrics,
@@ -63,8 +62,8 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        initialize: |clock| {
-            rtdb_metrics::arrow_flow::install(clock);
+        initialize: |wall| {
+            rtdb_metrics::arrow_flow::install(wall);
         },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),
     };

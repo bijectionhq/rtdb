@@ -3,10 +3,9 @@ use std::io::{self, Write};
 use std::num::NonZeroU64;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::UNIX_EPOCH;
 
 use rtdb_columnar::arrow_flow::{self, Measures, Observer, Sample, TraceParent};
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::WallClock;
 
 struct Stderr {
     every: NonZeroU64,
@@ -14,11 +13,12 @@ struct Stderr {
     next: AtomicU64,
 }
 
-pub fn install(clock: &dyn HostClock) {
+pub fn install(wall: &dyn WallClock) {
     static STDERR: OnceLock<Option<Stderr>> = OnceLock::new();
     if let Some(observer) = STDERR.get_or_init(|| {
         let every = std::env::var("BIJECTION_ARROW_FLOW_SAMPLE_EVERY").ok()?.parse().ok()?;
-        let session = clock.wall_now().duration_since(UNIX_EPOCH).ok()?.as_nanos();
+        let micros = u128::try_from(wall.now().as_micros()).ok()?;
+        let session = micros.saturating_mul(1_000);
         Some(Stderr { every, session, next: AtomicU64::new(0) })
     }) {
         arrow_flow::install(observer);

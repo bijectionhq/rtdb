@@ -242,7 +242,7 @@ impl Backend for TestBackend {
 
 #[async_trait::async_trait]
 impl ChangesBackend for TestBackend {
-    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
 
     async fn changes(
         &self,
@@ -3364,7 +3364,8 @@ async fn changes_many_waits_over_many_idle_databases_and_returns_on_first_match(
 
     #[async_trait::async_trait]
     impl ChangesManyBackend for IdlePoolBackend {
-        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
+    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
 
         async fn poll_entry(&self, entry: &proto::ChangesManyEntry, _: u32, wait: Wait) -> Outcome<ChangePoll> {
             if let Some((page, rows)) = self.pages.lock().unwrap().get(&entry.database_id).cloned() {
@@ -3466,7 +3467,8 @@ async fn changes_many_refused_entry_does_not_block_other_entries() {
 
     #[async_trait::async_trait]
     impl ChangesManyBackend for MixedBackend {
-        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
+    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
 
         async fn poll_entry(&self, entry: &proto::ChangesManyEntry, _: u32, _: Wait) -> Outcome<ChangePoll> {
             match entry.database_id[0] {
@@ -3594,7 +3596,8 @@ async fn changes_many_refuses_1025th_entry_at_decode() {
 
     #[async_trait::async_trait]
     impl ChangesManyBackend for CountingBackend {
-        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
+    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
 
         async fn poll_entry(&self, _: &proto::ChangesManyEntry, _: u32, _: Wait) -> Outcome<ChangePoll> {
             self.0.fetch_add(1, Ordering::Relaxed);
@@ -3646,7 +3649,8 @@ async fn changes_many_masked_rows_never_wake_the_wait() {
 
     #[async_trait::async_trait]
     impl ChangesManyBackend for MaskedBackend {
-        fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
+        fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
+    fn wall(&self) -> &dyn rtdb_effects::WallClock { &crate::protocol::TestClock }
 
         async fn poll_entry(&self, entry: &proto::ChangesManyEntry, limit: u32, wait: Wait) -> Outcome<ChangePoll> {
             self.polls.fetch_add(1, Ordering::Relaxed);

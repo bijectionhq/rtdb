@@ -236,9 +236,9 @@ impl super::super::MultiDatabase {
     pub fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let protection = self.db_log.protection().ok_or_else(rtdb_log::no_writer)?;
-        let runtime = self.options.runtime_clock;
+        let monotonic = self.monotonic();
         Ok(Arc::new(LogShardDatabases::new(
-            seat.log.clone(), Arc::clone(&self.store), protection, Arc::clone(&self.clock), Arc::new(move || runtime.runtime_now()),
+            seat.log.clone(), Arc::clone(&self.store), protection, Arc::clone(&self.clock), Arc::new(move || monotonic.now().into_std()),
         )))
     }
 }

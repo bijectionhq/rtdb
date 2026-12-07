@@ -28,7 +28,7 @@ async fn attach(node: &Node, cell: &TestCell, name: &str, db_id: Uuid, version: 
 
 #[tokio::test]
 async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
     let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services)
         .await.unwrap();
     tokio::spawn(driver.run());
@@ -37,7 +37,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     cell.create(db_id).await;
     let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
-        node.runtime_clock(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
+        node.monotonic(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
         Arc::clone(LocalAttachment::placement_token(attachment.as_ref())), None,
     );
     let under_a = delivery(&produced);
@@ -63,14 +63,14 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     use rtdb_session::{connection::{Caller, CallerOwner}, admit};
     use tokio_util::sync::CancellationToken;
 
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
     let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     tokio::spawn(driver.run());
     let cell = TestCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(7);
     cell.create(id).await;
     let database = attach(&node, &cell, "tenant", id, 2, 1).await;
-    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), Arc::new(rtdb_testkit::TestHostClock),
+    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), rtdb_testkit::wall(),
         std::time::Duration::from_secs(1), 1024).await.unwrap();
     let caller = Caller {
         owner: CallerOwner::Anonymous, principal: auth.authenticate_default_trust().unwrap(), mac: None,

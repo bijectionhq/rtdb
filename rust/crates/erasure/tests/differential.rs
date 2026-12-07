@@ -66,7 +66,6 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let clock = Arc::clone(&time);
     let memory = MemoryBudget::new(64 << 20);
     let options = DomainOptions {
-        runtime_clock: &TestHostClock,
         monotonic: rtdb_testkit::monotonic(),
         wall: rtdb_testkit::wall(),
         drift_micros: 5,

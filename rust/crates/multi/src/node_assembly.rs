@@ -7,7 +7,7 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_plan::CatalogUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use {rtdb_budget::{runtime::HostClock, memory::MemoryBudget}, rtdb_value::error::Result};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SearchFileFormat {
@@ -48,25 +48,25 @@ fn default_search(format: SearchFileFormat) -> SearchServices {
     SearchServices { artefact_kinds: vec![runtime.artefacts()], indexes: vec![runtime.accelerator()] }
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
-pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> NodeServices {
-    local_services_with_search_format(authorization, users, metrics, SearchFileFormat::default(), runtime_clock)
+pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
+    local_services_with_search_format(authorization, users, metrics, SearchFileFormat::default())
 }
 
 pub fn local_services_with_search_format(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> NodeServices {
-    local_services_with_artefacts(authorization, users, metrics, format, runtime_clock).0
+    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> NodeServices {
+    local_services_with_artefacts(authorization, users, metrics, format).0
 }
 
 /// The node's query services and the corresponding artefacts for a local placed writer.
 pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat,
 ) -> (NodeServices, Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>) {
     let search = default_search(format);
     let artefact_kinds: Vec<_> = search.artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
     ]).collect();
-    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(crate::host_effects::OsHost), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), entropy: Some(Arc::new(crate::host_effects::OsHost)), monotonic: Arc::new(crate::host_effects::OsHost), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(crate::host_effects::OsHost), cpu: Some(Arc::new(crate::host_effects::OsHost)), entropy: Some(Arc::new(crate::host_effects::OsHost)), monotonic: Arc::new(crate::host_effects::OsHost), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
         indexes: search.indexes.into_iter()
             .chain([
@@ -103,8 +103,8 @@ pub async fn open_with_memory(
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        initialize: |clock: &'static dyn HostClock| {
-            rtdb_metrics::arrow_flow::install(clock);
+        initialize: |wall: &dyn rtdb_effects::WallClock| {
+            rtdb_metrics::arrow_flow::install(wall);
         },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),
     };

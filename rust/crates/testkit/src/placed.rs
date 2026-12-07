@@ -68,7 +68,6 @@ impl TestCell {
     ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
-            runtime_clock: &crate::TestHostClock,
             monotonic: crate::monotonic(),
             wall: crate::wall(),
             drift_micros: 1,

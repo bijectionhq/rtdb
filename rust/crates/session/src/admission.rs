@@ -175,7 +175,7 @@ impl Admitted<'_> {
                 Ok((page, read.with_plaintext()))
             }
             Self::Workload(_, _) => {
-                let (page, cut) = change.poll_workload(feed, ports.node.runtime_clock(), cancellation, || async {
+                let (page, cut) = change.poll_workload(feed, ports.node.monotonic().as_ref(), cancellation, || async {
                     self.workload_cut().await
                 }, std::convert::identity, interrupted).await?;
                 let now = ports.node.now();

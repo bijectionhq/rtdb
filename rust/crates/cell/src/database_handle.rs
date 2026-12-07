@@ -29,7 +29,6 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
-    rtdb_budget::runtime::HostClock,
     rtdb_log::selection::At,
     rtdb_source_state::{Cursor, SourceBinding},
 };
@@ -47,7 +46,6 @@ use self::{
 /// A local database's monitor. The log-confirmed head and write pipeline refer to the same placement.
 pub struct DatabaseHandle {
     database_id: [u8; 16],
-    clock: &'static dyn HostClock,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tokens: TokenAuthority,
@@ -80,7 +78,6 @@ impl DatabaseHandle {
 
     fn open_with_reader(writes: WriterHandle, reader: Option<adapter::ReaderScope>) -> Self {
         let database_id = writes.database_id();
-        let clock = writes.runtime_clock();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
         let tokens = writes.token_authority();
@@ -89,14 +86,13 @@ impl DatabaseHandle {
         let exact_mirror = writes.exact_mirror();
         let writes = Arc::new(writes);
         Self {
-            writes, database_id, clock, tokens, features, buffers, monotonic, wall, exact_mirror, reader,
+            writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
-    pub fn runtime_clock(&self) -> &'static dyn HostClock { self.clock }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn files(&self) -> self::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }

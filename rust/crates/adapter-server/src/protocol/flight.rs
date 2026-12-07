@@ -276,7 +276,7 @@ pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend +
 /// The selected change feed on one authenticated database route.
 #[async_trait::async_trait]
 pub trait ChangesBackend: Send + Sync + 'static {
-    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock;
+    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic;
 
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
@@ -294,7 +294,8 @@ pub trait ChangesBackend: Send + Sync + 'static {
 /// Stateless multi-database change feed wait over resident entry databases.
 #[async_trait::async_trait]
 pub trait ChangesManyBackend: Send + Sync + 'static {
-    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock;
+    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic;
+    fn wall(&self) -> &dyn rtdb_effects::WallClock;
 
     /// Poll one entry through J's exact-cut read port with masking before filtering.
     /// Non-resident entries return `Err(Reason::NotResident(_))` without waking anything.
@@ -975,7 +976,7 @@ async fn changes(
         Ok(()) => {
             poll_changes(
                 wait,
-                backend.clock(),
+                backend.monotonic(),
                 |wait| backend.changes(&request, wait),
                 |observed| backend.wait_for_changes(&request, observed),
             )
@@ -1019,17 +1020,14 @@ async fn changes(
 const MAX_CHANGES_MANY_WAIT: Duration = Duration::from_secs(60);
 const CHANGES_MANY_POLL_CONCURRENCY: usize = 32;
 
-fn changes_many_wait(clock: &dyn rtdb_budget::runtime::HostClock, wait_until_micros: Option<i64>) -> Duration {
+fn changes_many_wait(wall: &dyn rtdb_effects::WallClock, wait_until_micros: Option<i64>) -> Duration {
     let Some(until_micros) = wait_until_micros else {
         return Duration::ZERO;
     };
     let Ok(until_micros) = u64::try_from(until_micros) else {
         return Duration::ZERO;
     };
-    let now_micros = clock
-        .wall_now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0u64, |elapsed| u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX));
+    let now_micros = u64::try_from(wall.now().as_micros()).unwrap_or(0);
     Duration::from_micros(until_micros.saturating_sub(now_micros)).min(MAX_CHANGES_MANY_WAIT)
 }
 
@@ -1102,8 +1100,8 @@ async fn changes_many<B: ChangesManyBackend>(
         );
     }
 
-    let wait = changes_many_wait(backend.clock(), request.wait_until_micros);
-    let deadline = tokio::time::Instant::from_std(backend.clock().runtime_now()) + wait;
+    let wait = changes_many_wait(backend.wall(), request.wait_until_micros);
+    let deadline = backend.monotonic().now().saturating_add(wait);
     let initial_wait = if wait.is_zero() { Wait::Immediate } else { Wait::BeforeDeadline };
 
     let initial = stream::iter(request.entries.iter().enumerate())
@@ -1148,7 +1146,7 @@ async fn changes_many<B: ChangesManyBackend>(
         for (index, observed) in idle {
             waiters.push(wait_for_entry(backend, index, &request.entries[index], observed));
         }
-        let sleep = tokio::time::sleep_until(deadline);
+        let sleep = backend.monotonic().sleep_until(deadline);
         tokio::pin!(sleep);
         while !waiters.is_empty() {
             tokio::select! {
@@ -1159,7 +1157,7 @@ async fn changes_many<B: ChangesManyBackend>(
                     let entry = &request.entries[index];
                     match waited {
                         Ok(()) => {
-                            let now = tokio::time::Instant::from_std(backend.clock().runtime_now());
+                            let now = backend.monotonic().now();
                             let wait_state = if now >= deadline { Wait::Expired } else { Wait::BeforeDeadline };
                             match backend.poll_entry(entry, request.limit, wait_state).await {
                                 Ok(Poll::Ready(ChangeResponse::Page(page, rows))) => {

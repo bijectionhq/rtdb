@@ -64,7 +64,7 @@ pub fn writer_databases(
     // A witness round names no database: the pool's clock, scope and verifier are all it reads.
     let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
-    let workers = MemberWorkers::new(membership, pool.clone(), storage.options().runtime_clock);
+    let workers = MemberWorkers::new(membership, pool.clone(), Arc::clone(&storage.options().wall));
     let cell = Cell::new(own_log.scope.cell.as_str());
     let storage = writer_storage(storage, registers, cell, pool, &node, &workers).with_collection_witnesses(witnesses);
     let storage = match parent_roots {
@@ -145,14 +145,14 @@ impl JobService for Jobs {
 /// How long a node reuses its pool's worker list before listing `member/` again.
 /// The pool's workers in its published membership version.
 pub struct MemberWorkers {
-    pub(crate) clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
     membership: Arc<Membership>,
     pool: Pool,
 }
 
 impl MemberWorkers {
-    pub fn new(membership: Arc<Membership>, pool: Pool, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> {
-        Arc::new(Self { membership, pool, clock })
+    pub fn new(membership: Arc<Membership>, pool: Pool, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
+        Arc::new(Self { membership, pool, wall })
     }
 
     pub fn membership(&self) -> &Arc<Membership> { &self.membership }
@@ -161,7 +161,7 @@ impl MemberWorkers {
 #[async_trait::async_trait]
 impl rtdb_writer::WorkerDirectory for MemberWorkers {
     async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> {
-        let now = crate::wall_millis(self.clock);
+        let now = self.wall.now().as_millis().max(0);
         let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };
         Ok(snapshot.workers.iter()
             .filter(|record| record.is_worker(now))

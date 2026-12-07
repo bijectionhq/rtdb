@@ -123,7 +123,7 @@ impl Agent {
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
-        let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), clock));
+        let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(&databases.storage().options().wall)));
         let membership = Arc::clone(workers.membership());
         let jobs = Arc::new(JobDispatcher::new(
             databases.storage().clone(),

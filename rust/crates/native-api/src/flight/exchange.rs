@@ -26,7 +26,8 @@ pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {
     fn database_name(&self) -> &str;
     fn cancellation(&self) -> &CancellationToken;
     fn memory(&self) -> &Arc<MemoryBudget>;
-    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock;
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
+    fn wall(&self) -> Arc<dyn rtdb_effects::WallClock>;
     fn attachment(&mut self) -> Result<Arc<D>, Status>;
     fn attachment_named(&mut self, name: &str) -> Result<Arc<D>, Status>;
 

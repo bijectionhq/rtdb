@@ -864,7 +864,8 @@ enum ChangesManySource<D: AdapterAttachment> {
 }
 
 struct NodeChangesMany<D: AdapterAttachment> {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn WallClock>,
     principal: Arc<Principal>,
     cancellation: CancellationToken,
     source: ChangesManySource<D>,
@@ -909,7 +910,8 @@ impl<D: AdapterAttachment> NodeChangesMany<D> {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> ChangesManyBackend for NodeChangesMany<D> {
-    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { self.clock }
+    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { self.monotonic.as_ref() }
+    fn wall(&self) -> &dyn WallClock { self.wall.as_ref() }
 
     async fn poll_entry(&self, entry: &proto::ChangesManyEntry, limit: u32, wait: Wait) -> Outcome<ChangePoll> {
         let (db, attachment) = self.resolve(&entry.database_id).await?;
@@ -1013,7 +1015,7 @@ struct AdmittedChanges<D: AdapterAttachment> {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
-    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { self.call.clock }
+    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { self.call.monotonic.as_ref() }
 
     async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         if self.pool && request.wait_millis != 0 {
@@ -1021,7 +1023,7 @@ impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
         }
         self.call.bound_scope().await?;
         let page = self.route.changes(&self.call, request, wait).await;
-        let snapshot = self.call.clock.runtime_now();
+        let snapshot = self.call.monotonic.now();
         self.call.bound_scope_after_snapshot(snapshot).await?;
         page
     }
@@ -1099,7 +1101,8 @@ pub type AdapterReadCall<D> = AdapterCall<ReadAttachment<D>>;
 pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;
 
 pub struct AdapterCall<A> {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn WallClock>,
     database: A,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
@@ -1152,11 +1155,11 @@ impl AdapterCall<()> {
         A: Deref,
         A::Target: AdapterAttachment,
     {
-        let Self { clock, database: (), principal, cancellation, serving_admission, writer_epoch } = self;
+        let Self { monotonic, wall, database: (), principal, cancellation, serving_admission, writer_epoch } = self;
         if let Some(admission) = &serving_admission {
-            admission.check(database.database_id(), WallTime::from_system_time(clock.wall_now()))?;
+            admission.check(database.database_id(), wall.now())?;
         }
-        Ok(AdapterCall { clock, database, principal, cancellation, serving_admission, writer_epoch })
+        Ok(AdapterCall { monotonic, wall, database, principal, cancellation, serving_admission, writer_epoch })
     }
 }
 
@@ -1175,14 +1178,14 @@ where
         self.adapter()
             .adapter_scope(epoch, self.serving_admission.as_ref().map(ServingAdmission::pool)).await.map_err(|error| refusal_of(&error))?;
         if let Some(admission) = &self.serving_admission {
-            admission.check(self.database.database_id(), WallTime::from_system_time(self.clock.wall_now())).map_err(|error| refusal_of(&error))?;
+            admission.check(self.database.database_id(), self.wall.now()).map_err(|error| refusal_of(&error))?;
         }
         Ok(())
     }
 
-    async fn bound_scope_after_snapshot(&self, snapshot: Instant) -> Outcome<()> {
+    async fn bound_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
         // The scope check can use a segment head lease. Its linearization point follows the captured data.
-        assert!(snapshot <= self.clock.runtime_now(), "the data snapshot precedes the final scope check");
+        assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
         self.bound_scope().await
     }
 }
@@ -1241,12 +1244,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     _ => ServingGrantRoute::AdapterSubmit,
                 };
                 let epoch = wire::require_writer_epoch(writer_epoch).map_err(|error| call.error(pre(error)))?;
-                struct HostWall(&'static dyn rtdb_budget::runtime::HostClock);
-                impl WallClock for HostWall {
-                    fn now(&self) -> WallTime { WallTime::from_system_time(self.0.wall_now()) }
-                }
+                let wall = call.wall();
                 Some(VerifiedWorkloadGrant::admit_serving(
-                    &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &HostWall(call.runtime_clock()),
+                    &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, wall.as_ref(),
                 ).await.map_err(|error| call.error(pre_anomaly(error)))?)
             }
             Some(Verb::ChangesMany | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
@@ -1311,7 +1311,8 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             }
         }
         let unbound = AdapterCall {
-            clock: call.runtime_clock(),
+            monotonic: call.monotonic(),
+            wall: call.wall(),
             database: (),
             principal,
             cancellation: call.cancellation().clone(),
@@ -1455,7 +1456,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     let view = Arc::clone(&view);
                     let published_delivery = Arc::clone(&published_delivery);
                     async move {
-                        let snapshot = reading.clock.runtime_now();
+                        let snapshot = reading.monotonic.now();
                         reading.bound_scope_after_snapshot(snapshot).await?;
                         let page = chunk?;
                         *published_delivery.lock().unwrap() = Some(view);
@@ -1773,7 +1774,8 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             retain_frame(frame, &memory, 32)
         }));
         let backend = NodeChangesMany {
-            clock: call.runtime_clock(),
+            monotonic: call.monotonic(),
+            wall: call.wall(),
             principal,
             cancellation: call.cancellation().clone(),
             source,
@@ -2097,10 +2099,11 @@ mod tests {
             CensusGroup { name: "beta".into(), prefix: b"b/".to_vec() },
         ]).unwrap();
         let auth = Authenticator::open(
-            AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+            AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
         ).await.unwrap();
         let call = AdapterCall {
-            clock: &rtdb_testkit::TestHostClock,
+            monotonic: rtdb_testkit::monotonic(),
+            wall: rtdb_testkit::wall(),
             database: ReadAttachment::Catalog(Arc::new(FixedRegister { database: [9; 16], register: register.clone() })),
             principal: auth.authenticate_trusted("reader").unwrap(),
             cancellation: CancellationToken::new(),

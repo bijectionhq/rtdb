@@ -86,7 +86,6 @@ pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
-    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub database: Uuid,
@@ -416,7 +415,6 @@ impl MultiDatabase {
     /// zero keeps only what is current.
     pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
-    pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.options.runtime_clock }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.options.wall) }
 

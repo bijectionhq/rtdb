@@ -20,7 +20,7 @@ pub(super) const FEATURE: &str = "query.exact-scope";
 const MAX_TTL_MILLIS: u32 = 2_000;
 
 pub(crate) struct ExactRead {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub(crate) session: String,
     database: Arc<Database>,
     pub(super) basis: Basis,
@@ -35,7 +35,7 @@ pub(crate) struct ExactRead {
 
 impl ExactRead {
     pub(super) fn check(&self) -> Result<(), Status> {
-        if self.cancellation.is_cancelled() || Instant::from_std(self.clock.runtime_now()) >= self.deadline {
+        if self.cancellation.is_cancelled() || self.monotonic.now().into_tokio() >= self.deadline {
             return Err(expired());
         }
         self.context.check_cancelled().map_err(error::anomaly)
@@ -149,7 +149,7 @@ impl Service {
             }),
         };
         let read = Arc::new(ExactRead {
-            clock: self.0.node.runtime_clock(),
+            monotonic: self.0.node.monotonic(),
             session: call.session.id.clone(),
             database,
             basis,

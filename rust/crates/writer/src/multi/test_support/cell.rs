@@ -167,7 +167,6 @@ impl Cell {
         let time_witnesses = Arc::new(Witnesses::default());
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
-            runtime_clock: &rtdb_testkit::TestHostClock,
             monotonic: rtdb_testkit::monotonic(),
             wall: rtdb_testkit::wall(),
             drift_micros: 5,

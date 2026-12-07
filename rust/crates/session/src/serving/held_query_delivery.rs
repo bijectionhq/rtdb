@@ -11,7 +11,7 @@ use super::ServingAttachment;
 use crate::connection::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
     catalog: Arc<LocalCatalog<A>>,
     name: String,
     attachment: Weak<A>,
@@ -23,14 +23,14 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
 
 impl<A: ServingAttachment> HeldQueryDelivery<A> {
     pub fn new(
-        clock: &'static dyn rtdb_budget::runtime::HostClock,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
         catalog: Arc<LocalCatalog<A>>,
         name: String,
         attachment: Weak<A>,
         token: Arc<PlacementToken>,
         inflight: Option<InflightBasis>,
     ) -> Self {
-        Self { clock, catalog, name, attachment, token, inflight }
+        Self { monotonic, catalog, name, attachment, token, inflight }
     }
 
     /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in
@@ -43,7 +43,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
             return Ok(attachment);
         }
         let token = &self.token;
-        let deadline = Instant::from_std(self.clock.runtime_now()) + REOPEN_WAIT;
+        let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT).into_tokio();
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
                 && current.placement_token().continues(token)

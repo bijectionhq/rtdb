@@ -32,13 +32,12 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn memory(&self) -> &Arc<MemoryBudget>;
     fn default_timezone(&self) -> &str;
     fn cancellation(&self) -> &CancellationToken;
-    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock;
     fn now(&self) -> Timestamp;
     fn query_instant(&self) -> rtdb_value::instant_text::Instant;
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>>;
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { None }
-    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { None }
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
     fn has_decision_clock(&self) -> bool;
     async fn reopen_settled(&self, database: &str);
     async fn receiver_time(&self) -> Result<Timestamp>;
@@ -61,7 +60,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let mut local = self.catalog().database(database).ok();
         // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
         if local.is_none() {
-            if self.catalog().reopen_settled(database, tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + crate::connection::REOPEN_WAIT).await {
+            if self.catalog().reopen_settled(database, self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio()).await {
                 local = self.catalog().database(database).ok();
             }
             if local.is_none() { return Err(lost_placement(database)); }
@@ -152,12 +151,13 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
         let database = self.catalog().database(database)?;
         let now = self.now();
-        let deadline = tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + timeout;
+        let monotonic = self.monotonic();
+        let deadline = monotonic.now().saturating_add(timeout).into_tokio();
         let driver = database.serving();
         let feed = driver.feed();
         crate::await_applied_time(
             feed.watch_applied(), || async { Ok(driver.query().head(At::Latest, now, cancellation).await?.cut.system_time) },
-            time, deadline, self.runtime_clock(), cancellation, cancelled,
+            time, deadline, monotonic.as_ref(), cancellation, cancelled,
         ).await
     }
 
@@ -172,7 +172,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         };
         let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
-                self.runtime_clock(), Arc::clone(self.catalog()), database.to_owned(), attachment,
+                self.monotonic(), Arc::clone(self.catalog()), database.to_owned(), attachment,
                 Arc::clone(held.placement_token()), Some(inflight),
             )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
@@ -251,7 +251,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
 
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
         self.placement.while_placed(
-            self.node.runtime_clock().runtime_now().into(), read,
+            self.node.monotonic().now().into_tokio(), read,
             |deadline| self.node.catalog().reopen_settled(database, deadline),
             |token| self.node.catalog().database(database).is_ok_and(|current| current.placement_token().continues(token)),
         ).await
@@ -322,7 +322,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.node.entropy() }
-    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { self.node.monotonic() }
+    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { Some(self.node.monotonic()) }
     fn user(&self) -> Option<&str> { self.identity.user() }
     fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;

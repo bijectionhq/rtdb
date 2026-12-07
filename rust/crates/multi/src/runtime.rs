@@ -107,7 +107,7 @@ impl ServerDriver {
             adapter_ingress,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
-            ..crate::node_assembly::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
+            ..crate::node_assembly::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format) };
         if !config.search.enabled {
             services.indexes.clear();
         }

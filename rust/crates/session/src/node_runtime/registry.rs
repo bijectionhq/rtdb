@@ -16,10 +16,10 @@ enum Entry<V> {
 }
 pub enum Lookup<V> { Found(Arc<V>), Expired(Duration), Unknown }
 /// Leased handles by key; `live` counts the live entries, kept with every transition so the status count is not a scan.
-pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock, memory: Arc<MemoryBudget> }
+pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, monotonic: Arc<dyn rtdb_effects::Monotonic>, memory: Arc<MemoryBudget> }
 impl<K: Ord + Clone, V: Leased> Registry<K, V> {
-    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Self {
-        Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, runtime_clock, memory }
+    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> Self {
+        Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, monotonic, memory }
     }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
         let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::incorrect("rtdb.flight-sql/lease-size", "Lease identity exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?)?;
@@ -117,14 +117,14 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
     }
     pub fn len(&self) -> usize { self.live.load(std::sync::atomic::Ordering::Acquire) }
     fn expire(&self, entry: &mut Entry<V>, now: Timestamp) {
-        if expire(entry, now, self.runtime_clock) { self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel); }
+        if expire(entry, now, self.monotonic.as_ref()) { self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel); }
     }
 }
 fn elapsed(since: Timestamp, now: Timestamp) -> Duration { Duration::from_micros(now.0.saturating_sub(since.0).max(0) as u64) }
 /// Expires a live entry at its absolute ceiling or its idle limit.
-fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp, clock: &dyn rtdb_budget::runtime::HostClock) -> bool {
+fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp, monotonic: &dyn rtdb_effects::Monotonic) -> bool {
     if let Entry::Live(live) = entry {
-        let ceiling_elapsed = live.value.hard_deadline().is_some_and(|deadline| tokio::time::Instant::from_std(clock.runtime_now()) >= deadline);
+        let ceiling_elapsed = live.value.hard_deadline().is_some_and(|deadline| monotonic.now().into_tokio() >= deadline);
         if ceiling_elapsed || live.users == 0 && elapsed(live.since, now) >= live.limit {
             *entry = expired(live, now);
             return true;
@@ -167,10 +167,11 @@ mod tests {
         }
     }
     struct NoHardDeadlineClock;
-    impl rtdb_budget::runtime::HostClock for NoHardDeadlineClock {
-        fn runtime_now(&self) -> std::time::Instant { unreachable!() }
-        fn steady_now(&self) -> std::time::Instant { unreachable!() }
-        fn wall_now(&self) -> std::time::SystemTime { unreachable!() }
+    impl rtdb_effects::Monotonic for NoHardDeadlineClock {
+        fn now(&self) -> rtdb_effects::Tick { unreachable!() }
+        fn sleep_until(&self, _: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> { unreachable!() }
+        fn yield_now(&self) -> rtdb_effects::Pause<'_> { unreachable!() }
+        fn cooperate(&self) -> rtdb_effects::Pause<'_> { unreachable!() }
     }
 
     struct Resource(AtomicUsize);
@@ -182,31 +183,29 @@ mod tests {
             fn close(&self) { self.0.close(); }
             fn hard_deadline(&self) -> Option<tokio::time::Instant> { Some(self.1) }
         }
-        struct Runtime { origin: tokio::time::Instant, seconds: AtomicUsize }
-        impl rtdb_budget::runtime::HostClock for Runtime {
-            fn runtime_now(&self) -> std::time::Instant {
-                (self.origin + Duration::from_secs(self.seconds.load(Ordering::Relaxed) as u64)).into_std()
-            }
-            fn steady_now(&self) -> std::time::Instant { unreachable!() }
-            fn wall_now(&self) -> std::time::SystemTime { unreachable!() }
-        }
-        let origin = tokio::time::Instant::now();
-        static RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
-        let runtime = RUNTIME.get_or_init(|| Runtime { origin, seconds: AtomicUsize::new(0) });
-        let registry = Registry::new(Arc::new(TestClock(AtomicI64::new(0))).source(), MemoryBudget::new(4096), runtime);
-        let resource = Arc::new(Expired(Resource(AtomicUsize::new(0)), origin + Duration::from_secs(5)));
-        registry.insert(1, resource.clone(), Duration::from_secs(30), Duration::from_secs(1), true, 8).unwrap();
-        assert_eq!(registry.len(), 1);
-        runtime.seconds.store(5, Ordering::Relaxed);
-        assert!(matches!(registry.lookup(&1, false), Lookup::Expired(_)));
-        registry.release(&1);
-        assert_eq!(registry.len(), 0);
-        assert_eq!(resource.0.0.load(Ordering::Relaxed), 1);
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(1),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        );
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let origin = monotonic.now();
+            let registry = Registry::new(Arc::new(TestClock(AtomicI64::new(0))).source(), MemoryBudget::new(4096), Arc::clone(&monotonic));
+            let deadline = origin.saturating_add(Duration::from_secs(5));
+            let resource = Arc::new(Expired(Resource(AtomicUsize::new(0)), deadline.into_tokio()));
+            registry.insert(1, resource.clone(), Duration::from_secs(30), Duration::from_secs(1), true, 8).unwrap();
+            assert_eq!(registry.len(), 1);
+            monotonic.sleep_until(deadline).await;
+            assert!(matches!(registry.lookup(&1, false), Lookup::Expired(_)));
+            registry.release(&1);
+            assert_eq!(registry.len(), 0);
+            assert_eq!(resource.0.0.load(Ordering::Relaxed), 1);
+        });
     }
     #[test]
     fn acquired_session_survives_idle_deadline_and_release_restarts_first_limit() {
         let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096);
-        let registry = Registry::new(clock.source(), memory.clone(), &NoHardDeadlineClock); let resource = Arc::new(Resource(AtomicUsize::new(0)));
+        let registry = Registry::new(clock.source(), memory.clone(), Arc::new(NoHardDeadlineClock)); let resource = Arc::new(Resource(AtomicUsize::new(0)));
         registry.insert(1, resource.clone(), Duration::from_secs(30), Duration::from_secs(1), true, 8).unwrap();
         clock.0.store(5_000_000, Ordering::Relaxed); registry.sweep(); assert_eq!(resource.0.load(Ordering::Relaxed), 0);
         registry.release(&1); clock.0.store(6_000_000, Ordering::Relaxed);
@@ -224,7 +223,7 @@ mod tests {
         }
         for retire in [false, true] {
             let clock = Arc::new(TestClock(AtomicI64::new(0)));
-            let registry = Registry::new(clock.source(), MemoryBudget::new(4096), &NoHardDeadlineClock);
+            let registry = Registry::new(clock.source(), MemoryBudget::new(4096), Arc::new(NoHardDeadlineClock));
             let original = Arc::new(StoreSession { closed: AtomicBool::new(false), pending: AtomicBool::new(true) });
             let idle = Duration::from_secs(1);
             registry.insert(1, original.clone(), idle, idle, retire, 8).unwrap();
@@ -250,7 +249,7 @@ mod tests {
 
     #[test]
     fn presenting_session_switches_to_idle_limit_and_nested_calls_each_release_once() {
-        let clock = Arc::new(TestClock(AtomicI64::new(0))); let registry = Registry::new(clock.source(), MemoryBudget::new(4096), &NoHardDeadlineClock);
+        let clock = Arc::new(TestClock(AtomicI64::new(0))); let registry = Registry::new(clock.source(), MemoryBudget::new(4096), Arc::new(NoHardDeadlineClock));
         registry.insert(1, Arc::new(Resource(AtomicUsize::new(0))), Duration::from_secs(30), Duration::from_secs(1), false, 8).unwrap();
         clock.0.store(999_999, Ordering::Relaxed); assert!(matches!(registry.lookup(&1, true), Lookup::Found(_)));
         assert!(matches!(registry.lookup(&1, true), Lookup::Found(_))); registry.release(&1);
@@ -259,7 +258,7 @@ mod tests {
     }
     #[test]
     fn ended_handle_transfers_close_to_claimant_and_does_not_keep_tombstone() {
-        let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096); let registry = Registry::new(clock.source(), memory.clone(), &NoHardDeadlineClock);
+        let clock = Arc::new(TestClock(AtomicI64::new(0))); let memory = MemoryBudget::new(4096); let registry = Registry::new(clock.source(), memory.clone(), Arc::new(NoHardDeadlineClock));
         let resource = Arc::new(Resource(AtomicUsize::new(0))); registry.insert(1, resource.clone(), Duration::from_secs(1), Duration::from_secs(1), false, 8).unwrap();
         let Lookup::Found(claimed) = registry.take(&1) else { panic!("live resource"); };
         assert_eq!(resource.0.load(Ordering::Relaxed), 0); assert_eq!(memory.used_bytes(), 0); claimed.close(); assert!(matches!(registry.take(&1), Lookup::Unknown));

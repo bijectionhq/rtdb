@@ -49,7 +49,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Opened); }
         let point_trace = trace().filter(|trace| trace.point_selects_application(settings.parameters.get("application_name").map(String::as_str)));
         let gateway = settings.gateway_session_state;
-        let clock = self.node.runtime_clock();
+        let monotonic = self.node.monotonic();
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));
         let (read, write) = tokio::io::split(rtdb_cell::database_handle::delivery::protect_socket(stream));
         let mut reader = Reader::new(read, Arc::clone(&memory)); let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory).through_gateway(gateway);
@@ -79,7 +79,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    protocol.expire_portals(clock.runtime_now().into());
+                    protocol.expire_portals(monotonic.now().into_tokio());
                     continue;
                 },
                 _ = self.draining.cancelled(), if !protocol.extended() => break Ok(()),

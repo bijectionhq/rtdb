@@ -480,7 +480,8 @@ impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for Foot
     fn database_name(&self) -> &str { self.database.unwrap_or_default() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { &rtdb_testkit::TestHostClock }
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { rtdb_testkit::monotonic() }
+    fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { rtdb_testkit::wall() }
     fn attachment(&mut self) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
     fn attachment_named(&mut self, _: &str) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
     fn check_attachment(&self, _: &Arc<Attachment>) -> std::result::Result<(), Status> { unreachable!() }

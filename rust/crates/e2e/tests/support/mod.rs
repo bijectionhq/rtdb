@@ -259,7 +259,7 @@ impl Cell {
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, rtdb_host::process_runtime::process_clock())).await?;
         let node_id = rtdb_store::directory::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
-        let workers = MemberWorkers::new(Arc::default(), pool.clone(), rtdb_host::process_runtime::process_clock());
+        let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(rtdb_host::host_effects::os_effects().wall()));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = writer_storage(storage, &self.registers, rtdb_store::directory::Cell::new(CELL), &pool, &node_id, &workers)
             .with_parent_roots(Arc::clone(&parent_roots));
@@ -424,7 +424,6 @@ impl Cell {
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
         let effects = rtdb_host::host_effects::os_effects();
         let options = DomainOptions {
-            runtime_clock: rtdb_host::process_runtime::process_clock(),
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
             drift_micros: 1_000,

@@ -70,7 +70,7 @@ async fn start() -> (Placed, Arc<Loopback>) {
     let options = Placed::options();
     let clock = TestClock::starting_at(1_000_000);
     let fragmenter = Arc::new(Loopback::default());
-    let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock);
+    let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
     let services = NodeServices { scan_fragmenter: Some(fragmenter.clone()), ..Placed::services(clock.clone(), local) };
     let placed = Placed::start_with(options, services, clock).await;
     placed.attach(DATABASE).await;

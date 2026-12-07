@@ -84,7 +84,7 @@ impl AccessRegister {
 }
 
 pub struct Attachment {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
@@ -264,17 +264,17 @@ impl Attachment {
 
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
 
-    fn runtime_now(&self) -> Instant { self.clock.runtime_now().into() }
+    fn runtime_now(&self) -> Instant { self.monotonic.now().into_tokio() }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
     pub fn new(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>) -> Self {
         let handle = handle.into();
-        let clock = handle.runtime_clock();
+        let monotonic = handle.monotonic();
         let buffers = handle.files();
         let database_id = handle.database_id();
         let tokens = handle.read_tokens();
         Self {
-            clock,
+            monotonic,
             database_id,
             tokens,
             handle,

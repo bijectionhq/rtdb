@@ -102,12 +102,12 @@ pub(super) struct WriterState {
 
 impl WriterState {
     pub(super) fn unseated(options: &MultiOptions) -> Self {
-        let clock = options.runtime_clock;
+        let monotonic = Arc::clone(&options.monotonic);
         let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
         let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         Self {
             health: Health::Unloaded,
-            witnessed: Arc::new(rtdb_log::WitnessedTime::new(move || clock.runtime_now())),
+            witnessed: Arc::new(rtdb_log::WitnessedTime::new(move || monotonic.now().into_std())),
             keepers,
             time_witnesses,
             epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
@@ -212,9 +212,9 @@ impl SeatLifecycle<'_> {
                     ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
                     ReadHead::Latest => walk(&log, store, &segment).await?,
                 };
-                let clock = database.options.runtime_clock;
+                let monotonic = Arc::clone(&database.options.monotonic);
                 let seat = SeatedLog {
-                    log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || clock.runtime_now())), epoch: WriterEpoch(head.version.0),
+                    log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())), epoch: WriterEpoch(head.version.0),
                     witnessed: Arc::clone(&database.seat.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
@@ -378,9 +378,9 @@ impl SeatLifecycle<'_> {
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }
-        let clock = self.database.runtime_clock();
+        let monotonic = self.database.monotonic();
         self.database.db_log = self.database.db_log.seated(SeatedLog {
-            log, writer: Arc::new(Seat::new(writer, tail, move || clock.runtime_now())
+            log, writer: Arc::new(Seat::new(writer, tail, move || monotonic.now().into_std())
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });

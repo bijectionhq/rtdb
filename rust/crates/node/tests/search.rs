@@ -42,7 +42,7 @@ struct SearchServices {
 fn services() -> SearchServices {
     let (node, artefacts) = rtdb_host::node_assembly::local_services_with_artefacts(
         Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures),
-        rtdb_host::node_assembly::SearchFileFormat::Paged, &rtdb_metrics::ProcessClock,
+        rtdb_host::node_assembly::SearchFileFormat::Paged,
     );
     SearchServices { node, artefacts }
 }

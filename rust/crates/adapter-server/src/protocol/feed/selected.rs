@@ -2,8 +2,7 @@ use std::{future::Future, num::NonZeroUsize, time::Duration};
 
 use rtdb_session::feeds::retained_changes::{Basis, GroupAdmission, Retained, feed::{self, Effect, FirstTouchPage, KeyRange, Poll, Request, SelectedPage, Selection, Wait}};
 
-use rtdb_budget::runtime::HostClock;
-use tokio::time::Instant;
+use rtdb_effects::Monotonic;
 
 use crate::protocol::{Outcome, proto};
 
@@ -92,7 +91,7 @@ fn select<'a, G>(
 /// The supplied wait must observe updates strictly newer than the pending head.
 pub async fn poll_changes<T, Read, Update>(
     wait: Duration,
-    clock: &dyn HostClock,
+    monotonic: &dyn Monotonic,
     mut read: impl FnMut(Wait) -> Read,
     mut updated_after: impl FnMut(u64) -> Update,
 ) -> Outcome<T>
@@ -100,11 +99,11 @@ where
     Read: Future<Output = Outcome<Poll<T>>>,
     Update: Future<Output = Outcome<()>>,
 {
-    let deadline = Instant::from_std(clock.runtime_now()) + wait;
+    let deadline = monotonic.now().saturating_add(wait);
     loop {
         let wait_state = if wait.is_zero() {
             Wait::Immediate
-        } else if Instant::from_std(clock.runtime_now()) >= deadline {
+        } else if monotonic.now() >= deadline {
             Wait::Expired
         } else {
             Wait::BeforeDeadline
@@ -112,9 +111,10 @@ where
         match read(wait_state).await? {
             Poll::Ready(page) => return Ok(page),
             Poll::Pending { observed } if wait_state == Wait::BeforeDeadline => {
-                if let Ok(result) = tokio::time::timeout_at(deadline, updated_after(observed)).await
-                {
-                    result?;
+                tokio::select! {
+                    biased;
+                    result = updated_after(observed) => result?,
+                    () = monotonic.sleep_until(deadline) => {}
                 }
             }
             Poll::Pending { .. } => {
@@ -291,25 +291,32 @@ mod tests {
         assert_eq!(page, 7);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn adapter_feed_timeout_returns_the_latest_covered_page() {
-        let attempts = Cell::new(0);
-        let page = poll_changes(
-            Duration::from_millis(5),
-            &crate::protocol::TestClock,
-            |wait| {
-                attempts.set(attempts.get() + 1);
-                std::future::ready(Ok(if wait == Wait::BeforeDeadline {
-                    Poll::Pending { observed: 4 }
-                } else {
-                    Poll::Ready(4)
-                }))
-            },
-            |_| std::future::pending::<Outcome<()>>(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(page, 4);
-        assert_eq!(attempts.get(), 2);
+    #[test]
+    fn adapter_feed_timeout_returns_the_latest_covered_page() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(1),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        );
+        let monotonic = std::sync::Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let attempts = Cell::new(0);
+            let page = poll_changes(
+                Duration::from_millis(5),
+                monotonic.as_ref(),
+                |wait| {
+                    attempts.set(attempts.get() + 1);
+                    std::future::ready(Ok(if wait == Wait::BeforeDeadline {
+                        Poll::Pending { observed: 4 }
+                    } else {
+                        Poll::Ready(4)
+                    }))
+                },
+                |_| std::future::pending::<Outcome<()>>(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(page, 4);
+            assert_eq!(attempts.get(), 2);
+        });
     }
 }

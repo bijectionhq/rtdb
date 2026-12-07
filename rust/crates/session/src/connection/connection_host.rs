@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_observe::ExecutionObserver;
 use rtdb_sql::PreparedDml;
 use rtdb_tx::scheduled_operation::ScheduledOperation;
-use {rtdb_budget::{runtime::HostClock, memory::MemoryBudget}, rtdb_value::error::Result};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::SessionIdentity;
@@ -27,6 +27,6 @@ pub trait NativeSessionHost: Clone + Send + Sync + 'static {
     fn memory(&self) -> &Arc<MemoryBudget>;
     fn query_memory(&self) -> Arc<MemoryBudget>;
     fn cancellation(&self) -> &CancellationToken;
-    fn runtime_clock(&self) -> &'static dyn HostClock;
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
     fn execution_observer(&self) -> Option<Arc<dyn ExecutionObserver>>;
 }

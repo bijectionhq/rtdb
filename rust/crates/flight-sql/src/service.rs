@@ -136,7 +136,6 @@ impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
 }
 impl Call {
-    pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.service.0.node.runtime_clock() }
     pub(crate) fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { self.service.0.node.monotonic() }
     pub(crate) fn wall(&self) -> Arc<dyn WallClock> { Arc::clone(self.service.0.node.clock()) }
     pub(crate) fn hold_attachment(&mut self, database: &rtdb_session::node_runtime::Database) {
@@ -214,7 +213,8 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
     }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
-    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.call.runtime_clock() }
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { self.call.monotonic() }
+    fn wall(&self) -> Arc<dyn WallClock> { self.call.wall() }
     fn memory(&self) -> &Arc<MemoryBudget> { self.call.memory() }
 
     fn attachment(&mut self) -> Result<Arc<rtdb_session::node_runtime::Database>, Status> {
@@ -265,14 +265,14 @@ impl Service {
     pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
-        let runtime_clock = node.runtime_clock();
-        let exact_reads = Registry::new(clock.clone(), memory.clone(), runtime_clock);
+        let monotonic = node.monotonic();
+        let exact_reads = Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic));
         #[cfg(feature = "multi")]
         let watch_memory = memory.scope_with_limit(256 * 1024 * 1024);
         Ok(Self(Arc::new(Inner {
             #[cfg(feature = "multi")]
             watch_memory,
-            sessions: Registry::new(clock.clone(), memory.clone(), runtime_clock), transactions: Registry::new(clock.clone(), memory.clone(), runtime_clock), prepared: Registry::new(clock, memory, runtime_clock), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
     }
     #[cfg(feature = "multi")]
     pub(crate) fn follower(&self) -> Option<&crate::follower::FollowerRoute> {
