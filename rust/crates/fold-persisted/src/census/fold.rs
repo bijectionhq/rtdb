@@ -82,6 +82,27 @@ impl CensusFold {
         Ok(())
     }
 
+    pub(crate) fn retain(&mut self, keep: impl Fn(RowId) -> bool) -> Result<()> {
+        let removed = self.rows.keys().copied().filter(|&id| !keep(id)).collect::<Vec<_>>();
+        for id in removed { self.erase(id)?; }
+        Ok(())
+    }
+
+    pub(crate) fn readmit(&mut self, giver: &Self, at: Timestamp) -> Result<()> {
+        if self.aggregate.register() != giver.aggregate.register() {
+            return Err(register_mismatch());
+        }
+        for (&id, row) in &giver.rows {
+            let before = self.rows.get(&id).cloned();
+            let mut row = row.clone();
+            if row.timeline.next_change().is_some_and(|change| change <= at) {
+                row.timeline.advance(at)?;
+            }
+            self.replace(id, before.as_ref(), row)?;
+        }
+        Ok(())
+    }
+
     fn replace(&mut self, id: RowId, before: Option<&Row>, after: Row) -> Result<()> {
         let current = after.timeline.current();
         self.aggregate.replace_in(after.bucket, before.and_then(|row| row.timeline.current()), current)?;

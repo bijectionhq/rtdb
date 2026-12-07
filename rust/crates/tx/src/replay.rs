@@ -299,6 +299,8 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
+    restore_reads: Arc<BufferPool>,
+    prepared_restore: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     pub floor: Lsn,
     pub log_floor: Lsn,
     pub head: Lsn,
@@ -412,6 +414,8 @@ impl Committed {
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
+            restore_reads: Arc::new(BufferPool::new(Arc::clone(&catalogs.store), 16 << 20, catalogs.clock)),
+            prepared_restore: None,
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
@@ -866,7 +870,8 @@ impl Committed {
         }
         match record {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
-                self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, version.0))?;
+                let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
+                self.transactions.fold_place(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, version.0), own)?;
             }
             Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 self.transactions.fold_control(stage_2_effect(record, version)?)?;
@@ -897,7 +902,7 @@ impl Committed {
                     scope_change: scope_change.clone(),
                 };
                 let restored = self.transactions.head().restored_shard(restore)?;
-                self.transactions.rebase(restored)?;
+                self.install_restore_census(version, restored)?;
             }
             _ => {}
         }
@@ -1021,6 +1026,29 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
+        if let Record::Restored { cap, position, at, root, kept, scope_change } = &entry.record
+            && self.folds(entry.coordinates.stream) != Folds::Nothing
+        {
+            let version = self.version_of(lsn, entry)?;
+            if !self.rooted(version) {
+                let restore = Restore {
+                    position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
+                    kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
+                    scope_change: scope_change.clone(),
+                };
+                let head = self.transactions.head();
+                let restored = match self.scope {
+                    FoldScope::Home => head.restored(restore.clone())?,
+                    FoldScope::Shard(_) => head.restored_shard(restore.clone())?,
+                };
+                let shard = match self.scope {
+                    FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
+                    FoldScope::Shard(shard) => Some(shard),
+                };
+                let census = restored.census_at_restore(&restore, &self.restore_reads, self.transactions.memory(), shard).await?;
+                self.prepared_restore = Some((version, census));
+            }
+        }
         if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
@@ -1079,6 +1107,12 @@ impl Committed {
             self.transactions.rebase(adopted)?;
         }
         Ok(())
+    }
+
+    fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
+        let (_, census) = self.prepared_restore.take().filter(|(prepared, _)| *prepared == version)
+            .ok_or_else(|| invalid("The restore's census was not prepared at its surviving cut"))?;
+        self.transactions.rebase(restored.with_census(census))
     }
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
@@ -1250,7 +1284,7 @@ impl Committed {
                         scope_change: scope_change.clone(),
                     };
                     let restored = self.transactions.head().restored(restore)?;
-                    self.transactions.rebase(restored)?;
+                    self.install_restore_census(frame_version, restored)?;
                 }
             }
             Record::HistoryPinReleased { name } => {
@@ -1260,7 +1294,8 @@ impl Committed {
             }
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 if !self.rooted(frame_version) {
-                    self.transactions.fold_control(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, frame_version.0))?;
+                    let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
+                    self.transactions.fold_place(rtdb_fold_persisted::meta::place_effect(places, *shard, *epoch, frame_version.0), own)?;
                 }
             }
             // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease. Only home's

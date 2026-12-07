@@ -197,7 +197,14 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
 
 pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let Some(image) = &fork.filtered else {
-        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() }, catalogs).await;
+        let head = open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() }, catalogs).await?;
+        if let Some(cap) = head.meta.lineage().fork_caps().iter().find(|cap| cap.at == fork.at) {
+            let cut = Cut { basis: Basis::new(*database.as_bytes(), cap.position), system_time: cap.system_time };
+            let buffers = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, catalogs.clock));
+            let census = crate::persisted::rebuild_census(&head, &buffers, &catalogs.memory, cut, head.meta.census_register().clone()).await?;
+            return Ok(head.with_census(census));
+        }
+        return Ok(head);
     };
     let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;

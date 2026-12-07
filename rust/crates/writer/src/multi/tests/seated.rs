@@ -2320,6 +2320,7 @@ fn shard_one_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
 #[tokio::test]
 async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_shard() {
     use rtdb_format::log_record::shard::ShardId;
+    use rtdb_tx::replay::Committed;
     use rtdb_value::id::Place;
 
     let cell = Cell::new();
@@ -2348,12 +2349,20 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     let roots = writer.sharded().unwrap().roots();
     assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
     assert_eq!(roots[0].frontier, one, "shard 1's root covers its last write");
+    let replayed = Committed::read_head(&writer.db_log, &writer.catalogs, writer.options.adapter_receipt_retention, None)
+        .await.unwrap_or_else(|_| panic!("home's recorded census prefix replays"));
+    writer.install_committed(replayed);
+    let totals = writer.recorded_census(None).await.unwrap().ungrouped();
+    assert_eq!(totals.live_keys, 2);
+    assert_eq!(totals.logical_key_bytes, 18);
+    assert_eq!(totals.index_bytes, 0);
 
     // A park merges shard 1 into home, hands the log back to today's writer and parks at one shard.
     writer.park_shards().await.unwrap();
     assert!(writer.sharded().is_none());
     assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "today's writer took the log back");
     assert_eq!(super::visible_docs(&writer).await, 2, "home holds both shards' rows after the merge");
+    assert_eq!(writer.head().meta.census_aggregate().ungrouped(), totals);
 
     writer.options.shards = std::num::NonZeroU32::new(1).unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();

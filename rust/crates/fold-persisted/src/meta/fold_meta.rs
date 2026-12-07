@@ -666,6 +666,8 @@ impl FoldMeta {
 
     pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census.aggregate() }
 
+    pub fn census_fold(&self) -> &crate::census::CensusFold { &self.census }
+
     pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { Arc::make_mut(&mut self.census) }
 
     pub fn with_census_fold(mut self, census: crate::census::CensusFold) -> Self {

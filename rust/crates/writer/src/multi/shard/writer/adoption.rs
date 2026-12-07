@@ -33,7 +33,7 @@ impl ShardWriter {
     /// `Place` among the frames folds as the global record it is. Every global record at or below `through` is then
     /// applied, since the tail carries each one. Refuses [`SHARD_TAIL_BELOW_HEAD`], applying nothing, when a
     /// transaction lies at or below this shard's head.
-    pub(crate) fn apply_tail(
+    pub(crate) async fn apply_tail(
         &mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version, moved: &[PlaceRange],
     ) -> Result<()> {
         let applied = self.applied_through();
@@ -45,7 +45,7 @@ impl ShardWriter {
         let mut globals = globals.into_iter().peekable();
         for frame in frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
-                self.apply_global(&global)?;
+                self.apply_global(&global).await?;
             }
             match &frame.record {
                 // A cross-shard share folds at its slot's version, restricted as a transaction is (SHARD-v1 §6).
@@ -70,13 +70,13 @@ impl ShardWriter {
                     }
                 }
                 Record::Shard(ShardRecord::Place { .. }) => {
-                    self.apply_global(&GlobalRecord { version: frame.version, record: frame.record.clone() })?;
+                    self.apply_global(&GlobalRecord { version: frame.version, record: frame.record.clone() }).await?;
                 }
                 _ => {}
             }
         }
         for global in globals {
-            self.apply_global(&global)?;
+            self.apply_global(&global).await?;
         }
         self.globals_through = self.globals_through.max(through);
         self.pipeline.withdraw();
@@ -90,12 +90,12 @@ impl ShardWriter {
     /// (SHARD-v1 §8, §9 stage 2), whose frames home's log does not hold. Every global record at or below
     /// `globals_through` counts as applied afterwards, as home's log holds them all. An `Adopted` folds the frames its
     /// copied tail carries, as a replay of it does; a referenced tail lies in home's log, below the receiver's first root.
-    pub(crate) fn replay_stream(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, globals_through: Version) -> Result<()> {
+    pub(crate) async fn replay_stream(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, globals_through: Version) -> Result<()> {
         self.pipeline.withdraw();
         let mut globals = globals.into_iter().peekable();
         for frame in frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
-                self.apply_global(&global)?;
+                self.apply_global(&global).await?;
             }
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, tail, .. }) = &frame.record {
@@ -114,7 +114,7 @@ impl ShardWriter {
             self.pipeline.durable_mut().apply(at.0, record)?;
         }
         for global in globals {
-            self.apply_global(&global)?;
+            self.apply_global(&global).await?;
         }
         self.globals_through = self.globals_through.max(globals_through);
         self.pipeline.withdraw();
@@ -160,7 +160,7 @@ impl ShardWriter {
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
-        self.take_granted(&granted)?;
+        self.take_granted(&granted).await?;
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
@@ -206,15 +206,17 @@ impl ShardWriter {
     /// after the cap has no row to undo, but its global replica, the definitions and custody it applied from home's
     /// global records after the cap, goes back to the cap whatever its own head. A shard with rows after the cap must
     /// have an empty live index: the restore flushes it first.
-    pub(super) fn apply_restored(&mut self, version: Version, record: &Record) -> Result<()> {
+    pub(super) async fn apply_restored(&mut self, version: Version, record: &Record) -> Result<()> {
         let Record::Restored { cap, position, at, root, kept, scope_change } = record else { return Ok(()) };
         let restore = rtdb_fold_persisted::meta::Restore {
             position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
             kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
             scope_change: scope_change.clone(),
         };
-        let restored = self.pipeline.durable().head().restored_shard(restore)?;
-        self.rebase(restored)
+        let durable = self.pipeline.durable();
+        let restored = durable.head().restored_shard(restore.clone())?;
+        let census = restored.census_at_restore(&restore, &self.buffers, durable.memory(), Some(self.shard)).await?;
+        self.rebase(restored.with_census(census))
     }
 
     /// Ends this shard once it has merged into another (SHARD-v1 §8 step 4): its writer stops, and its state is handed

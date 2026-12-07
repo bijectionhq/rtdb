@@ -233,11 +233,51 @@ impl HeadState {
         self.restored(RestoreRecord { position, ..restore })
     }
 
+    pub fn with_census(mut self, census: crate::census::CensusFold) -> Self {
+        self.meta = Arc::new(self.meta.as_ref().clone().with_census_fold(census));
+        self
+    }
+
+    pub fn census_for_places(&self, keep: impl Fn(rtdb_value::id::Place) -> bool) -> Result<Self> {
+        use rtdb_value::id::Place;
+
+        let placed = self.snapshot.table_catalog().entries()
+            .filter(|entry| !self.snapshot.placement(&entry.table).is_home())
+            .map(|entry| crate::census::table_id(self.snapshot.lineage_keys(), &entry.table))
+            .collect::<BTreeSet<_>>();
+        let mut meta = self.meta.as_ref().clone();
+        meta.census_fold_mut().retain(|(table, iid)| {
+            let place = if placed.contains(&table) {
+                Place::At(iid.0[..4].try_into().expect("a placed IID starts with four place bytes"))
+            } else {
+                Place::Home
+            };
+            keep(place)
+        })?;
+        Ok(Self { meta: Arc::new(meta), ..self.clone() })
+    }
+
+    pub fn census_for_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
+        let placement = self.meta.shard_placement();
+        self.census_for_places(|place| placement.owner(place).shard == shard)
+    }
+
+    pub async fn census_at_restore(
+        &self, restore: &RestoreRecord, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>, shard: Option<rtdb_format::log_record::shard::ShardId>,
+    ) -> Result<crate::census::CensusFold> {
+        let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
+        let census = crate::persisted::rebuild_census(self, buffers, memory, cut, self.meta.census_register().clone()).await?;
+        match shard {
+            None => Ok(census),
+            Some(shard) => Ok(self.clone().with_census(census).census_for_shard(shard)?.meta.census_fold().clone()),
+        }
+    }
+
     /// This head after a merge's catalog-only `Publish` at `at` (SHARD-v1 §8 step 3): every live file of each table of
     /// `giver`, the head of the shard merging into this one, re-admitted as this catalog's own with `first` unchanged
     /// ([`BoundedCatalog::readmit`]). A table of which the giver holds no live file is skipped, and so is one already
-    /// re-admitted, so a replayed merge changes nothing. The fold metadata and the live index stay this head's: the
-    /// giver's unflushed tail comes over as its `Adopted` frames, never through these files.
+    /// re-admitted, so a replayed merge changes nothing. The giver's unflushed tail comes over as its `Adopted` frames.
     pub async fn readmitted(&self, at: Pos, giver: &HeadState) -> Result<Self> {
         let tables: Vec<TableRef> = giver.catalog.tables()
             .filter(|table| giver.catalog.flushed(table).is_some() && giver.catalog.retirement(table).is_none())
@@ -262,7 +302,9 @@ impl HeadState {
             }
         }
         let snapshot = own.snapshot.clone().with_trie_catalog(Arc::new(view));
-        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&own.meta) })
+        let mut meta = own.meta.as_ref().clone();
+        meta.census_fold_mut().readmit(giver.meta.census_fold(), own.cut().system_time)?;
+        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) })
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.

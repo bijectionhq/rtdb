@@ -25,7 +25,7 @@ use tokio::sync::{Notify, oneshot};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
-    meta::ShardPlacement,
+    meta::{PlacedRange, ShardPlacement},
     pages::{BoundedCatalog, ShardRoot, catalog_id},
     table_catalog::{Limits, UnpublishedBudget},
 };
@@ -237,6 +237,8 @@ impl Sharded {
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
         let handoff = split(&self.home, giving, receiver, places.clone()).await?;
+        let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
+        let base = base.census_for_places(|place| ranges.iter().any(|range| range.holds(place)))?;
         let catalog = base.catalog.with_catalog_id(catalog_id(self.database, receiver))
             .with_places(Some(places))?
             .with_shard_roots(Vec::new())?;
@@ -427,6 +429,8 @@ impl Sharded {
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
         let handoff = split(&self.home, giving, receiver, places.clone()).await?;
+        let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
+        let base = base.census_for_places(|place| ranges.iter().any(|range| range.holds(place)))?;
         let catalog = base.catalog.with_catalog_id(catalog_id(self.database, receiver))
             .with_places(Some(places))?
             .with_shard_roots(Vec::new())?;
@@ -584,6 +588,46 @@ impl Sharded {
 }
 
 impl MultiDatabase {
+    pub async fn recorded_census(
+        &self, time: Option<rtdb_value::timestamp::Timestamp>,
+    ) -> Result<rtdb_fold_persisted::census::Aggregate> {
+        use rtdb_fold_persisted::census::Aggregate;
+        use rtdb_value::timestamp::Timestamp;
+
+        let state = self.state();
+        let home = state.transactions.head();
+        let placement = home.meta.shard_placement();
+        let mut shard_folds = vec![(home.meta.census_fold().clone(), home.cut().system_time)];
+        let through = state.stream.version(state.head)?;
+        for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
+            let head = if let Some(stream) = placement.stream_of(shard) {
+                let listed = home.catalog.shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
+                    .ok_or_else(|| Anomaly::fault(super::SHARD_EXACT_ROOT_MISSING, "The recorded cut has no root for a placed shard"))?;
+                let head = home.shard_root_head(listed).await?;
+                let databases = self.shard_databases()?;
+                let log = databases.reader(stream.database()).await?;
+                let epoch = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.epoch;
+                let source = SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), state.head)?;
+                let frames = tail_across(&source, log.as_ref(), shard, Version(stream.since), listed.frontier, through).await?;
+                let globals = super::topology::global_records(&source, listed.frontier, through).await?;
+                let mut shard_state = TransactState::new(head, Arc::clone(&self.options.memory));
+                super::fold_exact(&mut shard_state, &frames, &globals, through, shard, &self.buffers).await?;
+                shard_state.head().clone()
+            } else {
+                Committed::open_shard(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, state.head, home, shard)
+                    .await.map_err(replay_failure)?.transactions.head().clone()
+            };
+            shard_folds.push((head.meta.census_fold().clone(), head.cut().system_time));
+        }
+        let time = time.unwrap_or_else(|| shard_folds.iter().map(|(_, time)| *time).max().unwrap_or(Timestamp::MIN));
+        let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
+        for (mut fold, _) in shard_folds {
+            fold.advance(time)?;
+            aggregate.merge(fold.aggregate())?;
+        }
+        Ok(aggregate)
+    }
+
     /// Builds the stage-1 shard runtime of this seated writer (SHARD-v1 §0): [`MultiDatabase::shard_runtime`] hands the
     /// log to home, and every shard other than home that home's root of roots lists, or whose stream the log holds,
     /// opens from its listed root plus its stream's suffix ([`Committed::open_shard`]), under its epoch in the placement
@@ -704,7 +748,7 @@ impl MultiDatabase {
                 // Its next root resumes no earlier than this one.
                 writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
             }
-            writer.replay_stream(&frames, globals, globals_through)?;
+            writer.replay_stream(&frames, globals, globals_through).await?;
             home.raise_time(writer.head().cut().system_time);
             home.resumed_own(shard, writer.stream_through());
             match &listed {

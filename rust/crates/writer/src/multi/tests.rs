@@ -1053,6 +1053,7 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     let child = cell.writer(kept, 1).await;
     assert_eq!(visible_docs(&child).await, 2, "the kept fork reads the head the restore undid");
     assert_eq!(visible_docs(&writer).await, 1);
+    assert_eq!(writer.head().meta.census_aggregate().ungrouped().live_keys, visible_docs(&writer).await);
 }
 
 

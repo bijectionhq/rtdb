@@ -248,6 +248,20 @@ impl TransactState {
         Ok(())
     }
 
+    pub fn fold_place(&mut self, effect: FoldMetaEffect, own: rtdb_format::log_record::shard::ShardId) -> Result<()> {
+        use rtdb_format::log_record::shard::ShardId;
+
+        let meta = Arc::new(self.head.meta.apply(effect)?);
+        let head = HeadState { meta, ..self.head.clone() };
+        // The retiring giver still supplies its root to the merge.
+        self.head = if own == ShardId::HOME || !head.meta.shard_placement().ranges_of(own).is_empty() {
+            head.census_for_shard(own)?
+        } else {
+            head
+        };
+        Ok(())
+    }
+
     /// Folds the metadata effect of home's global record on a shard other than home (SHARD-v1 V6), stamped at `time`,
     /// the system time home's record took ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
     pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {

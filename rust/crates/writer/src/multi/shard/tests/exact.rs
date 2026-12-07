@@ -27,6 +27,10 @@ fn empty_state(database: &Database) -> TransactState {
     TransactState::new(head, MemoryBudget::new(1 << 24))
 }
 
+fn buffers(database: &Database) -> Arc<rtdb_unit_store::cache::BufferPool> {
+    Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, &rtdb_testkit::TestHostClock))
+}
+
 #[tokio::test]
 async fn an_exact_read_across_shards_starts_each_shard_at_a_root_below_the_version_and_adds_its_stream_through_it() {
     let database = Database::new();
@@ -65,7 +69,7 @@ async fn an_exact_read_across_shards_starts_each_shard_at_a_root_below_the_versi
     assert_eq!(frames.iter().map(|frame| frame.version.0).collect::<Vec<_>>(), vec![b1]);
     assert_eq!(globals.iter().map(|global| global.version.0).collect::<Vec<_>>(), vec![1, 2], "the two Place records");
     let mut state = empty_state(&database);
-    fold_exact(&mut state, &frames, &globals, v, ShardId(2)).unwrap();
+    fold_exact(&mut state, &frames, &globals, v, ShardId(2), &buffers(&database)).await.unwrap();
     assert_eq!(state.cut().basis.position(), b1);
     assert_eq!(state.head().meta.shard_placement().owner(TWO).shard, ShardId(2));
 
@@ -78,7 +82,7 @@ async fn shard_one_at(database: &Database, indexes: &StreamIndexes, v: Version) 
     let plan = plan_exact(Version(0), &[root(ShardId(1), Version(0))], &BTreeSet::from([ShardId(1)]), indexes, v).unwrap();
     let (frames, globals) = exact_suffix(&*database.log, &plan[0], v).await.unwrap();
     let mut state = empty_state(database);
-    fold_exact(&mut state, &frames, &globals, v, ShardId(1)).unwrap();
+    fold_exact(&mut state, &frames, &globals, v, ShardId(1), &buffers(database)).await.unwrap();
     state
 }
 

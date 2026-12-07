@@ -73,6 +73,7 @@ pub(super) struct PeerContext<'a> {
     /// The decision's granted time: every version at or below `before` took an earlier one (V1).
     pub(super) time: Option<Timestamp>,
     pub(super) memory: Arc<MemoryBudget>,
+    buffers: &'a Arc<BufferPool>,
 }
 
 impl PeerContext<'_> {
@@ -105,7 +106,7 @@ impl PeerContext<'_> {
                 continue;
             }
             let mut state = TransactState::new(head, Arc::clone(&self.memory));
-            fold_exact(&mut state, &forwarded.frames, &[], self.before, shard)?;
+            fold_exact(&mut state, &forwarded.frames, &[], self.before, shard, self.buffers).await?;
             let cut = state.cut();
             let at = if cut.basis.position() <= self.before.0 {
                 cut
@@ -124,9 +125,9 @@ impl PeerContext<'_> {
 /// peers and port beside its pipeline, which the decision takes mutably.
 pub(super) fn peer_context<'a>(
     peers: Option<&'a Arc<dyn PeerReads>>, port: &'a Arc<dyn ShardPort>, own: ShardId, version: Version, time: Option<Timestamp>,
-    memory: Arc<MemoryBudget>,
+    memory: Arc<MemoryBudget>, buffers: &'a Arc<BufferPool>,
 ) -> Option<PeerContext<'a>> {
-    Some(PeerContext { own, peers: peers?, port, before: Version(version.0.saturating_sub(1)), time, memory })
+    Some(PeerContext { own, peers: peers?, port, before: Version(version.0.saturating_sub(1)), time, memory, buffers })
 }
 
 fn not_running(shard: ShardId) -> Anomaly {
@@ -333,7 +334,7 @@ impl ShardWriter {
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask, transaction,
             participants: participants.iter().map(|shard| (*shard, Hold::default())).collect(),
         }).await?;
-        self.take_granted(&granted)?;
+        self.take_granted(&granted).await?;
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
@@ -434,7 +435,7 @@ impl ShardWriter {
             None => opened,
         };
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, &self.buffers);
         let decided = resolve_across(&mut self.pipeline, &buffers, peers, request, admission,
             |pipeline, reads: &ReadSet| pipeline.decide(grant.frame(), request, reads, floor, FEATURES, claims)).await;
         let record = match decided {

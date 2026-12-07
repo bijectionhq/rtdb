@@ -554,6 +554,61 @@ type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
 type ChargeEvent<'v> = dyn FnMut(&StoredEvent) -> Result<()> + Send + 'v;
 type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
 
+pub async fn rebuild_census(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    cut: Cut, register: rtdb_format::census::CensusRegister,
+) -> Result<crate::census::CensusFold> {
+    use crate::{census, meta::FoldMetaView};
+
+    let masks = crate::read::masks(head);
+    let head = head.with_lineage_erasures(masks);
+    let mut census = census::CensusFold::empty(register);
+    let tables = head.catalog.tables().chain(head.snapshot.table_names()).collect::<BTreeSet<_>>();
+    for table in tables {
+        if !census::includes(table) || head.catalog.retirement(table).is_some() { continue; }
+        let definition = head.meta.definition_at(table, cut.system_time);
+        if definition.is_some_and(|definition| definition.dropped) { continue; }
+        let generation = definition.map_or(0, |definition| definition.generation);
+        let resident = head.make_resident(std::slice::from_ref(table)).await?;
+        let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+        let table_id = census::table_id(head.snapshot.lineage_keys(), table);
+        let mut spans = vec![(0u128, u128::MAX)];
+        while let Some((lower, upper)) = spans.pop() {
+            let mut events = Vec::new();
+            let mut held = 4096_usize;
+            let mut scratch = memory.reserve(held)?;
+            let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
+            let visited = reader.visit(table, range, &mut |event| {
+                if !matches!(event.operation, StoredOperation::Erase) && (event.system_from > cut.system_time
+                    || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cut.basis.position())))
+                {
+                    return Ok(());
+                }
+                if matches!(event.operation, StoredOperation::Put(_)) && generation > 0
+                    && rtdb_format::protected_row::written_basis(&event).is_none_or(|basis| basis.position() < generation)
+                {
+                    return Ok(());
+                }
+                held = held.saturating_add(event_bytes(&event)?);
+                grow(&mut scratch, held)?;
+                events.push(event);
+                Ok(())
+            }).await;
+            if visited.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) && lower < upper {
+                let middle = lower + (upper - lower) / 2;
+                spans.extend([(middle + 1, upper), (lower, middle)]);
+                continue;
+            }
+            visited?;
+            events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
+            for event in events {
+                census.apply_event(table, table_id, cut.system_time, event)?;
+            }
+        }
+    }
+    Ok(census)
+}
+
 /// Rebuilds one table's inherited events at the exact cut.
 pub async fn filtered_fork_rows(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,

@@ -428,7 +428,7 @@ pub async fn adopt_own(
     } else {
         super::topology::global_records(home_log, frontier.max(applied), handoff.place).await?
     };
-    receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places)?;
+    receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places).await?;
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 
@@ -472,7 +472,7 @@ pub async fn merge_own_into_home(
     } else {
         let frames = tail_across(home_log, port.log().as_ref(), shard, Version(own.since), giver.head().catalog.frontier(), handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
-        home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places)?;
+        home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
         home_writer.append_adopted(handoff.place, shard, root, tail).await?
     };

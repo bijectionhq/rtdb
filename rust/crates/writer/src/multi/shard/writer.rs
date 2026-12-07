@@ -249,7 +249,7 @@ impl ShardWriter {
         let mut globals = forwarded.globals.into_iter().peekable();
         for frame in forwarded.frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
-                self.apply_global(&global)?;
+                self.apply_global(&global).await?;
             }
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
@@ -259,7 +259,7 @@ impl ShardWriter {
             self.pipeline.durable_mut().apply(at.0, record)?;
         }
         for global in globals {
-            self.apply_global(&global)?;
+            self.apply_global(&global).await?;
         }
         self.pipeline.withdraw();
         self.settle_live();
@@ -508,7 +508,7 @@ impl ShardWriter {
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
-        self.take_granted(&granted)?;
+        self.take_granted(&granted).await?;
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
         self.check_grant(&grant)?;
@@ -539,7 +539,7 @@ impl ShardWriter {
     /// shard's stream on its behalf, a cross-shard `Slot` and its ending, interleaved by version with the global
     /// records, each of which applies before any later version. A share folds at its slot's version, below every
     /// decision this writer makes at the grant.
-    fn take_granted(&mut self, granted: &Granted) -> Result<()> {
+    async fn take_granted(&mut self, granted: &Granted) -> Result<()> {
         let mut globals = granted.globals.iter().peekable();
         let mut folded = false;
         for frame in &granted.stream {
@@ -547,7 +547,7 @@ impl ShardWriter {
                 continue;
             }
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
-                self.apply_global(global)?;
+                self.apply_global(global).await?;
             }
             if !folded {
                 self.pipeline.withdraw();
@@ -559,7 +559,7 @@ impl ShardWriter {
             }
         }
         for global in globals {
-            self.apply_global(global)?;
+            self.apply_global(global).await?;
         }
         if folded {
             self.settle_live();
@@ -696,7 +696,7 @@ impl ShardWriter {
         if granted.grants.len() != admitted.len() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
         }
-        self.take_granted(&granted)?;
+        self.take_granted(&granted).await?;
         let buffers = Arc::clone(&self.buffers);
         // Checked at the head the batch decides at, after the globals the grant shipped moved any place. A writer with
         // peers reads a claim's footprint on every shard at the version below its decision's (SHARD-v1 §6.3 step 3), so
@@ -729,7 +729,7 @@ impl ShardWriter {
                 (None, None) => claims,
             };
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, &self.buffers);
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,
                 |pipeline, reads: &ReadSet| match &ready.kind {
                     Kind::Plain | Kind::Granted { .. } => pipeline.decide(grant.frame(), request, reads, floor, FEATURES, claims),
@@ -851,19 +851,21 @@ impl ShardWriter {
     /// shard's own rows and its global replica ([`ShardWriter::apply_restored`]). An erase-ledger record or another
     /// masking record is applied in stage 1 as the ordering point it is, and its effects on the shard's own rows are
     /// built with the erasure of shards.
-    fn apply_global(&mut self, global: &GlobalRecord) -> Result<()> {
+    async fn apply_global(&mut self, global: &GlobalRecord) -> Result<()> {
         if global.version <= self.globals_through {
             return Ok(());
         }
         match &global.record {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
-                self.pipeline.fold_control(place_effect(places, *shard, *epoch, global.version.0))?;
+                self.pipeline.withdraw();
+                self.pipeline.durable_mut().fold_place(place_effect(places, *shard, *epoch, global.version.0), self.shard)?;
+                self.pipeline.withdraw();
             }
             // Stage 2: where a shard's stream lives (SHARD-v1 §9), which every shard's placement map holds.
             Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {
                 self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
             }
-            Record::Restored { .. } => self.apply_restored(global.version, &global.record)?,
+            Record::Restored { .. } => self.apply_restored(global.version, &global.record).await?,
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
                     let time = tx.receipt().system_time;

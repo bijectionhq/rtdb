@@ -229,7 +229,10 @@ impl SeatLifecycle<'_> {
             Some(opening) => opening,
             None => root.decode()?,
         };
-        let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        let mut state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        if !state.transactions.head().catalog.shard_roots().is_empty() {
+            state.read_multiplexed(rtdb_tx::replay::FoldScope::Home);
+        }
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log));
         if read_head == ReadHead::Recorded {

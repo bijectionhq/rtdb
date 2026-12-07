@@ -1576,6 +1576,9 @@ rule HeadsReadNeverWakes {
     -- Compaction preserves the logical totals of the cut.
     -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.
+    -- Restore rebuilds the census at the surviving cut under the caps and erasures of the restored view.
+    -- Each shard maintains the contributions of its owned places.
+    -- A database census merges the totals of its active shards at the common recorded cut.
     -- Read access to a database's Heads also admits LogicalCensus.
     -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database (with Moved on a pool-moved source head).
     -- HeadChanged carries the current head version and its recorded cut.
