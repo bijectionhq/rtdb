@@ -117,7 +117,17 @@ impl Registry {
     }
 }
 impl ExecutionObserver for Registry {
-    fn timer_instant(&self) -> std::time::Instant { self.monotonic.now().into_std() }
+    fn start_timer(self: Arc<Self>, timer: ExecutionTimer) -> Option<Box<dyn Send + Sync>> {
+        struct Sample { registry: Arc<Registry>, timer: ExecutionTimer, started: Tick }
+        impl Drop for Sample {
+            fn drop(&mut self) {
+                let elapsed = self.registry.monotonic.now().saturating_duration_since(self.started);
+                self.registry.record_duration(self.timer, elapsed);
+            }
+        }
+        let started = self.monotonic.now();
+        Some(Box::new(Sample { registry: self, timer, started }))
+    }
 
     fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration) {
         let index = match timer { ExecutionTimer::Query => 0, ExecutionTimer::TxAwait => 1, ExecutionTimer::TxSubmit => 2, ExecutionTimer::TxExecute => 3, ExecutionTimer::PgwireTransaction => 4, ExecutionTimer::TxOp => 5, ExecutionTimer::CompactorJob => 6, ExecutionTimer::DurableCommitLag => 7, ExecutionTimer::StagedCommitLag => 8, ExecutionTimer::BlockUpload => 9, ExecutionTimer::TrieDelete => 10, ExecutionTimer::BlockFileDelete => 11, ExecutionTimer::TableBlockFileDelete => 12, ExecutionTimer::OffloadedPayloadDelete => 13,

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionTimer { Query, TxAwait, TxSubmit, TxExecute, PgwireTransaction, TxOp, CompactorJob, DurableCommitLag, StagedCommitLag, BlockUpload, TrieDelete, BlockFileDelete, TableBlockFileDelete, OffloadedPayloadDelete, SourceAppend, ResolveSource, ReplicaAppend, ReadBackApply }
@@ -17,7 +17,9 @@ pub enum ConnectionEvent { Opened, Cancelled, Refused }
 
 /// Callbacks complete synchronously and must not panic or retain operation payloads.
 pub trait ExecutionObserver: Send + Sync {
-    fn timer_instant(&self) -> Instant;
+    /// Starts a timed sample on this observer's own clock.
+    /// Returning `None` falls back to recording a zero-duration completion when [`ExecutionSample`] drops.
+    fn start_timer(self: Arc<Self>, _timer: ExecutionTimer) -> Option<Box<dyn Send + Sync>> { None }
     fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration);
     fn record_error(&self, error: ExecutionError);
     fn connection_event(&self, _event: ConnectionEvent) {}
@@ -35,25 +37,29 @@ pub trait ExecutionObserver: Send + Sync {
     }
 }
 
+enum SampleState {
+    Guard(Box<dyn Send + Sync>),
+    Fallback { observer: Arc<dyn ExecutionObserver>, timer: ExecutionTimer },
+}
+
 pub struct ExecutionSample {
-    timing: Option<(Arc<dyn ExecutionObserver>, ExecutionTimer, Instant)>,
+    state: Option<SampleState>,
 }
 
 impl ExecutionSample {
     pub fn new(observer: Option<Arc<dyn ExecutionObserver>>, timer: ExecutionTimer) -> Self {
-        Self {
-            timing: observer.map(|observer| {
-                let started = observer.timer_instant();
-                (observer, timer, started)
-            }),
-        }
+        let state = observer.map(|observer| match Arc::clone(&observer).start_timer(timer) {
+            Some(guard) => SampleState::Guard(guard),
+            None => SampleState::Fallback { observer, timer },
+        });
+        Self { state }
     }
 }
 
 impl Drop for ExecutionSample {
     fn drop(&mut self) {
-        if let Some((observer, timer, started)) = &self.timing {
-            observer.record_duration(*timer, observer.timer_instant().saturating_duration_since(*started));
+        if let Some(SampleState::Fallback { observer, timer }) = self.state.take() {
+            observer.record_duration(timer, Duration::ZERO);
         }
     }
 }
@@ -64,12 +70,22 @@ mod tests {
     use std::sync::Mutex;
 
     struct Observer {
-        now: Mutex<Instant>,
+        now: Mutex<Duration>,
         samples: Mutex<Vec<(ExecutionTimer, Duration)>>,
     }
 
     impl ExecutionObserver for Observer {
-        fn timer_instant(&self) -> Instant { *self.now.lock().unwrap() }
+        fn start_timer(self: Arc<Self>, timer: ExecutionTimer) -> Option<Box<dyn Send + Sync>> {
+            struct Guard { observer: Arc<Observer>, timer: ExecutionTimer, started: Duration }
+            impl Drop for Guard {
+                fn drop(&mut self) {
+                    let now = *self.observer.now.lock().unwrap();
+                    self.observer.record_duration(self.timer, now.saturating_sub(self.started));
+                }
+            }
+            let started = *self.now.lock().unwrap();
+            Some(Box::new(Guard { observer: self, timer, started }))
+        }
 
         fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration) {
             self.samples.lock().unwrap().push((timer, elapsed));
@@ -80,11 +96,10 @@ mod tests {
 
     #[test]
     fn dropping_a_sample_records_time_from_the_observer() {
-        let start = Instant::now();
-        let observer = Arc::new(Observer { now: Mutex::new(start), samples: Mutex::new(Vec::new()) });
+        let observer = Arc::new(Observer { now: Mutex::new(Duration::ZERO), samples: Mutex::new(Vec::new()) });
         let sample = ExecutionSample::new(Some(observer.clone()), ExecutionTimer::Query);
         let elapsed = Duration::from_millis(17);
-        *observer.now.lock().unwrap() = start + elapsed;
+        *observer.now.lock().unwrap() = elapsed;
         assert!(observer.samples.lock().unwrap().is_empty());
         drop(sample);
         assert_eq!(*observer.samples.lock().unwrap(), [(ExecutionTimer::Query, elapsed)]);
