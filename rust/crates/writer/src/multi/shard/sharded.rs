@@ -132,6 +132,12 @@ impl Sharded {
     /// [`Sharded::transact`], and before the next dispatch.
     pub fn writer(&self, shard: ShardId) -> Option<&ShardWriter> { self.writers.get(&shard) }
 
+    /// Home's state: its writer's at rest, else the state its running lane last published.
+    pub fn home_head(&self) -> Option<rtdb_fold_persisted::head::HeadState> {
+        self.writers.get(&ShardId::HOME).map(|writer| writer.head().clone())
+            .or_else(|| self.lanes.get(&ShardId::HOME).and_then(|lane| lane.reader().head()))
+    }
+
     /// What a lane signals after a batch that left the trim gate asking a flush: the pipeline then runs
     /// [`Sharded::enforce_trim`].
     pub(crate) fn trim_due(&self) -> Arc<Notify> { Arc::clone(&self.due) }

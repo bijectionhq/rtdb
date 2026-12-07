@@ -454,6 +454,11 @@ impl WritePipeline {
     pub async fn planned_head(&self) -> Result<(HeadState, PlannedPublisher<'_>)> {
         let cut = self.fresh_cut().await?;
         let (head, mark) = self.ordered(move |database| Box::pin(async move {
+            // A database of shards is written by home's shard writer, not this one (SHARD-v1 §4): its head is home's,
+            // which routes a read and answers its catalog; the read's parts take their own cut across shards.
+            if let Some(home) = database.sharded().and_then(|sharded| sharded.home_head()) {
+                return Ok((home, database.ledger_reads.mark()));
+            }
             if !matches!(database.role(), Role::Writer(_)) {
                 return Err(no_writer());
             }

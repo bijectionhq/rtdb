@@ -72,6 +72,16 @@ impl DatabaseSnapshot {
         Self::sharded(parts, storage, scan_factory)
     }
 
+    /// Whether this is one read a transaction resolves against: its one partition, or a read across shards at one
+    /// version (SHARD-v1 §4), each partition serving its shard's share of the rows.
+    fn resolves_one_read(&self) -> bool {
+        match self.partitions.len() {
+            0 => false,
+            1 => true,
+            _ => self.shares.iter().all(|share| matches!(share, PartitionShare::Shard { .. })),
+        }
+    }
+
     /// The rows the partition at `index` serves.
     pub fn share(&self, index: usize) -> &PartitionShare { self.shares.get(index).unwrap_or(&PartitionShare::Whole) }
 
@@ -291,7 +301,7 @@ impl CatalogSnapshot {
     fn from_captures(default_database: String, databases: BTreeMap<String, DatabaseCapture>, transaction_scoped: bool) -> Result<Self> {
         if !databases.contains_key(&default_database) { return Err(invalid("missing-default-database", "Default database has no pinned snapshot")); }
         if transaction_scoped && databases.len() != 1 { return Err(invalid("transaction-catalog-scope", "An index-time query must contain exactly its transaction's database")); }
-        if transaction_scoped && databases.get(&default_database).is_none_or(|database| database.snapshot().partitions.len() != 1) {
+        if transaction_scoped && databases.get(&default_database).is_none_or(|database| !database.snapshot().resolves_one_read()) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
         Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
