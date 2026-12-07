@@ -264,7 +264,7 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 }
 
 /// Per-family replica observation set registered at construction from the host's closed family list
-/// (pass B section family names; replaces `ReplicaRecordKind`).
+/// Each measurement is labelled by its section family name.
 pub struct ReplicaFamilyTimers {
     timers: BTreeMap<String, TimerHandle>,
 }

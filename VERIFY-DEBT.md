@@ -2371,3 +2371,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(columnar): add bounded kernel boundary for arrow-select and MutableArrayData` (gx-budget, Pass G item 8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --test kernel_boundary`.
 
 - Per commit: `refactor(crypto): extract the Foundation signing crate` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-crypto --lib` and `cargo test --locked -p rtdb-identity --lib a_process_key_signature_verifies_under_its_spki`.
+- Per commit: `tidy(testkit): retire the pre-shard encoding baseline` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-history entry::tests` and `cargo check --locked -p rtdb-testkit --all-targets` in the final pass.
