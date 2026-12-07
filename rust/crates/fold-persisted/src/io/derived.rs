@@ -53,15 +53,15 @@ pub async fn publish_derived_file(output: DerivedOutput<'_>, publisher: &dyn Der
 {
     let rebuilt = tries.iter().flat_map(|key| catalog.rebuilt_files(&table.table, key, &staged.record))
         .collect::<std::collections::BTreeSet<_>>();
-    publish_derived_run(output, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect(), None).await
+    publish_derived_run(output, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect()).await
 }
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries` beside the files they
-/// already hold, retiring exactly the derived files named in `retires` in the same publication: a merge names its inputs. A rebuild that masks an erase names it as its witness.
+/// already hold, retiring exactly the derived files named in `retires` in the same publication.
 /// Returns the catalog's decision, as `publish_derived_file` does.
 #[allow(clippy::too_many_arguments)]
 pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
-    entry: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>, erase: Option<Version>) -> Result<Decision>
+    entry: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>) -> Result<Decision>
 {
     let table = &entry.table;
     let extends = tries.iter().map(|key| match catalog.derived_input(table, key) {
@@ -90,11 +90,6 @@ pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn Deri
     };
     let record = derived_retirement(entry.oid, base, retires.into_iter().map(Retirement::File).collect(),
         extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
-    let record = if let Some(erase) = erase {
-        let mut wire = rtdb_format::log::proto::Publication::from(&record);
-        wire.ordered_index_erase = Some(erase.0);
-        rtdb_format::PublishRecord::try_from(wire)?
-    } else { record };
     publisher.publish_derived(record).await
 }
 
@@ -186,7 +181,7 @@ mod tests {
         publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
+        publish_derived_run(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged, Vec::new()).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
         let keyed = TrieCatalog::default();

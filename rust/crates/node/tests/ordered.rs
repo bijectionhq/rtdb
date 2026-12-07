@@ -95,12 +95,11 @@ async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
 }
 
 #[tokio::test]
-async fn ordered_packs_extend_across_repeated_l0_compaction() {
+async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compaction() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
-    let mut previous = pack_names(&placed, "xtdb").await;
-    assert!(!previous.is_empty());
+    assert!(!pack_names(&placed, "xtdb").await.is_empty());
 
     for (id, priority, expected) in [(13, 2, [11, 13]), (14, 1, [11, 14])] {
         commit(&mut session, &format!("INSERT INTO orders RECORDS {{_id: {id}, customer: 'a', priority: {priority}}}")).await;
@@ -109,47 +108,9 @@ async fn ordered_packs_extend_across_repeated_l0_compaction() {
 
         let catalog = placed.trie_catalog("xtdb").await;
         assert!(catalog.current_tries(&orders()).iter().all(|trie| trie.key.level() > 0));
-        let current = pack_names(&placed, "xtdb").await;
-        assert!(previous.is_subset(&current));
-        assert_eq!(current.len(), previous.len() + 1);
+        assert!(!pack_names(&placed, "xtdb").await.is_empty());
         assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, expected);
-        previous = current;
     }
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() {
-    let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
-    indexed_orders(&placed, &mut session).await;
-    let previous = pack_names(&placed, "xtdb").await;
-    assert!(!previous.is_empty());
-
-    commit(&mut session, "ERASE FROM orders WHERE _id = 11").await;
-    placed.flush("xtdb").await;
-    let db_id = placed.database_id("xtdb");
-    let storage = placed.cell.storage();
-    let outcomes = rtdb_erasure::Collector::over(storage, placed.cell.keeper_time(db_id)).run_erasures(db_id).await.unwrap();
-    assert!(!outcomes.is_empty());
-    let serving = placed.serving("xtdb");
-    let (root, catalog) = {
-        let maintenance = serving.maintenance();
-        (maintenance.job_root().await.unwrap(), maintenance.applied_head().await.unwrap().catalog)
-    };
-    let tries = catalog.tries(&orders()).await.unwrap();
-    assert!(tries.descriptors().iter().any(|file| file.data.as_ref().and_then(|data| data.sealed.as_ref())
-        .is_some_and(|seal| seal.overlay.is_some())));
-    let cancellation = CancellationToken::new();
-    let pass = storage.artefact_requests(db_id, root, &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Pass { kind } if kind == ORDERED_KIND)).unwrap();
-    assert_eq!(placed.apply_job("xtdb", pass).await, Some(Decision::Applied));
-    let current = pack_names(&placed, "xtdb").await;
-    assert_eq!(current.len(), 1);
-    assert!(previous.is_disjoint(&current));
-    assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [12]);
-
     drop(session);
     placed.stop().await;
 }

@@ -1891,31 +1891,12 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- RTDB readers accept either framing for every kind, so records and files written before this framing existed still replay.
 }
 
-contract OrderedIndexReplay {
-    @invariant PackChain
-        -- Ordered-index maintenance is the ordered-index artefact kind's pass, run against a planned root by the domain's job protocol.
-        -- Each step publishes one pack: a derived file holding the pages it wrote and the checkpoint it reached, recorded on the table's live tries at its newest source position.
-        -- A pack covers the source positions after its predecessor's through its own, and its record carries that span, its rebuild scope and its replayed source rows, never a value.
-        -- A checkpoint reads through the chain of packs from its rebuild to itself, and a chain missing any pack is not read.
-        -- The writer carries ordered packs from the live inputs of an L0 compaction to its current L1 output.
-        -- An erase reaches the ordered packs of its tables wherever the packs are anchored.
-
-    @invariant StructuralCoverage
-        -- A checkpoint through a position covers every live trie at or before it.
-        -- It advances by replaying the level-0 tries after it, and a reader replays them after it too.
-        -- When compaction writes a trie past the checkpoint, maintenance advances over the uncovered events in revision order.
-        -- A read leaves replay of a compacted tail to maintenance.
-        -- A rebuild replays every live trie of the table as one block at the newest source position, and retires every pack the definition version still records in the same publication.
-        -- A rebuild is refused, and the table read without the index, while its live data files exceed a quarter of the maintenance memory budget.
-
-    @invariant ErasureBeforePublication
-        -- A step identifies the last erase of each entity across its inputs before projecting events into the ordered index.
-        -- An advance whose inputs hold an erase declines, and the rebuild that follows excludes events from before each erase from its historical roots.
-        -- A read checks the checkpoint's erase mask and replays the erases after it, which cut the historical roots they reach.
-        -- A rebuild uses the patched trie views and witnesses the latest table erase it masked.
-
-    @invariant RetiredWithTheirDefinition
-        -- A pass retires every pack of a definition version at or below its basis that is no longer in force.
+contract OrderedIndexSections {
+    @invariant PerOwnerSections
+        -- Ordered secondary indexes are built as self-contained Format 16 per-owner packed CowTree sections under the database's `DerivedLane`.
+        -- Each derived record names its owner trie and `OwnerView`; chains, checkpoints, frontiers, cross-trie replay, and L0-to-L1 pack carry are retired.
+        -- Readers verify format generation, declaration generation, `OwnerView` equality, and receipt specification digest before scanning through `BufferPool` (`Residency`).
+        -- Erasure patches an owner's `OwnerView` and reaches only the derived artefacts of the tries whose row bounds it reaches.
 }
 
 contract StandaloneCompactor {

@@ -1,109 +1,33 @@
 -- allium: 3
--- Ordered secondary indexes over resolved table events.
--- Table events and capture follow db.allium and allium/live-index.allium.
+-- Per-owner Format 16 ordered secondary indexes on the shared packed CowTree (Pass K K-06r).
+-- Table events and capture follow db.allium and allium/live-index.allium; host ports follow side-index.allium.
 -- See rust/crates/ordered-index/src.
 
 entity Definition {
-    identity: String
+    name: String
     generation: Integer
     columns: List<String>
 }
 
-entity Checkpoint {
+entity OrderedSection {
     definition: Definition
-    frontier: Integer
-    page_scope: Integer
-    source_rows: Integer
+    owner_view: OwnerView
+    format_generation: Integer
+    spec_digest: Bytes
+    root: Option<RootRef>
 }
 
 -- Invariants
 --
 -- Repeating a declaration with IF NOT EXISTS preserves the definition and its generation.
--- A checkpoint is published in a pack: a derived file holding the pages its step wrote and its manifest, recorded on the table's newest live tries (db.allium: OrderedIndexReplay).
--- A pack's record carries its span, its rebuild scope and its replayed source rows, and its artefact id is a digest of the definition and layout, never a name.
--- A checkpoint covers every live trie at or before its frontier, and is usable only while every pack of its chain from its rebuild is recorded.
--- A manifest read admits the head pack's manifest extent before decoding it, and refuses a manifest that disagrees with its record's span.
--- A checkpoint root owns its retained pointer backing after manifest decode workspace is released.
--- A root contains each winning indexed row over disjoint valid-time spans at its system-time point.
--- Aligned bucket decomposition places an eligible row in exactly one of the prefixes containing a valid-time point.
--- A revision edits both sides of a changed projection. Unchanged spans retain their postings.
--- Revision replay funds its span and edit storage and carries each retained span allocation with its correction group.
--- Replay resolves the affected addresses against the same pre-revision root before applying the revision's edits.
--- Replay can group sorted correction addresses under common page fences, with bounded page reads inside the operation's memory budget.
--- A grouped read can decode independent Arrow IPC branch pages concurrently under their page reservations.
--- Plain scalar keys project from selected positions in the source Arrow columns.
--- Retained projected tuples own compact key batches and their memory reservations.
--- A contiguous, all-valid selection may share compact, layout-compatible Arrow buffers whose backing capacity is known.
--- A governed put binds its typed Arrow identity to the borrowed identity in its event header.
--- A Binary identity in an ordered tuple compares by its complete unsigned bytes and agrees with its typed posting handle.
--- A world shadow's logical null field marker identifies a local tombstone.
--- Leaf edits and correction writes select key slots from their Arrow columns across plain and dense-union layouts.
--- Each rebuilt slot derives its layout from selected rows and assigns dense-union offsets in selection order.
--- Compact contiguous selections may share the backing allocations of index-owned Arrow keys.
--- A rebuilt leaf transfers its construction grant to new backing and retains the existing owners of shared buffers.
--- A correction page serializes just the Arrow key rows for the validity spans it owns.
--- Ordered leaf publication writes canonical IPC body buffers into the final page allocation.
--- A decoded correction group shares the admitted page backing with its validity spans.
--- The read opens a root at its system-time point and applies captured uncovered events, including erasures.
--- A snapshot may reuse decoded index definitions for the same catalog read time.
--- A snapshot may reuse projected tail changes from the same definition and captured source block.
--- A read or maintenance cycle owns index page buffers for its own lifetime.
--- A reachability walk releases each opened page after visiting its references unless the page already belongs to the cycle's seek cache.
--- A point read merges bucket prefixes in key order.
--- Ordered-index checkpoint manifests, revision directories, and branch pages use Arrow IPC on every store.
--- Posting and correction pages carry Arrow IPC payloads.
--- The checkpoint checksum binds its frontier, page scope, source row count, erase mask digest, and optional revision root reference.
--- Maintenance advances a checkpoint over the events after its frontier.
--- When a compacted trie spans that frontier, maintenance uses its event positions to project only the uncovered events.
--- Maintenance merges overlapping tail sources in revision order before applying their edits.
--- A rebuild is refused while its table's live data files exceed a quarter of the maintenance memory budget, counted under `rtdb_ordered_index_rebuild_refused_total` with a warning naming the table and index, and the table is read without the index.
--- A reader finds a page in the pack whose span holds its generation, and validates its size and digest before decoding its contents.
--- Arrow references bind the measured subtree count, domain, and coefficient alongside the full key fences.
--- One Arrow reference row binds the pointer identity once and carries its first and last typed fences separately.
--- An Arrow posting fence can share its address bytes under the reservation already held by its key tuple.
--- Every immutable page reference binds its exact subtree entry count and full fences.
--- A covered held count subtracts the full-key boundary ranks in each bucket containing the requested valid instant.
--- The bucket cover makes the counts disjoint across the visible postings for that instant.
--- Unsigned Arrow cells compare at their signed execution widths for bounds, seeks, and page order.
--- Zoned microsecond timestamp keys compare by their instant for bounds, seeks, and page order.
--- Floating-point ordering distinguishes signed zeros and ties every NaN last. Zero and NaN bounds are left to the row predicate, and NaNs match no indexed comparison.
--- A covered point read streams typed batches of the requested columns from those postings after applying every predicate.
--- A negotiated standalone held range reply emits complete Arrow IPC messages under the original witness and lifetime release checks.
--- A payload seek applies remaining predicates to batches resolved at the captured basis, then gathers the qualifying batch and row offsets in index order.
--- A seek evaluates each bound expression once for its comparison keys.
--- A held range compares variable-width selector values within their caller's lifetime.
--- A live range can require a valid-time interval over the complete requested key bounds, including a vacant range.
--- The horizon stops at or before any matching posting's activation or expiry and is enforced at ordered acceptance.
--- A point scan funds merge heads by bucket count, tree frames as paths grow, and result staging by batch size.
--- A candidate scope has one sorted Arrow IID column for membership and range intersection.
--- Filtering and output use the same resolved payload batches.
--- Gathering nested payloads preserves their source Arrow vectors and composes their selected positions in index order.
--- A contiguous forward run of plain text, binary, UUID, Boolean, or microsecond instant cells may share its selected value bytes.
--- A contiguous forward covered result may share its byte-aligned validity bits.
--- The result's bitmaps expose only bits belonging to selected rows.
--- Hosted shared buffers retain the page permit through synchronous wire encoding and drop before transport waits.
--- Hosted APIs returning Arrow arrays to callers use independent result buffers.
--- An ordered distinct page filters eligible rows before counting each distinct sort prefix once.
--- All participating equality classes must be adjacent in the index order.
--- On the ordinary fallback plan, an input-opening error takes precedence over an OFFSET or FETCH error.
--- After the input opens, OFFSET is checked before FETCH.
--- A usable chain binds the same table erase mask in every pack.
--- An erasure removes the IID's old membership from every affected root.
--- The rebuild reads the catalog's patched trie views, applies the captured lineage mask, and retires the packs it replaces.
--- A rebuild can publish on a trie admitted before the latest table erase using the erase it masked as a witness.
--- Replay discovers captured erase cuts before it writes pages, and projects each IID from its latest erase onward.
--- Replay can retain decoded input pages through erase discovery and key projection within its memory budget.
--- Replay validates every input row's event controls before projecting selected rows in bounded chunks.
--- Revisions assembled in the same replay share each complete identity's retained bytes and reservation.
--- When retention is declined, replay can read exact IPC blocks from the held source in file order.
--- Each range agrees with the observed file identity, and the replay releases its backing after key projection.
--- A rebuild's scope is one past its frontier, and every pack of its chain carries that scope.
--- Page addresses within a chain retain their source block, which names the one pack whose span holds it.
--- A rebuild retires every pack its definition version records in its own publication, and collection takes them once no root reaches them.
--- L0 compaction carries each ordered pack of its inputs onto the current L1 output in the publication that replaces the inputs.
--- Rewrites that materialize an erase, a custody revocation, a cap, or a history horizon can discard their inputs' packs.
--- A millisecond date key uses the UTC day containing its value, including for negative milliseconds.
--- Date32 and Date64 values on the same day use the same epoch-day key.
--- The layout version participates in every definition's derived address.
--- Older postings with truncating Date64 keys are bypassed while the new layout is built.
--- A pass retires every pack of a definition version that has left force, as it does a dropped definition's.
+-- Every ordered-index record is derived from one owner trie alone and stored as a single self-contained Format 16 packed CowTree object.
+-- Entries are unresolved tuples `(key_atoms..., iid, system_from, valid_from, valid_to)` encoded by the unified order-preserving `KeyCodec`.
+-- Valid-time bucket decomposition, checkpoint chains, source frontiers, cross-trie revision replay, correction groups, L0-to-L1 pack carry, and rebuild refusals are retired.
+-- Every CowTree page read goes through the node's unified `BufferPool` (`Residency`) via `ResidencyPageReader`, and `rtdb-format::cow_page::decode_referenced` verifies page length and SHA-256 digest before decoding.
+-- Readers accept an owner's section only when `format_generation == 16`, `definition_version == declaration.generation`, `record.owner_view == trie.owner_view`, and `receipt.spec_digest` matches the declaration.
+-- If any live trie lacks a matching Format 16 section for its current `OwnerView`, the reader declines with `Decline::NotCovered`.
+-- If a recorded Format 16 receipt or page is missing or corrupt, the reader declines with `Decline::Damaged`, and the host's `DeclinePolicy` records an incident and dispatches repair to the database's `DerivedLane`.
+-- Readers return IIDs (`ClaimShape::Narrow`) or bound-ordered `(Iid, OrderBound)` streams (`ClaimShape::Ordered`) for `BoundMerge` and `SortLimit`, never rows, values, or visibility.
+-- The host resolves visibility and re-checks every predicate on all returned candidates.
+-- Unsigned integers compare as exact `i128`, millisecond dates map to UTC days, zoned microsecond timestamps compare by instant, and floats distinguish signed zeros with NaN ordered last (zero and NaN bounds stay on the exact row predicate).
+-- A database's `DerivedLane` retires records whose `OwnerView` is superseded by an erase metadata patch or whose declaration generation has left force.

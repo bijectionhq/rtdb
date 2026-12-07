@@ -23,12 +23,12 @@ An accepted model run establishes its invariants within the configured bounds.
 
 The runtime attachment owns the profile and passes it to the exact snapshot store. [Serving attachment](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/journal/hosted/storage.rs) · [Exact snapshot](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/journal/hosted/storage/snapshot.rs)
 Definition addressing binds that profile to a separate layout identity at the same definition generation. [Definition](../../rust/crates/ordered-index/src/lib.rs)
-Checkpoint admission and publication own the selected manifest's format, checksum, frontier, source count, and revision root. [Checkpoint](../../rust/crates/ordered-index/src/checkpoint.rs)
-Tree page opening owns the bounded fetch, digest, reachable page formats, and validation of each opened page against its reference. [Tree](../../rust/crates/ordered-index/src/tree.rs)
-Maintenance rebuilds from captured inputs, including pinned source versions for eligible projected reads, before publishing the replacement. [Maintenance](../../rust/crates/ordered-index/src/maintenance.rs)
+Receipt admission and publication own the Format 16 section's format, specification digest, and `CowTree` root reference. [Section](../../rust/crates/ordered-index/src/section.rs)
+`CowTree` page opening owns the bounded residency fetch, length, SHA-256 digest, and validation of each opened page against its reference. [CowPage](../../rust/crates/format/src/cow_page.rs)
+Per-owner section reads check `OwnerView`, format generation, and receipt digest before scanning through `BufferPool` (`Residency`). [Plugin](../../rust/crates/ordered-index/src/plugin.rs)
 The current models assume a correctly bound layout and page interpretation.
 Composing the installed attachments, the Arrow decoder and reservation lifetimes, and exact provider recovery with those premises remains an open refinement.
-Source fixtures compare shared and installed checkpoint reads in both materialized and projected form and exercise format refusal after admission and digest validation. [Contract tests](../../rust/crates/ordered-index/src/checkpoint.rs)
+Section tests compare forward and reverse Format 16 section scans through node residency and exercise format refusal on legacy receipts. [Contract tests](../../rust/crates/ordered-index/src/section.rs)
 
 ### Repair and cleanup
 

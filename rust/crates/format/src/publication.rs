@@ -354,7 +354,6 @@ impl PublishRecord {
             horizon: horizon.map(|horizon| horizon.0),
             derivations: Vec::new(),
             retirements: Vec::new(),
-            ordered_index_erase: None,
         })?;
         if record.publication != *publication {
             return Err(invalid_publication("Publication outputs are not its descriptors' data objects, in order"));
@@ -363,8 +362,6 @@ impl PublishRecord {
     }
 
     pub fn wire(&self) -> &proto::Publication { &self.wire }
-
-    pub fn ordered_index_erase(&self) -> Option<Version> { self.wire.ordered_index_erase.map(Version) }
 
     pub fn publication(&self) -> &kernel::Publication { &self.publication }
 
@@ -433,12 +430,6 @@ impl TryFrom<proto::Publication> for PublishRecord {
             && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none() && publication.horizon.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field"));
-        }
-        if let Some(erase) = wire.ordered_index_erase
-            && (erase > publication.base.0 || derivations.is_empty() || derivations.iter().flat_map(Derivation::artefacts)
-                .any(|(_, file)| file.metadata.as_ref().is_none_or(|record| record.kind() != "ordered-index")))
-        {
-            return Err(invalid_publication("Only ordered index packs may witness an erase at or before their planning cut"));
         }
         let mut tries = std::collections::BTreeSet::new();
         if let Some(derivation) = derivations.iter().find(|derivation| !tries.insert(derivation.trie)) {
@@ -791,19 +782,6 @@ mod tests {
         let both = publication::DerivedRetirement { file: Some(name(40).into()),
             ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
         assert!(PublishRecord::try_from(proto::Publication { retirements: vec![both], ..proto::Publication::from(&merge) }).is_err());
-    }
-
-    #[test]
-    fn only_a_pack_built_after_the_witnessed_erase_can_decode_with_a_witness() {
-        let record = derived_publication(7, Version(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
-        let mut wire = proto::Publication::from(&record);
-        wire.ordered_index_erase = Some(5);
-        assert!(PublishRecord::try_from(wire.clone()).is_err());
-        wire.derivations[0].artefacts[0].metadata.as_mut().unwrap().kind = Some("ordered-index".into());
-        let accepted = PublishRecord::try_from(wire.clone()).unwrap();
-        assert_eq!(accepted.ordered_index_erase(), Some(Version(5)));
-        wire.ordered_index_erase = Some(7);
-        assert!(PublishRecord::try_from(wire).is_err());
     }
 
     #[test]

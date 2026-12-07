@@ -182,26 +182,14 @@ impl Locator for WriteHistoryLocator {
     }
 }
 
-/// Text terms and accelerator keys over a trie, and ordered packs over the table's history.
+/// Per-owner derived artefacts over a trie (search, vector, spatial, ordered-index).
 pub struct ArtefactLocator;
 
 #[async_trait::async_trait]
 impl Locator for ArtefactLocator {
     fn kind(&self) -> PageKind { PageKind::Artefact }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        let ordered = |artefact: &publication::DerivedFile| {
-            artefact.metadata.as_ref().is_some_and(|record| record.kind() == "ordered-index")
-        };
-        let mut reached = derived(self.kind(), site, erased, |artefact| !is_write_history(artefact) && !ordered(artefact))?;
-        let Site::File { table, file } = site else { return Ok(reached); };
-        if erased.of(table).is_some() {
-            for artefact in file.artefacts.iter().filter(|artefact| ordered(artefact)) {
-                if let Some(object) = artefact.object.as_ref().map(object_key).transpose()?.flatten() {
-                    reached.push(ObjectReach { kind: self.kind(), object, reach: Reach::Whole });
-                }
-            }
-        }
-        Ok(reached)
+        derived(self.kind(), site, erased, |artefact| !is_write_history(artefact))
     }
 }
 
@@ -359,13 +347,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_erase_reaches_ordered_packs_on_a_trie_written_after_the_erase() {
+    async fn a_per_owner_ordered_section_on_a_later_trie_is_untouched_by_an_earlier_erase() {
         let (table, erased) = subjects();
         let mut later = file(101);
         let record = rtdb_format::log::proto::ArtefactRecord { kind: Some("ordered-index".into()), ..Default::default() };
         later.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
         let reached = footprint(&Site::File { table: &table, file: &later }, &erased, &Routed(None)).await.unwrap();
-        assert_eq!(reached.len(), 1);
-        assert_eq!((reached[0].kind, &reached[0].reach), (PageKind::Artefact, &Reach::Whole));
+        assert!(reached.is_empty());
     }
 }

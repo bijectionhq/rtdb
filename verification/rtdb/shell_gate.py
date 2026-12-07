@@ -2618,39 +2618,48 @@ class ShellTests(unittest.TestCase):
             proof, ("Err(keyhome::Error::Destroyed | keyhome::Error::Punctured) => Ok(true),",),
         )
 
-    def test_ordered_pack_tail_cannot_include_a_compacted_trie(self):
-        guard = "if trie.key.level() != 0 {\n            return None;\n        }"
+    def test_ordered_cow_page_verifies_length_and_digest_before_decoding(self):
+        check = "if bytes.len() as u64 != page.length || digest(&bytes) != page.digest {"
         self.check_rejected_replacements(
-            "ordered-packs", "the structural tail skips prior tries and rejects a compacted later trie",
-            guard, (guard.replace("!= 0", "> 1"),),
+            "ordered-packs", "tree verifies page length and digest before decoding",
+            check, (
+                "if bytes.len() as u64 != page.length {",
+                "if digest(&bytes) != page.digest {",
+                "if false {",
+            ),
         )
 
-    def test_ordered_pack_chain_rejects_another_scope_or_an_overlap(self):
-        link = "by_end.get(&(head.span.scope, after))"
+    def test_ordered_cow_tree_load_cannot_skip_decode_referenced(self):
+        call = "let page = decode_referenced(store.get_page(root).await?, root)?;"
         self.check_rejected_replacements(
-            "ordered-packs", "a chain reaches the rebuild by matching endpoints within the head scope",
-            link, (link.replace("head.span.scope", "head.span.scope + 1"), link.replace("after)", "after + 1)")),
+            "ordered-packs", "cow tree load decodes every page through decode_referenced",
+            call, ("let page = decode(store.get_page(root).await?, root.height)?;",),
         )
 
-    def test_ordered_pack_read_cannot_use_the_first_pack_as_a_default(self):
-        covering = "self.packs.iter().find(|pack| pack.span.after < generation && generation <= pack.span.through)"
+    def test_ordered_residency_reader_reads_exact_referenced_page_range(self):
+        span = "let range = offset..offset.saturating_add(u64::from(length));"
         self.check_rejected_replacements(
-            "ordered-packs", "the unique covering pack supplies the referenced page length",
-            covering, ("self.packs.first()",),
+            "ordered-packs", "the unique covering page reference supplies the exact range length",
+            span, ("let range = 0..u64::from(length);",),
         )
 
-    def test_ordered_pack_rebuild_publishes_all_retirements(self):
-        publish = "self.publish(value, definition, &tree, span, roots.archived, retires, publisher, cancellation).await"
+    def test_ordered_reader_requires_owner_view_and_format_generation_equality(self):
+        owner_view = "&& record.owner_view() == resolved_view"
+        format_gen = "&& record.typed_format_generation() == Some(ORDERED_FORMAT)"
         self.check_rejected_replacements(
-            "ordered-packs", "a rebuild takes all live tries and publishes every recorded retirement with its rebuilt pack",
-            publish, (publish.replace("retires", "Vec::new()"),),
+            "ordered-packs", "each live trie must match format generation, declaration generation, and owner view before reading",
+            owner_view, ("&& true",),
+        )
+        self.check_rejected_replacements(
+            "ordered-packs", "each live trie must match format generation, declaration generation, and owner view before reading",
+            format_gen, ("&& true",),
         )
 
-    def test_ordered_pack_advance_cannot_ignore_an_erase(self):
-        scope = "if cuts.cuts.scope != 0 {"
+    def test_ordered_reader_verifies_receipt_spec_digest_and_declines_corrupt(self):
+        guard = "Ok(receipt) if receipt.spec_digest == expected_digest => receipt,"
         self.check_rejected_replacements(
-            "ordered-packs", "an advance declines erases before applying any source",
-            scope, ("if false {",),
+            "ordered-packs", "each ordered receipt must verify its specification digest before scanning",
+            guard, ("Ok(receipt) => receipt,",),
         )
 
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):

@@ -1,5 +1,3 @@
-mod ordered_index_runtime;
-
 use std::sync::Arc;
 
 use rtdb_fold_persisted::PartitionValue;
@@ -24,7 +22,7 @@ pub fn default_artefact_kinds() -> Vec<Arc<dyn rtdb_fold_persisted::derived::Art
     default_search().artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager, ordered_index_runtime::RUNTIME)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
     ]).collect()
 }
 
@@ -81,7 +79,7 @@ pub async fn open_with_memory(
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),
-        ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),
+        ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new()),
     };
     Node::open_with_memory(options, services, memory, assembly).await
 }

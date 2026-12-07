@@ -154,12 +154,7 @@ impl TableCat {
         if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         if Lsn(at.0) <= record.publication().base { return Decision::BaseNotBeforePublication; }
-        let witness = record.ordered_index_erase();
-        if let Some(witness) = witness
-            && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase))
-        {
-            return Decision::InvalidErasureWitness(witness);
-        }
+        let witness: Option<Version> = None;
         if !fresh.is_empty() && let Some(erase) = self.last_erase {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
@@ -618,28 +613,6 @@ mod tests {
         assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
         assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
             "a group artefact is one object recorded on each trie it covers");
-    }
-
-    #[test]
-    fn an_ordered_index_can_publish_over_a_patched_trie_with_the_current_erase_witness() {
-        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        catalog.last_erase = Some(Version(8));
-        let mut pack = derived(1, 50, 1);
-        pack.metadata.as_mut().unwrap().kind = Some("ordered-index".into());
-        let build = derive(9, &[(1, pack)]);
-        let witnessed = |erase| {
-            let mut wire = rtdb_format::log::proto::Publication::from(&build);
-            wire.ordered_index_erase = Some(erase);
-            PublishRecord::try_from(wire).unwrap()
-        };
-        assert_eq!(catalog.decide(Version(10), PRODUCER, &build), Decision::TaintedInput { name: name(1), erase: Version(8) });
-        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(7)), Decision::TaintedInput { name: name(1), erase: Version(8) });
-        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(9)), Decision::InvalidErasureWitness(Version(9)));
-
-        let rebuilt = catalog.publish(Version(10), PRODUCER, &witnessed(8)).unwrap();
-        assert_eq!(artefacts_of(&rebuilt, 1), [name(50)]);
-        catalog.last_erase = Some(Version(10));
-        assert_eq!(catalog.decide(Version(11), PRODUCER, &witnessed(8)), Decision::ErasedSincePlan(Version(10)));
     }
 
     #[test]
