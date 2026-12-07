@@ -1,0 +1,25 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "admission checks the key against the pool's watermark before it writes a receipt or dispatches": "\\.map_or\\(i64::MIN,\\s*\\|t\\|\\s*t\\.value\\);\\s*receipt_key\\.check_admission\\(now_millis,\\s*self\\.max_future_skew_millis,\\s*watermark\\)\\?;[\\s\\S]*?if\\s*let\\s*Err\\(existing\\)\\s*=\\s*self\\.records\\.begin_receipt\\(\\&pool,\\s*receipt_key,\\s*\\&initial\\)\\.await\\?\\s*\\{[\\s\\S]*?let\\s*outcome\\s*=\\s*self\\.dispatcher\\.dispatch\\(\\&pool,\\s*act\\)\\.await\\?;",
+        "a key reused for another request conflicts and a recorded outcome replays without dispatching": "if\\s*existing\\.value\\.request_fingerprint\\s*!=\\s*fingerprint\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?if\\s*let\\s*Some\\(outcome\\)\\s*=\\s*existing\\.value\\.outcome\\s*\\{\\s*return\\s*Ok\\(outcome\\);\\s*\\}\\s*\\}",
+        "a dispatched outcome is recorded on the key's receipt": "let\\s*outcome\\s*=\\s*self\\.dispatcher\\.dispatch\\(\\&pool,\\s*act\\)\\.await\\?;\\s*let\\s*_\\s*=\\s*self\\s*\\.records\\s*\\.finish_receipt\\(\\&pool,\\s*receipt_key,\\s*fingerprint,\\s*outcome\\.clone\\(\\)\\)\\s*\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "a key at or below the watermark or beyond the skew is refused": "if\\s*self\\.issued_at_millis\\s*<=\\s*expired_through\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?if\\s*self\\.issued_at_millis\\s*>\\s*now_millis\\.saturating_add\\(max_future_skew_millis\\)\\s*\\{\\s*return\\s*Err\\(",
+        "the watermark only advances": "if\\s*current\\.is_some_and\\(\\|\\&v\\|\\s*v\\s*>=\\s*through_millis\\)\\s*\\{\\s*Ok\\(None\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(Some\\(through_millis\\)\\)\\s*\\}",
+        "a receipt begins only on an absent key": "match\\s*reg\\.create\\(\\&reg_key,\\s*record\\)\\.await\\?\\s*\\{\\s*PutOutcome::Applied\\(tag\\)\\s*=>\\s*Ok\\(Ok\\(tag\\)\\),",
+        "an outcome is recorded only on an unfinished receipt of the same request": "if\\s*existing\\.request_fingerprint\\s*!=\\s*fingerprint\\s*\\|\\|\\s*existing\\.outcome\\.is_some\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}"
+      }
+    }
+  ]
+}

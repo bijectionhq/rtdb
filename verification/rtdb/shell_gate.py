@@ -510,6 +510,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_lifecycle_receipts_replay_their_recorded_outcome_under_the_pool_watermark(self):
+        shell = "lifecycle-receipts"
+        for law, original, replacement in (
+            ("admission checks the key against the pool's watermark before it writes a receipt or dispatches",
+             "receipt_key.check_admission(now_millis, self.max_future_skew_millis, watermark)?;", ""),
+            ("a key reused for another request conflicts and a recorded outcome replays without dispatching",
+             "if existing.value.request_fingerprint != fingerprint {", "if false {"),
+            ("a key reused for another request conflicts and a recorded outcome replays without dispatching",
+             "if let Some(outcome) = existing.value.outcome {", "if let Some(_outcome) = None::<LifecycleOutcome> {"),
+            ("a dispatched outcome is recorded on the key's receipt",
+             ".finish_receipt(&pool, receipt_key, fingerprint, outcome.clone())", ".finish_receipt(&pool, receipt_key, [0; 32], outcome.clone())"),
+            ("a key at or below the watermark or beyond the skew is refused",
+             "if self.issued_at_millis <= expired_through {", "if self.issued_at_millis < expired_through {"),
+            ("the watermark only advances",
+             "if current.is_some_and(|&v| v >= through_millis) {", "if false {"),
+            ("a receipt begins only on an absent key",
+             "match reg.create(&reg_key, record).await? {", "match reg.put(&reg_key, record).await? {"),
+            ("an outcome is recorded only on an unfinished receipt of the same request",
+             "if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {",
+             "if existing.request_fingerprint != fingerprint {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_named_or_pinned_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names or pins the child"
         children = " || lineage::has_child(store, parent, child).await?"
