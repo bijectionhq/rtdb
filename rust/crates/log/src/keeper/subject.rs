@@ -19,12 +19,13 @@ impl SubjectCodec for LogkeeperSubjectCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::{NodeId, PoolAddress};
+    use rtdb_identity::PoolAddress;
+    use rtdb_value::names::NodeId;
     use uuid::Uuid;
 
     #[test]
     fn logkeeper_subjects_keep_the_transport_names_and_ignore_retired_role_names() {
-        let subject = NodeSubject { node: NodeId(Uuid::from_u128(1)), scope: PoolAddress::new("cell-a", "pool-a").unwrap() };
+        let subject = NodeSubject { node: NodeId::new(Uuid::from_u128(1)).unwrap(), scope: PoolAddress::new("cell-a", "pool-a").unwrap() };
         let mut names = LogkeeperSubjectCodec.encode(&subject).to_vec();
         assert!(names.iter().all(|name| name.starts_with("urn:logkeeper:")));
         names.extend(["urn:logkeeper:role:worker".into(), "urn:logkeeper:role:keeper".into()]);

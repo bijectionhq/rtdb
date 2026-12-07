@@ -3,23 +3,12 @@
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::{CellName, PoolName}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::{CellName, NodeId, PoolName}};
 use uuid::Uuid;
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
 pub const CONTROL_POOL: &str = "control";
-
-/// One process for its life. ECS task ids become node ids, so the caller
-/// never chooses its own.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
-pub struct NodeId(pub Uuid);
-
-impl fmt::Display for NodeId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
-    }
-}
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -126,7 +115,7 @@ impl SubjectCodec for UrnSubjectCodec {
     fn encode(&self, subject: &NodeSubject) -> [String; 3] {
         let prefix = self.prefix;
         [
-            format!("{prefix}node:{}", subject.node.0.hyphenated()),
+            format!("{prefix}node:{}", subject.node.as_uuid().hyphenated()),
             format!("{prefix}cell:{}", subject.scope.cell),
             format!("{prefix}pool:{}", subject.scope.pool),
         ]
@@ -139,9 +128,10 @@ impl SubjectCodec for UrnSubjectCodec {
             let repeated = if let Some(value) = name.strip_prefix("node:") {
                 let id = Uuid::parse_str(value)
                     .ok()
-                    .filter(|id| !id.is_nil() && id.hyphenated().to_string() == value)
+                    .filter(|id| id.hyphenated().to_string() == value)
+                    .and_then(|id| NodeId::new(id).ok())
                     .ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))?;
-                node.replace(NodeId(id)).is_some()
+                node.replace(id).is_some()
             } else if let Some(value) = name.strip_prefix("cell:") {
                 cell.replace(value).is_some()
             } else if let Some(value) = name.strip_prefix("pool:") {
@@ -192,7 +182,7 @@ mod tests {
     use super::*;
 
     fn subject(pool: &str) -> NodeSubject {
-        NodeSubject { node: NodeId(Uuid::from_u128(1)), scope: PoolAddress::new("cell-a", pool).unwrap() }
+        NodeSubject { node: NodeId::new(Uuid::from_u128(1)).unwrap(), scope: PoolAddress::new("cell-a", pool).unwrap() }
     }
 
     #[test]

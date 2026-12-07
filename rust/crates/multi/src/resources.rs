@@ -69,9 +69,11 @@ pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSe
 pub(crate) async fn domain_due_signing_keys(
     settings: &crate::config::DomainStorageSettings, cell: &str, pool: &str,
 ) -> Result<rtdb_unit_store::crypt::due_signing::DueSigningKeys> {
+    let domain = rtdb_value::names::DomainName::try_from(settings.domain.as_str().to_owned())?;
+    let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
+    let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
     let (primary, replica, kms) = domain_key_media(settings).await?;
-    rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(settings.domain.as_str(), cell, pool, primary, replica, kms)
-        .map_err(key_home_error)
+    Ok(rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(&domain, &cell, &pool, primary, replica, kms))
 }
 
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or

@@ -128,7 +128,10 @@ mod grant_rotation_tests {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
         let kms = Arc::new(MemoryKms::new(Key32::new([2; 32])));
-        let home = || DueSigningKeys::new("domain", "cell", "pool", primary.clone(), replica.clone(), kms.clone()).unwrap();
+        let domain = rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap();
+        let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
+        let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
+        let home = || DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone());
         let clock = crate::process_runtime::process_clock();
         let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");

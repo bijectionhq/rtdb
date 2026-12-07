@@ -1,10 +1,17 @@
 use std::{fmt, ops::Deref};
 
+use uuid::Uuid;
+
 use crate::error::{Anomaly, Result};
 
 fn valid_segment(name: &str) -> bool {
     (1..=63).contains(&name.len())
         && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+fn valid_root_id(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
@@ -63,19 +70,146 @@ impl From<PoolName> for String {
     fn from(name: PoolName) -> Self { name.0 }
 }
 
+impl fmt::Display for PoolName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(formatter) }
+}
+
+impl Deref for PoolName {
+    type Target = str;
+
+    fn deref(&self) -> &str { self.as_str() }
+}
+
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct DomainName(String);
+
+impl DomainName {
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl TryFrom<String> for DomainName {
+    type Error = Anomaly;
+
+    fn try_from(name: String) -> Result<Self> {
+        if !valid_segment(&name) {
+            return Err(Anomaly::incorrect("rtdb/invalid-domain-name", "A domain name requires 1 to 63 bytes of [a-z0-9-]"));
+        }
+        Ok(Self(name))
+    }
+}
+
+impl From<DomainName> for String {
+    fn from(name: DomainName) -> Self { name.0 }
+}
+
+impl fmt::Display for DomainName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(formatter) }
+}
+
+impl Deref for DomainName {
+    type Target = str;
+
+    fn deref(&self) -> &str { self.as_str() }
+}
+
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct RootId(String);
+
+impl RootId {
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl TryFrom<String> for RootId {
+    type Error = Anomaly;
+
+    fn try_from(name: String) -> Result<Self> {
+        if !valid_root_id(&name) {
+            return Err(Anomaly::incorrect("rtdb/invalid-root-id", "A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'"));
+        }
+        Ok(Self(name))
+    }
+}
+
+impl From<RootId> for String {
+    fn from(name: RootId) -> Self { name.0 }
+}
+
+impl fmt::Display for RootId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(formatter) }
+}
+
+impl Deref for RootId {
+    type Target = str;
+
+    fn deref(&self) -> &str { self.as_str() }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "Uuid", into = "Uuid")]
+pub struct NodeId(Uuid);
+
+impl NodeId {
+    pub fn new(id: Uuid) -> Result<Self> {
+        if id.is_nil() {
+            return Err(Anomaly::incorrect("rtdb/invalid-node-id", "A node id must be a nonzero UUID"));
+        }
+        Ok(Self(id))
+    }
+
+    pub fn as_uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+impl TryFrom<Uuid> for NodeId {
+    type Error = Anomaly;
+
+    fn try_from(id: Uuid) -> Result<Self> {
+        Self::new(id)
+    }
+}
+
+impl From<NodeId> for Uuid {
+    fn from(id: NodeId) -> Self {
+        id.0
+    }
+}
+
+impl fmt::Display for NodeId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn cell_and_data_pool_names_validate_at_parse_and_deserialization() {
+    fn cell_pool_domain_root_and_node_names_validate_at_parse_and_deserialization() {
         for name in ["", "Pool", "two.pools", "cell/a"] {
             assert!(CellName::try_from(name.to_owned()).is_err());
             assert!(PoolName::try_from(name.to_owned()).is_err());
+            assert!(DomainName::try_from(name.to_owned()).is_err());
         }
         assert!(CellName::try_from("x".repeat(63)).is_ok());
+        assert!(DomainName::try_from("x".repeat(63)).is_ok());
         assert!(PoolName::try_from("x".repeat(64)).is_err());
+        assert!(DomainName::try_from("x".repeat(64)).is_err());
         assert!(serde_json::from_str::<PoolName>(r#""control""#).is_err());
         assert_eq!(serde_json::from_str::<PoolName>(r#""warehouse-1""#).unwrap().as_str(), "warehouse-1");
+        assert_eq!(serde_json::from_str::<DomainName>(r#""domain-1""#).unwrap().as_str(), "domain-1");
+
+        assert!(RootId::try_from(String::new()).is_err());
+        assert!(RootId::try_from("a/b".to_owned()).is_err());
+        assert!(RootId::try_from("r".repeat(129)).is_err());
+        assert_eq!(serde_json::from_str::<RootId>(r#""issuer.root_1-a""#).unwrap().as_str(), "issuer.root_1-a");
+
+        assert!(NodeId::new(Uuid::nil()).is_err());
+        assert!(serde_json::from_str::<NodeId>(&serde_json::to_string(&Uuid::nil()).unwrap()).is_err());
+        let id = Uuid::from_u128(7);
+        assert_eq!(serde_json::from_str::<NodeId>(&serde_json::to_string(&id).unwrap()).unwrap().as_uuid(), id);
     }
 }

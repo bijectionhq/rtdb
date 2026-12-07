@@ -6,7 +6,7 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use rtdb_identity::NodeId;
+use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, request_job};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -138,7 +138,7 @@ pub struct JobPacing {
 
 /// `workers` in descending rendezvous score for `affinity`.
 fn ranked(affinity: &[u8], mut workers: Vec<(NodeId, SocketAddr)>) -> Vec<(NodeId, SocketAddr)> {
-    workers.sort_by_cached_key(|(node, _)| std::cmp::Reverse(<[u8; 32]>::from(Sha256::new().chain_update(affinity).chain_update(node.0.as_bytes()).finalize())));
+    workers.sort_by_cached_key(|(node, _)| std::cmp::Reverse(<[u8; 32]>::from(Sha256::new().chain_update(affinity).chain_update(node.as_uuid().as_bytes()).finalize())));
     workers
 }
 

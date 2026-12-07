@@ -1064,7 +1064,7 @@ mod tests {
 
     #[async_trait]
     impl rtdb_writer::WorkerDirectory for NoWorkers {
-        async fn workers(&self, _: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
+        async fn workers(&self, _: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> {
             Ok(Vec::new())
         }
     }

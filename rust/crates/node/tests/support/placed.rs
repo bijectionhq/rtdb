@@ -12,7 +12,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_writer::{DomainId, JobDispatcher, WorkerDirectory};
-use rtdb_identity::NodeId;
+use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::HeadState;
 
 use rtdb_fold_persisted::PartitionValue;

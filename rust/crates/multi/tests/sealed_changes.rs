@@ -527,7 +527,10 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let due_key_bucket = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
     let due_replica_bucket = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32])));
-    let due_keys = || DueSigningKeys::new("domain", "cell", "pool", due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone()).unwrap();
+    let domain = rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap();
+    let cell_name = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
+    let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
+    let due_keys = || DueSigningKeys::new(&domain, &cell_name, &pool_name, due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone());
     let signer = due_keys().stage(1).await.unwrap();
     GrantRoots::new(directory, &TestHostClock).activate_signer(&pool, 1, &due_keys()).await.unwrap();
 

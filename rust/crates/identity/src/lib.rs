@@ -30,5 +30,5 @@ pub use key::NodeKey;
 pub use node::{NodeIdentity, PeerPolicy};
 pub use port::IdentityPort;
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
-pub use subject::{CONTROL_POOL, Certified, NodeId, NodePool, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec};
+pub use subject::{CONTROL_POOL, Certified, NodePool, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec};
 pub use trust::{Trust, Usage};

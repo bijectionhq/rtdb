@@ -37,7 +37,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 
 The integration pass made these changes:
 
-- **Node ids.** The contract's `NodeId` is the certificate UUID as a `u128`, not a string. The adapter adds `node_id(rtdb_identity::NodeId)`, `parse_node(&str)` and `node_name(&NodeId)`. Member and route items write the hyphenated UUID, and the agent converts at every boundary.
+- **Node ids.** The contract's `NodeId` is the certificate UUID as a `u128`, not a string. The adapter adds `node_id(rtdb_value::names::NodeId)`, `parse_node(&str)` and `node_name(&NodeId)`. Member and route items write the hyphenated UUID, and the agent converts at every boundary.
 - **Keepers TLS.** `Keepers::connect` builds Logkeeper's `transport::NodeIdentity` from the node's in-memory chain, key and trust anchors. The new `Trust::root_store()` supplies the anchors. Nothing reads certificate or key paths. A renewal reaches the keepers in place through `Keepers::renew` (see the Logkeeper adoption pass below).
 - **Lifecycle over the peer channel.** `peer::Request::Lifecycle(application::Request)` and `peer::Answer::Lifecycle(application::Outcome)` were added. Only the `Reconcile` role may send them. The node's `NodeHandler` answers them through `install::answer`.
 - **Node wiring.** `NodeSettings.domain` is the storage domain of the node's pool. `start_node` builds the `Lifecycle` over the agent, the table and the keepers. `rtdb-multi node` takes a new `--domain` flag, and the new `rtdb-multi lifecycle IDENTITY --node ADDR --request JSON` sends one lifecycle request.

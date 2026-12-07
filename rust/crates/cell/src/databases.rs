@@ -160,13 +160,13 @@ impl MemberWorkers {
 
 #[async_trait::async_trait]
 impl rtdb_writer::WorkerDirectory for MemberWorkers {
-    async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
+    async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> {
         let now = crate::wall_millis(self.clock);
         let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };
         Ok(snapshot.workers.iter()
             .filter(|record| record.is_worker(now))
             .filter_map(|record| {
-                let node = uuid::Uuid::parse_str(record.node.as_str()).ok().map(rtdb_identity::NodeId)?;
+                let node = uuid::Uuid::parse_str(record.node.as_str()).ok().and_then(|id| rtdb_value::names::NodeId::new(id).ok())?;
                 let addr = record.addr().parse().ok()?;
                 Some((node, addr))
             })

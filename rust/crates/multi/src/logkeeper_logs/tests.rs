@@ -41,7 +41,7 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 async fn certified(authority: &Arc<rtdb_testkit::identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject {
-        node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
+        node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
     };
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
@@ -121,7 +121,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let store = Arc::new(MemoryStore::default());
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, PoolId::new("pool").unwrap());
+    let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
     let zones = zones(&["z0", "z1", "z2"]);
     let hints = Arc::new(logkeeper_testkit::MemoryHints::new());
     let now = u64::try_from(rtdb_testkit::TestHostClock.wall_millis()).unwrap();
@@ -212,7 +212,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, PoolId::new("pool").unwrap());
+    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let refused = super::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),

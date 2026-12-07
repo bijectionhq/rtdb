@@ -254,9 +254,12 @@ impl Fixture {
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), keeper_watch, Cell::new("cell"),
         ));
         let due_keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
-            "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            &rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap(),
+            &rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(),
+            &rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap(),
+            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
-        ).unwrap();
+        );
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
         let clock = Arc::new(rtdb_testkit::TestHostClock);
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(&clock), source, due_keys);

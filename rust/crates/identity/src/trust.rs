@@ -116,7 +116,7 @@ mod tests {
         let leaf_chain = [leaf.der().clone()];
         let trust = Trust::new(&[ca.der().clone()], Arc::new(crate::UrnSubjectCodec::rtdb())).unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        assert_eq!(trust.verify(&leaf_chain, now, Usage::Client).unwrap().node.0, node);
+        assert_eq!(trust.verify(&leaf_chain, now, Usage::Client).unwrap().node.as_uuid(), node);
         assert!(trust.verify(&leaf_chain, now, Usage::Server).is_err());
     }
 }

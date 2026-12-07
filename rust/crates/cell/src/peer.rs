@@ -359,11 +359,11 @@ pub(crate) fn io(error: std::io::Error) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::NodeId;
+    use rtdb_value::names::NodeId;
 
     fn certified(pool: &str) -> Certified {
         Certified {
-            node: NodeId(uuid::Uuid::from_u128(1)),
+            node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             scope: PoolAddress::new("cell-a", pool).unwrap(),
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],

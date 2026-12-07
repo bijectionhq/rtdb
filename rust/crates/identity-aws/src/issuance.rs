@@ -1,9 +1,9 @@
 use std::time::SystemTime;
 
 use base64::Engine;
-use rtdb_identity::{CONTROL_POOL, Certificate, NodeId, NodeSubject, PoolAddress,
+use rtdb_identity::{CONTROL_POOL, Certificate, NodeSubject, PoolAddress,
     issuance::{CertificateAuthority, Issuance, PlatformAttestation}};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::NodeId};
 use uuid::Uuid;
 
 pub struct AwsAttestation {
@@ -48,7 +48,7 @@ impl PlatformAttestation for AwsAttestation {
         }
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         Ok(NodeSubject {
-            node: NodeId(task_node(session)?),
+            node: NodeId::new(task_node(session)?)?,
             scope,
         })
     }

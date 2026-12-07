@@ -220,7 +220,7 @@ impl Cell {
     /// Starts one node as `options` says.
     pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
         let subject = NodeSubject {
-            node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
+            node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             scope: PoolAddress::new(CELL, options.pool.as_str())?,
         };
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
@@ -228,7 +228,7 @@ impl Cell {
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let port: Arc<dyn KeeperPort> =
-            self.keepers.port(me, KeeperNodeId(identity.node().0.as_u128()), cell.clone(), pool);
+            self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool);
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
@@ -375,7 +375,7 @@ impl Cell {
     /// A node certificate for `{CELL, pool}` and a fresh node id over `key`, as the cell's CA issues it, and what a
     /// keeper derives from it: the names it carries and the key's digest.
     pub async fn certificate(&self, pool: &str, key: &NodeKey) -> Result<Certified> {
-        let port = self.authority.caller(NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: PoolAddress::new(CELL, pool)? });
+        let port = self.authority.caller(NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new(CELL, pool)? });
         let certificate = port.obtain(key).await?;
         port.verify(certificate.chain(), SystemTime::now())
     }
@@ -383,7 +383,7 @@ impl Cell {
     /// Keeper requests as `certified` speaks them: its key, cell and pool, as a keeper derives them from the
     /// authenticated peer.
     pub fn raw_keeper(&self, certified: &Certified) -> Result<RawKeeper> {
-        RawKeeper::new(&self.keepers, certified.key, KeeperNodeId(certified.node.0.as_u128()), &certified.scope.cell, &certified.scope.pool)
+        RawKeeper::new(&self.keepers, certified.key, KeeperNodeId(certified.node.as_uuid().as_u128()), &certified.scope.cell, &certified.scope.pool)
     }
 
     /// Moves every keeper's clock `by` further ahead: the time keepers witness, and so `LogApi::witness`, moves; the

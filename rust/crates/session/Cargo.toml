@@ -62,7 +62,6 @@ rtdb-writer.workspace = true
 bytes.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tempfile.workspace = true
-rtdb-identity.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-testkit.workspace = true

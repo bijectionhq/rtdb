@@ -3244,15 +3244,15 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
 
 async fn tls_identity(authority: &Arc<rtdb_testkit::identity::FakeAuthority>, cell: &str) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject {
-        node: rtdb_identity::NodeId(Uuid::new_v4()), scope: rtdb_identity::PoolAddress::new(cell, "pool").unwrap(),
+        node: rtdb_value::names::NodeId::new(Uuid::new_v4()).unwrap(), scope: rtdb_identity::PoolAddress::new(cell, "pool").unwrap(),
     };
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
-struct Workers(Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>);
+struct Workers(Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>);
 #[async_trait::async_trait]
 impl crate::WorkerDirectory for Workers {
-    async fn workers(&self, _: &crate::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> { Ok(self.0.clone()) }
+    async fn workers(&self, _: &crate::DomainId) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> { Ok(self.0.clone()) }
 }
 
 #[tokio::test]

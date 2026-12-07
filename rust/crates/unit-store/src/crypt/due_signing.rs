@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use keyhome::{Error, Key32, KeyBucket, Kms, Precondition, Result};
 use rtdb_trust::capability::{PoolSigner, SignerCustody};
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_value::{error::{Anomaly, AnomalyCategory}, names::{CellName, DomainName, PoolName}};
 
 const FORMAT: &[u8] = b"RDS1";
 const CONTEXT: &[u8] = b"rtdb/keyhome/due-signing/v1\0";
@@ -18,15 +18,10 @@ pub struct DueSigningKeys {
 
 impl DueSigningKeys {
     pub fn new(
-        domain: &str, cell: &str, pool: &str,
+        domain: &DomainName, cell: &CellName, pool: &PoolName,
         primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
-    ) -> Result<Self> {
-        if [domain, cell, pool].into_iter().any(|name| name.is_empty() || matches!(name, "." | "..")
-            || name.chars().any(|c| c == '/' || c == '\\' || c.is_control()))
-        {
-            return Err(Error::Invalid("A due signing key needs a domain, cell and pool".into()));
-        }
-        Ok(Self { prefix: format!("keys/{domain}/due-signing/v1/{cell}/{pool}"), primary, replica, kms })
+    ) -> Self {
+        Self { prefix: format!("keys/{domain}/due-signing/v1/{cell}/{pool}"), primary, replica, kms }
     }
 
     fn path(&self, version: u64) -> String { format!("{}/{version}", self.prefix) }
@@ -112,7 +107,10 @@ mod tests {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
-        let home = || DueSigningKeys::new("domain", "cell", "pool", primary.clone(), replica.clone(), kms.clone()).unwrap();
+        let domain = DomainName::try_from("domain".to_owned()).unwrap();
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let pool = PoolName::try_from("pool".to_owned()).unwrap();
+        let home = || DueSigningKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone());
         let first = home();
         let second = home();
         let (a, b) = tokio::join!(first.stage(1), second.stage(1));
@@ -130,8 +128,13 @@ mod tests {
     async fn due_signing_key_refuses_unframed_ciphertext() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
-        let home = DueSigningKeys::new("domain", "cell", "pool", primary.clone(),
-            Arc::new(MemoryKeyBucket::new("replica")), kms.clone()).unwrap();
+        let home = DueSigningKeys::new(
+            &DomainName::try_from("domain".to_owned()).unwrap(),
+            &CellName::try_from("cell".to_owned()).unwrap(),
+            &PoolName::try_from("pool".to_owned()).unwrap(),
+            primary.clone(),
+            Arc::new(MemoryKeyBucket::new("replica")), kms.clone(),
+        );
         let path = home.path(1);
         let unframed = kms.wrap(&context(&path), &Key32::new([5; 32])).await.unwrap();
         primary.put(&path, unframed.into(), Some(Precondition::Absent)).await.unwrap();

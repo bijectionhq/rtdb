@@ -138,7 +138,8 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
 
 #[tokio::test]
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
-    use rtdb_identity::{Certified, NodeId as CertifiedNode, PoolAddress};
+    use rtdb_identity::{Certified, PoolAddress};
+    use rtdb_value::names::NodeId as CertifiedNode;
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
     use rtdb_value::lineage::LineageDbId;
 
@@ -152,7 +153,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     assert_eq!(cell.serving_database("missing").await.unwrap(), None);
 
     let peer = Certified {
-        node: CertifiedNode(uuid::Uuid::from_u128(2)),
+        node: CertifiedNode::new(uuid::Uuid::from_u128(2)).unwrap(),
         scope: PoolAddress::new("c", "pool-a").unwrap(),
         not_after: std::time::SystemTime::now() + Duration::from_secs(60),
         key: key(2),

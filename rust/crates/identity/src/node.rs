@@ -21,8 +21,10 @@ use rustls::{
 };
 use zeroize::Zeroizing;
 
+use rtdb_value::names::NodeId;
+
 use crate::{
-    Certificate, Certified, IdentityPort, NodeId, NodeKey, PoolAddress, Trust, Usage,
+    Certificate, Certified, IdentityPort, NodeKey, PoolAddress, Trust, Usage,
     subject::invalid,
 };
 
@@ -294,7 +296,7 @@ mod policy_tests {
         let other_pool = PoolAddress::new("cell", "other").unwrap();
         let other_cell = PoolAddress::new("other", "data").unwrap();
         let make_peer = |scope| Certified {
-            scope, key: [0; 32], node: NodeId(uuid::Uuid::from_u128(1)), not_after: SystemTime::UNIX_EPOCH,
+            scope, key: [0; 32], node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), not_after: SystemTime::UNIX_EPOCH,
         };
         let cell = PeerPolicy::Cell(pool.cell.clone());
         assert!(cell.admits(&make_peer(other_pool.clone())));

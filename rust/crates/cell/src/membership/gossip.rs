@@ -151,7 +151,7 @@ mod tests {
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
         let authority = FakeAuthority::new(Arc::new(TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
-        let subject = NodeSubject { node: rtdb_identity::NodeId(uuid::Uuid::new_v4()), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
+        let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), TestHostClock.now().to_system_time().unwrap()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let now = TestHostClock.now().as_millis().max(0);
